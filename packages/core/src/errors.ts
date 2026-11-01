@@ -5,7 +5,8 @@ export type ErrorCode =
   | 'conflict'
   | 'validation'
   | 'rate_limited'
-  | 'gone';
+  | 'gone'
+  | 'payload_too_large';
 
 export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   unauthenticated: 401,
@@ -15,6 +16,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   validation: 400,
   rate_limited: 429,
   gone: 410,
+  payload_too_large: 413,
 };
 
 /** Domain error; adapters map `status` to the transport (HTTP) response. */

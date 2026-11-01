@@ -1,10 +1,18 @@
-import type { Clock, Mailer, OtpStore, RateLimiter, SessionStore } from '@vision/core';
+import type {
+  Clock,
+  Mailer,
+  OtpStore,
+  RateLimiter,
+  SessionStore,
+  Storage,
+  Workflow,
+} from '@vision/core';
 import type { Db } from '@vision/db';
 import type { AppConfig } from './config.js';
 
 /**
  * Everything the API needs from its platform. Adapters build this per runtime (Worker, Node).
- * Later tasks add storage, ai, media, search and workflow.
+ * Later tasks add ai, media and search.
  */
 export interface AppDeps {
   db: Db;
@@ -14,6 +22,8 @@ export interface AppDeps {
   rateLimiter: RateLimiter;
   otpStore: OtpStore;
   sessionStore: SessionStore;
+  storage: Storage;
+  workflow: Workflow;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

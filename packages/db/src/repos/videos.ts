@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
-import { videoCustomers, videos, videoUseCases } from '../schema.js';
+import { videoCustomers, videos, videoUseCases, videoVersions } from '../schema.js';
 import type { VideoSection } from '../types.js';
 
 export type Video = typeof videos.$inferSelect;
@@ -117,4 +117,84 @@ export async function listPublished(
       ? { publishedAt: last.publishedAt, id: last.id }
       : null;
   return { items, nextCursor };
+}
+
+/** What a version records about the uploaded final cut. */
+export interface NewVersionSource {
+  videoId: string;
+  versionId: string;
+  sourceKey: string;
+  sourceSize: number;
+  sourceName: string;
+  createdBy: string;
+  at: number;
+}
+
+export interface NewVideoWithVersion extends NewVersionSource {
+  title: string;
+}
+
+/**
+ * Creates a video (status `processing`, owned by the uploader) with its first version, in one
+ * atomic batch. D1 has no interactive transactions, so the three writes travel together.
+ */
+export async function createWithFirstVersion(db: Db, input: NewVideoWithVersion): Promise<void> {
+  await db.batch([
+    db.insert(videos).values({
+      id: input.videoId,
+      title: input.title,
+      status: 'processing',
+      ownerUserId: input.createdBy,
+      createdAt: input.at,
+      updatedAt: input.at,
+      createdBy: input.createdBy,
+    }),
+    db.insert(videoVersions).values({
+      id: input.versionId,
+      videoId: input.videoId,
+      number: 1,
+      status: 'processing',
+      sourceKey: input.sourceKey,
+      sourceSize: input.sourceSize,
+      sourceName: input.sourceName,
+      createdAt: input.at,
+      createdBy: input.createdBy,
+    }),
+    db
+      .update(videos)
+      .set({ currentVersionId: input.versionId })
+      .where(eq(videos.id, input.videoId)),
+  ]);
+}
+
+/**
+ * Adds the next version (max + 1, computed inside the INSERT) to an existing video and makes it
+ * the current one. Status and the published version are left alone: a published video keeps
+ * playing its old version until an admin publishes the new one. Resolves to the new number.
+ */
+export async function addVersion(db: Db, input: NewVersionSource): Promise<number> {
+  await db.batch([
+    db.insert(videoVersions).values({
+      id: input.versionId,
+      videoId: input.videoId,
+      number: sql`(SELECT COALESCE(MAX(${videoVersions.number}), 0) + 1 FROM ${videoVersions} WHERE ${videoVersions.videoId} = ${input.videoId})`,
+      status: 'processing',
+      sourceKey: input.sourceKey,
+      sourceSize: input.sourceSize,
+      sourceName: input.sourceName,
+      createdAt: input.at,
+      createdBy: input.createdBy,
+    }),
+    db
+      .update(videos)
+      .set({ currentVersionId: input.versionId, updatedAt: input.at })
+      .where(eq(videos.id, input.videoId)),
+  ]);
+  const [row] = await db
+    .select({ number: videoVersions.number })
+    .from(videoVersions)
+    .where(eq(videoVersions.id, input.versionId))
+    .limit(1);
+  if (!row) throw new Error(`video_versions: row ${input.versionId} missing after insert`);
+  return row.number;
 }

@@ -1,11 +1,24 @@
 import { env } from 'cloudflare:test';
-import { createMailer } from '@vision/cf';
-import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
+import { createMailer, R2Storage } from '@vision/cf';
+import { createSession, type Workflow } from '@vision/core';
+import { createDb, createOtpStore, createRateLimiter, createSessionStore, users } from '@vision/db';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import type { AppDeps } from '../src/deps.js';
 
 export const ORIGIN = 'https://vision.test';
+
+/** A Workflow that records the versions it was asked to start (ids are `fake-wf-<versionId>`). */
+export function recordingWorkflow(): Workflow & { started: string[] } {
+  const started: string[] = [];
+  return {
+    started,
+    async start(versionId) {
+      started.push(versionId);
+      return `fake-wf-${versionId}`;
+    },
+  };
+}
 
 export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   const db = overrides.db ?? createDb(env.DB);
@@ -19,6 +32,8 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     rateLimiter: createRateLimiter(db, clock),
     otpStore: createOtpStore(db),
     sessionStore: createSessionStore(db),
+    storage: new R2Storage(env.BUCKET),
+    workflow: recordingWorkflow(),
     ...overrides,
   };
 }
@@ -37,3 +52,20 @@ export function testConfig(vars: Record<string, string> = {}) {
 
 /** Headers that satisfy the CSRF gate for a request to `ORIGIN`. */
 export const csrfHeaders = { 'X-Vision-Request': '1', Origin: ORIGIN } as const;
+
+let userCounter = 0;
+
+/** Creates a staff user and a live session; returns the Cookie header value and the user. */
+export async function signedIn(deps: AppDeps, role: 'admin' | 'member') {
+  const user = await users.create(deps.db, {
+    email: `${role}-${(userCounter += 1)}@mantu.com`,
+    role,
+    createdAt: deps.clock.now(),
+  });
+  const { cookieValue } = await createSession(
+    { store: deps.sessionStore, clock: deps.clock, pepper: deps.config.secrets.sessionPepper },
+    user.id,
+    { ipPrefix: null, userAgent: null },
+  );
+  return { cookie: `__Host-vision_session=${cookieValue}`, user };
+}

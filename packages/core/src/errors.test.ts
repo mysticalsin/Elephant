@@ -10,6 +10,7 @@ describe('AppError', () => {
     validation: 400,
     rate_limited: 429,
     gone: 410,
+    payload_too_large: 413,
   };
 
   it.each(Object.entries(statuses))('maps %s to HTTP %i', (code, status) => {

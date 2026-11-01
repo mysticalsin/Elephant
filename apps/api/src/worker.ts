@@ -1,4 +1,4 @@
-import { createMailer } from '@vision/cf';
+import { createMailer, DeferredWorkflow, R2Storage } from '@vision/cf';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
@@ -21,6 +21,9 @@ function buildApp(env: Env): Hono<AppEnv> {
       rateLimiter: createRateLimiter(db, clock),
       otpStore: createOtpStore(db),
       sessionStore: createSessionStore(db),
+      storage: new R2Storage(env.BUCKET),
+      // Task 12 replaces this with the real Cloudflare Workflow.
+      workflow: new DeferredWorkflow(),
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

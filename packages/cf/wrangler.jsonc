@@ -3,4 +3,5 @@
   "name": "vision-cf-test",
   "compatibility_date": "2026-08-01",
   "d1_databases": [{ "binding": "DB", "database_name": "vision-test", "database_id": "test" }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-cf-test" }],
 }

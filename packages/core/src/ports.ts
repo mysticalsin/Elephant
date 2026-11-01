@@ -16,6 +16,59 @@ export interface Workflow {
   start(versionId: string): Promise<string>;
 }
 
+/** What an object store knows about an object without reading its body. */
+export interface StoredObjectInfo {
+  /** Total object size in bytes (also for a ranged read). */
+  size: number;
+  contentType: string;
+  etag: string;
+}
+
+/** A byte range: `offset` to the end, `offset` plus `length`, or the last `suffix` bytes. */
+export type ByteRange = { offset: number; length?: number } | { suffix: number };
+
+export interface StoredObject extends StoredObjectInfo {
+  body: ReadableStream<Uint8Array>;
+  /** The bytes `body` carries; set only for a ranged read. */
+  range?: { offset: number; length: number };
+}
+
+export type StorageBody = ReadableStream<Uint8Array> | Uint8Array | string;
+
+/** Object store (R2 now, Blob Storage later). Keys are plain strings; see `storage-keys.ts`. */
+export interface Storage {
+  /** `size` is required for a stream whose length the adapter cannot discover (see uploadPart). */
+  put(key: string, body: StorageBody, opts: { contentType: string }): Promise<void>;
+  get(key: string, opts?: { range?: ByteRange }): Promise<StoredObject | null>;
+  head(key: string): Promise<StoredObjectInfo | null>;
+  /** Deleting a missing key is not an error. */
+  delete(key: string): Promise<void>;
+  /** Deletes every object whose key starts with `prefix`. */
+  deletePrefix(prefix: string): Promise<void>;
+  /** Every object whose key starts with `prefix` (all pages), in key order. */
+  list(prefix: string): Promise<{ key: string; size: number }[]>;
+  /** Starts a multipart upload and resolves to its upload id. */
+  createMultipart(key: string, contentType: string): Promise<string>;
+  /**
+   * Stores one part (1-based). A stream body must come with `opts.size`, its exact length in bytes;
+   * the adapter fails the upload if the stream carries more or fewer. Re-sending a part replaces it.
+   */
+  uploadPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    body: ReadableStream<Uint8Array> | Uint8Array,
+    opts?: { size?: number },
+  ): Promise<{ etag: string }>;
+  /** `parts` in ascending part-number order. */
+  completeMultipart(
+    key: string,
+    uploadId: string,
+    parts: { partNumber: number; etag: string }[],
+  ): Promise<void>;
+  abortMultipart(key: string, uploadId: string): Promise<void>;
+}
+
 export interface RateLimiter {
   /**
    * Records one hit against `key` in a fixed window of `windowMs` and says whether it is within `limit`.

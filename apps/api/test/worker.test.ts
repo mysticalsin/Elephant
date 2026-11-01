@@ -33,6 +33,11 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     expect(await res.json()).toEqual({ error: { code: 'not_found', message: expect.any(String) } });
   });
 
+  it('mounts the admin upload routes behind the staff session', async () => {
+    const res = await get('/api/admin/uploads/01ARYZ6S41TSV4RRFFQ69G5FAV');
+    expect(res.status).toBe(401);
+  });
+
   it('rejects an API POST without the CSRF header', async () => {
     const res = await get('/api/anything', { method: 'POST', headers: { Origin: ORIGIN } });
     expect(res.status).toBe(403);

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import FakeStorage
+from conftest import FakeStorage, serve_fake_storage
 from helpers import STORAGE_TOKEN, make_clip
 from vision_media.job import PHASES, JobSpec, JobStatus, run_job
 
@@ -41,21 +41,11 @@ def test_phase_order():
 
 @pytest.fixture(scope="module")
 def fixture_job(sample_video: Path, tmp_path_factory: pytest.TempPathFactory):
-    import threading
-    from http.server import ThreadingHTTPServer
-
-    from conftest import _handler_for  # reuse the fake server implementation
-
-    state = FakeStorage(url="", token=STORAGE_TOKEN)
-    state.objects[SOURCE_KEY] = sample_video.read_bytes()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler_for(state))
-    state.url = f"http://127.0.0.1:{server.server_address[1]}"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    work_root = tmp_path_factory.mktemp("work")
-    status = run(state, work_root)
-    yield state, status, work_root
-    server.shutdown()
-    server.server_close()
+    with serve_fake_storage() as state:
+        state.objects[SOURCE_KEY] = sample_video.read_bytes()
+        work_root = tmp_path_factory.mktemp("work")
+        status = run(state, work_root)
+        yield state, status, work_root
 
 
 def test_fixture_job_ends_done(fixture_job):

@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+
+const VALID = {
+  ENVIRONMENT: 'development',
+  APP_ORIGIN: 'http://localhost:8787',
+  AI_PROVIDER: 'fake',
+  MAILER: 'dev-outbox',
+  MEDIA_PROVIDER: 'fake',
+  OTP_PEPPER: 'o'.repeat(32),
+  SESSION_PEPPER: 's'.repeat(32),
+  PLAYBACK_SECRET: 'p'.repeat(32),
+  MEDIA_SECRET: 'm'.repeat(32),
+  BOOTSTRAP_ADMIN_EMAIL: 'Admin@Mantu.com',
+};
+
+describe('loadConfig', () => {
+  it('builds a typed config and applies defaults', () => {
+    const config = loadConfig(VALID);
+    expect(config).toEqual({
+      environment: 'development',
+      appOrigin: 'http://localhost:8787',
+      playbackGrantTtlSeconds: 300,
+      aiProvider: 'fake',
+      mailer: 'dev-outbox',
+      mediaProvider: 'fake',
+      secrets: {
+        otpPepper: 'o'.repeat(32),
+        sessionPepper: 's'.repeat(32),
+        playbackSecret: 'p'.repeat(32),
+        mediaSecret: 'm'.repeat(32),
+        bootstrapAdminEmail: 'admin@mantu.com',
+      },
+    });
+  });
+
+  it('reads the playback grant TTL from a string var', () => {
+    expect(
+      loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '120' }).playbackGrantTtlSeconds,
+    ).toBe(120);
+  });
+
+  it('normalises APP_ORIGIN to an origin', () => {
+    expect(loadConfig({ ...VALID, APP_ORIGIN: 'http://localhost:8787/' }).appOrigin).toBe(
+      'http://localhost:8787',
+    );
+  });
+
+  it('fails loudly naming every missing secret, never a value', () => {
+    const rest: Record<string, string> = { ...VALID };
+    delete rest['OTP_PEPPER'];
+    delete rest['PLAYBACK_SECRET'];
+    const attempt = () => loadConfig(rest);
+    expect(attempt).toThrow(/OTP_PEPPER/);
+    expect(attempt).toThrow(/PLAYBACK_SECRET/);
+  });
+
+  it('rejects short secrets without echoing them', () => {
+    const attempt = () => loadConfig({ ...VALID, SESSION_PEPPER: 'short-secret' });
+    expect(attempt).toThrow(/SESSION_PEPPER/);
+    expect(attempt).not.toThrow(/short-secret/);
+  });
+
+  it.each([
+    ['ENVIRONMENT', 'staging'],
+    ['AI_PROVIDER', 'openai'],
+    ['MAILER', 'smtp'],
+    ['MEDIA_PROVIDER', 'lambda'],
+    ['APP_ORIGIN', 'not a url'],
+    ['APP_ORIGIN', 'ftp://example.com'],
+    ['BOOTSTRAP_ADMIN_EMAIL', 'not-an-email'],
+    ['PLAYBACK_GRANT_TTL_SECONDS', '0'],
+    ['PLAYBACK_GRANT_TTL_SECONDS', 'abc'],
+  ])('rejects an invalid %s (%s)', (key, value) => {
+    expect(() => loadConfig({ ...VALID, [key]: value })).toThrow(new RegExp(key));
+  });
+
+  describe('production safety', () => {
+    const PROD = {
+      ...VALID,
+      ENVIRONMENT: 'production',
+      APP_ORIGIN: 'https://vision.mantu.example',
+      MAILER: 'cloudflare',
+    };
+
+    it('accepts a complete production config', () => {
+      expect(loadConfig(PROD).environment).toBe('production');
+    });
+
+    it('requires an https origin', () => {
+      expect(() => loadConfig({ ...PROD, APP_ORIGIN: 'http://vision.mantu.example' })).toThrow(
+        /APP_ORIGIN/,
+      );
+    });
+
+    it('refuses the dev outbox mailer, which would expose sign-in codes', () => {
+      expect(() => loadConfig({ ...PROD, MAILER: 'dev-outbox' })).toThrow(/MAILER/);
+    });
+  });
+});

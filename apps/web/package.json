@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build": "node scripts/build-placeholder.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests"
   }

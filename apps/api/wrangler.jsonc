@@ -1,0 +1,109 @@
+{
+  // Vision: one Worker serves the Hono API and the React SPA (static assets).
+  //
+  // PLACEHOLDERS: no Cloudflare resource is provisioned yet. Every `database_id`
+  // below is a placeholder; Task 28 (provisioning) replaces them with real ids.
+  // `wrangler dev --env dev` and the test runner use local simulations and never
+  // need real ids. Do not run remote wrangler commands against this file before Task 28.
+  //
+  // Task 9 adds the MEDIA container binding and Task 12 the PROCESS_VIDEO workflow binding.
+  //
+  // Secrets are never listed here. Production: `wrangler secret put <NAME>`.
+  // Local dev: `.dev.vars.dev` (see `.dev.vars.example`). Required secrets:
+  // OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, BOOTSTRAP_ADMIN_EMAIL.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "vision",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The Worker runs first for ALL paths: API routes are handled by Hono and every
+  // other path is served through env.ASSETS so static responses get the security headers too.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  "d1_databases": [
+    // Placeholder database_id: replaced in Task 28.
+    {
+      "binding": "DB",
+      "database_name": "vision",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media", "jurisdiction": "eu" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "vision-chunks" }],
+  "ai": { "binding": "AI" },
+
+  "triggers": { "crons": ["0 3 * * *"] },
+
+  "vars": {
+    "ENVIRONMENT": "production",
+    // Placeholder (.invalid is a reserved TLD): the real origin is set in Task 28.
+    "APP_ORIGIN": "https://vision.invalid",
+    "AI_PROVIDER": "workers-ai",
+    "MAILER": "disabled",
+    "MEDIA_PROVIDER": "container",
+    "PLAYBACK_GRANT_TTL_SECONDS": "300",
+  },
+
+  // Wrangler environments do not inherit bindings or vars, so each is complete.
+  // dev and e2e are local-only: fake providers, no Workers AI, Vectorize or container bindings.
+  "env": {
+    "dev": {
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": true,
+      },
+      "d1_databases": [
+        // Local simulation only; the id is a placeholder.
+        {
+          "binding": "DB",
+          "database_name": "vision-dev",
+          "database_id": "00000000-0000-0000-0000-000000000001",
+        },
+      ],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-dev" }],
+      "triggers": { "crons": [] },
+      "vars": {
+        "ENVIRONMENT": "development",
+        "APP_ORIGIN": "http://localhost:8787",
+        "AI_PROVIDER": "fake",
+        "MAILER": "dev-outbox",
+        "MEDIA_PROVIDER": "fake",
+        "PLAYBACK_GRANT_TTL_SECONDS": "300",
+      },
+    },
+    "e2e": {
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": true,
+      },
+      "d1_databases": [
+        // Local simulation only; the id is a placeholder.
+        {
+          "binding": "DB",
+          "database_name": "vision-e2e",
+          "database_id": "00000000-0000-0000-0000-000000000002",
+        },
+      ],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-e2e" }],
+      "triggers": { "crons": [] },
+      "vars": {
+        "ENVIRONMENT": "e2e",
+        "APP_ORIGIN": "http://localhost:8788",
+        "AI_PROVIDER": "fake",
+        "MAILER": "dev-outbox",
+        "MEDIA_PROVIDER": "fake",
+        "PLAYBACK_GRANT_TTL_SECONDS": "300",
+      },
+    },
+  },
+}

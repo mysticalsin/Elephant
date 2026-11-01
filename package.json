@@ -18,9 +18,9 @@
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "dev": "npm run dev --workspaces --if-present && echo 'dev: not configured yet'",
+    "dev": "npm run dev -w @vision/api",
     "e2e": "npm run e2e --workspaces --if-present && echo 'e2e: not configured yet'",
-    "deploy": "npm run deploy --workspaces --if-present && echo 'deploy: not configured yet'"
+    "deploy": "echo 'deploy: configured in Task 28 (provisioning and wrangler deploy)' && exit 1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

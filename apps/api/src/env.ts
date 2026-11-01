@@ -1,0 +1,22 @@
+/** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
+export interface Env {
+  DB: D1Database;
+  BUCKET: R2Bucket;
+  ASSETS: Fetcher;
+  /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
+  VECTORS?: VectorizeIndex;
+  AI?: Ai;
+
+  ENVIRONMENT: string;
+  APP_ORIGIN: string;
+  AI_PROVIDER: string;
+  MAILER: string;
+  MEDIA_PROVIDER: string;
+  PLAYBACK_GRANT_TTL_SECONDS?: string;
+
+  OTP_PEPPER: string;
+  SESSION_PEPPER: string;
+  PLAYBACK_SECRET: string;
+  MEDIA_SECRET: string;
+  BOOTSTRAP_ADMIN_EMAIL: string;
+}

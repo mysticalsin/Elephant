@@ -1,0 +1,8 @@
+# Local development secrets. Copy to `.dev.vars.dev` (used by `wrangler dev --env dev`).
+# `.dev.vars*` files are git-ignored; never commit real values.
+# Generate each secret with: openssl rand -base64 32
+OTP_PEPPER=
+SESSION_PEPPER=
+PLAYBACK_SECRET=
+MEDIA_SECRET=
+BOOTSTRAP_ADMIN_EMAIL=you@mantu.com

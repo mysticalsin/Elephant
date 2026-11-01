@@ -29,8 +29,14 @@ const MEMBER_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'share.revoke_own',
 ]);
 
-/** Admin may do everything; member only the explicit allow-list. Unknown roles are denied. */
+const ACTION_SET: ReadonlySet<string> = new Set(ACTIONS);
+
+/**
+ * Admin may do every known action; member only the explicit allow-list.
+ * Fails closed: unknown actions and unknown roles are denied.
+ */
 export function can(role: Role, action: Action): boolean {
+  if (!ACTION_SET.has(action)) return false;
   switch (role) {
     case 'admin':
       return true;

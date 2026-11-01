@@ -56,6 +56,10 @@ describe('can', () => {
     );
   });
 
+  it.each(['admin', 'member'] as const)('denies an unknown action for %s (fail closed)', (role) => {
+    expect(can(role, 'bogus.action' as unknown as Action)).toBe(false);
+  });
+
   it('denies an unknown role (fail closed)', () => {
     expect(can('viewer' as unknown as Role, 'video.read_published')).toBe(false);
   });

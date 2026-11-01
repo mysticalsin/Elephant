@@ -1,0 +1,41 @@
+import { z } from 'zod';
+import { EmailSchema, IdSchema } from './common.js';
+
+export const ShareExpiry = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('days'),
+    days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  }),
+  /** `at` is epoch milliseconds. */
+  z.object({ kind: z.literal('date'), at: z.number().int() }),
+  z.object({ kind: z.literal('never') }),
+]);
+export type ShareExpiry = z.infer<typeof ShareExpiry>;
+
+/**
+ * Structural schema (no clock). Fine for form-shape checks in the web client;
+ * the API must use `createShareBodySchema(now)` so past expiry dates are rejected.
+ */
+export const CreateShareBody = z.object({
+  videoIds: z.array(IdSchema).min(1).max(20),
+  recipients: z.array(EmailSchema).max(50),
+  expiry: ShareExpiry,
+  message: z.string().max(2000).optional(),
+  title: z.string().max(200).optional(),
+  watermark: z.boolean().default(true),
+  acknowledgeNamedCustomers: z.boolean().optional(),
+});
+export type CreateShareBody = z.infer<typeof CreateShareBody>;
+
+/** CreateShareBody plus "custom expiry must be after `now`" (epoch ms). Core never reads the clock itself. */
+export function createShareBodySchema(now: number) {
+  return CreateShareBody.superRefine((body, ctx) => {
+    if (body.expiry.kind === 'date' && body.expiry.at <= now) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expiry', 'at'],
+        message: 'Expiry date must be in the future',
+      });
+    }
+  });
+}

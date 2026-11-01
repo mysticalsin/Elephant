@@ -70,6 +70,62 @@ describe('security headers', () => {
   );
 });
 
+describe('security headers cannot be overridden downstream', () => {
+  const HOSTILE = {
+    'Content-Security-Policy': "script-src 'unsafe-inline'",
+    'Referrer-Policy': 'unsafe-url',
+    'Strict-Transport-Security': 'max-age=0',
+    'X-Frame-Options': 'ALLOWALL',
+  };
+
+  it('beats a handler that sets conflicting headers, including no-referrer on /s/*', async () => {
+    const app = testApp();
+    app.get('/api/hostile', (c) => c.json({}, 200, HOSTILE));
+    app.get('/s/hostile', (c) => c.text('page', 200, HOSTILE));
+    expectSecurityHeaders(await app.request(`${ORIGIN}/api/hostile`));
+    expectSecurityHeaders(await app.request(`${ORIGIN}/s/hostile`), 'no-referrer');
+  });
+
+  it('beats an assets response that sets conflicting headers, including no-referrer on /s/*', async () => {
+    const assets = async () => new Response('asset', { headers: HOSTILE });
+    const app = testApp({}, { assets });
+    expectSecurityHeaders(await app.request(`${ORIGIN}/library`));
+    expectSecurityHeaders(await app.request(`${ORIGIN}/s/some-token`), 'no-referrer');
+  });
+
+  it('beats the headers of an error response', async () => {
+    const app = testApp();
+    app.get('/api/hostile-error', () => {
+      throw new AppError('forbidden', 'nope');
+    });
+    app.onError((_err, c) => c.json({ error: { code: 'forbidden' } }, 403, HOSTILE));
+    expectSecurityHeaders(await app.request(`${ORIGIN}/api/hostile-error`));
+  });
+
+  it('preserves every Set-Cookie header', async () => {
+    const app = testApp();
+    app.get('/api/cookies', (c) => {
+      c.header('Set-Cookie', 'a=1; HttpOnly; Secure', { append: true });
+      c.header('Set-Cookie', 'b=2; HttpOnly; Secure', { append: true });
+      return c.json({});
+    });
+    const assets = async () => {
+      const headers = new Headers();
+      headers.append('Set-Cookie', 'c=3');
+      headers.append('Set-Cookie', 'd=4');
+      return new Response('asset', { headers });
+    };
+    const viaHandler = await app.request(`${ORIGIN}/api/cookies`);
+    expect(viaHandler.headers.getSetCookie()).toEqual([
+      'a=1; HttpOnly; Secure',
+      'b=2; HttpOnly; Secure',
+    ]);
+    expectSecurityHeaders(viaHandler);
+    const viaAssets = await testApp({}, { assets }).request(`${ORIGIN}/x`);
+    expect(viaAssets.headers.getSetCookie()).toEqual(['c=3', 'd=4']);
+  });
+});
+
 describe('CSRF protection', () => {
   const post = (path: string, headers: Record<string, string>) =>
     appWithRoutes().request(`${ORIGIN}${path}`, { method: 'POST', headers });

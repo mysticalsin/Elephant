@@ -28,12 +28,14 @@ const STATIC_HEADERS: Readonly<Record<string, string>> = {
 /** Adds the security headers to every response: API, error, and static assets alike. */
 export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
-  // Responses from fetchers (ASSETS) or Response.redirect() have immutable headers: rebuild first.
-  const res = new Response(c.res.body, c.res);
-  for (const [name, value] of Object.entries(STATIC_HEADERS)) res.headers.set(name, value);
-  res.headers.set(
+  // Assigning first matters: Hono's `c.res` setter copies the previous response's headers over the
+  // new one, so setting headers beforehand would let a handler or asset response override ours.
+  // The rebuild also makes headers mutable on fetcher (ASSETS) and Response.redirect() responses.
+  c.res = new Response(c.res.body, c.res);
+  const headers = c.res.headers;
+  for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
+  headers.set(
     'Referrer-Policy',
     isNoReferrerPath(c.req.path) ? 'no-referrer' : 'strict-origin-when-cross-origin',
   );
-  c.res = res;
 };

@@ -1,6 +1,21 @@
-// Core's production tsconfig has no DOM or Node types. This is the only platform
-// global core relies on: Web Crypto, present on Workers, Node 22+, Deno and browsers.
-// Excluded from tsconfig.test.json, where @types/node declares `crypto` itself.
+// Core's production tsconfig has no DOM or Node types. These are the only platform
+// globals core relies on: Web Crypto and TextEncoder, present on Workers, Node 22+, Deno and
+// browsers. Deliberately loose; real signatures apply wherever core is compiled with a platform lib.
+// Excluded from tsconfig.test.json, where @types/node declares them itself.
 declare const crypto: {
   getRandomValues<T extends ArrayBufferView>(array: T): T;
+  readonly subtle: {
+    importKey(
+      format: 'raw',
+      keyData: Uint8Array,
+      algorithm: { name: string; hash: string },
+      extractable: boolean,
+      usages: string[],
+    ): Promise<unknown>;
+    sign(algorithm: string, key: unknown, data: Uint8Array): Promise<ArrayBuffer>;
+  };
 };
+
+declare class TextEncoder {
+  encode(input?: string): Uint8Array;
+}

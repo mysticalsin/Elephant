@@ -1,0 +1,37 @@
+import type { Clock, Mailer } from '@vision/core';
+import type { Db } from '@vision/db';
+import {
+  CloudflareEmailMailer,
+  type EmailAddress,
+  type EmailSendBinding,
+} from './cloudflare-email.js';
+import { DevOutboxMailer } from './dev-outbox.js';
+import { DisabledMailer } from './disabled.js';
+
+export { CloudflareEmailMailer, DevOutboxMailer, DisabledMailer };
+export type { EmailAddress, EmailSendBinding };
+
+export type MailerKind = 'dev-outbox' | 'cloudflare' | 'disabled';
+
+export interface MailerDeps {
+  db: Db;
+  clock: Clock;
+  /** Required for 'cloudflare': the `send_email` binding and the sender address. */
+  email?: { binding: EmailSendBinding; from: EmailAddress } | undefined;
+}
+
+export function createMailer(kind: MailerKind, deps: MailerDeps): Mailer {
+  switch (kind) {
+    case 'dev-outbox':
+      return new DevOutboxMailer(deps.db, deps.clock);
+    case 'disabled':
+      return new DisabledMailer();
+    case 'cloudflare':
+      if (!deps.email) {
+        throw new Error(
+          'MAILER=cloudflare needs a send_email binding and a sender address. Sending only works once a domain is onboarded to Cloudflare Email Service (see docs/custom-domain-and-email.md).',
+        );
+      }
+      return new CloudflareEmailMailer(deps.email.binding, deps.email.from);
+  }
+}

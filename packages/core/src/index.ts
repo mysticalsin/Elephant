@@ -5,3 +5,6 @@ export * from './errors.js';
 export * from './authz.js';
 export * from './ports.js';
 export * from './schemas/index.js';
+export * from './otp.js';
+export * from './rate-limit.js';
+export * from './emails/index.js';

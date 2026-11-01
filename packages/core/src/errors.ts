@@ -31,3 +31,15 @@ export class AppError extends Error {
     this.details = details;
   }
 }
+
+/**
+ * Thrown by a Mailer when email delivery is switched off (MAILER=disabled).
+ * Callers that must not reveal state (OTP request endpoints) catch it and still answer with
+ * the generic 202; anything else treats it as a plain server-side failure.
+ */
+export class MailerDisabledError extends Error {
+  constructor(message = 'Email delivery is not configured') {
+    super(message);
+    this.name = 'MailerDisabledError';
+  }
+}

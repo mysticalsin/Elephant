@@ -2,7 +2,10 @@ export * as schema from './schema.js';
 export * from './types.js';
 export { createDb, type Db } from './client.js';
 export { isForeignKeyViolation, isUniqueViolation } from './errors.js';
+export { createOtpStore } from './otp-store.js';
+export { createRateLimiter } from './rate-limiter.js';
 
+export * as devOutbox from './repos/dev-outbox.js';
 export * as sessions from './repos/sessions.js';
 export * as shares from './repos/shares.js';
 export * as stats from './repos/stats.js';

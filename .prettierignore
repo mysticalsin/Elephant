@@ -1,0 +1,7 @@
+node_modules
+.cache
+dist
+.wrangler
+.superpowers
+docs
+package-lock.json

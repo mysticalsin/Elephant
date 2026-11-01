@@ -1,0 +1,34 @@
+{
+  "name": "vision",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vision: secure enterprise video library.",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "dev": "npm run dev --workspaces --if-present && echo 'dev: not configured yet'",
+    "e2e": "npm run e2e --workspaces --if-present && echo 'e2e: not configured yet'",
+    "deploy": "npm run deploy --workspaces --if-present && echo 'deploy: not configured yet'"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.14.0",
+    "prettier": "^3.9.10",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^5.0.5"
+  }
+}

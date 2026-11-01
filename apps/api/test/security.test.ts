@@ -190,7 +190,7 @@ describe('CSRF protection', () => {
   });
 
   it('falls through to the JSON 404 once the gate passes on an unknown route', async () => {
-    const res = await post('/api/auth/signout', csrfHeaders);
+    const res = await post('/api/no-such-route', csrfHeaders);
     expect(res.status).toBe(404);
   });
 

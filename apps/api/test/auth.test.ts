@@ -1,8 +1,107 @@
-import { describe, expect, it } from 'vitest';
+import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import type { AppEnv, StaffUser } from '../src/types.js';
-import { requireAdmin, requireStaff } from '../src/middleware/auth.js';
+import { createMailer } from '@vision/cf';
+import { MailerDisabledError, type Mailer, type RateLimiter } from '@vision/core';
+import { createDb, users } from '@vision/db';
+import { requireAdmin, requireUser } from '../src/middleware/auth.js';
 import { onError } from '../src/middleware/errors.js';
+import type { AppEnv, StaffUser } from '../src/types.js';
+import worker from '../src/worker.js';
+import { csrfHeaders, ORIGIN, testApp, testConfig } from './helpers.js';
+
+const COOKIE = '__Host-vision_session';
+const START = 1_700_000_000_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const GENERIC = { error: { code: 'validation', message: 'Invalid or expired code' } };
+
+const db = createDb(env.DB);
+const time = { now: START };
+const clock = { now: () => time.now };
+
+type App = ReturnType<typeof testApp>;
+
+beforeEach(async () => {
+  time.now = START;
+  await env.DB.batch(
+    ['sessions', 'otp_challenges', 'dev_outbox', 'rate_limits', 'users'].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
+  );
+  await env.DB.prepare(`DELETE FROM allowed_domains WHERE domain = 'extra.test'`).run();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+// ------------------------------------------------------------------ helpers
+
+function post(app: App, path: string, body: unknown, headers: Record<string, string> = {}) {
+  return app.request(`${ORIGIN}${path}`, {
+    method: 'POST',
+    headers: {
+      ...csrfHeaders,
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.7',
+      ...headers,
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+const requestCode = (app: App, email: string, headers?: Record<string, string>) =>
+  post(app, '/api/auth/otp/request', { email }, headers);
+
+const verify = (app: App, email: string, code: string, cookie?: string) =>
+  post(app, '/api/auth/otp/verify', { email, code }, cookie ? { Cookie: cookie } : {});
+
+const get = (app: App, path: string, cookie?: string) =>
+  app.request(`${ORIGIN}${path}`, { headers: cookie ? { Cookie: cookie } : {} });
+
+async function outbox() {
+  const { results } = await env.DB.prepare(
+    // rowid = insertion order; the test clock is frozen, so created_at and the ULID cannot order messages.
+    'SELECT to_email, subject, text FROM dev_outbox ORDER BY rowid',
+  ).all<{ to_email: string; subject: string; text: string }>();
+  return results;
+}
+
+async function latestCode(email: string): Promise<string> {
+  const rows = (await outbox()).filter((m) => m.to_email === email);
+  const match = /\b(\d{6})\b/.exec(rows.at(-1)?.text ?? '');
+  if (!match?.[1]) throw new Error(`no code emailed to ${email}`);
+  return match[1];
+}
+
+/** Everything before the first `;` of the Set-Cookie header: `name=value`. */
+const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0];
+
+async function signIn(app: App, email: string, existing?: string) {
+  expect((await requestCode(app, email)).status).toBe(202);
+  const res = await verify(app, email, await latestCode(email), existing);
+  expect(res.status).toBe(200);
+  const cookie = cookieOf(res);
+  if (!cookie) throw new Error('no session cookie');
+  return { cookie, res };
+}
+
+const count = async (table: string) =>
+  (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+
+async function hmacHex(secret: string, message: string) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(message)));
+  return Array.from(sig, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ------------------------------------------------------------------ guards
 
 function guarded(user: StaffUser | undefined) {
   const app = new Hono<AppEnv>();
@@ -11,27 +110,608 @@ function guarded(user: StaffUser | undefined) {
     if (user) c.set('user', user);
     await next();
   });
-  app.get('/staff', requireStaff, (c) => c.json({ id: c.var.user?.id }));
+  app.get('/user', requireUser, (c) => c.json({ id: c.var.user?.id }));
   app.get('/admin', requireAdmin, (c) => c.json({ id: c.var.user?.id }));
   return app;
 }
 
-const member: StaffUser = { id: 'u1', email: 'm@mantu.com', role: 'member' };
-const admin: StaffUser = { id: 'u2', email: 'a@mantu.com', role: 'admin' };
+const member: StaffUser = { id: 'u1', email: 'm@mantu.com', name: null, role: 'member' };
+const admin: StaffUser = { id: 'u2', email: 'a@mantu.com', name: null, role: 'admin' };
 
 describe('auth guards (deny by default)', () => {
   it('rejects an anonymous caller with 401 on both guards', async () => {
-    expect((await guarded(undefined).request('/staff')).status).toBe(401);
+    expect((await guarded(undefined).request('/user')).status).toBe(401);
     expect((await guarded(undefined).request('/admin')).status).toBe(401);
   });
 
-  it('lets a member through requireStaff but not requireAdmin (403)', async () => {
-    expect((await guarded(member).request('/staff')).status).toBe(200);
+  it('lets a member through requireUser but not requireAdmin (403)', async () => {
+    expect((await guarded(member).request('/user')).status).toBe(200);
     expect((await guarded(member).request('/admin')).status).toBe(403);
   });
 
   it('lets an admin through both', async () => {
     expect(await (await guarded(admin).request('/admin')).json()).toEqual({ id: 'u2' });
-    expect((await guarded(admin).request('/staff')).status).toBe(200);
+    expect((await guarded(admin).request('/user')).status).toBe(200);
+  });
+});
+
+// ------------------------------------------------------------------ requesting a code
+
+describe('POST /api/auth/otp/request', () => {
+  it('emails a code to an allowed address and answers 202 {ok:true}', async () => {
+    const res = await requestCode(testApp({ clock }), 'tony.walteur@mantu.com');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+    const mail = await outbox();
+    expect(mail).toHaveLength(1);
+    expect(mail[0]).toMatchObject({
+      to_email: 'tony.walteur@mantu.com',
+      subject: 'Your Vision sign-in code',
+    });
+    expect(await latestCode('tony.walteur@mantu.com')).toMatch(/^\d{6}$/);
+  });
+
+  it('answers 202 for an address outside the allowed domains, with no email and no challenge', async () => {
+    const res = await requestCode(testApp({ clock }), 'someone@gmail.com');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await outbox()).toEqual([]);
+    expect(await count('otp_challenges')).toBe(0);
+  });
+
+  it('matches domains exactly (no subdomains, no suffix tricks)', async () => {
+    const app = testApp({ clock });
+    await requestCode(app, 'a@sub.mantu.com');
+    await requestCode(app, 'a@mantu.com.evil.test');
+    await requestCode(app, 'a@evilmantu.com');
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('gives byte-identical responses whatever the address (allowed, new, disallowed, disabled, bootstrap)', async () => {
+    const app = testApp({ clock });
+    await users.create(db, { email: 'old@mantu.com', role: 'member', createdAt: START });
+    const gone = await users.create(db, {
+      email: 'gone@mantu.com',
+      role: 'member',
+      createdAt: START,
+    });
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?')
+      .bind(START, gone.id)
+      .run();
+
+    const emails = [
+      'old@mantu.com',
+      'new@amaris.com',
+      'x@gmail.com',
+      'gone@mantu.com',
+      'admin@mantu.com',
+    ];
+    const responses = await Promise.all(emails.map((e) => requestCode(app, e)));
+    const snapshots = await Promise.all(
+      responses.map(async (r) => ({
+        status: r.status,
+        contentType: r.headers.get('content-type'),
+        cookie: r.headers.get('set-cookie'),
+        body: await r.text(),
+      })),
+    );
+    for (const s of snapshots) expect(s).toEqual(snapshots[0]);
+    expect(snapshots[0]).toMatchObject({ status: 202, body: '{"ok":true}', cookie: null });
+    expect((await outbox()).map((m) => m.to_email).sort()).toEqual([
+      'admin@mantu.com',
+      'new@amaris.com',
+      'old@mantu.com',
+    ]);
+  });
+
+  it('normalizes the address before use', async () => {
+    await requestCode(testApp({ clock }), '  Tony.Walteur@MANTU.com ');
+    expect((await outbox()).map((m) => m.to_email)).toEqual(['tony.walteur@mantu.com']);
+  });
+
+  it('lets the bootstrap admin request a code even outside the allowed domains', async () => {
+    const config = testConfig({ BOOTSTRAP_ADMIN_EMAIL: 'Boss@External.org' });
+    const app = testApp({ clock, config });
+    await requestCode(app, 'boss@external.org');
+    await requestCode(app, 'other@external.org');
+    expect((await outbox()).map((m) => m.to_email)).toEqual(['boss@external.org']);
+  });
+
+  it('sends nothing to a disabled user', async () => {
+    const u = await users.create(db, { email: 'gone@mantu.com', role: 'member', createdAt: START });
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
+    const res = await requestCode(testApp({ clock }), 'gone@mantu.com');
+    expect(res.status).toBe(202);
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('picks up allowed domains added by an admin', async () => {
+    await env.DB.prepare(
+      `INSERT INTO allowed_domains (domain, created_at) VALUES ('extra.test', 1)`,
+    ).run();
+    await requestCode(testApp({ clock }), 'a@extra.test');
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it('still answers 202 when email delivery is disabled', async () => {
+    const mailer = createMailer('disabled', { db, clock });
+    const res = await requestCode(testApp({ clock, mailer }), 'tony@mantu.com');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('answers 202 and logs without the address when the mailer fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const mailer: Mailer = {
+      send: () => Promise.reject(new Error('smtp down for tony@mantu.com')),
+    };
+    const res = await requestCode(testApp({ clock, mailer }), 'tony@mantu.com');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('tony@mantu.com');
+  });
+
+  it('does not log an expected MailerDisabledError', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const mailer: Mailer = { send: () => Promise.reject(new MailerDisabledError()) };
+    await requestCode(testApp({ clock, mailer }), 'tony@mantu.com');
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not json', 'nope'],
+    ['no email', '{}'],
+    ['bad email', '{"email":"not-an-email"}'],
+    ['non-string email', '{"email":42}'],
+  ])('rejects a malformed body (%s) with 400 validation', async (_name, body) => {
+    const res = await post(testApp({ clock }), '/api/auth/otp/request', body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: 'validation' } });
+  });
+
+  it('refuses a cross-site request (CSRF gate)', async () => {
+    const res = await testApp({ clock }).request(`${ORIGIN}/api/auth/otp/request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.test',
+        'X-Vision-Request': '1',
+      },
+      body: '{"email":"tony@mantu.com"}',
+    });
+    expect(res.status).toBe(403);
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('delivers through the Worker entry, off the response path (waitUntil)', async () => {
+    const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new IncomingRequest(`${ORIGIN}/api/auth/otp/request`, {
+        method: 'POST',
+        headers: {
+          ...csrfHeaders,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.9',
+        },
+        body: '{"email":"worker.user@mantu.com"}',
+      }),
+      env,
+      ctx,
+    );
+    expect(res.status).toBe(202);
+    await waitOnExecutionContext(ctx);
+    expect((await outbox()).map((m) => m.to_email)).toEqual(['worker.user@mantu.com']);
+  });
+});
+
+describe('POST /api/auth/otp/request rate limits', () => {
+  it('allows 5 requests per address per 15 minutes; the 6th gets 429 with Retry-After', async () => {
+    const app = testApp({ clock });
+    for (let i = 1; i <= 5; i++) {
+      expect((await requestCode(app, 'tony@mantu.com')).status, `request ${i}`).toBe(202);
+    }
+    const res = await requestCode(app, 'tony@mantu.com');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('900');
+    expect(await res.json()).toMatchObject({ error: { code: 'rate_limited' } });
+    expect(await outbox()).toHaveLength(5);
+  });
+
+  it('counts disallowed addresses too, so the limit reveals nothing', async () => {
+    const app = testApp({ clock });
+    for (let i = 0; i < 5; i++) await requestCode(app, 'x@gmail.com');
+    expect((await requestCode(app, 'x@gmail.com')).status).toBe(429);
+  });
+
+  it('resets after the window', async () => {
+    const app = testApp({ clock });
+    for (let i = 0; i < 6; i++) await requestCode(app, 'tony@mantu.com');
+    time.now += 15 * MIN;
+    expect((await requestCode(app, 'tony@mantu.com')).status).toBe(202);
+  });
+
+  it('allows 20 requests per /24 network; the 21st gets 429, another network is unaffected', async () => {
+    const app = testApp({ clock });
+    for (let i = 0; i < 20; i++) {
+      const res = await requestCode(app, `user${i}@mantu.com`, {
+        'CF-Connecting-IP': `192.0.2.${i + 1}`,
+      });
+      expect(res.status, `request ${i + 1}`).toBe(202);
+    }
+    const over = await requestCode(app, 'user99@mantu.com', { 'CF-Connecting-IP': '192.0.2.200' });
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBe('900');
+    const elsewhere = await requestCode(app, 'user99@mantu.com', {
+      'CF-Connecting-IP': '192.0.3.1',
+    });
+    expect(elsewhere.status).toBe(202);
+  });
+
+  it('never issues a code when the limiter denies (check runs before issuance)', async () => {
+    const hits: string[] = [];
+    const rateLimiter: RateLimiter = {
+      hit: (key) => {
+        hits.push(key);
+        return Promise.resolve({ allowed: false, retryAfterMs: 61_000 });
+      },
+    };
+    const res = await requestCode(testApp({ clock, rateLimiter }), 'tony@mantu.com');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('61');
+    expect(hits).toEqual(['otp:email:tony@mantu.com', 'otp:ip:203.0.113.0/24']);
+    expect(await count('otp_challenges')).toBe(0);
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('never issues a code when only the per-network limit denies', async () => {
+    const rateLimiter: RateLimiter = {
+      hit: (key) =>
+        Promise.resolve(
+          key.startsWith('otp:ip:')
+            ? { allowed: false, retryAfterMs: 1000 }
+            : { allowed: true, retryAfterMs: 0 },
+        ),
+    };
+    const res = await requestCode(testApp({ clock, rateLimiter }), 'tony@mantu.com');
+    expect(res.status).toBe(429);
+    expect(await count('otp_challenges')).toBe(0);
+  });
+
+  it('never issues a code when the limiter itself fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rateLimiter: RateLimiter = { hit: () => Promise.reject(new Error('d1 unavailable')) };
+    const res = await requestCode(testApp({ clock, rateLimiter }), 'tony@mantu.com');
+    expect(res.status).toBe(500);
+    expect(await count('otp_challenges')).toBe(0);
+    expect(await outbox()).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------------ verifying a code
+
+describe('POST /api/auth/otp/verify', () => {
+  it('creates a member on first sign-in, names them from the address, and sets the cookie', async () => {
+    const app = testApp({ clock });
+    const { res } = await signIn(app, 'tony.walteur@mantu.com');
+    const body = (await res.json()) as { user: { id: string } };
+    expect(body).toEqual({
+      user: {
+        id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+        email: 'tony.walteur@mantu.com',
+        name: 'Tony Walteur',
+        role: 'member',
+      },
+    });
+    const row = await users.findByEmail(db, 'tony.walteur@mantu.com');
+    expect(row).toMatchObject({
+      id: body.user.id,
+      role: 'member',
+      name: 'Tony Walteur',
+      lastLoginAt: START,
+    });
+  });
+
+  it('makes BOOTSTRAP_ADMIN_EMAIL an admin on first sign-in', async () => {
+    const { res } = await signIn(testApp({ clock }), 'admin@mantu.com');
+    expect(((await res.json()) as { user: { role: string } }).user.role).toBe('admin');
+    expect((await users.findByEmail(db, 'admin@mantu.com'))?.role).toBe('admin');
+  });
+
+  it('keeps the role and name of an existing user and updates last_login_at', async () => {
+    await users.create(db, {
+      email: 'lead@amaris.com',
+      name: 'The Lead',
+      role: 'admin',
+      createdAt: 5,
+    });
+    time.now = START + HOUR;
+    const { res } = await signIn(testApp({ clock }), 'lead@amaris.com');
+    expect(((await res.json()) as { user: unknown }).user).toMatchObject({
+      name: 'The Lead',
+      role: 'admin',
+    });
+    expect((await users.findByEmail(db, 'lead@amaris.com'))?.lastLoginAt).toBe(START + HOUR);
+    expect(await count('users')).toBe(1);
+  });
+
+  it('sets a __Host- session cookie with the required flags', async () => {
+    const { res } = await signIn(testApp({ clock }), 'tony@mantu.com');
+    const header = res.headers.get('set-cookie') ?? '';
+    const parts = header.split('; ');
+    expect(parts[0]).toMatch(new RegExp(`^${COOKIE}=[A-Za-z0-9_-]{43}$`));
+    expect(parts).toEqual(
+      expect.arrayContaining(['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=604800']),
+    );
+    expect(header).not.toMatch(/domain=/i);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('stores only the HMAC of the cookie value, never the value', async () => {
+    const { cookie } = await signIn(testApp({ clock }), 'tony@mantu.com');
+    const token = cookie.slice(COOKIE.length + 1);
+    const rows = (
+      await env.DB.prepare(
+        'SELECT id_hash, expires_at, created_at, last_seen_at, ip_prefix FROM sessions',
+      ).all<Record<string, unknown>>()
+    ).results;
+    expect(rows).toEqual([
+      {
+        id_hash: await hmacHex(env.SESSION_PEPPER, token),
+        created_at: START,
+        last_seen_at: START,
+        expires_at: START + 7 * 24 * HOUR,
+        ip_prefix: '203.0.113.0/24',
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(token);
+  });
+
+  it('collapses wrong, reused, expired, locked and never-issued codes into one identical 400', async () => {
+    const app = testApp({ clock });
+    const email = 'tony@mantu.com';
+    const outcomes: string[] = [];
+    const record = async (res: Response) => {
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(res.status).toBe(400);
+      outcomes.push(await res.text());
+    };
+
+    // never issued
+    await record(await verify(app, 'nobody@mantu.com', '123456'));
+    // wrong code
+    await requestCode(app, email);
+    const code = await latestCode(email);
+    const wrong = code === '000000' ? '000001' : '000000';
+    await record(await verify(app, email, wrong));
+    // reused code
+    expect((await verify(app, email, code)).status).toBe(200);
+    await record(await verify(app, email, code));
+    // expired
+    time.now += 5 * MIN;
+    await requestCode(app, email);
+    const stale = await latestCode(email);
+    time.now += 10 * MIN;
+    await record(await verify(app, email, stale));
+    // locked: 5 wrong attempts, then even the right code fails
+    time.now += 20 * MIN;
+    await requestCode(app, email);
+    const right = await latestCode(email);
+    for (let i = 0; i < 5; i++) await verify(app, email, right === '000000' ? '000001' : '000000');
+    await record(await verify(app, email, right));
+
+    expect(outcomes).toHaveLength(5);
+    for (const body of outcomes) expect(JSON.parse(body)).toEqual(GENERIC);
+    expect(new Set(outcomes).size).toBe(1);
+  });
+
+  it('rejects a disabled user with the same generic error and creates no session', async () => {
+    const app = testApp({ clock });
+    const u = await users.create(db, { email: 'gone@mantu.com', role: 'member', createdAt: START });
+    await requestCode(app, 'gone@mantu.com');
+    const code = await latestCode('gone@mantu.com');
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
+
+    const res = await verify(app, 'gone@mantu.com', code);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual(GENERIC);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('sessions')).toBe(0);
+  });
+
+  it('rejects a code issued before its domain was removed, and creates no user', async () => {
+    const app = testApp({ clock });
+    await env.DB.prepare(
+      `INSERT INTO allowed_domains (domain, created_at) VALUES ('extra.test', 1)`,
+    ).run();
+    await requestCode(app, 'a@extra.test');
+    const code = await latestCode('a@extra.test');
+    await env.DB.prepare(`DELETE FROM allowed_domains WHERE domain = 'extra.test'`).run();
+
+    const res = await verify(app, 'a@extra.test', code);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual(GENERIC);
+    expect(await count('users')).toBe(0);
+  });
+
+  it('rotates: the session presented at sign-in is deleted and a fresh one issued', async () => {
+    const app = testApp({ clock });
+    const first = await signIn(app, 'tony@mantu.com');
+    expect(await count('sessions')).toBe(1);
+    const second = await signIn(app, 'tony@mantu.com', first.cookie);
+    expect(second.cookie).not.toBe(first.cookie);
+    expect(await count('sessions')).toBe(1);
+    expect((await get(app, '/api/me', first.cookie)).status).toBe(401);
+    expect((await get(app, '/api/me', second.cookie)).status).toBe(200);
+  });
+
+  it('never adopts a session id supplied by the client (fixation)', async () => {
+    const app = testApp({ clock });
+    const planted = `${COOKIE}=${'A'.repeat(43)}`;
+    const { cookie } = await signIn(app, 'tony@mantu.com', planted);
+    expect(cookie).not.toBe(planted);
+    expect(await count('sessions')).toBe(1);
+    expect((await get(app, '/api/me', planted)).status).toBe(401);
+  });
+
+  it.each([
+    ['five digits', '{"email":"tony@mantu.com","code":"12345"}'],
+    ['letters', '{"email":"tony@mantu.com","code":"abcdef"}'],
+    ['numeric code', '{"email":"tony@mantu.com","code":123456}'],
+    ['no email', '{"code":"123456"}'],
+    ['not json', 'nope'],
+  ])('rejects a malformed body (%s) with 400 validation and no cookie', async (_name, body) => {
+    const res = await post(testApp({ clock }), '/api/auth/otp/verify', body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: 'validation' } });
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+});
+
+// ------------------------------------------------------------------ sessions
+
+describe('sessions: GET /api/me, expiry, sign-out', () => {
+  it('returns 401 without a session and for a garbage cookie', async () => {
+    const app = testApp({ clock });
+    const anon = await get(app, '/api/me');
+    expect(anon.status).toBe(401);
+    expect(await anon.json()).toMatchObject({ error: { code: 'unauthenticated' } });
+    expect((await get(app, '/api/me', `${COOKIE}=garbage`)).status).toBe(401);
+    expect((await get(app, '/api/me', `${COOKIE}=${'B'.repeat(43)}`)).status).toBe(401);
+  });
+
+  it('returns the signed-in user', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony.walteur@mantu.com');
+    const res = await get(app, '/api/me', cookie);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      user: {
+        id: expect.any(String),
+        email: 'tony.walteur@mantu.com',
+        name: 'Tony Walteur',
+        role: 'member',
+      },
+    });
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('expires after 8 hours idle (401) and removes the row', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    time.now = START + 8 * HOUR - 1;
+    expect((await get(app, '/api/me', cookie)).status).toBe(200);
+    time.now = START + 16 * HOUR; // 8 h after the last request
+    expect((await get(app, '/api/me', cookie)).status).toBe(401);
+    expect(await count('sessions')).toBe(0);
+  });
+
+  it('keeps a session alive through activity, but ends it 7 days after sign-in', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    for (time.now = START + 6 * HOUR; time.now < START + 7 * 24 * HOUR; time.now += 6 * HOUR) {
+      expect((await get(app, '/api/me', cookie)).status, `at +${(time.now - START) / HOUR} h`).toBe(
+        200,
+      );
+    }
+    time.now = START + 7 * 24 * HOUR;
+    expect((await get(app, '/api/me', cookie)).status).toBe(401);
+  });
+
+  it('slides last_seen_at at most once per 5 minutes', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    const lastSeen = async () =>
+      (await env.DB.prepare('SELECT last_seen_at AS t FROM sessions').first<{ t: number }>())?.t;
+
+    time.now = START + 4 * MIN;
+    await get(app, '/api/me', cookie);
+    expect(await lastSeen()).toBe(START);
+    time.now = START + 5 * MIN;
+    await get(app, '/api/me', cookie);
+    expect(await lastSeen()).toBe(START + 5 * MIN);
+    time.now = START + 9 * MIN;
+    await get(app, '/api/me', cookie);
+    expect(await lastSeen()).toBe(START + 5 * MIN);
+  });
+
+  it('ends the session of a user who gets disabled', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    await env.DB.prepare('UPDATE users SET disabled_at = ?').bind(START).run();
+    expect((await get(app, '/api/me', cookie)).status).toBe(401);
+  });
+
+  it('sign-out deletes the row, clears the cookie, and the old cookie stops working', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    const res = await post(app, '/api/auth/signout', {}, { Cookie: cookie });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(res.headers.get('set-cookie')?.split('; ')).toEqual(
+      expect.arrayContaining([
+        `${COOKIE}=`,
+        'Max-Age=0',
+        'Path=/',
+        'HttpOnly',
+        'Secure',
+        'SameSite=Lax',
+      ]),
+    );
+    expect(await count('sessions')).toBe(0);
+    expect((await get(app, '/api/me', cookie)).status).toBe(401);
+  });
+
+  it('sign-out without a session still succeeds and clears the cookie', async () => {
+    const res = await post(testApp({ clock }), '/api/auth/signout', {});
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('sign-out is protected by the CSRF gate', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'tony@mantu.com');
+    const res = await app.request(`${ORIGIN}/api/auth/signout`, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+    });
+    expect(res.status).toBe(403);
+    expect(await count('sessions')).toBe(1);
+  });
+
+  it('uses the current role on every request (demotion applies immediately)', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'admin@mantu.com');
+    expect(
+      ((await (await get(app, '/api/me', cookie)).json()) as { user: { role: string } }).user.role,
+    ).toBe('admin');
+    await env.DB.prepare(`UPDATE users SET role = 'member'`).run();
+    expect(
+      ((await (await get(app, '/api/me', cookie)).json()) as { user: { role: string } }).user.role,
+    ).toBe('member');
+  });
+});
+
+describe('/api/admin/* is guarded by requireAdmin', () => {
+  it('401 anonymous, 403 member, passes an admin through to routing (404: no routes yet)', async () => {
+    const app = testApp({ clock });
+    const memberSession = await signIn(app, 'member@mantu.com');
+    const adminSession = await signIn(app, 'admin@mantu.com');
+
+    const status = async (cookie?: string) =>
+      (await get(app, '/api/admin/anything', cookie)).status;
+    expect(await status()).toBe(401);
+    expect(await status(memberSession.cookie)).toBe(403);
+    expect(await status(adminSession.cookie)).toBe(404);
+  });
+
+  it('applies to POST and to the bare /api/admin path too', async () => {
+    const app = testApp({ clock });
+    const { cookie } = await signIn(app, 'member@mantu.com');
+    expect((await get(app, '/api/admin')).status).toBe(401);
+    expect((await get(app, '/api/admin', cookie)).status).toBe(403);
+    expect((await post(app, '/api/admin/users', {}, { Cookie: cookie })).status).toBe(403);
+    expect((await post(app, '/api/admin/users', {})).status).toBe(401);
   });
 });

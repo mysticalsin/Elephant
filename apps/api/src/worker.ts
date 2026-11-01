@@ -1,4 +1,5 @@
-import { createDb } from '@vision/db';
+import { createMailer } from '@vision/cf';
+import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
@@ -9,8 +10,18 @@ import type { AppEnv } from './types.js';
 function buildApp(env: Env): Hono<AppEnv> {
   // Throws on missing or invalid config, so a misconfigured deploy fails on its first request.
   const config = loadConfig(env);
+  const db = createDb(env.DB);
+  const clock = systemClock;
   return createApp(
-    { db: createDb(env.DB), clock: systemClock, config },
+    {
+      db,
+      clock,
+      config,
+      mailer: createMailer(config.mailer, { db, clock }),
+      rateLimiter: createRateLimiter(db, clock),
+      otpStore: createOtpStore(db),
+      sessionStore: createSessionStore(db),
+    },
     { assets: (request) => env.ASSETS.fetch(request) },
   );
 }

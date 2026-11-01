@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailDomain, newId, normalizeEmail } from './ids.js';
+import { displayNameFromEmail, emailDomain, newId, normalizeEmail } from './ids.js';
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -46,5 +46,20 @@ describe('emailDomain', () => {
 
   it('returns an empty string when there is no @', () => {
     expect(emailDomain('nope')).toBe('');
+  });
+});
+
+describe('displayNameFromEmail', () => {
+  it.each([
+    ['tony.walteur@mantu.com', 'Tony Walteur'],
+    ['TONY_WALTEUR@mantu.com', 'Tony Walteur'],
+    ['jean-luc.picard@amaris.com', 'Jean Luc Picard'],
+    ['tony+demo@mantu.com', 'Tony'],
+    ['admin@mantu.com', 'Admin'],
+    ['a.b.c@mantu.com', 'A B C'],
+    ['+@mantu.com', '+'],
+    ['...@mantu.com', '...'],
+  ])('%s -> %s', (email, name) => {
+    expect(displayNameFromEmail(email)).toBe(name);
   });
 });

@@ -1,3 +1,4 @@
+import { constantTimeEqual, hmacSha256Hex } from './crypto.js';
 import { newId, normalizeEmail } from './ids.js';
 import type { Clock, OtpChallenge, OtpPurpose, OtpScope, OtpStore } from './ports.js';
 
@@ -38,29 +39,8 @@ function scopeOf(req: OtpRequest): OtpScope {
   return { purpose: req.purpose, email: normalizeEmail(req.email), shareId: req.shareId ?? null };
 }
 
-async function hashCode(pepper: string, scope: OtpScope, code: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(pepper),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const message = `${scope.purpose}:${scope.email}:${scope.shareId ?? ''}:${code}`;
-  const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Pure-JS constant-time comparison. Both inputs are hex SHA-256 digests (always equal length),
- * so the loop never short-circuits on content. (`crypto.subtle.timingSafeEqual` is Workers-only.)
- */
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+function hashCode(pepper: string, scope: OtpScope, code: string): Promise<string> {
+  return hmacSha256Hex(pepper, `${scope.purpose}:${scope.email}:${scope.shareId ?? ''}:${code}`);
 }
 
 /**
@@ -91,7 +71,9 @@ export async function issueOtp(
 
 /**
  * Checks a code against the newest open challenge in its slot.
- * 'invalid' covers "no challenge" too, so callers cannot probe which emails have one.
+ * 'invalid' covers "no challenge" too, but 'expired' and 'locked' exist only when a challenge was
+ * issued for that email. HTTP callers MUST collapse all three failures into one external error;
+ * returning them separately would let anyone probe which emails were sent a code.
  * The attempt is counted before the comparison; the 5th wrong attempt locks the challenge,
  * after which even the correct code gets 'locked'. A correct code is consumed atomically.
  */

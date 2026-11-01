@@ -1,0 +1,61 @@
+import { env } from 'cloudflare:test';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createDb, devOutbox } from '@vision/db';
+import { ORIGIN, testApp, testConfig } from './helpers.js';
+
+const db = createDb(env.DB);
+
+beforeEach(async () => {
+  await env.DB.prepare('DELETE FROM dev_outbox').run();
+});
+
+async function seed(n: number) {
+  for (let i = 0; i < n; i++) {
+    await devOutbox.create(db, {
+      toEmail: `user${i}@mantu.com`,
+      subject: `Subject ${i}`,
+      html: `<p>html ${i}</p>`,
+      text: `text ${i}`,
+      createdAt: 1_700_000_000_000 + i,
+    });
+  }
+}
+
+describe('GET /api/dev/outbox', () => {
+  it.each(['development', 'e2e'])(
+    'lists the latest 50 messages (newest first, no html) in %s',
+    async (environment) => {
+      await seed(55);
+      const app = testApp({ config: testConfig({ ENVIRONMENT: environment }) });
+      const res = await app.request(`${ORIGIN}/api/dev/outbox`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>[];
+      expect(body).toHaveLength(50);
+      expect(body[0]).toEqual({
+        to: 'user54@mantu.com',
+        subject: 'Subject 54',
+        text: 'text 54',
+        createdAt: 1_700_000_000_054,
+      });
+      expect(body.at(-1)).toMatchObject({ to: 'user5@mantu.com' });
+      expect(JSON.stringify(body)).not.toContain('html');
+    },
+  );
+
+  it('returns an empty list for an empty outbox', async () => {
+    const res = await testApp().request(`${ORIGIN}/api/dev/outbox`);
+    expect(await res.json()).toEqual([]);
+  });
+
+  it('is not registered in production: 404 and the messages stay private', async () => {
+    await seed(1);
+    const config = testConfig({
+      ENVIRONMENT: 'production',
+      APP_ORIGIN: ORIGIN,
+      MAILER: 'disabled',
+    });
+    const res = await testApp({ config }).request(`${ORIGIN}/api/dev/outbox`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'Not found' } });
+  });
+});

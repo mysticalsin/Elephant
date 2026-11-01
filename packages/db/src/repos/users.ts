@@ -43,3 +43,7 @@ async function findByIdOrThrow(db: Db, id: string): Promise<User> {
   if (!row) throw new Error(`users: row ${id} missing after insert`);
   return row;
 }
+
+export async function markSignedIn(db: Db, id: string, at: number): Promise<void> {
+  await db.update(users).set({ lastLoginAt: at }).where(eq(users.id, id));
+}

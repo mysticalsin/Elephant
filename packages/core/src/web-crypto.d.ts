@@ -13,6 +13,7 @@ declare const crypto: {
       usages: string[],
     ): Promise<unknown>;
     sign(algorithm: string, key: unknown, data: Uint8Array): Promise<ArrayBuffer>;
+    digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>;
   };
 };
 

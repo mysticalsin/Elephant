@@ -4,7 +4,10 @@ export { createDb, type Db } from './client.js';
 export { isForeignKeyViolation, isUniqueViolation } from './errors.js';
 export { createOtpStore } from './otp-store.js';
 export { createRateLimiter } from './rate-limiter.js';
+export { createSessionStore } from './session-store.js';
 
+export * as adminLinks from './repos/admin-links.js';
+export * as allowedDomains from './repos/allowed-domains.js';
 export * as devOutbox from './repos/dev-outbox.js';
 export * as sessions from './repos/sessions.js';
 export * as shares from './repos/shares.js';

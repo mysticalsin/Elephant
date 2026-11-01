@@ -32,3 +32,15 @@ export function emailDomain(email: string): string {
   const at = normalized.lastIndexOf('@');
   return at === -1 ? '' : normalized.slice(at + 1);
 }
+
+/**
+ * Human-readable name guessed from an email address, for accounts created on first sign-in:
+ * `tony.walteur@mantu.com` becomes `Tony Walteur`. A `+tag` suffix is dropped; when nothing
+ * usable is left the raw local part is returned.
+ */
+export function displayNameFromEmail(email: string): string {
+  const local = normalizeEmail(email).split('@')[0] ?? '';
+  const words = (local.split('+')[0] ?? '').split(/[._-]+/).filter((w) => w !== '');
+  if (words.length === 0) return local;
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}

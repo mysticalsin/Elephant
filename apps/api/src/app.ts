@@ -2,9 +2,13 @@ import { Hono } from 'hono';
 import type { AppDeps } from './deps.js';
 import { requestContext } from './middleware/context.js';
 import { csrf } from './middleware/csrf.js';
+import { requireAdmin } from './middleware/auth.js';
 import { jsonNotFound, onError } from './middleware/errors.js';
+import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
 import { isApiPath, isInternalPath } from './paths.js';
+import { authRoutes } from './routes/auth.js';
+import { devRoutes } from './routes/dev.js';
 import type { AppEnv } from './types.js';
 
 export interface AppOptions {
@@ -19,7 +23,15 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', securityHeaders);
   app.use('*', requestContext);
   app.use('*', csrf);
+  app.use('/api/*', loadSession(deps));
+  // Every admin route, present and future, requires the admin role before its handler runs.
+  app.use('/api/admin/*', requireAdmin);
   app.onError(onError);
+
+  app.route('/', authRoutes(deps));
+  if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
+    app.route('/', devRoutes(deps));
+  }
 
   app.notFound((c) => {
     const isStaticRequest =

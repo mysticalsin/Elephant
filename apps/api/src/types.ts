@@ -3,6 +3,7 @@ import type { Role } from '@vision/core';
 export interface StaffUser {
   id: string;
   email: string;
+  name: string | null;
   role: Role;
 }
 

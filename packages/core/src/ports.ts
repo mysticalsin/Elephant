@@ -1,5 +1,7 @@
 /** Ports: runtime-agnostic interfaces implemented by platform adapters (Cloudflare now, Node/Azure later). */
 
+import type { Role } from './authz.js';
+
 export interface Clock {
   /** Current time as integer epoch milliseconds. */
   now(): number;
@@ -60,4 +62,37 @@ export interface OtpStore {
   incrementAttempts(id: string): Promise<number>;
   /** Atomically consumes an open challenge; resolves false when it was already consumed. */
   consume(id: string, at: number): Promise<boolean>;
+}
+
+/** A stored staff session. `idHash` is the HMAC of the cookie value; the cookie value itself is never stored. */
+export interface SessionRecord {
+  idHash: string;
+  userId: string;
+  /** Epoch ms. */
+  createdAt: number;
+  /** Epoch ms of the last recorded activity (written at most once per 5 minutes). */
+  lastSeenAt: number;
+  /** Epoch ms of the absolute lifetime end. */
+  expiresAt: number;
+  ipPrefix: string | null;
+  userAgent: string | null;
+}
+
+/** The user columns a session needs to be resolved (read live on every request). */
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  /** Epoch ms when an admin disabled the account; null while active. */
+  disabledAt: number | null;
+}
+
+export interface SessionStore {
+  create(record: SessionRecord): Promise<void>;
+  /** The session and its user, or null when there is no such session. */
+  findWithUser(idHash: string): Promise<{ session: SessionRecord; user: SessionUser } | null>;
+  /** Sets `lastSeenAt` (never moves it backwards). */
+  touch(idHash: string, at: number): Promise<void>;
+  delete(idHash: string): Promise<void>;
 }

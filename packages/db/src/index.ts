@@ -1,1 +1,10 @@
-export {};
+export * as schema from './schema.js';
+export * from './types.js';
+export { createDb, type Db } from './client.js';
+export { isForeignKeyViolation, isUniqueViolation } from './errors.js';
+
+export * as sessions from './repos/sessions.js';
+export * as shares from './repos/shares.js';
+export * as stats from './repos/stats.js';
+export * as users from './repos/users.js';
+export * as videos from './repos/videos.js';

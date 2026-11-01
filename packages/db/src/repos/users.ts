@@ -1,0 +1,45 @@
+import { eq } from 'drizzle-orm';
+import { newId, normalizeEmail, type Role } from '@vision/core';
+import type { Db } from '../client.js';
+import { users } from '../schema.js';
+
+export type User = typeof users.$inferSelect;
+
+export interface NewUser {
+  email: string;
+  name?: string | null;
+  role: Role;
+  createdAt: number;
+}
+
+export async function create(db: Db, input: NewUser): Promise<User> {
+  const row: typeof users.$inferInsert = {
+    id: newId(input.createdAt),
+    email: normalizeEmail(input.email),
+    name: input.name ?? null,
+    role: input.role,
+    createdAt: input.createdAt,
+  };
+  await db.insert(users).values(row);
+  return findByIdOrThrow(db, row.id);
+}
+
+export async function findByEmail(db: Db, email: string): Promise<User | null> {
+  const [row] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, normalizeEmail(email)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function findById(db: Db, id: string): Promise<User | null> {
+  const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return row ?? null;
+}
+
+async function findByIdOrThrow(db: Db, id: string): Promise<User> {
+  const row = await findById(db, id);
+  if (!row) throw new Error(`users: row ${id} missing after insert`);
+  return row;
+}

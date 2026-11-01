@@ -5,3 +5,4 @@ dist
 .superpowers
 docs
 package-lock.json
+packages/db/migrations/meta

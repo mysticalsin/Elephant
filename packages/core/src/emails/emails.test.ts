@@ -218,6 +218,69 @@ describe('forwardNoticeEmail', () => {
   });
 });
 
+describe('URL safety', () => {
+  const badLinks = [
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    ' \tjavascript:alert(1)',
+    'java\nscript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    '/s/abc123',
+    '//evil.example.com/s/abc',
+    's/abc123',
+    '',
+    'http://vision.example.com/s/abc',
+  ];
+
+  it.each(badLinks)('share invite rejects link %j', (link) => {
+    expect(() => shareInviteEmail({ ...invite, link })).toThrow(/Email link must/);
+  });
+
+  it('never leaks the rejected value into the error', () => {
+    expect(() => shareInviteEmail({ ...invite, link: 'javascript:alert(secret)' })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining('secret') }),
+    );
+  });
+
+  it('accepts https links and http only for localhost', () => {
+    for (const link of [
+      'https://vision.example.com/s/abc',
+      'http://localhost:8787/s/abc',
+      'http://127.0.0.1:8787/s/abc',
+      'http://[::1]:8787/s/abc',
+    ]) {
+      expect(shareInviteEmail({ ...invite, link }).html).toContain(`href="${link}"`);
+    }
+  });
+
+  const badOrigins = [
+    'javascript:alert(1)',
+    'data:image/png;base64,AAAA',
+    'http://vision.example.com',
+    '/relative',
+    '',
+  ];
+  const templates: [string, (appOrigin: string) => unknown][] = [
+    ['staff code', (o) => staffCodeEmail({ appOrigin: o, code: '123456' })],
+    ['viewer code', (o) => viewerCodeEmail({ appOrigin: o, code: '123456' })],
+    ['share invite', (o) => shareInviteEmail({ ...invite, appOrigin: o })],
+    ['forward notice', (o) => forwardNoticeEmail({ appOrigin: o, viewerEmail: 'a@b.com' })],
+  ];
+  it.each(badOrigins.flatMap((o) => templates.map((t) => [t[0], o, t[1]] as const)))(
+    '%s rejects logo origin %j',
+    (_name, origin, build) => {
+      expect(() => build(origin)).toThrow(/Email app origin must/);
+    },
+  );
+
+  it('allows a localhost http origin for the logo in local development', () => {
+    const mail = staffCodeEmail({ appOrigin: 'http://localhost:8787', code: '123456' });
+    expect(mail.html).toContain('<img src="http://localhost:8787/brand/logo-email.png"');
+  });
+});
+
 describe('formatUtcDate', () => {
   it('formats as en-GB long date plus UTC, using the UTC calendar day', () => {
     expect(formatUtcDate(Date.UTC(2026, 0, 5, 12))).toBe('5 January 2026 UTC');

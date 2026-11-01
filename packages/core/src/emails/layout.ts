@@ -41,6 +41,26 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Guards every URL that reaches an href or img src. Only absolute https: URLs pass; http: is
+ * allowed for localhost only (local development). javascript:, data:, relative and malformed
+ * values throw, so a bad link can never be rendered into a mail. The value is not echoed.
+ */
+export function assertSafeUrl(value: string, what: string): void {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Email ${what} must be an absolute https URL`);
+  }
+  const local = url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname);
+  if (url.protocol !== 'https:' && !local) {
+    throw new Error(`Email ${what} must use https (http is only allowed for localhost)`);
+  }
+}
+
 /** Collapses line breaks so user-supplied text cannot add mail headers through the subject. */
 export function singleLine(s: string): string {
   return s.replace(/\s*[\r\n]+\s*/g, ' ').trim();
@@ -84,11 +104,13 @@ export const block = {
     row(
       `<div style="border-left:4px solid ${COLOR.purple};padding:4px 0 4px 16px;${FONT};font-size:16px;line-height:24px;color:${COLOR.black};">${multiline(text)}</div>`,
     ),
-  button: (href: string, label: string) =>
-    row(
+  button: (href: string, label: string) => {
+    assertSafeUrl(href, 'link');
+    return row(
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${COLOR.purple};border-radius:8px;"><a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 28px;${FONT};font-size:16px;line-height:20px;font-weight:700;color:${COLOR.white};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`,
       '8px 0 24px 0',
-    ),
+    );
+  },
 };
 
 export interface LayoutInput {
@@ -101,6 +123,7 @@ export interface LayoutInput {
 }
 
 export function renderHtml(input: LayoutInput): string {
+  assertSafeUrl(input.appOrigin, 'app origin');
   const logo = `<img src="${escapeHtml(input.appOrigin)}/brand/logo-email.png" alt="Mantu" width="120">`;
   return `<!doctype html>
 <html lang="en">

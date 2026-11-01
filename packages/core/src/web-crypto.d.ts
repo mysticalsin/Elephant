@@ -1,5 +1,5 @@
 // Core's production tsconfig has no DOM or Node types. These are the only platform
-// globals core relies on: Web Crypto and TextEncoder, present on Workers, Node 22+, Deno and
+// globals core relies on: Web Crypto, TextEncoder and URL, present on Workers, Node 22+, Deno and
 // browsers. Deliberately loose; real signatures apply wherever core is compiled with a platform lib.
 // Excluded from tsconfig.test.json, where @types/node declares them itself.
 declare const crypto: {
@@ -18,4 +18,10 @@ declare const crypto: {
 
 declare class TextEncoder {
   encode(input?: string): Uint8Array;
+}
+
+declare class URL {
+  constructor(input: string, base?: string);
+  readonly protocol: string;
+  readonly hostname: string;
 }

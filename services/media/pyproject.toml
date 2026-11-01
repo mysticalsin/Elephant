@@ -1,0 +1,45 @@
+[project]
+name = "vision-media"
+version = "0.1.0"
+description = "Vision media service: probe, HLS transcode, audio chunks, keyframes and OCR for uploaded videos"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "httpx>=0.27,<1",
+    # rapidocr v3 is the maintained line (rapidocr_onnxruntime is the legacy 1.x package);
+    # its wheel bundles the PP-OCRv6 det/rec and angle-classifier ONNX models, so no runtime downloads.
+    "rapidocr>=3.10,<4",
+    "onnxruntime>=1.20,<2",
+    "scenedetect>=0.7,<1",
+    "imagehash>=4.3,<5",
+    "pillow>=11,<14",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.0",
+    "pytest>=8,<10",
+]
+
+# Not a distributable package: the container runs the source tree directly.
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["vision_media", "helpers", "conftest"]

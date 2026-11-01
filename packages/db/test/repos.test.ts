@@ -195,27 +195,40 @@ describe('videos.listPublished', () => {
     expect(items.map((v) => v.id)).toEqual([published]);
   });
 
+  async function pageAll(limit: number): Promise<string[]> {
+    const seen: string[] = [];
+    let cursor: videos.VideoCursor | undefined;
+    do {
+      const page = await videos.listPublished(db, { ...library, limit }, cursor);
+      seen.push(...page.items.map((v) => v.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return seen;
+  }
+
   it('orders newest first and pages with a cursor without gaps or repeats', async () => {
     const ids: string[] = [];
-    for (let i = 0; i < 5; i++) ids.push(await seedVideo({ title: `v${i}` }));
-    const sameMs = 1_800_000_000_000;
-    const tieA = await seedVideo({ publishedAt: sameMs });
-    const tieB = await seedVideo({ publishedAt: sameMs });
-    const expected = [...[tieA, tieB].sort().reverse(), ...[...ids].reverse()];
-    // The tied pair is newer than the five rows above; ties break by id descending.
+    for (let i = 0; i < 7; i++) ids.push(await seedVideo({ title: `v${i}` }));
+    const expected = [...ids].reverse();
+    expect(await pageAll(3)).toEqual(expected);
+    expect(await pageAll(1)).toEqual(expected);
+  });
 
-    const seen: string[] = [];
-    let cursor: Awaited<ReturnType<typeof videos.listPublished>>['nextCursor'] = null;
-    do {
-      const page: Awaited<ReturnType<typeof videos.listPublished>> = await videos.listPublished(
-        db,
-        { ...library, limit: 3 },
-        cursor ?? undefined,
-      );
-      seen.push(...page.items.map((v) => v.id));
-      cursor = page.nextCursor;
-    } while (cursor);
-    expect(seen).toEqual(expected);
+  it('breaks published_at ties by id descending when a page boundary splits the tie', async () => {
+    const sameMs = 1_800_000_000_000;
+    const older = await seedVideo({ publishedAt: sameMs - 1 });
+    const tied = [
+      await seedVideo({ publishedAt: sameMs }),
+      await seedVideo({ publishedAt: sameMs }),
+      await seedVideo({ publishedAt: sameMs }),
+    ];
+    const newer = await seedVideo({ publishedAt: sameMs + 1 });
+    const expected = [newer, ...[...tied].sort().reverse(), older];
+
+    // limit 1: every boundary lands inside the tie; limit 2: the tie straddles pages 1 and 2.
+    expect(await pageAll(1)).toEqual(expected);
+    expect(await pageAll(2)).toEqual(expected);
+    expect(await pageAll(3)).toEqual(expected);
   });
 
   it('filters by section, customer and use case', async () => {

@@ -1,5 +1,6 @@
 import { and, desc, eq, exists, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
+import { auditInsert, type AuditEntry } from './audit.js';
 import { videoCustomers, videos, videoUseCases, videoVersions } from '../schema.js';
 import type { VideoSection } from '../types.js';
 
@@ -128,6 +129,8 @@ export interface NewVersionSource {
   sourceName: string;
   createdBy: string;
   at: number;
+  /** Written in the same atomic batch as the version, so there is never a version without its record. */
+  audit?: AuditEntry;
 }
 
 export interface NewVideoWithVersion extends NewVersionSource {
@@ -164,6 +167,7 @@ export async function createWithFirstVersion(db: Db, input: NewVideoWithVersion)
       .update(videos)
       .set({ currentVersionId: input.versionId })
       .where(eq(videos.id, input.videoId)),
+    ...(input.audit ? [auditInsert(db, input.audit)] : []),
   ]);
 }
 
@@ -189,6 +193,7 @@ export async function addVersion(db: Db, input: NewVersionSource): Promise<numbe
       .update(videos)
       .set({ currentVersionId: input.versionId, updatedAt: input.at })
       .where(eq(videos.id, input.videoId)),
+    ...(input.audit ? [auditInsert(db, input.audit)] : []),
   ]);
   const [row] = await db
     .select({ number: videoVersions.number })

@@ -291,14 +291,15 @@ describe('PUT /api/admin/uploads/:id/parts/:n', () => {
     ]);
   });
 
-  it('stores a part sent without Content-Length (chunked)', async () => {
+  it('requires Content-Length: a chunked part is 411 and nothing is stored', async () => {
     const ctx = await setup();
     const { uploadId } = await create(ctx);
-    const chunks = ['hello', ' ', 'world'].map((s) => enc.encode(s));
+    let sent = 0;
     const stream = new ReadableStream<Uint8Array>({
-      start(c) {
-        for (const x of chunks) c.enqueue(x);
-        c.close();
+      pull(c) {
+        sent += 1;
+        c.enqueue(enc.encode('0123456789'));
+        if (sent > 1000) c.close();
       },
     });
     const res = await call(ctx.app, 'PUT', `/api/admin/uploads/${uploadId}/parts/1`, {
@@ -306,8 +307,10 @@ describe('PUT /api/admin/uploads/:id/parts/:n', () => {
       body: stream,
       headers: { 'Content-Type': 'application/octet-stream' },
     });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ partNumber: 1, size: 11 });
+    expect(res.status).toBe(411);
+    expect(await res.json()).toMatchObject({ error: { code: 'length_required' } });
+    expect(sent).toBeLessThan(1000); // the body was never buffered
+    expect((await uploads.findById(db, uploadId))?.parts).toEqual([]);
   });
 
   it('rejects a part larger than the part size with 413, without reading it', async () => {
@@ -331,27 +334,6 @@ describe('PUT /api/admin/uploads/:id/parts/:n', () => {
     expect((await uploads.findById(db, uploadId))?.parts).toEqual([]);
   });
 
-  it('rejects a chunked body that outgrows the part with 413', async () => {
-    const ctx = await setup();
-    const { uploadId } = await create(ctx);
-    let sent = 0;
-    const stream = new ReadableStream<Uint8Array>({
-      pull(c) {
-        // Endless supply: the server must stop reading on its own.
-        sent += 1;
-        c.enqueue(enc.encode('0123456789'));
-        if (sent > 1000) c.close();
-      },
-    });
-    const res = await call(ctx.app, 'PUT', `/api/admin/uploads/${uploadId}/parts/1`, {
-      cookie: ctx.admin.cookie,
-      body: stream,
-      headers: { 'Content-Type': 'application/octet-stream' },
-    });
-    expect(res.status).toBe(413);
-    expect(sent).toBeLessThan(1000);
-  });
-
   it('rejects a part whose size does not match the plan with 400', async () => {
     const ctx = await setup();
     const { uploadId } = await create(ctx); // exactly 11 bytes expected
@@ -359,18 +341,6 @@ describe('PUT /api/admin/uploads/:id/parts/:n', () => {
       const res = await putPart(ctx, uploadId, 1, body);
       expect(res.status, body).toBe(400);
     }
-    const chunked = new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(enc.encode('short'));
-        c.close();
-      },
-    });
-    const res = await call(ctx.app, 'PUT', `/api/admin/uploads/${uploadId}/parts/1`, {
-      cookie: ctx.admin.cookie,
-      body: chunked,
-      headers: { 'Content-Type': 'application/octet-stream' },
-    });
-    expect(res.status).toBe(400);
     expect((await uploads.findById(db, uploadId))?.parts).toEqual([]);
   });
 
@@ -594,7 +564,85 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     ).toBe(0);
   });
 
-  it('marks the version failed when the workflow cannot be started', async () => {
+  /** Makes every INSERT into `table` fail until the returned function is called. */
+  async function breakInserts(table: string) {
+    await env.DB.prepare(
+      `CREATE TRIGGER broken_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'broken'); END`,
+    ).run();
+    return () => env.DB.prepare(`DROP TRIGGER broken_${table}`).run();
+  }
+
+  const count = async (table: string) =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+
+  it('recovers when the database fails after storage assembled the object: the retry succeeds', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { uploadId } = await create(ctx);
+    await putPart(ctx, uploadId, 1, 'hello world');
+    const row = await uploadRow(uploadId);
+
+    const repair = await breakInserts('video_versions');
+    expect((await complete(ctx, uploadId)).status).toBe(500);
+    await repair();
+    // Assembled in storage, nothing recorded, claim given back.
+    expect((await env.BUCKET.head(row?.['key'] as string))?.size).toBe(11);
+    expect(await count('videos')).toBe(0);
+    expect((await uploadRow(uploadId))?.['completed_at']).toBeNull();
+
+    const retry = await complete(ctx, uploadId);
+    expect(retry.status).toBe(200);
+    const { videoId, versionId } = (await retry.json()) as { videoId: string; versionId: string };
+    expect(await videos.findById(db, videoId)).toMatchObject({ currentVersionId: versionId });
+    expect(await versions.findById(db, versionId)).toMatchObject({
+      workflowId: `fake-wf-${versionId}`,
+    });
+    expect(await (await env.BUCKET.get(row?.['key'] as string))!.text()).toBe('hello world');
+    expect(ctx.workflow.started).toEqual([versionId]);
+  });
+
+  it('commits the audit entry with the rows: an audit failure leaves nothing stuck, and the retry works', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { uploadId } = await create(ctx);
+    await putPart(ctx, uploadId, 1, 'hello world');
+
+    const repair = await breakInserts('audit_log');
+    expect((await complete(ctx, uploadId)).status).toBe(500);
+    await repair();
+    expect(await count('videos')).toBe(0);
+    expect(await count('video_versions')).toBe(0);
+    expect(ctx.workflow.started).toEqual([]);
+    expect((await uploadRow(uploadId))?.['completed_at']).toBeNull();
+
+    const retry = await complete(ctx, uploadId);
+    expect(retry.status).toBe(200);
+    expect(await count('video_versions')).toBe(1);
+    expect(await audits('upload.complete')).toHaveLength(1);
+    expect(ctx.workflow.started).toHaveLength(1);
+  });
+
+  it('commits a source file with its audit entry atomically too', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { videoId } = await seedVideo(ctx);
+    const { uploadId } = await create(ctx, {
+      kind: 'source',
+      filename: 'a.zip',
+      size: 3,
+      contentType: 'application/zip',
+      videoId,
+    });
+    await putPart(ctx, uploadId, 1, 'abc');
+    const repair = await breakInserts('audit_log');
+    expect((await complete(ctx, uploadId)).status).toBe(500);
+    await repair();
+    expect(await count('source_files')).toBe(0);
+    expect((await complete(ctx, uploadId)).status).toBe(200);
+    expect(await count('source_files')).toBe(1);
+  });
+
+  it('leaves a clearly failed version when the workflow cannot be started', async () => {
     const broken: Workflow = {
       start: () => Promise.reject(new Error('workflow down')),
     };
@@ -603,11 +651,17 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     const { uploadId } = await create(ctx);
     await putPart(ctx, uploadId, 1, 'hello world');
     expect((await complete(ctx, uploadId)).status).toBe(500);
+
+    // The video, version and audit entry are committed; the version says why it is not processing.
     const version = await env.DB.prepare(
       'SELECT status, error, workflow_id FROM video_versions',
     ).first<Record<string, unknown>>();
     expect(version).toMatchObject({ status: 'failed', workflow_id: null });
-    expect(version?.['error']).toBeTruthy();
+    expect(version?.['error']).toBe('Processing could not be started');
+    expect(await count('videos')).toBe(1);
+    expect(await audits('upload.complete')).toHaveLength(1);
+    expect((await uploadRow(uploadId))?.['completed_at']).toBe(START);
+    expect((await complete(ctx, uploadId)).status).toBe(409);
   });
 });
 

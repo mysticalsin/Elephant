@@ -18,9 +18,9 @@ export interface AuditEntry {
   at: number;
 }
 
-/** Appends one audit row. Callers that must not proceed without a record await it before acting. */
-export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
-  await db.insert(auditLog).values({
+/** The INSERT for one audit row, for callers that commit it atomically inside a `db.batch`. */
+export function auditInsert(db: Db, entry: AuditEntry) {
+  return db.insert(auditLog).values({
     id: newId(entry.at),
     actorType: entry.actorType,
     actorId: entry.actorId ?? null,
@@ -31,4 +31,9 @@ export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
     ipPrefix: entry.ipPrefix ?? null,
     createdAt: entry.at,
   });
+}
+
+/** Appends one audit row. Callers that must not proceed without a record await it before acting. */
+export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
+  await auditInsert(db, entry);
 }

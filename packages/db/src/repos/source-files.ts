@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../client.js';
+import { auditInsert, type AuditEntry } from './audit.js';
 import { sourceFiles } from '../schema.js';
 
 export type SourceFile = typeof sourceFiles.$inferSelect;
@@ -16,8 +17,13 @@ export interface NewSourceFile {
   createdAt: number;
 }
 
-export async function create(db: Db, input: NewSourceFile): Promise<void> {
-  await db.insert(sourceFiles).values(input);
+/** Inserts the row; with `audit`, the audit entry commits in the same atomic batch. */
+export async function create(db: Db, input: NewSourceFile, audit?: AuditEntry): Promise<void> {
+  if (!audit) {
+    await db.insert(sourceFiles).values(input);
+    return;
+  }
+  await db.batch([db.insert(sourceFiles).values(input), auditInsert(db, audit)]);
 }
 
 export async function findById(db: Db, id: string): Promise<SourceFile | null> {

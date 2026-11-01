@@ -10,7 +10,15 @@ import {
   versionSourceKey,
   type Action,
 } from '@vision/core';
-import { recordAudit, sourceFiles, uploads, versions, videos, type UploadKind } from '@vision/db';
+import {
+  recordAudit,
+  sourceFiles,
+  uploads,
+  versions,
+  videos,
+  type AuditEntry,
+  type UploadKind,
+} from '@vision/db';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
@@ -50,73 +58,48 @@ const tooLarge = (expected: number) =>
   new AppError('payload_too_large', `Part is larger than the ${expected} bytes this part takes`);
 
 /**
- * The part body, bounded to `expected` bytes. With a valid Content-Length the stream goes to
- * storage as is (counted on the way, so a body that outgrows its header is cut off); without one
- * the body is read into memory (at most one part) because storage needs a length up front.
+ * The part body as a stream, bounded to `expected` bytes. Content-Length is required (browser Blob
+ * uploads always send it; storage needs the length up front and buffering a part would risk the
+ * isolate's memory limit). It is checked against the plan and the stream is counted on the way, so
+ * a body that outgrows its header is cut off.
  */
-async function boundedBody(
+function boundedBody(
   c: Context<AppEnv>,
   expected: number,
-): Promise<{
-  body: ReadableStream<Uint8Array> | Uint8Array;
-  streamed: boolean;
-  state: { exceeded: boolean };
-}> {
-  const state = { exceeded: false };
+): { body: ReadableStream<Uint8Array>; state: { exceeded: boolean } } {
+  const header = c.req.header('Content-Length');
+  if (header === undefined) {
+    throw new AppError('length_required', 'Content-Length is required for a part upload');
+  }
+  const declared = /^\d+$/.test(header) ? Number(header) : Number.NaN;
+  if (!Number.isSafeInteger(declared)) throw new AppError('validation', 'Invalid Content-Length');
+  if (declared > expected) throw tooLarge(expected);
+  if (declared < expected) {
+    throw new AppError('validation', `Part must be exactly ${expected} bytes`);
+  }
   const raw = c.req.raw.body;
   if (!raw) throw new AppError('validation', 'Part body is empty');
 
-  const header = c.req.header('Content-Length');
-  if (header !== undefined) {
-    const declared = /^\d+$/.test(header) ? Number(header) : Number.NaN;
-    if (!Number.isSafeInteger(declared)) throw new AppError('validation', 'Invalid Content-Length');
-    if (declared > expected) throw tooLarge(expected);
-    if (declared < expected) {
-      throw new AppError('validation', `Part must be exactly ${expected} bytes`);
-    }
-    // On overflow the stream is cut at exactly `expected` bytes and closed (not errored), so storage
-    // sees a well-formed part and the caller turns the flag into a 413; the surplus is never read.
-    let seen = 0;
-    const counted = raw.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          const room = expected - seen;
-          if (chunk.byteLength > room) {
-            state.exceeded = true;
-            if (room > 0) controller.enqueue(chunk.subarray(0, room));
-            controller.terminate();
-            return;
-          }
-          seen += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-      }),
-    );
-    return { body: counted, streamed: true, state };
-  }
-
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  const reader = raw.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > expected) {
-      await reader.cancel();
-      throw tooLarge(expected);
-    }
-    chunks.push(value);
-  }
-  if (total !== expected)
-    throw new AppError('validation', `Part must be exactly ${expected} bytes`);
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { body, streamed: false, state };
+  // On overflow the stream is cut at exactly `expected` bytes and closed (not errored), so storage
+  // sees a well-formed part and the caller turns the flag into a 413; the surplus is never read.
+  const state = { exceeded: false };
+  let seen = 0;
+  const body = raw.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        const room = expected - seen;
+        if (chunk.byteLength > room) {
+          state.exceeded = true;
+          if (room > 0) controller.enqueue(chunk.subarray(0, room));
+          controller.terminate();
+          return;
+        }
+        seen += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { body, state };
 }
 
 /** Admin upload API: resumable multipart uploads through the Worker (50 MiB parts, up to 10 GiB). */
@@ -193,14 +176,10 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     const expected = expectedPartSize(upload, n);
 
-    const { body, streamed, state } = await boundedBody(c, expected);
-    const { etag } = await storage.uploadPart(
-      upload.key,
-      upload.r2UploadId,
-      n,
-      body,
-      streamed ? { size: expected } : {},
-    );
+    const { body, state } = boundedBody(c, expected);
+    const { etag } = await storage.uploadPart(upload.key, upload.r2UploadId, n, body, {
+      size: expected,
+    });
     // The body outgrew its Content-Length: what was stored is a truncated part, so it is not recorded.
     if (state.exceeded) throw tooLarge(expected);
     const recorded = await uploads.recordPart(db, upload.id, {
@@ -245,20 +224,40 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
       throw new AppError('conflict', 'Upload is already completed');
     }
 
+    const audit: AuditEntry = {
+      actorType: 'user',
+      actorId: user.id,
+      action: 'upload.complete',
+      targetType: 'upload',
+      targetId: upload.id,
+      metadata: { size: upload.size, filename: upload.filename, ...ids },
+      ipPrefix: c.var.ipPrefix,
+      at: now,
+    };
     let result: { videoId: string; versionId: string } | { videoId: string; sourceId: string };
     try {
-      await storage.completeMultipart(upload.key, upload.r2UploadId, parts);
+      // Idempotent: when an earlier attempt already assembled the object (and then failed in the
+      // database), the storage upload id is consumed, so go straight to recording it.
+      const assembled = await storage.head(upload.key);
+      if (assembled?.size !== upload.size) {
+        await storage.completeMultipart(upload.key, upload.r2UploadId, parts);
+      }
+      // The audit entry commits atomically with the rows, so nothing sits between commit and workflow.
       if (ids.kind === 'source') {
-        await sourceFiles.create(db, {
-          id: ids.sourceId,
-          videoId: ids.videoId,
-          key: upload.key,
-          name: upload.filename,
-          size: upload.size,
-          contentType: upload.contentType,
-          createdBy: user.id,
-          createdAt: now,
-        });
+        await sourceFiles.create(
+          db,
+          {
+            id: ids.sourceId,
+            videoId: ids.videoId,
+            key: upload.key,
+            name: upload.filename,
+            size: upload.size,
+            contentType: upload.contentType,
+            createdBy: user.id,
+            createdAt: now,
+          },
+          audit,
+        );
         result = { videoId: ids.videoId, sourceId: ids.sourceId };
       } else {
         const source = {
@@ -269,6 +268,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
           sourceName: upload.filename,
           createdBy: user.id,
           at: now,
+          audit,
         };
         if (upload.videoId) await videos.addVersion(db, source);
         else
@@ -283,24 +283,17 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
       throw err;
     }
 
-    await recordAudit(db, {
-      actorType: 'user',
-      actorId: user.id,
-      action: 'upload.complete',
-      targetType: 'upload',
-      targetId: upload.id,
-      metadata: { kind: ids.kind, size: upload.size, filename: upload.filename, ...result },
-      ipPrefix: c.var.ipPrefix,
-      at: now,
-    });
-
     if ('versionId' in result) {
+      // Committed: from here a failure leaves the video and a clearly failed version, never a
+      // version stuck in 'processing' without a workflow.
+      let workflowId: string;
       try {
-        await versions.setWorkflowId(db, result.versionId, await workflow.start(result.versionId));
+        workflowId = await workflow.start(result.versionId);
       } catch (err) {
         await versions.markFailed(db, result.versionId, 'Processing could not be started');
         throw err;
       }
+      await versions.setWorkflowId(db, result.versionId, workflowId);
     }
     return c.json(result);
   });

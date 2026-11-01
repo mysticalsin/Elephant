@@ -22,6 +22,7 @@ const HTTP_ERROR_CODES: Readonly<Record<number, string>> = {
   405: 'method_not_allowed',
   409: 'conflict',
   410: 'gone',
+  411: 'length_required',
   413: 'payload_too_large',
   415: 'unsupported_media_type',
   429: 'rate_limited',

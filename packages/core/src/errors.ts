@@ -6,6 +6,7 @@ export type ErrorCode =
   | 'validation'
   | 'rate_limited'
   | 'gone'
+  | 'length_required'
   | 'payload_too_large';
 
 export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
@@ -16,6 +17,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   validation: 400,
   rate_limited: 429,
   gone: 410,
+  length_required: 411,
   payload_too_large: 413,
 };
 

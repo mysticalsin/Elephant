@@ -10,6 +10,7 @@ describe('AppError', () => {
     validation: 400,
     rate_limited: 429,
     gone: 410,
+    length_required: 411,
     payload_too_large: 413,
   };
 

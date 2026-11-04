@@ -25,6 +25,8 @@ dev = [
 # Not a distributable package: the container runs the source tree directly.
 [tool.uv]
 package = false
+# Supply chain: resolve only package versions that have been public for a week (malicious uploads are usually pulled fast).
+exclude-newer = "7 days"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

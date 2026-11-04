@@ -1,0 +1,8 @@
+# Semgrep: binary MPEG-TS fixtures are named *.ts and are not TypeScript.
+packages/cf/fixtures/
+services/media/.venv/
+playwright-report/
+test-results/
+.superpowers/
+# Rule fixtures hold deliberate violations; scripts/security/semgrep.sh checks them separately.
+scripts/security/semgrep-fixtures/

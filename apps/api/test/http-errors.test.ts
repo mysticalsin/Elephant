@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HTTPException } from 'hono/http-exception';
 import { attachmentDisposition } from '../src/content-disposition.js';
-import { ORIGIN, testApp } from './helpers.js';
+import { sql } from 'drizzle-orm';
+import { ORIGIN, testApp, testDeps } from './helpers.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -65,5 +66,38 @@ describe('attachmentDisposition', () => {
   it('survives lone surrogates and empty names', () => {
     expect(attachmentDisposition('x\uD800y.mp4')).toContain('x%EF%BF%BDy.mp4');
     expect(attachmentDisposition('')).toBe(`attachment; filename="download"; filename*=UTF-8''`);
+  });
+});
+
+describe('error logging (no personal data in logs)', () => {
+  it("logs a failed query's driver message but never the parameters Drizzle appends to it", async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    app.get('/api/db-fail', async () => {
+      await deps.db.run(sql`SELECT * FROM no_such_table WHERE email = ${'jane.doe@client.com'}`);
+      return new Response('unreachable');
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await app.request(`${ORIGIN}/api/db-fail`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: { code: 'internal' } });
+    const logged = spy.mock.calls
+      .flat()
+      .map((x) => (x instanceof Error ? `${x.message}\n${x.stack}` : String(x)))
+      .join('\n');
+    expect(logged).not.toContain('jane.doe@client.com');
+    expect(logged).not.toContain('params:');
+    expect(logged).toContain('no such table'); // still diagnosable
+    expect(logged).toContain('GET /api/db-fail');
+  });
+
+  it('logs the name and message of an ordinary error', async () => {
+    const app = testApp();
+    app.get('/api/plain', () => {
+      throw new TypeError('x is not a function');
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await app.request(`${ORIGIN}/api/plain`);
+    expect(spy.mock.calls.flat().join(' ')).toContain('TypeError: x is not a function');
   });
 });

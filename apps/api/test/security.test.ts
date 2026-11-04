@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@vision/core';
-import { csrfHeaders, ORIGIN, testApp } from './helpers.js';
+import { csrfHeaders, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -299,5 +299,124 @@ describe('client IP prefix', () => {
     expect(await ipFor('999.1.1.1')).toBe('unknown');
     expect(await ipFor('1.2.3')).toBe('unknown');
     expect(await ipFor('1:2:3:4:5:6:7:8:9')).toBe('unknown');
+  });
+});
+
+describe('CSRF Origin variants (Task 26)', () => {
+  // The Origin must equal the request's own origin byte for byte. (Through `wrangler dev` the local proxy rewrites
+  // same-host Origin values, so these are checked in-process.)
+  it.each([
+    ['userinfo trick', 'http://evil.example@vision.test'],
+    ['https for an https app', 'http://vision.test'],
+    ['upper case', ORIGIN.toUpperCase()],
+    ['host as prefix', `${ORIGIN}.evil.example`],
+    ['other port', 'https://vision.test:8443'],
+    ['trailing slash', `${ORIGIN}/`],
+    ['null', 'null'],
+    ['empty', ''],
+  ])('rejects %s', async (_name, origin) => {
+    const res = await appWithRoutes().request(`${ORIGIN}/api/ok`, {
+      method: 'POST',
+      headers: { 'X-Vision-Request': '1', Origin: origin },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects the header value 0, true and a repeated header', async () => {
+    for (const v of ['0', 'true', '1, 1', ' ']) {
+      const res = await appWithRoutes().request(`${ORIGIN}/api/ok`, {
+        method: 'POST',
+        headers: { 'X-Vision-Request': v, Origin: ORIGIN },
+      });
+      expect(res.status, v).toBe(403);
+    }
+  });
+});
+
+describe('request body limit', () => {
+  const big = (bytes: number) => JSON.stringify({ email: 'a@mantu.com', pad: 'A'.repeat(bytes) });
+  const post = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
+    appWithRoutes().request(`${ORIGIN}${path}`, {
+      method: 'POST',
+      headers: { ...csrfHeaders, 'Content-Type': 'application/json', ...headers },
+      body,
+    });
+
+  it('refuses a JSON body over 64 KiB with 413 on public, auth and staff routes, before it is parsed', async () => {
+    for (const path of ['/api/auth/otp/request', '/api/public/s/abc/otp/request', '/api/shares']) {
+      const res = await post(path, big(70_000));
+      expect(res.status, path).toBe(413);
+      expect(await res.json()).toEqual({
+        error: { code: 'payload_too_large', message: expect.any(String) },
+      });
+    }
+  });
+
+  it('accepts a body at the limit (a real request is a few KB)', async () => {
+    const res = await post('/api/auth/otp/request', big(60_000));
+    expect(res.status).not.toBe(413);
+  });
+
+  it('counts the bytes when the body is streamed without a Content-Length', async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        const chunk = new TextEncoder().encode('A'.repeat(10_000));
+        for (let i = 0; i < 12; i += 1) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const res = await appWithRoutes().request(`${ORIGIN}/api/auth/otp/request`, {
+      method: 'POST',
+      headers: { ...csrfHeaders, 'Content-Type': 'application/json' },
+      body: stream,
+      // @ts-expect-error duplex is required for a streamed request body
+      duplex: 'half',
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it('leaves upload parts alone (they stream up to 50 MiB under their own limit)', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const res = await app.request(
+      `${ORIGIN}/api/admin/uploads/01JSEED00000000000000DATA0/parts/1`,
+      {
+        method: 'PUT',
+        headers: {
+          ...csrfHeaders,
+          Cookie: admin.cookie,
+          'Content-Type': 'application/octet-stream',
+        },
+        body: new Uint8Array(200_000),
+      },
+    );
+    expect(res.status).toBe(404); // reached the route: no such upload
+  });
+});
+
+describe('Cache-Control on /api', () => {
+  it('defaults every API answer without its own policy to no-store, success and error alike', async () => {
+    const app = appWithRoutes();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const path of ['/api/ok', '/api/forbidden', '/api/missing', '/api/boom']) {
+      const res = await app.request(`${ORIGIN}${path}`);
+      expect(res.headers.get('cache-control'), path).toBe('no-store');
+    }
+  });
+
+  it('keeps a policy a route set itself (posters and segments are cached privately on purpose)', async () => {
+    const app = testApp();
+    app.get('/api/own', (c) => c.json({}, 200, { 'Cache-Control': 'private, max-age=300' }));
+    expect((await app.request(`${ORIGIN}/api/own`)).headers.get('cache-control')).toBe(
+      'private, max-age=300',
+    );
+  });
+
+  it('does not touch static assets', async () => {
+    const assets = async () =>
+      new Response('x', { headers: { 'Cache-Control': 'max-age=31536000, immutable' } });
+    const res = await testApp({}, { assets }).request(`${ORIGIN}/assets/app.js`);
+    expect(res.headers.get('cache-control')).toBe('max-age=31536000, immutable');
   });
 });

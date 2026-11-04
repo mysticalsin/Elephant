@@ -13,6 +13,8 @@ export default tseslint.config(
       '.superpowers/**',
       // MPEG-TS segments are named *.ts; they are media, not TypeScript.
       'packages/cf/fixtures/**',
+      // Deliberate violations that exercise the .semgrep.yml rules (never compiled).
+      'scripts/security/semgrep-fixtures/**',
     ],
   },
   js.configs.recommended,

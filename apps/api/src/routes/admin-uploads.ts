@@ -23,7 +23,7 @@ import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
-import { parseJson } from '../validate.js';
+import { idParam, parseJson } from '../validate.js';
 
 type Upload = uploads.Upload;
 
@@ -110,7 +110,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
   /** Loads the upload named in the path and checks the actor may act on its kind. */
   async function loadUpload(c: Context<AppEnv>) {
     const user = currentUser(c);
-    const found = await uploads.findById(db, c.req.param('id') ?? '');
+    const found = await uploads.findById(db, idParam(c, 'id'));
     if (!found) throw new AppError('not_found', 'Upload not found');
     assertCan(user.role, actionFor(found.kind));
     return { user, upload: asActive(found) };

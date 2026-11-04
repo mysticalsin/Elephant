@@ -28,6 +28,26 @@ const HTTP_ERROR_CODES: Readonly<Record<number, string>> = {
   429: 'rate_limited',
 };
 
+/** Drizzle starts a failed query's message with this and appends the bound parameters to it. */
+const QUERY_FAILURE = /^Failed query:/;
+
+/**
+ * What the log gets for an unhandled error: `Name: message` plus the stack without its first line (which repeats the
+ * message). A failed query's message quotes its parameters (email addresses, token hashes), so for those only the
+ * driver's own message is kept: it names the table and constraint, never a value.
+ */
+export function loggableError(err: unknown): string {
+  if (!(err instanceof Error)) return typeof err;
+  const quotesParams = QUERY_FAILURE.test(err.message);
+  const message = quotesParams
+    ? err.cause instanceof Error
+      ? err.cause.message
+      : 'query failed'
+    : err.message;
+  const stack = quotesParams ? '' : (err.stack ?? '').split('\n').slice(1).join('\n');
+  return `${err.name}: ${message}${stack ? `\n${stack}` : ''}`;
+}
+
 /**
  * AppError and client-error HTTPException (Hono middleware such as bodyLimit) become the JSON error
  * body; anything else, including 5xx exceptions, is an opaque 500 (logged, never leaked).
@@ -55,7 +75,7 @@ export const onError: ErrorHandler<AppEnv> = (err, c) => {
     );
   }
   // Log the route pattern, not the URL: paths can carry share tokens.
-  console.error(`unhandled error in ${c.req.method} ${c.req.routePath}`, err);
+  console.error(`unhandled error in ${c.req.method} ${c.req.routePath}: ${loggableError(err)}`);
   return c.json({ error: { code: 'internal' } }, 500);
 };
 

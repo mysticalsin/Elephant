@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppDeps } from './deps.js';
 import { requestContext } from './middleware/context.js';
 import { csrf } from './middleware/csrf.js';
@@ -27,6 +28,19 @@ import { publicShareRoutes } from './routes/public-share.js';
 import { shareRoutes } from './routes/shares.js';
 import type { AppEnv } from './types.js';
 
+/**
+ * Every JSON body this API reads is a few KB (the largest, a screening with 50 recipients and a long message, is
+ * under 20 KB). Anything bigger is refused before it is parsed, whoever sends it: the public routes would otherwise
+ * parse whatever an anonymous client posts. Upload parts stream up to 50 MiB and carry their own exact limit.
+ */
+export const MAX_JSON_BODY_BYTES = 64 * 1024;
+const UPLOAD_PART_PATH = /^\/api\/admin\/uploads\/[^/]+\/parts\/[^/]+$/;
+const jsonBodyLimit = bodyLimit({
+  maxSize: MAX_JSON_BODY_BYTES,
+  onError: (c) =>
+    c.json({ error: { code: 'payload_too_large', message: 'Request body is too large' } }, 413),
+});
+
 export interface AppOptions {
   /** Serves the SPA and other static files for non-API GET/HEAD requests (the Worker's ASSETS binding). */
   assets?: (request: Request) => Promise<Response>;
@@ -39,6 +53,9 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', securityHeaders);
   app.use('*', requestContext);
   app.use('*', csrf);
+  app.use('/api/*', (c, next) =>
+    UPLOAD_PART_PATH.test(c.req.path) ? next() : jsonBodyLimit(c, next),
+  );
   const session = loadSession(deps);
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.

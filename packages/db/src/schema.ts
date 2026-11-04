@@ -38,6 +38,7 @@ import {
  */
 
 const id = () => text('id').primaryKey();
+// nosemgrep: vision-sql-raw-non-literal -- column defaults are written in this file ('[]', '{}'); DDL cannot bind parameters.
 const jsonDefault = (literal: string) => sql.raw(`'${literal}'`);
 
 // ---------------------------------------------------------------- identity

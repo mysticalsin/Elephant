@@ -10,6 +10,7 @@ import * as settingsRepo from './repos/settings.js';
 export function createRetentionStore(db: Db): RetentionStore {
   async function deleteLimited(table: string, where: ReturnType<typeof sql>, limit: number) {
     const result = await db.run(
+      // nosemgrep: vision-sql-raw-non-literal -- `table` is a fixed literal passed by the calls below; no input reaches it.
       sql`DELETE FROM ${sql.raw(table)} WHERE rowid IN (SELECT rowid FROM ${sql.raw(table)} WHERE ${where} LIMIT ${limit})`,
     );
     return result.meta.changes;

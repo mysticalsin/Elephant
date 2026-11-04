@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import { isNoReferrerPath } from '../paths.js';
+import { isApiPath, isNoReferrerPath } from '../paths.js';
 import type { AppEnv } from '../types.js';
 
 const CSP = [
@@ -36,6 +36,9 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.res = new Response(c.res.body, c.res);
   const headers = c.res.headers;
   for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
+  // API answers carry personal data: unless a route chose its own policy (posters, segments), nothing is cached.
+  if (isApiPath(c.req.path) && !headers.has('Cache-Control'))
+    headers.set('Cache-Control', 'no-store');
   headers.set(
     'Referrer-Policy',
     isNoReferrerPath(c.req.path) ? 'no-referrer' : 'strict-origin-when-cross-origin',

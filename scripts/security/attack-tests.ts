@@ -783,7 +783,7 @@ async function otpAttacks(w: World): Promise<void> {
       'medium',
       line(spaced),
     );
-    // Not a pass for "no difference": three runs gave t = -2.7, -2.8 and -3.7 (the refused address's request, queued
+    // Not a pass for "no difference": four runs gave t = -2.7, -2.8, -3.7 and -4.5 (the refused address's request, queued
     // behind the previous one's leftover work, was 1 to 2 ms slower). The bound asserts the effect stays small
     // (under 50 % of the mean; before the F-10 fix the same measurement showed about 90 %) and R-25 records it.
     check(

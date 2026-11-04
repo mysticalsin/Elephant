@@ -109,6 +109,7 @@ describe('FakeMediaJobs', () => {
 });
 
 const SECRET = 'test-media-secret-0123456789abcdef0123456789abc';
+const TOKEN_SECRET = 'test-media-token-secret-0123456789abcdef012345';
 const NOW = 1_700_000_000_000;
 
 interface Seen {
@@ -152,6 +153,7 @@ function fakeNamespace(
 const jobs = (namespace: DurableObjectNamespace<VisionMedia>) =>
   new ContainerMediaJobs(namespace, {
     mediaSecret: SECRET,
+    tokenSecret: TOKEN_SECRET,
     appOrigin: 'https://vision.example',
     clock: { now: () => NOW },
   });
@@ -182,8 +184,12 @@ describe('ContainerMediaJobs.start', () => {
     );
 
     const token = body['token']!;
+    // signed with the Worker-only secret, not the one the container knows
+    expect(await verifyMediaToken(token, { key: job.sourceKey, method: 'GET' }, SECRET, NOW)).toBe(
+      'unauthenticated',
+    );
     const at = (key: string, method: 'GET' | 'PUT', now = NOW) =>
-      verifyMediaToken(token, { key, method }, SECRET, now);
+      verifyMediaToken(token, { key, method }, TOKEN_SECRET, now);
     expect(await at(job.sourceKey, 'GET')).toBe('allowed');
     expect(await at(`${PREFIX}analysis/media.json`, 'PUT')).toBe('allowed');
     expect(await at(job.sourceKey, 'PUT')).toBe('forbidden');

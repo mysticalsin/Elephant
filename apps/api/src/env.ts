@@ -22,5 +22,7 @@ export interface Env {
   SESSION_PEPPER: string;
   PLAYBACK_SECRET: string;
   MEDIA_SECRET: string;
+  /** Worker-only; never passed to the container. */
+  MEDIA_TOKEN_SECRET: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
 }

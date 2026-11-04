@@ -16,7 +16,8 @@ export interface VisionMediaEnv {
 /**
  * The media container (services/media): ffmpeg, keyframes, OCR. One instance per job (the Worker addresses
  * it by job id) and it sleeps after 15 minutes without requests. The service refuses to start without
- * MEDIA_SECRET, so it is passed to the container process here.
+ * MEDIA_SECRET, so it is passed to the container process here (and only that: the token-signing secret stays
+ * in the Worker).
  */
 export class VisionMedia extends Container<VisionMediaEnv> {
   override defaultPort = 8080;
@@ -29,8 +30,10 @@ export class VisionMedia extends Container<VisionMediaEnv> {
 }
 
 export interface ContainerMediaJobsOptions {
-  /** Authenticates the Worker to the container (`X-Media-Secret`) and signs the storage tokens. */
+  /** Authenticates the Worker to the container (`X-Media-Secret`). The container knows it. */
   mediaSecret: string;
+  /** Signs the storage tokens. Worker-only: must never reach the container. */
+  tokenSecret: string;
   /** Origin the container calls back for `/internal/storage/*`. */
   appOrigin: string;
   clock: Clock;
@@ -54,14 +57,14 @@ export class ContainerMediaJobs implements MediaJobs {
     sourceKey: string;
     outputPrefix: string;
   }): Promise<void> {
-    const { mediaSecret, appOrigin, clock } = this.options;
+    const { mediaSecret, tokenSecret, appOrigin, clock } = this.options;
     const token = await signMediaToken(
       {
         prefix: job.outputPrefix,
         sourceKey: job.sourceKey,
         exp: clock.now() + MEDIA_TOKEN_TTL_MS,
       },
-      mediaSecret,
+      tokenSecret,
     );
     const body = JSON.stringify({
       jobId: job.jobId,

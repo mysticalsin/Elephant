@@ -11,6 +11,7 @@ const VALID = {
   SESSION_PEPPER: 's'.repeat(32),
   PLAYBACK_SECRET: 'p'.repeat(32),
   MEDIA_SECRET: 'm'.repeat(32),
+  MEDIA_TOKEN_SECRET: 't'.repeat(32),
   BOOTSTRAP_ADMIN_EMAIL: 'Admin@Mantu.com',
 };
 
@@ -29,6 +30,7 @@ describe('loadConfig', () => {
         sessionPepper: 's'.repeat(32),
         playbackSecret: 'p'.repeat(32),
         mediaSecret: 'm'.repeat(32),
+        mediaTokenSecret: 't'.repeat(32),
         bootstrapAdminEmail: 'admin@mantu.com',
       },
     });
@@ -81,6 +83,8 @@ describe('loadConfig', () => {
       ENVIRONMENT: 'production',
       APP_ORIGIN: 'https://vision.mantu.example',
       MAILER: 'cloudflare',
+      AI_PROVIDER: 'workers-ai',
+      MEDIA_PROVIDER: 'container',
     };
 
     it('accepts a complete production config', () => {
@@ -90,6 +94,20 @@ describe('loadConfig', () => {
     it('requires an https origin', () => {
       expect(() => loadConfig({ ...PROD, APP_ORIGIN: 'http://vision.mantu.example' })).toThrow(
         /APP_ORIGIN/,
+      );
+    });
+
+    it('refuses fake providers', () => {
+      expect(() => loadConfig({ ...PROD, MEDIA_PROVIDER: 'fake' })).toThrow(/MEDIA_PROVIDER/);
+      expect(() => loadConfig({ ...PROD, AI_PROVIDER: 'fake' })).toThrow(/AI_PROVIDER/);
+    });
+
+    it('requires a Worker-only media token secret of at least 32 characters', () => {
+      const without: Record<string, string> = { ...PROD };
+      delete without['MEDIA_TOKEN_SECRET'];
+      expect(() => loadConfig(without)).toThrow(/MEDIA_TOKEN_SECRET/);
+      expect(() => loadConfig({ ...PROD, MEDIA_TOKEN_SECRET: 'short' })).toThrow(
+        /MEDIA_TOKEN_SECRET/,
       );
     });
 

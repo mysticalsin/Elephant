@@ -12,7 +12,10 @@ const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
  * router's path (which has already been decoded in part), so a later layer can never decode it again.
  */
 function keyOf(rawUrl: string): string {
-  const raw = new URL(rawUrl).pathname.slice(ROUTE.length);
+  const { pathname } = new URL(rawUrl);
+  if (!pathname.startsWith(ROUTE))
+    throw new AppError('forbidden', 'Key is outside the token scope');
+  const raw = pathname.slice(ROUTE.length);
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -47,7 +50,7 @@ export function internalStorageRoutes(deps: AppDeps): Hono<AppEnv> {
     const verdict = await verifyMediaToken(
       token,
       { key, method },
-      deps.config.secrets.mediaSecret,
+      deps.config.secrets.mediaTokenSecret,
       deps.clock.now(),
     );
     if (verdict === 'unauthenticated')

@@ -21,6 +21,7 @@ function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock
   if (!env.MEDIA) throw new Error('MEDIA_PROVIDER=container needs the MEDIA container binding');
   return new ContainerMediaJobs(env.MEDIA, {
     mediaSecret: config.secrets.mediaSecret,
+    tokenSecret: config.secrets.mediaTokenSecret,
     appOrigin: config.appOrigin,
     clock,
   });

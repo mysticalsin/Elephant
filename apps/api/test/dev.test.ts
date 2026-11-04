@@ -53,6 +53,8 @@ describe('GET /api/dev/outbox', () => {
       ENVIRONMENT: 'production',
       APP_ORIGIN: ORIGIN,
       MAILER: 'disabled',
+      AI_PROVIDER: 'workers-ai',
+      MEDIA_PROVIDER: 'container',
     });
     const res = await testApp({ config }).request(`${ORIGIN}/api/dev/outbox`);
     expect(res.status).toBe(404);

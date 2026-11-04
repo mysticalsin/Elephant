@@ -16,6 +16,7 @@ const envSchema = z.object({
   SESSION_PEPPER: secret,
   PLAYBACK_SECRET: secret,
   MEDIA_SECRET: secret,
+  MEDIA_TOKEN_SECRET: secret,
   BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
 });
 
@@ -30,7 +31,10 @@ export interface AppConfig {
     otpPepper: string;
     sessionPepper: string;
     playbackSecret: string;
+    /** Shared with the media container (X-Media-Secret and its env). Never signs anything. */
     mediaSecret: string;
+    /** Worker-only: signs and verifies the storage tokens handed to the container. */
+    mediaTokenSecret: string;
     bootstrapAdminEmail: string;
   };
 }
@@ -50,6 +54,9 @@ export function loadConfig(source: object): AppConfig {
     const problems: string[] = [];
     if (!v.APP_ORIGIN.startsWith('https://'))
       problems.push('APP_ORIGIN: must be https in production');
+    if (v.AI_PROVIDER === 'fake') problems.push('AI_PROVIDER: fake is not allowed in production');
+    if (v.MEDIA_PROVIDER === 'fake')
+      problems.push('MEDIA_PROVIDER: fake is not allowed in production');
     if (v.MAILER === 'dev-outbox') problems.push('MAILER: dev-outbox is not allowed in production');
     if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   }
@@ -66,6 +73,7 @@ export function loadConfig(source: object): AppConfig {
       sessionPepper: v.SESSION_PEPPER,
       playbackSecret: v.PLAYBACK_SECRET,
       mediaSecret: v.MEDIA_SECRET,
+      mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

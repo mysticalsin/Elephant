@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js';
 import { ORIGIN, csrfHeaders, signedIn, testApp, testDeps } from './helpers.js';
 
 const NOW = 1_700_000_000_000;
-const SECRET = testDeps().config.secrets.mediaSecret;
+const { mediaSecret: CONTAINER_SECRET, mediaTokenSecret: SECRET } = testDeps().config.secrets;
 const PREFIX = 'videos/vid-a/versions/ver-a/';
 const SOURCE = 'videos/vid-a/source/original.mp4';
 const OTHER = 'videos/vid-b/versions/ver-b/';
@@ -275,6 +275,42 @@ describe('authentication', () => {
   it('does not set cookies', async () => {
     const app = testApp({ clock: { now: () => NOW } });
     expect((await get(app, SOURCE, await mint())).headers.get('set-cookie')).toBeNull();
+  });
+});
+
+describe('signing key', () => {
+  it('rejects a token signed with MEDIA_SECRET, which the container knows', async () => {
+    const app = testApp({ clock: { now: () => NOW } });
+    const forged = await signMediaToken(
+      { prefix: OTHER, sourceKey: SOURCE, exp: NOW + MEDIA_TOKEN_TTL_MS },
+      CONTAINER_SECRET,
+    );
+    expect(CONTAINER_SECRET).not.toBe(SECRET);
+    expect((await get(app, SOURCE, forged)).status).toBe(401);
+    expect((await put(app, `${OTHER}frames/0.jpg`, forged, 'x')).status).toBe(401);
+  });
+});
+
+describe('methods', () => {
+  it('answers HEAD like GET without a body (Hono), and still demands the token and scope', async () => {
+    const app = testApp({ clock: { now: () => NOW } });
+    const token = await mint();
+    const ok = await app.request(url(SOURCE), { method: 'HEAD', headers: bearer(token) });
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe('');
+    expect((await app.request(url(SOURCE), { method: 'HEAD' })).status).toBe(401);
+    const other = await app.request(url(`${OTHER}analysis/media.json`), {
+      method: 'HEAD',
+      headers: bearer(token),
+    });
+    expect(other.status).toBe(403);
+  });
+
+  it.each(['POST', 'DELETE'])('does not route %s, even with a valid token', async (method) => {
+    const app = testApp({ clock: { now: () => NOW } });
+    const res = await app.request(url(`${PREFIX}x`), { method, headers: bearer(await mint()) });
+    expect([404, 405]).toContain(res.status);
+    expect(await stored(SOURCE)).toBe('source-bytes');
   });
 });
 

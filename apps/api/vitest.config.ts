@@ -23,6 +23,7 @@ export default defineConfig(async () => {
             SESSION_PEPPER: 'test-session-pepper-0123456789abcdef0123456789',
             PLAYBACK_SECRET: 'test-playback-secret-0123456789abcdef0123456789',
             MEDIA_SECRET: 'test-media-secret-0123456789abcdef0123456789abc',
+            MEDIA_TOKEN_SECRET: 'test-media-token-secret-0123456789abcdef012345',
             BOOTSTRAP_ADMIN_EMAIL: 'admin@mantu.com',
           },
         },

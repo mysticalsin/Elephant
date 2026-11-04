@@ -85,6 +85,30 @@ describe('GET /auth/staff', () => {
     expect(await count('sessions')).toBe(1);
   });
 
+  it('audits the sign-in by ids only (staff.signin, method access) and nothing for a refusal', async () => {
+    await env.DB.prepare('DELETE FROM audit_log').run();
+    await get(accessApp(), '/auth/staff', {
+      'Cf-Access-Jwt-Assertion': staffToken('mallory@evil.com'),
+    });
+    expect(await count('audit_log')).toBe(0);
+    await get(accessApp(), '/auth/staff', {
+      'Cf-Access-Jwt-Assertion': staffToken('jane.doe@mantu.com'),
+    });
+    const user = await users.findByEmail(db, 'jane.doe@mantu.com');
+    const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({
+      actor_type: 'user',
+      actor_id: user?.id,
+      action: 'staff.signin',
+      target_type: 'user',
+      target_id: user?.id,
+      ip_prefix: '203.0.113.0/24',
+      metadata: JSON.stringify({ method: 'access' }),
+    });
+    expect(JSON.stringify(rows.results)).not.toContain('jane.doe');
+  });
+
   it('defaults to / and accepts the CF_Authorization cookie when the header is absent', async () => {
     const res = await get(accessApp(), '/auth/staff', {
       Cookie: `CF_Authorization=${staffToken('jane@amaris.com')}`,

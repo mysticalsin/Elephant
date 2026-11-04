@@ -11,8 +11,9 @@ export function PrivacyNoticeShort({ sender, fullHref }: { sender: string; fullH
       <Lock className="mt-0.5 size-4 shrink-0 text-link" aria-hidden="true" />
       <span>
         We keep your email address and what you watch (when you open and play a video, and for how
-        long) so {sender} knows the videos were seen, and a shortened IP address to protect access.
-        We keep this for {RETENTION}. Mantu Group is responsible for your data.{' '}
+        long) so {sender} knows the videos were seen, whether you were invited or opened a forwarded
+        link (the sender is told about forwarded links), and a shortened IP address to protect
+        access. We keep this for {RETENTION}. Mantu Group is responsible for your data.{' '}
         <a
           href={fullHref}
           target="_blank"
@@ -55,8 +56,10 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
             Your viewing activity: when you open the screening, which videos you play, how long you
             watch, how far you get and when you were last here.
           </li>
+          <li>A shortened IP address (its last part is removed), for security.</li>
           <li>
-            A shortened IP address (its last part is removed) and your browser type, for security.
+            Whether you were invited directly or opened a link that was forwarded to you. If you
+            opened a forwarded link, the person who shared it is told.
           </li>
           <li>One session cookie that keeps you signed in to this screening.</li>
         </ul>

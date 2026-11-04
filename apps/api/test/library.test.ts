@@ -999,7 +999,19 @@ describe('HLS segments', () => {
       const res = await play(ctx, segment(body.grant), { Range: range });
       expect(res.status, range).toBe(416);
       expect(res.headers.get('content-range'), range).toBe('bytes */20');
+      // An error answer is never cached, whatever the segment's own caching.
+      expect(res.headers.get('cache-control'), range).toBe('no-store');
     }
+  });
+
+  it('reads the range unit case-insensitively (RFC 9110: "Bytes=" is a byte range too)', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { title: 'Alpha' });
+    const { body } = await grantFor(ctx, v.videoId);
+    const res = await play(ctx, segment(body.grant), { Range: 'Bytes=4-8' });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe('bytes 4-8/20');
+    expect(await textOf(res)).toBe('Alpha');
   });
 
   it('ignores a range it cannot parse, or several ranges, and serves the whole segment', async () => {

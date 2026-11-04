@@ -14,6 +14,9 @@ export function createRetentionStore(db: Db): RetentionStore {
     );
     return result.meta.changes;
   }
+  /** A share's end: the earlier of its expiry and its revocation; null (never matches `< x`) while it is still open. */
+  const shareEndedBefore = (endedBefore: number) =>
+    sql`SELECT id FROM shares WHERE (CASE WHEN revoked_at IS NULL THEN expires_at WHEN expires_at IS NULL THEN revoked_at ELSE MIN(revoked_at, expires_at) END) < ${endedBefore}`;
   return {
     retentionSetting: () => settingsRepo.get(db, 'retentionMonths'),
     deleteOtpChallenges: (before, limit) =>
@@ -32,5 +35,19 @@ export function createRetentionStore(db: Db): RetentionStore {
       deleteLimited('audit_log', sql`created_at < ${before}`, limit),
     deleteReadNotifications: (before, limit) =>
       deleteLimited('notifications', sql`read_at IS NOT NULL AND read_at < ${before}`, limit),
+    // Same marker as privacy erase; the id suffix keeps the unique (share, email) index satisfied.
+    anonymiseEndedViewers: async (endedBefore, limit) => {
+      const result = await db.run(
+        sql`UPDATE viewers SET email = 'erased:' || id, domain = 'erased'
+            WHERE rowid IN (SELECT rowid FROM viewers
+                            WHERE email <> 'erased' AND email NOT LIKE 'erased:%'
+                              AND share_id IN (${shareEndedBefore(endedBefore)}) LIMIT ${limit})`,
+      );
+      return result.meta.changes;
+    },
+    deleteEndedShareRecipients: (endedBefore, limit) =>
+      deleteLimited('share_recipients', sql`share_id IN (${shareEndedBefore(endedBefore)})`, limit),
+    deleteEndedShareViewerSessions: (endedBefore, limit) =>
+      deleteLimited('viewer_sessions', sql`share_id IN (${shareEndedBefore(endedBefore)})`, limit),
   };
 }

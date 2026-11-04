@@ -52,8 +52,7 @@ You can ask to see, correct or erase your data, or object to how we use it, and 
 
 Points where the notice and the system differ or need a decision. Settle them before launch.
 
-1. **Browser type removed.** The page text still says Vision keeps the viewer's browser type. The code stores a user agent only for staff sessions (`sessions.user_agent`), so this notice leaves it out. Remove the words from `PrivacyNotice.tsx` to match. The shortened IP for viewers appears in the audit log (`viewer.verify`) and in rate-limit counter keys, not in the viewer tables.
-   The page also does not yet mention the invited-or-forwarded record and the forward notice to the sender. Add a line to `PrivacyNotice.tsx` so the page matches this text.
-2. **Retention wording.** "Viewing activity is deleted after 24 months" is true for events (`view_events`). The viewer's email address and the invited-recipient list stay with the screening until an administrator erases them, because the daily job does not purge `viewers` or `share_recipients`. See [retention.md](retention.md#not-purged-by-the-daily-job). Either add a purge for old shares, or reword the notice.
+1. **Page matches this text (done in Task 26).** `PrivacyNotice.tsx` no longer claims a browser type (the code stores a user agent only for staff sessions, `sessions.user_agent`) and now says whether the viewer was invited or opened a forwarded link, and that the sender is told. The shortened IP for viewers appears in the audit log (`viewer.verify`) and in rate-limit counter keys, not in the viewer tables.
+2. **Retention wording (fixed in Task 26).** The daily job now anonymises `viewers` and deletes `share_recipients` and viewer sessions 24 months after their screening ended (see [retention.md](retention.md)). A screening that never expires and is never revoked keeps its audience while it is live; events are still deleted at 24 months.
 3. **24 months is a default.** Admins can set it from 1 to 60 months. The page text is fixed at 24. If the setting changes, update the page.
 4. **Invitation emails** carry a one-line version of the same note (`PRIVACY_NOTE.viewer` in `packages/core/src/emails/layout.ts`).

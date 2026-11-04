@@ -159,7 +159,11 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
       if (range.kind === 'unsatisfiable') {
         return new Response(null, {
           status: 416,
-          headers: { ...headers, 'Content-Range': `bytes */${info.size}` },
+          headers: {
+            ...headers,
+            'Cache-Control': 'no-store',
+            'Content-Range': `bytes */${info.size}`,
+          },
         });
       }
       if (range.kind === 'partial') {

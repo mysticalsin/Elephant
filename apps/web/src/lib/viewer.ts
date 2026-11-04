@@ -62,13 +62,19 @@ export function useScreeningReel(token: string) {
 export type AuthProvider = 'otp' | 'cloudflare-access';
 
 /**
- * The sign-in method, or `undefined` while it is being asked. If the answer cannot be had the email-code form is
- * the safe default: it works against both deployments' API, and Access ones show the server's own refusal.
+ * The sign-in method, `undefined` while it is being asked, and `unavailable` when it could not be had. There is no
+ * safe default to guess: the email form against a Cloudflare Access deployment would send nothing, so the pages
+ * say sign-in is unavailable and offer a retry (`retry`) rather than show a form that cannot work.
  */
-export function useAuthProvider(): AuthProvider | undefined {
+export function useAuthProvider(): {
+  provider: AuthProvider | 'unavailable' | undefined;
+  retry: () => void;
+} {
   const meta = useViewerMeta();
-  if (meta.isPending) return undefined;
-  return meta.data?.authProvider ?? 'otp';
+  const retry = () => void meta.refetch();
+  if (meta.isPending) return { provider: undefined, retry };
+  if (meta.isError) return { provider: 'unavailable', retry };
+  return { provider: meta.data?.authProvider ?? 'otp', retry };
 }
 
 /** Facts every screening page shows, whatever the link. */

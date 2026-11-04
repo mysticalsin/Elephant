@@ -13,7 +13,7 @@ import {
   verifyOtp,
   type OtpDeps,
 } from '@vision/core';
-import { adminLinks, allowedDomains, isUniqueViolation, users } from '@vision/db';
+import { adminLinks, allowedDomains, isUniqueViolation, recordAudit, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { accessEmail, safeNext } from '../access.js';
 import { afterResponse } from '../after-response.js';
@@ -78,6 +78,29 @@ async function findOrCreateUser(deps: AppDeps, email: string): Promise<User> {
   }
 }
 
+/**
+ * Records a completed staff sign-in. Ids only (the user is both actor and target, the method says how): no address,
+ * so the row survives an erase untouched. Written after the session exists; a failure here fails the sign-in
+ * response, which is the safe side (a sign-in nobody can account for).
+ */
+async function recordSignIn(
+  c: Context<AppEnv>,
+  deps: AppDeps,
+  user: User,
+  method: 'otp' | 'access',
+): Promise<void> {
+  await recordAudit(deps.db, {
+    actorType: 'user',
+    actorId: user.id,
+    action: 'staff.signin',
+    targetType: 'user',
+    targetId: user.id,
+    metadata: { method },
+    ipPrefix: c.var.ipPrefix,
+    at: deps.clock.now(),
+  });
+}
+
 /** Staff sign-in: email OTP, admin sign-in link, sign-out and `GET /api/me`. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -125,6 +148,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
 
     await users.markSignedIn(deps.db, user.id, deps.clock.now());
     await startSession(c, deps, user.id);
+    await recordSignIn(c, deps, user, 'otp');
     return c.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
@@ -179,6 +203,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
 
       await users.markSignedIn(deps.db, user.id, deps.clock.now());
       await startSession(c, deps, user.id);
+      await recordSignIn(c, deps, user, 'access');
       return c.redirect(safeNext(c.req.query('next')), 302);
     });
   }

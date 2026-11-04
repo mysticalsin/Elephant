@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Playlist } from '@/components/viewer/Playlist';
+import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
 import { UpNext } from '@/components/viewer/UpNext';
 import type { ReelItem } from '@/lib/viewer';
 
@@ -88,5 +89,21 @@ describe('Playlist', () => {
     expect(onSelect).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Third/ }));
     expect(onSelect).toHaveBeenCalledWith('c');
+  });
+});
+
+describe('privacy notice', () => {
+  it('describes only what Vision records: no browser type, but the invited/forwarded record and the sender notice', () => {
+    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const text = container.textContent ?? '';
+    expect(text).not.toMatch(/browser type/i);
+    expect(text).toMatch(/invited directly or opened a link that was forwarded/);
+    expect(text).toMatch(/the person who shared it is told/);
+  });
+
+  it('the short version names the forwarded-link record and notification too', () => {
+    const { container } = render(<PrivacyNoticeShort sender="Ann" fullHref="/privacy" />);
+    expect(container.textContent).toMatch(/forwarded link \(the sender is told/);
+    expect(container.textContent).not.toMatch(/browser/i);
   });
 });

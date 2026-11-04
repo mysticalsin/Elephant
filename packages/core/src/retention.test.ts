@@ -36,6 +36,9 @@ function fakeStore(
     deleteViewEvents: (b, l) => take('deleteViewEvents', l, b),
     deleteAuditLog: (b, l) => take('deleteAuditLog', l, b),
     deleteReadNotifications: (b, l) => take('deleteReadNotifications', l, b),
+    anonymiseEndedViewers: (b, l) => take('anonymiseEndedViewers', l, b),
+    deleteEndedShareRecipients: (b, l) => take('deleteEndedShareRecipients', l, b),
+    deleteEndedShareViewerSessions: (b, l) => take('deleteEndedShareViewerSessions', l, b),
   };
   return { store, calls };
 }
@@ -68,6 +71,9 @@ describe('runRetention', () => {
       viewEvents: 2,
       auditLog: 0,
       readNotifications: 0,
+      viewersAnonymised: 0,
+      shareRecipients: 0,
+      endedShareSessions: 0,
     });
     const by = Object.fromEntries(calls.map((c) => [c.method, c.args]));
     expect(by['deleteOtpChallenges']).toEqual([NOW - 24 * HOUR, RETENTION_BATCH]);
@@ -78,6 +84,19 @@ describe('runRetention', () => {
     expect(by['deleteViewEvents']).toEqual([retentionCutoff(NOW, 24), RETENTION_BATCH]);
     expect(by['deleteAuditLog']).toEqual([retentionCutoff(NOW, 24), RETENTION_BATCH]);
     expect(by['deleteReadNotifications']).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
+  });
+
+  it('purges viewers, invite lists and sessions of ended screenings on the retention clock', async () => {
+    const { store, calls } = fakeStore({ anonymiseEndedViewers: 4, deleteEndedShareRecipients: 2 }, 6);
+    const result = await runRetention({ store }, NOW);
+    expect(result).toMatchObject({ viewersAnonymised: 4, shareRecipients: 2, endedShareSessions: 0 });
+    for (const m of [
+      'anonymiseEndedViewers',
+      'deleteEndedShareRecipients',
+      'deleteEndedShareViewerSessions',
+    ]) {
+      expect(calls.find((c) => c.method === m)?.args).toEqual([retentionCutoff(NOW, 6), RETENTION_BATCH]);
+    }
   });
 
   it('applies the retention setting to view events and the audit log', async () => {
@@ -99,7 +118,7 @@ describe('runRetention', () => {
     const { store, calls } = fakeStore({ deleteRateLimits: Number.MAX_SAFE_INTEGER });
     const result = await runRetention({ store }, NOW);
     const rounds = calls.filter((c) => c.method === 'deleteRateLimits').length;
-    expect(rounds).toBeLessThanOrEqual(112);
+    expect(rounds).toBeLessThanOrEqual(80);
     expect(result.rateLimits).toBe(rounds * RETENTION_BATCH);
   });
 
@@ -125,6 +144,9 @@ describe('runRetention', () => {
       deleteViewEvents: big,
       deleteAuditLog: big,
       deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
     });
     await runRetention({ store }, NOW);
     expect(calls.length).toBeLessThanOrEqual(900);

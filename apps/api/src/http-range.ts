@@ -9,7 +9,7 @@ export type ResolvedRange =
  * (`a-b`, `a-`, `-n`); several ranges, other units and malformed or inverted ranges are ignored.
  */
 export function resolveRange(header: string | undefined, size: number): ResolvedRange {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? '');
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header?.trim() ?? '');
   const [, first = '', last = ''] = match ?? [];
   if (!match || (first === '' && last === '')) return { kind: 'full' };
 

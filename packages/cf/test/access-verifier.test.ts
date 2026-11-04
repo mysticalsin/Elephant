@@ -126,6 +126,53 @@ describe('CloudflareAccessVerifier', () => {
     expect(urls).toHaveLength(3);
   });
 
+  it('rejects a token with no exp claim (it would never expire)', async () => {
+    const { v } = verifier([[k1.jwk]]);
+    const noExp = await new SignJWT({ email: 'a@mantu.com' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setAudience(AUD)
+      .setIssuer(`https://${TEAM}`)
+      .setIssuedAt(Math.floor(NOW / 1000))
+      .sign(k1.privateKey);
+    expect(await v.verify(noExp, AUD)).toBeNull();
+  });
+
+  it('remembers a failed certs fetch for the cooldown, so a down endpoint is not hit by every request', async () => {
+    const clockMs = { t: NOW };
+    let calls = 0;
+    const v = new CloudflareAccessVerifier({
+      teamDomain: TEAM,
+      fetchImpl: (async () => {
+        calls += 1;
+        return new Response('nope', { status: 503 });
+      }) as unknown as typeof fetch,
+      clock: { now: () => clockMs.t },
+    });
+    const token = await sign(k1);
+    for (let i = 0; i < 5; i += 1) expect(await v.verify(token, AUD)).toBeNull();
+    expect(calls).toBe(1);
+    clockMs.t += 31_000;
+    await v.verify(token, AUD);
+    expect(calls).toBe(2);
+  });
+
+  it('does not hang on a certs endpoint that never answers: the request is aborted after a few seconds', async () => {
+    let signal: AbortSignal | undefined;
+    const v = new CloudflareAccessVerifier({
+      teamDomain: TEAM,
+      fetchImpl: ((_url: string, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }) as unknown as typeof fetch,
+      clock: { now: () => NOW },
+      fetchTimeoutMs: 20,
+    });
+    expect(await v.verify(await sign(k1), AUD)).toBeNull();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('fails closed when the certs endpoint is down', async () => {
     const v = new CloudflareAccessVerifier({
       teamDomain: TEAM,

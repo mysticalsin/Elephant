@@ -300,6 +300,7 @@ const ACTION_LABEL: Record<string, string> = {
   'share.extend': 'extended a screening',
   'share.link_view': 'copied a screening link',
   'viewer.verify': 'verified a viewer',
+  'staff.signin': 'signed in',
   'taxonomy.create': 'added a taxonomy term',
   'taxonomy.update': 'changed a taxonomy term',
   'taxonomy.deactivate': 'deactivated a taxonomy term',

@@ -363,6 +363,109 @@ describe('retention job (D1)', () => {
     expect(await ids('SELECT id AS k FROM notifications')).toEqual(['read-new', 'unread']);
   });
 
+  describe('viewer and invite-list retention (screenings that ended)', () => {
+    // Shares: ended-old (expired 25 months ago), ended-recent (expired 23 months ago), revoked-old, open (never expires),
+    // and revoked-old-but-expiry-later (the earlier of the two ends it).
+    const setup = async () => {
+      const u = await signedIn(deps, 'admin');
+      await run(
+        `INSERT INTO videos (id, title, status, created_at, updated_at) VALUES ('V1', 'D', 'published', 1, 1)`,
+      );
+      const share = (id: string, expires: number | null, revoked: number | null) =>
+        run(
+          `INSERT INTO shares (id, token_hash, created_by, created_at, expires_at, revoked_at) VALUES (?, ?, ?, 1, ?, ?)`,
+          id,
+          `h-${id}`,
+          u.user.id,
+          expires,
+          revoked,
+        );
+      await share('S-OLD', NOW - 25 * MONTH, null);
+      await share('S-RECENT', NOW - 23 * MONTH, null);
+      await share('S-REVOKED', null, NOW - 26 * MONTH);
+      await share('S-OPEN', null, null);
+      await share('S-EARLY', NOW + 5 * DAY, NOW - 27 * MONTH);
+      for (const id of ['S-OLD', 'S-RECENT', 'S-REVOKED', 'S-OPEN', 'S-EARLY']) {
+        await run(
+          `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, 'jane@client.com', 'client.com', 'invited', 1, 1)`,
+          `VW-${id}`,
+          id,
+        );
+        await run(
+          `INSERT INTO share_recipients (share_id, email, invited_at) VALUES (?, 'jane@client.com', 1), (?, 'ann@client.com', 1)`,
+          id,
+          id,
+        );
+        await run(
+          `INSERT INTO viewer_sessions (id_hash, viewer_id, share_id, expires_at, created_at) VALUES (?, ?, ?, ?, 1)`,
+          `vs-${id}`,
+          `VW-${id}`,
+          id,
+          NOW + DAY,
+        );
+        await run(
+          `INSERT INTO view_stats (share_id, viewer_id, video_id, opens, plays, watched_ms, max_position_ms, completed, last_at) VALUES (?, ?, 'V1', 4, 2, 9000, 8000, 1, 1)`,
+          id,
+          `VW-${id}`,
+        );
+      }
+    };
+
+    it('anonymises viewers and deletes invite lists and sessions of screenings ended past retention, keeping totals', async () => {
+      await setup();
+      const r = await runRetention({ store: createRetentionStore(db) }, NOW);
+      expect(r).toMatchObject({ viewersAnonymised: 3, shareRecipients: 6, endedShareSessions: 3 });
+
+      const viewers = await all<{ share_id: string; email: string; domain: string }>(
+        'SELECT share_id, email, domain FROM viewers ORDER BY share_id',
+      );
+      const byShare = Object.fromEntries(viewers.map((v) => [v.share_id, v]));
+      for (const id of ['S-OLD', 'S-REVOKED', 'S-EARLY']) {
+        expect(byShare[id]).toMatchObject({ email: `erased:VW-${id}`, domain: 'erased' });
+      }
+      for (const id of ['S-RECENT', 'S-OPEN']) {
+        expect(byShare[id]).toMatchObject({ email: 'jane@client.com', domain: 'client.com' });
+      }
+      expect(
+        (await all<{ share_id: string }>('SELECT DISTINCT share_id FROM share_recipients ORDER BY share_id')).map(
+          (x) => x.share_id,
+        ),
+      ).toEqual(['S-OPEN', 'S-RECENT']);
+      expect(
+        (await all<{ share_id: string }>('SELECT share_id FROM viewer_sessions ORDER BY share_id')).map(
+          (x) => x.share_id,
+        ),
+      ).toEqual(['S-OPEN', 'S-RECENT']);
+      // Aggregate totals are kept for every viewer, anonymised or not.
+      expect(await count('view_stats')).toBe(5);
+    });
+
+    it('is idempotent and never touches an already erased viewer', async () => {
+      await setup();
+      await run(
+        `UPDATE viewers SET email = 'erased', domain = 'erased' WHERE id = 'VW-S-OLD'`,
+      );
+      const first = await runRetention({ store: createRetentionStore(db) }, NOW);
+      expect(first.viewersAnonymised).toBe(2);
+      expect(
+        (await all<{ email: string }>(`SELECT email FROM viewers WHERE id = 'VW-S-OLD'`))[0]?.email,
+      ).toBe('erased');
+      const second = await runRetention({ store: createRetentionStore(db) }, NOW);
+      expect(second).toMatchObject({ viewersAnonymised: 0, shareRecipients: 0, endedShareSessions: 0 });
+    });
+
+    it('follows the retention setting', async () => {
+      await setup();
+      await run(
+        `INSERT INTO settings (key, value) VALUES ('retentionMonths', '24') ON CONFLICT (key) DO NOTHING`,
+      );
+      await run(`UPDATE settings SET value = '6' WHERE key = 'retentionMonths'`);
+      const r = await runRetention({ store: createRetentionStore(db) }, NOW);
+      await run(`DELETE FROM settings WHERE key = 'retentionMonths'`);
+      expect(r.viewersAnonymised).toBe(4); // S-RECENT (23 months) now counts as past retention too
+    });
+  });
+
   it('removes more rows than one batch in a single run', async () => {
     const rows = Array.from({ length: 1200 }, (_, i) =>
       env.DB.prepare(`INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)`).bind(

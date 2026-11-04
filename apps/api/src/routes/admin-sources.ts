@@ -15,7 +15,7 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/admin/sources/:id/download', async (c) => {
     const user = currentUser(c);
     assertCan(user.role, 'source.read');
-    const source = await sourceFiles.findById(deps.db, c.req.param('id'));
+    const source = await sourceFiles.findById(deps.db, idParam(c, 'id'));
     if (!source) throw new AppError('not_found', 'Source file not found');
     const object = await deps.storage.get(source.key);
     if (!object) throw new AppError('not_found', 'Source file not found');
@@ -34,7 +34,8 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
 
     return new Response(object.body, {
       headers: {
-        'Content-Type': object.contentType,
+        // Always a download: the stored type is whatever the uploader declared and must never be echoed back.
+        'Content-Type': 'application/octet-stream',
         'Content-Length': String(object.size),
         'Content-Disposition': attachmentDisposition(source.name),
         'Cache-Control': 'private, no-store',

@@ -14,11 +14,11 @@ export const READ_NOTIFICATION_RETENTION_MS = 90 * DAY_MS;
 export const MONTH_MS = 30.44 * DAY_MS;
 
 /**
- * Rows per DELETE statement, and statements per table per run. 8 tables x 112 statements = 896 (plus one settings
- * read) stays under 900 D1 statements per run; a bigger backlog drains over the following days.
+ * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read)
+ * stays under 900 D1 statements per run; a bigger backlog drains over the following days.
  */
 export const RETENTION_BATCH = 500;
-export const MAX_BATCHES_PER_TABLE = 112;
+export const MAX_BATCHES_PER_TABLE = 80;
 
 /** The stored `retentionMonths` setting when it is a whole number in range, else the default. */
 export function resolveRetentionMonths(stored: unknown): number {
@@ -55,6 +55,16 @@ export interface RetentionStore {
   deleteAuditLog(before: number, limit: number): Promise<number>;
   /** Notifications whose `read_at` is before `before`; unread ones are kept. */
   deleteReadNotifications(before: number, limit: number): Promise<number>;
+  /**
+   * Viewers of screenings that ended (expired or revoked, whichever came first) before `endedBefore`: email and
+   * domain are replaced by the `erased` marker, the row and its `view_stats` totals stay. Already-erased rows are
+   * not touched, so a result below `limit` means none are left.
+   */
+  anonymiseEndedViewers(endedBefore: number, limit: number): Promise<number>;
+  /** Invited addresses of screenings that ended before `endedBefore`. */
+  deleteEndedShareRecipients(endedBefore: number, limit: number): Promise<number>;
+  /** Viewer sessions of screenings that ended before `endedBefore` (a revoked screening's sessions outlive it). */
+  deleteEndedShareViewerSessions(endedBefore: number, limit: number): Promise<number>;
 }
 
 export interface RetentionDeps {
@@ -72,6 +82,9 @@ export interface RetentionResult {
   viewEvents: number;
   auditLog: number;
   readNotifications: number;
+  viewersAnonymised: number;
+  shareRecipients: number;
+  endedShareSessions: number;
 }
 
 async function drain(deleteBatch: (limit: number) => Promise<number>): Promise<number> {
@@ -105,6 +118,11 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
       'readNotifications',
       (l) => store.deleteReadNotifications(now - READ_NOTIFICATION_RETENTION_MS, l),
     ],
+    // Personal data of external people outlives their events otherwise: the viewer's address and the invite list
+    // go with the screening they belonged to, on the same clock as the viewing events.
+    ['viewersAnonymised', (l) => store.anonymiseEndedViewers(eventsBefore, l)],
+    ['shareRecipients', (l) => store.deleteEndedShareRecipients(eventsBefore, l)],
+    ['endedShareSessions', (l) => store.deleteEndedShareViewerSessions(eventsBefore, l)],
   ];
 
   const result: RetentionResult = {
@@ -116,6 +134,9 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     viewEvents: 0,
     auditLog: 0,
     readNotifications: 0,
+    viewersAnonymised: 0,
+    shareRecipients: 0,
+    endedShareSessions: 0,
   };
   const failed: string[] = [];
   for (const [table, deleteBatch] of jobs) {

@@ -713,7 +713,8 @@ describe('POST /api/admin/uploads/:id/complete (source file)', () => {
       cookie: ctx.admin.cookie,
     });
     expect(dl.status).toBe(200);
-    expect(dl.headers.get('content-type')).toBe('application/x-raw');
+    // Always a download, never a renderable type: the stored (client-declared) type is not echoed.
+    expect(dl.headers.get('content-type')).toBe('application/octet-stream');
     expect(dl.headers.get('content-length')).toBe('9');
     expect(dl.headers.get('cache-control')).toBe('private, no-store');
     expect(dl.headers.get('x-content-type-options')).toBe('nosniff');
@@ -841,5 +842,15 @@ describe('GET /api/admin/sources/:id/download', () => {
       ).status,
     ).toBe(404);
     expect(await audits('source.download')).toHaveLength(0);
+  });
+
+  it('is a plain 404 for an id that is not a ULID (no lookup is made)', async () => {
+    const ctx = await setup();
+    for (const id of ['x', '%27%20OR%201=1--', '..%2F..%2Fetc', 'a'.repeat(300)]) {
+      const res = await call(ctx.app, 'GET', `/api/admin/sources/${id}/download`, {
+        cookie: ctx.admin.cookie,
+      });
+      expect(res.status, id).toBe(404);
+    }
   });
 });

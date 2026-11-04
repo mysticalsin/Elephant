@@ -422,6 +422,33 @@ describe('POST /api/auth/otp/verify', () => {
     expect((await check('198.51.100.1')).status).toBe(400);
   });
 
+  it('audits the sign-in by ids only: staff.signin, the user as actor and target, the method, a truncated IP', async () => {
+    await env.DB.prepare('DELETE FROM audit_log').run();
+    const app = testApp({ clock });
+    const { res } = await signIn(app, 'tony.walteur@mantu.com');
+    const { user } = (await res.json()) as { user: { id: string } };
+    const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({
+      actor_type: 'user',
+      actor_id: user.id,
+      action: 'staff.signin',
+      target_type: 'user',
+      target_id: user.id,
+      ip_prefix: '203.0.113.0/24',
+      metadata: JSON.stringify({ method: 'otp' }),
+    });
+    expect(JSON.stringify(rows.results)).not.toContain('tony.walteur');
+  });
+
+  it('writes no sign-in audit row for a refused code', async () => {
+    await env.DB.prepare('DELETE FROM audit_log').run();
+    const app = testApp({ clock });
+    await requestCode(app, 'tony@mantu.com');
+    await verify(app, 'tony@mantu.com', '000000');
+    expect(await count('audit_log')).toBe(0);
+  });
+
   it('creates a member on first sign-in, names them from the address, and sets the cookie', async () => {
     const app = testApp({ clock });
     const { res } = await signIn(app, 'tony.walteur@mantu.com');

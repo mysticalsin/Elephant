@@ -5,6 +5,7 @@ import { ArrowLeft, CircleAlert, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
+import { SignInUnavailable } from '@/components/auth/SignInUnavailable';
 import { PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -272,7 +273,7 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
 
 /** The glass card of the landing page: email, then the six-digit code (or one button when Cloudflare Access sends it). */
 export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
-  const provider = useAuthProvider();
+  const { provider, retry } = useAuthProvider();
   const [email, setEmail] = useState<string | null>(null);
   // "Use a different email" brings the last address back to edit, not an empty field.
   const [last, setLast] = useState('');
@@ -282,6 +283,8 @@ export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
         <p role="status" className="text-muted-foreground">
           Loading
         </p>
+      ) : provider === 'unavailable' ? (
+        <SignInUnavailable onRetry={retry} />
       ) : provider === 'cloudflare-access' ? (
         <AccessVerify token={token} sender={sender} />
       ) : email === null ? (

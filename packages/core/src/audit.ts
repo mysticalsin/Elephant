@@ -32,6 +32,7 @@ export const AUDIT_ACTIONS = [
   'share.revoke',
   'share.link_view',
   'viewer.verify',
+  'staff.signin',
   'privacy.export',
   'privacy.erase',
 ] as const;

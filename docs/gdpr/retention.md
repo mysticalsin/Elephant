@@ -5,7 +5,7 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 ## How it runs
 
 - A cron trigger runs the job daily at **03:00 UTC** (`"crons": ["0 3 * * *"]` in `apps/api/wrangler.jsonc`). It does not run in the `dev` and `e2e` environments.
-- Each table is deleted in batches of **500 rows**, up to **112 batches per table per run** (56,000 rows). A bigger backlog drains over the following days. The cap keeps a run under D1's per-invocation statement limit.
+- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs, so a run stays under 900 D1 statements. A bigger backlog drains over the following days. The cap keeps a run under D1's per-invocation statement limit.
 - A failing table is logged by name (`retention.failed`, with the error class only) and skipped. The others still run. The run then fails so the cron history shows it. The next run retries.
 - Logs carry table names and counts, never row content (`retention.done`).
 - Check it: `cd apps/api && npx wrangler tail vision --search retention`.
@@ -22,6 +22,9 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 | Viewing events (`view_events`) | Older than the retention setting | **24 months** |
 | Audit log (`audit_log`) | Older than the retention setting | **24 months** |
 | Read notifications (`notifications`) | Read more than 90 days ago. **Unread ones are kept.** | 90 days |
+| Viewers (`viewers`): email and domain | The screening **ended** (expired or revoked, whichever came first) more than `retentionMonths` ago. The row is **anonymised**, not deleted: email becomes `erased:<viewer id>`, domain becomes `erased`. | **24 months** after the screening ended |
+| Invited addresses (`share_recipients`) | Same rule: the screening ended more than `retentionMonths` ago. Deleted. | **24 months** after the screening ended |
+| Viewer sessions of ended screenings (`viewer_sessions`) | Same rule. (Sessions normally die within 7 days; this also removes sessions of a screening that was revoked.) | **24 months** after the screening ended |
 
 ### The retention setting
 
@@ -29,7 +32,7 @@ One setting, `retentionMonths`, drives viewing events and the audit log. Admin p
 
 ### What stays
 
-- **Aggregate totals** (`view_stats`: opens, plays, watch time, furthest point, completion per viewer per video) are kept when events are deleted. Totals carry no timeline. They link to a viewer row.
+- **Aggregate totals** (`view_stats`: opens, plays, watch time, furthest point, completion per viewer per video) are kept when events are deleted and when the viewer is anonymised. Totals carry no timeline and, after anonymisation, no address. The screening's headline numbers do not change.
 - Screenings, their items, and the library itself.
 
 ## Not purged by the daily job
@@ -38,12 +41,11 @@ These stay until someone deletes them:
 
 | Data | Why it matters | What ends it |
 |---|---|---|
-| `viewers` rows (email, domain, first and last seen, origin) | Personal data of external people, kept after their events are gone | Privacy erase (email replaced by `erased`) |
-| `share_recipients` (invited emails, invite time) | Personal data | Privacy erase |
+| Viewers and invited addresses of a screening that **never ends** (no expiry, not revoked) | The screening is still live, so its audience is still in use | Revoke or let it expire, then the rule above applies; or a privacy erase |
 | `shares` (title, personal message) | The message can name people | Not deleted automatically |
 | Staff `users` rows | Needed for ownership and audit | Manual, see [dsar-procedure.md](dsar-procedure.md) |
 
-This is a gap against the privacy notice, which says viewing activity is deleted after 24 months. Events are. The viewer's address is not. Decide one of: purge viewers and recipients of screenings that ended more than N months ago (needs a code change), or reword the notice. Tracked in the maintainer notes of [privacy-notice.md](privacy-notice.md).
+Viewing **events** are deleted after the retention period whether or not the screening ended. For a screening that never ends the viewer's address stays with the live screening; the privacy notice says viewing activity is deleted after 24 months, and that holds for events, which are the activity. Prefer an expiry date when creating screenings for customers.
 
 ## Deleting a video
 

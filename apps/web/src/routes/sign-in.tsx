@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { Navigate, useSearchParams } from 'react-router';
+import { SignInUnavailable } from '@/components/auth/SignInUnavailable';
 import { Backdrop } from '@/components/brand/Backdrop';
 import { Lockup } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
@@ -262,7 +263,7 @@ export default function SignInPage() {
   const [params] = useSearchParams();
   const me = useMe();
   const [email, setEmail] = useState<string | null>(null);
-  const provider = useAuthProvider();
+  const { provider, retry } = useAuthProvider();
 
   if (me.data) return <Navigate to={safeNext(params.get('next'))} replace />;
 
@@ -307,6 +308,8 @@ export default function SignInPage() {
               <p role="status" className="text-muted-foreground">
                 Loading
               </p>
+            ) : provider === 'unavailable' ? (
+              <SignInUnavailable onRetry={retry} />
             ) : provider === 'cloudflare-access' ? (
               <AccessStep
                 next={safeNext(params.get('next'))}

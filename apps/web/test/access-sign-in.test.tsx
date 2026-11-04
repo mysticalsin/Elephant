@@ -89,11 +89,21 @@ describe('staff sign-in page', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('falls back to the email form when the provider cannot be read', async () => {
+  it('says sign-in is unavailable, not the email form, when the provider cannot be read, and retries', async () => {
     stubLocation();
     stubApi(null);
     renderRoutes(createRoutes, ['/sign-in']);
-    expect(await screen.findByLabelText('Work email')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in unavailable');
+    expect(screen.queryByLabelText('Work email')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Sign in with email code' }),
+    ).not.toBeInTheDocument();
+    // The endpoint recovers: Retry shows the real sign-in.
+    stubApi('cloudflare-access');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('button', { name: 'Sign in with email code' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -118,6 +128,15 @@ describe('screening landing', () => {
     stubApi('cloudflare-access');
     renderRoutes(createRoutes, ['/s/tok?error=verify']);
     expect(await screen.findByRole('alert')).toHaveTextContent('could not verify your email');
+  });
+
+  it('says sign-in is unavailable, not the email step, when the provider cannot be read', async () => {
+    stubLocation();
+    stubApi(null);
+    renderRoutes(createRoutes, ['/s/tok']);
+    expect(await screen.findByText(/Sign-in unavailable/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('keeps the email and code steps for otp', async () => {

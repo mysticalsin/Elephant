@@ -19,6 +19,8 @@ async function verifyWith(reelAfterVerify: () => Response) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
     if (path === '/api/me') return json({ error: { code: 'unauthenticated' } }, 401);
+    if (path === '/api/public/meta')
+      return json({ privacyContactEmail: 'p@mantu.com', authProvider: 'otp' });
     if (path === '/api/public/s/tok') return json(LANDING);
     if (path === '/api/public/s/tok/otp/request') return json({ ok: true }, 202);
     if (path === '/api/public/s/tok/otp/verify') {

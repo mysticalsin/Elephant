@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayNameFromEmail, emailDomain, newId, normalizeEmail } from './ids.js';
+import { displayNameFromEmail, emailDomain, newId, normalizeEmail, stableId } from './ids.js';
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -61,5 +61,14 @@ describe('displayNameFromEmail', () => {
     ['...@mantu.com', '...'],
   ])('%s -> %s', (email, name) => {
     expect(displayNameFromEmail(email)).toBe(name);
+  });
+});
+
+describe('stableId', () => {
+  it('is a ULID-shaped id that depends only on the key', async () => {
+    const a = await stableId('share_flagged:u1:s1:v1');
+    expect(a).toMatch(ULID);
+    expect(await stableId('share_flagged:u1:s1:v1')).toBe(a);
+    expect(await stableId('share_flagged:u1:s1:v2')).not.toBe(a);
   });
 });

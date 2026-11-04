@@ -465,6 +465,8 @@ describe('runPipeline', () => {
       detections: structuredClone(w.store.detections),
       vectors: [...w.search.vectors.keys()].sort(),
     };
+    // A second run only happens after a failure (the admin reprocess action), never from needs_review.
+    if (w.store.version) w.store.version.status = 'failed';
     await runPipeline(w.deps, VERSION, new MemoryRunner());
 
     expect(w.store.chunks).toEqual(first.chunks);
@@ -629,6 +631,24 @@ describe('failures', () => {
     };
     await expect(runPipeline(invalid.deps, VERSION, r2)).rejects.toThrow('step load-media');
     expect(r2.attempts.get('load-media')).toBe(1);
+  });
+
+  it('refuses to restart a version that is not processing or failed, without touching it', async () => {
+    for (const status of ['needs_review', 'ready', 'uploading']) {
+      const w = world();
+      if (w.store.version) w.store.version.status = status;
+      const r = new MemoryRunner();
+      await expect(runPipeline(w.deps, VERSION, r)).rejects.toThrow('step mark-processing');
+      expect(r.attempts.get('mark-processing')).toBe(1);
+      expect(w.store.version?.status).toBe(status);
+      expect(w.media.started).toHaveLength(0);
+    }
+    for (const status of ['processing', 'failed']) {
+      const w = world();
+      if (w.store.version) w.store.version.status = status;
+      await runPipeline(w.deps, VERSION, new MemoryRunner());
+      expect(w.store.version?.status).toBe('needs_review');
+    }
   });
 
   it('failPipeline uses a generic message for an unexpected error and is safe to repeat', async () => {

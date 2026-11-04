@@ -1,4 +1,5 @@
 import { newId } from '@vision/core';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { auditLog } from '../schema.js';
 import type { ActorType } from '../types.js';
@@ -36,4 +37,17 @@ export function auditInsert(db: Db, entry: AuditEntry) {
 /** Appends one audit row. Callers that must not proceed without a record await it before acting. */
 export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
   await auditInsert(db, entry);
+}
+
+/**
+ * Like `auditInsert`, but the row is written only when `guard` (a SQL boolean expression) holds at that point of
+ * the batch. Lets a conditional mutation and its audit row stand or fall together.
+ */
+export function auditInsertIf(db: Db, entry: AuditEntry, guard: SQL) {
+  return db.insert(auditLog).select(
+    sql`SELECT ${newId(entry.at)}, ${entry.actorType}, ${entry.actorId ?? null}, ${entry.action},
+        ${entry.targetType ?? null}, ${entry.targetId ?? null},
+        ${entry.metadata ? JSON.stringify(entry.metadata) : null}, ${entry.ipPrefix ?? null}, ${entry.at}
+        WHERE ${guard}`,
+  );
 }

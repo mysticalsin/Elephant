@@ -212,6 +212,8 @@ export interface PipelineVersion {
   sourceKey: string | null;
   /** Current `videos.status` of the owning video. */
   videoStatus: string;
+  /** Current `video_versions.status`. */
+  status: string;
 }
 
 export interface PipelineMedia {

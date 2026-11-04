@@ -19,3 +19,31 @@ export async function parseJson<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Pr
   }
   return parsed.data;
 }
+
+/** Parses the query string with a zod schema; anything invalid becomes a 400 `validation` error. */
+export function parseQuery<T>(c: Context<AppEnv>, schema: z.ZodType<T>): T {
+  const parsed = schema.safeParse(c.req.query());
+  if (!parsed.success) {
+    throw new AppError('validation', 'Invalid query', {
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  return parsed.data;
+}
+
+/** Parses a `createdAt:id` cursor (already shape-checked by `CursorSchema`). */
+export function parseCursor(raw: string | undefined): { at: number; id: string } | undefined {
+  if (raw === undefined) return undefined;
+  const [at, id] = raw.split(':');
+  return { at: Number(at), id: id ?? '' };
+}
+
+export const cursorOf = (c: { at: number; id: string } | null): string | null =>
+  c ? `${c.at}:${c.id}` : null;
+
+/** A path parameter that must be a ULID; anything else cannot name a row, so it is a plain 404. */
+export function idParam(c: Context<AppEnv>, name: string): string {
+  const value = c.req.param(name) ?? '';
+  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(value)) throw new AppError('not_found', 'Not found');
+  return value;
+}

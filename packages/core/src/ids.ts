@@ -22,6 +22,21 @@ export function newId(now: number = Date.now()): string {
   return time + random;
 }
 
+/**
+ * A ULID-shaped id derived from `key` (SHA-256), the same every time. For rows that must exist at most once
+ * per key (insert it with ON CONFLICT DO NOTHING). The timestamp part carries no time: it is hash bits.
+ */
+export async function stableId(key: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  let out = '';
+  for (let i = 0; i < TIME_LEN + RANDOM_LEN; i++) {
+    const bit = i * 5;
+    const window = ((digest[bit >> 3] ?? 0) << 8) | (digest[(bit >> 3) + 1] ?? 0);
+    out += ENCODING.charAt((window >> (11 - (bit & 7))) & 31);
+  }
+  return out;
+}
+
 export function normalizeEmail(s: string): string {
   return s.trim().toLowerCase();
 }

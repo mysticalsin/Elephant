@@ -82,6 +82,7 @@ describe('pipeline store: version and media', () => {
       videoId: VIDEO,
       sourceKey: `videos/${VIDEO}/versions/${VERSION}/source/final.mp4`,
       videoStatus: 'processing',
+      status: 'processing',
     });
     expect(await store.getVersion('missing')).toBeNull();
   });
@@ -322,6 +323,23 @@ describe('pipeline store: ready and failed', () => {
     });
     expect((await notified('version_failed')).map((n) => n.user_id)).toEqual(admins);
   });
+
+  it.each(['needs_review', 'ready'] as const)(
+    'does not fail a %s version (a refused duplicate start must not damage it)',
+    async (status) => {
+      await seedVideo();
+      const admins = await seedAdmins();
+      await env.DB.prepare('UPDATE video_versions SET status = ?').bind(status).run();
+      await store.markFailed(VERSION, 'Processing failed', NOW);
+
+      expect(await row('SELECT status, error FROM video_versions')).toEqual({
+        status,
+        error: null,
+      });
+      expect(admins.length).toBeGreaterThan(0);
+      expect(await notified('version_failed')).toEqual([]);
+    },
+  );
 
   it('ignores an unknown version', async () => {
     await expect(store.markReady('missing', NOW)).resolves.toBeUndefined();

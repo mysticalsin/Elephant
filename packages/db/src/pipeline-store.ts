@@ -8,11 +8,11 @@ import {
 } from '@vision/core';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from './client.js';
+import { insertOnce } from './repos/notifications.js';
 import {
   customers,
   detections,
   ignoredOrgs,
-  notifications,
   searchChunks,
   taxonomyTerms,
   users,
@@ -36,38 +36,21 @@ const REVIEWABLE_VIDEO_STATUSES = ['processing', 'needs_review'] as const;
 
 /** The `PipelineStore` port over D1. D1 has no transactions: multi-row replacements go through `db.batch`. */
 export function createPipelineStore(db: Db): PipelineStore {
-  /** Inserts one `kind` notification per active admin that has none for this version yet. */
+  /** One `kind` notification per active admin, none for an admin who already has it for this version. */
   async function notifyAdmins(kind: string, version: { id: string; videoId: string }, at: number) {
     const admins = await db
       .select({ id: users.id })
       .from(users)
       .where(and(eq(users.role, 'admin'), sql`${users.disabledAt} IS NULL`));
-    if (admins.length === 0) return [];
-    const already = await db
-      .select({ userId: notifications.userId })
-      .from(notifications)
-      .where(
-        and(
-          eq(notifications.kind, kind),
-          inArray(
-            notifications.userId,
-            admins.map((a) => a.id),
-          ),
-          sql`json_extract(${notifications.payload}, '$.versionId') = ${version.id}`,
-        ),
-      );
-    const notified = new Set(already.map((n) => n.userId));
-    return admins
-      .filter((a) => !notified.has(a.id))
-      .map((a) =>
-        db.insert(notifications).values({
-          id: newId(at),
-          userId: a.id,
-          kind,
-          payload: { videoId: version.videoId, versionId: version.id },
-          createdAt: at,
-        }),
-      );
+    return insertOnce(
+      db,
+      admins.map((a) => ({
+        userId: a.id,
+        kind,
+        payload: { videoId: version.videoId, versionId: version.id },
+        at,
+      })),
+    );
   }
 
   return {
@@ -78,6 +61,7 @@ export function createPipelineStore(db: Db): PipelineStore {
           videoId: videoVersions.videoId,
           sourceKey: videoVersions.sourceKey,
           videoStatus: videos.status,
+          status: videoVersions.status,
         })
         .from(videoVersions)
         .innerJoin(videos, eq(videos.id, videoVersions.videoId))
@@ -246,11 +230,16 @@ export function createPipelineStore(db: Db): PipelineStore {
 
     async markFailed(versionId, error, at) {
       const [version] = await db
-        .select({ id: videoVersions.id, videoId: videoVersions.videoId })
+        .select({
+          id: videoVersions.id,
+          videoId: videoVersions.videoId,
+          status: videoVersions.status,
+        })
         .from(videoVersions)
         .where(eq(videoVersions.id, versionId))
         .limit(1);
-      if (!version) return;
+      // A refused (duplicate) start must not turn a reviewable or published version into a failed one.
+      if (!version || (version.status !== 'processing' && version.status !== 'failed')) return;
       const inserts = await notifyAdmins('version_failed', version, at);
       await db.batch([
         db

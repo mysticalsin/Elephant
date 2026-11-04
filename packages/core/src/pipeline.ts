@@ -107,6 +107,10 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
     const found = await store.getVersion(versionId);
     if (!found) throw new NonRetryableStepError('Video version not found');
     if (!found.sourceKey) throw new NonRetryableStepError('Video version has no uploaded source');
+    // A duplicate or stale start must not reset a version that is already reviewable or published.
+    if (found.status !== 'processing' && found.status !== 'failed') {
+      throw new NonRetryableStepError('Video version is not waiting to be processed');
+    }
     await store.markProcessing(versionId);
     return { videoId: found.videoId, sourceKey: found.sourceKey };
   });

@@ -86,6 +86,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       workflow: new CloudflareWorkflow(env.PROCESS_VIDEO),
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
+      search: searchIndex,
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

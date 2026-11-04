@@ -8,9 +8,15 @@ export { createRateLimiter } from './rate-limiter.js';
 export { createSessionStore } from './session-store.js';
 export { recordAudit, type AuditEntry } from './repos/audit.js';
 
+export * as adminVideos from './repos/admin-videos.js';
+export * as adminUsers from './repos/admin-users.js';
+export * as catalog from './repos/catalog.js';
+export * as detectionsRepo from './repos/detections.js';
+export * as settingsRepo from './repos/settings.js';
 export * as adminLinks from './repos/admin-links.js';
 export * as allowedDomains from './repos/allowed-domains.js';
 export * as devOutbox from './repos/dev-outbox.js';
+export * as notifications from './repos/notifications.js';
 export * as sessions from './repos/sessions.js';
 export * as sourceFiles from './repos/source-files.js';
 export * as shares from './repos/shares.js';

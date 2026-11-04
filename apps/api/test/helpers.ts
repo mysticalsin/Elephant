@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { createMailer, FakeAi, R2Storage } from '@vision/cf';
+import { createMailer, FakeAi, MemorySearchIndex, R2Storage } from '@vision/cf';
 import { createSession, type MediaJobs, type Workflow } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore, users } from '@vision/db';
 import { createApp } from '../src/app.js';
@@ -50,6 +50,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     workflow: recordingWorkflow(),
     media: recordingMedia(),
     ai: new FakeAi(),
+    search: new MemorySearchIndex(),
     ...overrides,
   };
 }
@@ -84,4 +85,22 @@ export async function signedIn(deps: AppDeps, role: 'admin' | 'member') {
     { ipPrefix: null, userAgent: null },
   );
   return { cookie: `__Host-vision_session=${cookieValue}`, user };
+}
+
+/** A request to `app` with the CSRF headers on writes, a session cookie and/or a JSON body. */
+export function call(
+  app: ReturnType<typeof testApp>,
+  method: string,
+  path: string,
+  opts: { cookie?: string; json?: unknown } = {},
+) {
+  return app.request(`${ORIGIN}${path}`, {
+    method,
+    headers: {
+      ...(method === 'GET' ? {} : csrfHeaders),
+      ...(opts.json === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(opts.cookie ? { Cookie: opts.cookie } : {}),
+    },
+    ...(opts.json === undefined ? {} : { body: JSON.stringify(opts.json) }),
+  });
 }

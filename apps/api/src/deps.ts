@@ -5,6 +5,7 @@ import type {
   MediaJobs,
   OtpStore,
   RateLimiter,
+  SearchIndex,
   SessionStore,
   Storage,
   Workflow,
@@ -14,8 +15,7 @@ import type { AppConfig } from './config.js';
 
 /**
  * Everything the API needs from its platform. Adapters build this per runtime (Worker, Node).
- * Later tasks add search.
- */
+ *  */
 export interface AppDeps {
   db: Db;
   clock: Clock;
@@ -28,6 +28,7 @@ export interface AppDeps {
   workflow: Workflow;
   media: MediaJobs;
   ai: Ai;
+  search: SearchIndex;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

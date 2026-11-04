@@ -7,8 +7,13 @@ import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
 import { isApiPath, isInternalPath } from './paths.js';
+import { adminReviewRoutes } from './routes/admin-review.js';
+import { adminSettingsRoutes } from './routes/admin-settings.js';
 import { adminSourceRoutes } from './routes/admin-sources.js';
+import { adminTaxonomyRoutes } from './routes/admin-taxonomy.js';
 import { adminUploadRoutes } from './routes/admin-uploads.js';
+import { adminUserRoutes } from './routes/admin-users.js';
+import { adminVideoRoutes } from './routes/admin-videos.js';
 import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
@@ -34,6 +39,11 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', authRoutes(deps));
   app.route('/', adminUploadRoutes(deps));
   app.route('/', adminSourceRoutes(deps));
+  app.route('/', adminVideoRoutes(deps));
+  app.route('/', adminReviewRoutes(deps));
+  app.route('/', adminTaxonomyRoutes(deps));
+  app.route('/', adminUserRoutes(deps));
+  app.route('/', adminSettingsRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));

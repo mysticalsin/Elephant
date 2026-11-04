@@ -1,0 +1,92 @@
+import {
+  AppError,
+  AuditListQuery,
+  assertCan,
+  PageQuery,
+  PatchUserBody,
+  type AuditAction,
+} from '@vision/core';
+import { adminUsers, users } from '@vision/db';
+import { Hono } from 'hono';
+import { auditFor } from '../admin-audit.js';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
+
+/** Staff accounts (role, enable/disable) and the audit log. */
+export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock } = deps;
+
+  app.get('/api/admin/users', async (c) => {
+    assertCan(currentUser(c).role, 'user.manage');
+    const q = parseQuery(c, PageQuery);
+    const cursor = parseCursor(q.cursor);
+    const page = await adminUsers.listUsers(db, { limit: q.limit, ...(cursor ? { cursor } : {}) });
+    return c.json({ items: page.items, nextCursor: cursorOf(page.nextCursor) });
+  });
+
+  app.patch('/api/admin/users/:id', async (c) => {
+    const me = currentUser(c);
+    assertCan(me.role, 'user.manage');
+    const target = await users.findById(db, idParam(c, 'id'));
+    if (!target) throw new AppError('not_found', 'User not found');
+    const body = await parseJson(c, PatchUserBody);
+    if (body.disabled === true && target.id === me.id) {
+      throw new AppError('conflict', 'You cannot disable your own account');
+    }
+
+    const at = clock.now();
+    const audit = (action: AuditAction, metadata: Record<string, unknown>) =>
+      auditFor(deps, c, { action, targetType: 'user', targetId: target.id, metadata, at });
+    const audits = [
+      ...(body.role !== undefined && body.role !== target.role
+        ? [audit('user.role_change', { from: target.role, to: body.role })]
+        : []),
+      ...(body.disabled !== undefined && body.disabled !== (target.disabledAt !== null)
+        ? [audit(body.disabled ? 'user.disable' : 'user.enable', {})]
+        : []),
+    ];
+
+    const outcome = await adminUsers.changeUser(
+      db,
+      target,
+      {
+        ...(body.role === undefined ? {} : { role: body.role }),
+        ...(body.disabled === undefined ? {} : { disabled: body.disabled }),
+      },
+      at,
+      audits,
+    );
+    if (outcome === 'last_admin') {
+      throw new AppError('conflict', 'There must be at least one active admin');
+    }
+    const updated = await users.findById(db, target.id);
+    return c.json({
+      user: updated && {
+        id: updated.id,
+        email: updated.email,
+        name: updated.name,
+        role: updated.role,
+        disabledAt: updated.disabledAt,
+      },
+    });
+  });
+
+  app.get('/api/admin/audit', async (c) => {
+    assertCan(currentUser(c).role, 'audit.read');
+    const q = parseQuery(c, AuditListQuery);
+    const cursor = parseCursor(q.cursor);
+    const page = await adminUsers.listAudit(db, {
+      limit: q.limit,
+      action: q.action,
+      targetType: q.targetType,
+      targetId: q.targetId,
+      ...(cursor ? { cursor } : {}),
+    });
+    return c.json({ items: page.items, nextCursor: cursorOf(page.nextCursor) });
+  });
+
+  return app;
+}

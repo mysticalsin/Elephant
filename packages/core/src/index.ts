@@ -10,5 +10,6 @@ export * from './schemas/index.js';
 export * from './otp.js';
 export * from './sessions.js';
 export * from './admin-link.js';
+export * from './media-token.js';
 export * from './rate-limit.js';
 export * from './emails/index.js';

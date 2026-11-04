@@ -11,6 +11,7 @@ import { adminSourceRoutes } from './routes/admin-sources.js';
 import { adminUploadRoutes } from './routes/admin-uploads.js';
 import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
+import { internalStorageRoutes } from './routes/internal-storage.js';
 import type { AppEnv } from './types.js';
 
 export interface AppOptions {
@@ -33,6 +34,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', authRoutes(deps));
   app.route('/', adminUploadRoutes(deps));
   app.route('/', adminSourceRoutes(deps));
+  app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));
   }

@@ -1,3 +1,5 @@
+import type { VisionMedia } from '@vision/cf';
+
 /** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
 export interface Env {
   DB: D1Database;
@@ -6,6 +8,8 @@ export interface Env {
   /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
   VECTORS?: VectorizeIndex;
   AI?: Ai;
+  /** The media container's Durable Object namespace; absent in the `dev` and `e2e` environments (MEDIA_PROVIDER=fake). */
+  MEDIA?: DurableObjectNamespace<VisionMedia>;
 
   ENVIRONMENT: string;
   APP_ORIGIN: string;

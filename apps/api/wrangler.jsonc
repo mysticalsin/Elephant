@@ -6,7 +6,8 @@
   // `wrangler dev --env dev` and the test runner use local simulations and never
   // need real ids. Do not run remote wrangler commands against this file before Task 28.
   //
-  // Task 9 adds the MEDIA container binding and Task 12 the PROCESS_VIDEO workflow binding.
+  // Task 12 adds the PROCESS_VIDEO workflow binding. The MEDIA container is declared once, here at the top level:
+  // dev, e2e and the test config run MEDIA_PROVIDER=fake and have no container (no Docker needed).
   //
   // Secrets are never listed here. Production: `wrangler secret put <NAME>`.
   // Local dev: `.dev.vars.dev` (see `.dev.vars.example`). Required secrets:
@@ -39,6 +40,19 @@
   "ai": { "binding": "AI" },
 
   "triggers": { "crons": ["0 3 * * *"] },
+
+  // Media processing container (services/media): ffmpeg, keyframes, OCR. Wrangler builds the image from the
+  // Dockerfile at deploy time (needs Docker). Each job runs in its own instance, addressed by job id.
+  "containers": [
+    {
+      "class_name": "VisionMedia",
+      "image": "../../services/media/Dockerfile",
+      "instance_type": "standard-3",
+      "max_instances": 3,
+    },
+  ],
+  "durable_objects": { "bindings": [{ "name": "MEDIA", "class_name": "VisionMedia" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VisionMedia"] }],
 
   "vars": {
     "ENVIRONMENT": "production",

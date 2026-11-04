@@ -6,3 +6,5 @@ dist
 docs
 package-lock.json
 packages/db/migrations/meta
+packages/cf/src/media/fixture-data.ts
+packages/cf/fixtures

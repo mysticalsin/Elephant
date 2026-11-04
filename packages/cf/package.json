@@ -13,6 +13,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@cloudflare/containers": "0.3.7",
     "@vision/core": "0.1.0",
     "@vision/db": "0.1.0"
   },

@@ -1,17 +1,37 @@
-import { createMailer, DeferredWorkflow, R2Storage } from '@vision/cf';
+import {
+  ContainerMediaJobs,
+  createMailer,
+  DeferredWorkflow,
+  FakeMediaJobs,
+  R2Storage,
+} from '@vision/cf';
+import type { Clock, MediaJobs, Storage } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, type AppConfig } from './config.js';
 import { systemClock } from './deps.js';
 import type { Env } from './env.js';
 import type { AppEnv } from './types.js';
+
+export { VisionMedia } from '@vision/cf';
+
+function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock): MediaJobs {
+  if (config.mediaProvider === 'fake') return new FakeMediaJobs(storage);
+  if (!env.MEDIA) throw new Error('MEDIA_PROVIDER=container needs the MEDIA container binding');
+  return new ContainerMediaJobs(env.MEDIA, {
+    mediaSecret: config.secrets.mediaSecret,
+    appOrigin: config.appOrigin,
+    clock,
+  });
+}
 
 function buildApp(env: Env): Hono<AppEnv> {
   // Throws on missing or invalid config, so a misconfigured deploy fails on its first request.
   const config = loadConfig(env);
   const db = createDb(env.DB);
   const clock = systemClock;
+  const storage = new R2Storage(env.BUCKET);
   return createApp(
     {
       db,
@@ -21,9 +41,10 @@ function buildApp(env: Env): Hono<AppEnv> {
       rateLimiter: createRateLimiter(db, clock),
       otpStore: createOtpStore(db),
       sessionStore: createSessionStore(db),
-      storage: new R2Storage(env.BUCKET),
+      storage,
       // Task 12 replaces this with the real Cloudflare Workflow.
       workflow: new DeferredWorkflow(),
+      media: createMedia(env, config, storage, clock),
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

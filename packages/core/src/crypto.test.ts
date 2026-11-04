@@ -4,6 +4,7 @@ import {
   BASE64URL_256BIT,
   base64url,
   constantTimeEqual,
+  fromBase64url,
   hmacSha256Hex,
   randomToken,
   sha256Hex,
@@ -62,5 +63,20 @@ describe('constantTimeEqual', () => {
     expect(constantTimeEqual('abc', 'abc')).toBe(true);
     expect(constantTimeEqual('abc', 'abd')).toBe(false);
     expect(constantTimeEqual('abc', 'abcd')).toBe(false);
+  });
+});
+
+describe('fromBase64url', () => {
+  it('round-trips every input length and matches Node', () => {
+    for (let len = 0; len <= 40; len++) {
+      const bytes = Uint8Array.from({ length: len }, (_, i) => (i * 59 + 7) & 0xff);
+      expect(fromBase64url(base64url(bytes))).toEqual(bytes);
+    }
+  });
+
+  it('rejects text that is not canonical unpadded base64url', () => {
+    for (const bad of ['a', 'ab=c', 'a+b/', 'ab=', 'a b', 'AB', 'AAAAA']) {
+      expect(fromBase64url(bad), bad).toBeNull();
+    }
   });
 });

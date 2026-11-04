@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { createMailer, R2Storage } from '@vision/cf';
-import { createSession, type Workflow } from '@vision/core';
+import { createSession, type MediaJobs, type Workflow } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore, users } from '@vision/db';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -20,6 +20,20 @@ export function recordingWorkflow(): Workflow & { started: string[] } {
   };
 }
 
+/** MediaJobs that records the jobs it was asked to start and reports them done. */
+export function recordingMedia(): MediaJobs & { started: Parameters<MediaJobs['start']>[0][] } {
+  const started: Parameters<MediaJobs['start']>[0][] = [];
+  return {
+    started,
+    async start(job) {
+      started.push(job);
+    },
+    async status() {
+      return { state: 'done', phase: 'done' };
+    },
+  };
+}
+
 export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   const db = overrides.db ?? createDb(env.DB);
   const clock = overrides.clock ?? { now: () => 1_700_000_000_000 };
@@ -34,6 +48,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     sessionStore: createSessionStore(db),
     storage: new R2Storage(env.BUCKET),
     workflow: recordingWorkflow(),
+    media: recordingMedia(),
     ...overrides,
   };
 }

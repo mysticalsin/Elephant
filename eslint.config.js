@@ -10,6 +10,8 @@ export default tseslint.config(
       '**/.venv/**',
       '**/.wrangler/**',
       '.superpowers/**',
+      // MPEG-TS segments are named *.ts; they are media, not TypeScript.
+      'packages/cf/fixtures/**',
     ],
   },
   js.configs.recommended,

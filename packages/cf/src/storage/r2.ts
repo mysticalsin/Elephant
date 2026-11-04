@@ -44,8 +44,17 @@ function withKnownLength(
 export class R2Storage implements Storage {
   constructor(private readonly bucket: R2Bucket) {}
 
-  async put(key: string, body: StorageBody, opts: { contentType: string }): Promise<void> {
-    await this.bucket.put(key, body, { httpMetadata: { contentType: opts.contentType } });
+  async put(
+    key: string,
+    body: StorageBody,
+    opts: { contentType: string; size?: number },
+  ): Promise<void> {
+    const { value, piped } =
+      typeof body === 'string'
+        ? { value: body, piped: Promise.resolve() }
+        : withKnownLength(body, opts.size);
+    await this.bucket.put(key, value, { httpMetadata: { contentType: opts.contentType } });
+    await piped;
   }
 
   async get(key: string, opts?: { range?: ByteRange }): Promise<StoredObject | null> {

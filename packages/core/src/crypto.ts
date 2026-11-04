@@ -25,6 +25,21 @@ export function base64url(bytes: Uint8Array): string {
   return out;
 }
 
+/** Decodes unpadded base64url; null when `text` is not canonical base64url. */
+export function fromBase64url(text: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
+  const out = new Uint8Array(Math.floor((text.length * 3) / 4));
+  let o = 0;
+  for (let i = 0; i < text.length; i += 4) {
+    let n = 0;
+    for (let j = 0; j < 4; j++) n = (n << 6) | Math.max(B64URL.indexOf(text.charAt(i + j)), 0);
+    if (o < out.length) out[o++] = (n >> 16) & 0xff;
+    if (o < out.length) out[o++] = (n >> 8) & 0xff;
+    if (o < out.length) out[o++] = n & 0xff;
+  }
+  return base64url(out) === text ? out : null;
+}
+
 /** Cryptographically random token, base64url. Default 32 bytes = 256 bits. */
 export function randomToken(byteLength = 32): string {
   return base64url(crypto.getRandomValues(new Uint8Array(byteLength)));

@@ -38,6 +38,12 @@ describe('R2Storage objects', () => {
     expect(dec.decode(await (await env.BUCKET.get('a/bytes.bin'))!.bytes())).toBe('abc');
   });
 
+  it('puts a stream of known size', async () => {
+    await storage.put('s/ok.bin', streamOf('ab', 'cde'), { contentType: 'text/plain', size: 5 });
+    expect(await storage.get('s/ok.bin')).toMatchObject({ size: 5, contentType: 'text/plain' });
+    expect(await drain((await storage.get('s/ok.bin'))!.body)).toBe('abcde');
+  });
+
   it('returns null for a missing key', async () => {
     expect(await storage.get('nope')).toBeNull();
     expect(await storage.head('nope')).toBeNull();

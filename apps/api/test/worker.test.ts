@@ -1,6 +1,6 @@
 import { createExecutionContext, createScheduledController, env } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
-import worker from '../src/worker.js';
+import worker, { VisionMedia } from '../src/worker.js';
 import { ORIGIN } from './helpers.js';
 
 // Calls the Worker's fetch handler with the real test bindings (including ASSETS).
@@ -41,6 +41,38 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
   it('rejects an API POST without the CSRF header', async () => {
     const res = await get('/api/anything', { method: 'POST', headers: { Origin: ORIGIN } });
     expect(res.status).toBe(403);
+  });
+
+  it('serves /internal/storage through the Worker: 401 without a token, not the SPA', async () => {
+    const res = await get('/internal/storage/videos/a/b');
+    expect(res.status).toBe(401);
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('exports the media container class for the Durable Object binding', () => {
+    expect(typeof VisionMedia).toBe('function');
+  });
+
+  it('fails fast when MEDIA_PROVIDER=container has no MEDIA binding', async () => {
+    const container = { ...env, MEDIA_PROVIDER: 'container' };
+    expect(() =>
+      worker.fetch(new IncomingRequest(`${ORIGIN}/api/nope`), container, createExecutionContext()),
+    ).toThrow(/MEDIA/);
+  });
+
+  it('starts with MEDIA_PROVIDER=container when the MEDIA binding exists', async () => {
+    const container = {
+      ...env,
+      MEDIA_PROVIDER: 'container',
+      MEDIA: {} as DurableObjectNamespace<VisionMedia>,
+    };
+    const res = await worker.fetch(
+      new IncomingRequest(`${ORIGIN}/api/nope`),
+      container,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(404);
   });
 
   it('runs the scheduled handler without throwing', async () => {

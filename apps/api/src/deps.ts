@@ -1,6 +1,7 @@
 import type {
   Clock,
   Mailer,
+  MediaJobs,
   OtpStore,
   RateLimiter,
   SessionStore,
@@ -12,7 +13,7 @@ import type { AppConfig } from './config.js';
 
 /**
  * Everything the API needs from its platform. Adapters build this per runtime (Worker, Node).
- * Later tasks add ai, media and search.
+ * Later tasks add ai and search.
  */
 export interface AppDeps {
   db: Db;
@@ -24,6 +25,7 @@ export interface AppDeps {
   sessionStore: SessionStore;
   storage: Storage;
   workflow: Workflow;
+  media: MediaJobs;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

@@ -37,8 +37,11 @@ export type StorageBody = ReadableStream<Uint8Array> | Uint8Array | string;
 
 /** Object store (R2 now, Blob Storage later). Keys are plain strings; see `storage-keys.ts`. */
 export interface Storage {
-  /** `size` is required for a stream whose length the adapter cannot discover (see uploadPart). */
-  put(key: string, body: StorageBody, opts: { contentType: string }): Promise<void>;
+  /**
+   * `size` is the exact length in bytes of a stream body; the adapter fails the write if the stream carries
+   * more or fewer. Required for a stream whose length the adapter cannot discover (see uploadPart).
+   */
+  put(key: string, body: StorageBody, opts: { contentType: string; size?: number }): Promise<void>;
   get(key: string, opts?: { range?: ByteRange }): Promise<StoredObject | null>;
   head(key: string): Promise<StoredObjectInfo | null>;
   /** Deleting a missing key is not an error. */
@@ -67,6 +70,30 @@ export interface Storage {
     parts: { partNumber: number; etag: string }[],
   ): Promise<void>;
   abortMultipart(key: string, uploadId: string): Promise<void>;
+}
+
+/** What the media container reports for a job. `unknown`: no such job, or the container is not reachable. */
+export type MediaJobState = 'running' | 'done' | 'failed' | 'unknown';
+
+export interface MediaJobStatus {
+  state: MediaJobState;
+  phase?: string;
+  error?: string;
+}
+
+/** Runs the heavy media pipeline (transcode, keyframes, OCR) for one video version outside the Worker. */
+export interface MediaJobs {
+  /**
+   * Starts (or, for the same `jobId`, re-confirms) the job. Resolves once the job is accepted; the outputs
+   * appear under `outputPrefix` in storage, `analysis/media.json` last.
+   */
+  start(job: {
+    jobId: string;
+    versionId: string;
+    sourceKey: string;
+    outputPrefix: string;
+  }): Promise<void>;
+  status(jobId: string): Promise<MediaJobStatus>;
 }
 
 export interface RateLimiter {

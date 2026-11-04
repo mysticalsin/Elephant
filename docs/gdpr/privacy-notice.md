@@ -23,7 +23,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - The email address you use to open the screening.
 - Your viewing activity: when you open the screening, which videos you play, how long you watch, how far you get and when you were last here.
 - A shortened IP address (its last part is removed), for security.
-- When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email address, your full IP address and your browser type, and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
+- When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
 - One session cookie that keeps you signed in to this screening, and a short-lived cookie from Cloudflare (30 minutes) that remembers you passed the sign-in step.
 
@@ -56,5 +56,5 @@ Points where the notice and the system differ or need a decision. Settle them be
 1. **Page matches this text (done in Task 26).** `PrivacyNotice.tsx` no longer claims a browser type (the code stores a user agent only for staff sessions, `sessions.user_agent`) and now says whether the viewer was invited or opened a forwarded link, and that the sender is told. The shortened IP for viewers appears in the audit log (`viewer.verify`) and in rate-limit counter keys, not in the viewer tables.
 2. **Retention wording (fixed in Task 26).** The daily job now anonymises `viewers` and deletes `share_recipients` and viewer sessions 24 months after their screening ended (see [retention.md](retention.md)). A screening that never expires and is never revoked keeps its audience while it is live; events are still deleted at 24 months.
 3. **24 months is a default.** Admins can set it from 1 to 60 months. The page text is fixed at 24. If the setting changes, update the page.
-4. **Cloudflare Access (added in the final review).** Wording above covers Zero Trust as a processor of the viewer's email, IP address, browser type and the link; see [processors.md](processors.md). Fill in Cloudflare's log retention period in the register, and then in the notice if the DPO wants it stated.
+4. **Cloudflare Access (added in the final review).** Wording above covers Zero Trust as a processor of the viewer's email, IP address, user agent and the link; see [processors.md](processors.md). Fill in Cloudflare's log retention period in the register, and then in the notice if the DPO wants it stated.
 5. **Invitation emails** carry a one-line version of the same note (`PRIVACY_NOTE.viewer` in `packages/core/src/emails/layout.ts`).

@@ -63,8 +63,9 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
           </li>
           <li>
             When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email
-            address, your full IP address and your browser type, and keeps a log of the attempt. The
-            link you opened is part of that step, so it appears in the log too.
+            address, your full IP address and your user agent (the details your browser sends about
+            itself), and keeps a log of the attempt. The link you opened is part of that step, so it
+            appears in the log too.
           </li>
           <li>
             One session cookie that keeps you signed in to this screening, and a short-lived cookie

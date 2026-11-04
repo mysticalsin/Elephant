@@ -101,6 +101,16 @@ describe('privacy notice', () => {
     expect(text).toMatch(/the person who shared it is told/);
   });
 
+  it('names Cloudflare as running the sign-in step, with its own log and cookie', () => {
+    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toMatch(
+      /Cloudflare, which runs the sign-in step for us, also sees your email address/,
+    );
+    expect(text).toMatch(/Cloudflare keeps its own sign-in log/);
+    expect(text).toMatch(/Two cookies, both strictly necessary/);
+  });
+
   it('the short version names the forwarded-link record and notification too', () => {
     const { container } = render(<PrivacyNoticeShort sender="Ann" fullHref="/privacy" />);
     expect(container.textContent).toMatch(/forwarded link \(the sender is told/);

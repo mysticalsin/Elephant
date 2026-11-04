@@ -396,6 +396,37 @@ describe('GET /api/library/customers', () => {
   });
 });
 
+describe('GET /api/taxonomy', () => {
+  it('requires a signed-in staff member', async () => {
+    const ctx = await setup();
+    expect((await get(ctx, '/api/taxonomy', null)).status).toBe(401);
+  });
+
+  it('lists the filter choices a member can use: active terms, languages and owners of published videos', async () => {
+    const ctx = await setup();
+    const offer = await seedTerm('offer', 'Audit');
+    const retired = await seedTerm('offer', 'Retired offer');
+    await env.DB.prepare('UPDATE taxonomy_terms SET active = 0 WHERE id = ?').bind(retired).run();
+    const useCase = await seedTerm('use_case', 'Finance');
+    await seedVideo(ctx, { language: 'fr', ownerId: ctx.member.user.id });
+    await seedVideo(ctx, { language: 'en', ownerId: ctx.admin.user.id });
+    await seedVideo(ctx, { language: 'en', ownerId: ctx.admin.user.id, publishedAt: START + 1 });
+    // Unpublished videos contribute neither a language nor an owner.
+    await seedVideo(ctx, { status: 'needs_review', language: 'de', ownerId: null });
+    await seedVideo(ctx, { status: 'archived', language: 'es' });
+
+    const res = await get(ctx, '/api/taxonomy');
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.serviceLines).toEqual([{ id: SERVICE_LINE, name: 'Data & AI' }]);
+    expect(body.offers).toEqual([{ id: offer, name: 'Audit' }]);
+    expect(body.useCases).toEqual([{ id: useCase, name: 'Finance' }]);
+    expect(body.languages).toEqual(['en', 'fr']);
+    expect(ids(body.owners).sort()).toEqual([ctx.admin.user.id, ctx.member.user.id].sort());
+    expect(Object.keys(body.owners[0]).sort()).toEqual(['id', 'name']);
+  });
+});
+
 describe('GET /api/videos/:id', () => {
   it('returns the card with summary, chapters, transcript and use cases of the published version', async () => {
     const ctx = await setup();

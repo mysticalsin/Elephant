@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   customers,
@@ -132,6 +132,40 @@ export async function customersWithCounts(db: Db) {
     .groupBy(customers.id)
     .orderBy(sql`${customers.name} COLLATE NOCASE`, asc(customers.id));
   return rows.map((r) => ({ id: r.id, name: r.name, videoCount: Number(r.videoCount) }));
+}
+
+/**
+ * What the library filters offer: active service lines, offers and use cases, the languages that published
+ * videos are in, and the staff who own at least one published video (same display name as on a card).
+ */
+export async function filterOptions(db: Db) {
+  const [terms, languageRows, ownerRows] = await Promise.all([
+    db
+      .select({ id: taxonomyTerms.id, kind: taxonomyTerms.kind, name: taxonomyTerms.name })
+      .from(taxonomyTerms)
+      .where(eq(taxonomyTerms.active, true))
+      .orderBy(asc(taxonomyTerms.position), asc(taxonomyTerms.name)),
+    db
+      .selectDistinct({ language: videos.language })
+      .from(videos)
+      .where(and(eq(videos.status, 'published'), isNotNull(videos.language)))
+      .orderBy(asc(videos.language)),
+    db
+      .selectDistinct({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .innerJoin(videos, and(eq(videos.ownerUserId, users.id), eq(videos.status, 'published'))),
+  ]);
+  const ofKind = (kind: (typeof terms)[number]['kind']) =>
+    terms.filter((t) => t.kind === kind).map((t) => ({ id: t.id, name: t.name }));
+  return {
+    serviceLines: ofKind('service_line'),
+    offers: ofKind('offer'),
+    useCases: ofKind('use_case'),
+    languages: present(languageRows.map((r) => r.language)),
+    owners: ownerRows
+      .map((u) => ({ id: u.id, name: u.name ?? u.email }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+  };
 }
 
 // ---------------------------------------------------------------- one published video

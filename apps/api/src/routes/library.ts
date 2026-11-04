@@ -32,6 +32,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/library', requireUser);
   app.use('/api/library/*', requireUser);
   app.use('/api/search', requireUser);
+  app.use('/api/taxonomy', requireUser);
   app.use('/api/videos/*', requireUser);
 
   app.get('/api/library', async (c) => {
@@ -61,6 +62,9 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/library/customers', async (c) => {
     return c.json({ items: await library.customersWithCounts(db) });
   });
+
+  /** The choices the library filters offer (members cannot read the admin taxonomy lists). */
+  app.get('/api/taxonomy', async (c) => c.json(await library.filterOptions(db)));
 
   app.get('/api/videos/:id', async (c) => {
     const found = await library.findPublished(db, idParam(c, 'id'));

@@ -5,9 +5,17 @@ import { expect, type APIRequestContext } from '@playwright/test';
 /** A short mp4. With MEDIA_PROVIDER=fake the pipeline never reads it: every job yields the same 10 s, 480p HLS clip. */
 const FIXTURE = new URL('../../services/media/tests/fixtures/sample.mp4', import.meta.url);
 
+/** The service line every database starts with (migration 0003). */
+export const DATA_AI_SERVICE_LINE = '01JSEED00000000000000DATA0';
+
 export interface SeedOptions {
   title: string;
   section: 'customers' | 'anonymised';
+  /** Set after publishing, e.g. `fr` (the fake AI always reports `en`). */
+  language?: string;
+  serviceLineId?: string;
+  /** `false` stops at `needs_review`: the video exists but is not in the library. Default `true`. */
+  publish?: boolean;
 }
 
 interface ReviewResponse {
@@ -18,11 +26,11 @@ interface ReviewResponse {
 /**
  * Publishes a video through the admin API and returns its id: upload (one multipart part), wait for the fake
  * pipeline to reach `needs_review`, resolve every detection (confirm for `customers`, dismiss for `anonymised`),
- * publish, then name it `title`. `admin` is an API context signed in as an admin with the CSRF headers set.
+ * publish, then name it `title` (and set `language` and `serviceLineId` when given). `admin` is an API context signed in as an admin with the CSRF headers set.
  */
 export async function seedPublishedVideo(
   admin: APIRequestContext,
-  { title, section }: SeedOptions,
+  { title, section, language, serviceLineId, publish = true }: SeedOptions,
 ): Promise<string> {
   const bytes = readFileSync(FIXTURE);
   const created = await admin.post('/api/admin/uploads', {
@@ -57,6 +65,11 @@ export async function seedPublishedVideo(
     expect(review.version.status).toBe('needs_review');
   }).toPass({ timeout: 60_000 });
 
+  if (!publish) {
+    await rename(admin, videoId, { title });
+    return videoId;
+  }
+
   let resolved = 0;
   for (const detection of review.detections.filter((d) => d.status === 'pending')) {
     const body =
@@ -76,7 +89,15 @@ export async function seedPublishedVideo(
   });
   expect(published.ok(), await published.text()).toBe(true);
 
-  const renamed = await admin.patch(`/api/admin/videos/${videoId}`, { data: { title } });
-  expect(renamed.ok(), await renamed.text()).toBe(true);
+  await rename(admin, videoId, {
+    title,
+    ...(language ? { language } : {}),
+    ...(serviceLineId ? { serviceLineId } : {}),
+  });
   return videoId;
+}
+
+async function rename(admin: APIRequestContext, videoId: string, data: Record<string, string>) {
+  const res = await admin.patch(`/api/admin/videos/${videoId}`, { data });
+  expect(res.ok(), await res.text()).toBe(true);
 }

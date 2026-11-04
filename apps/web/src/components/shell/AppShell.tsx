@@ -22,6 +22,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
+  const leftByLink = useRef(false);
 
   // After client-side navigation, move focus to the content so keyboard and screen reader users start there.
   useEffect(() => {
@@ -43,10 +44,24 @@ export function AppShell() {
       </a>
       <Sidebar />
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
-        <SheetContent side="left">
+        <SheetContent
+          side="left"
+          onCloseAutoFocus={(event) => {
+            // Choosing a link ends in the new page: focus goes to its content, not back to the menu button.
+            if (!leftByLink.current) return;
+            leftByLink.current = false;
+            event.preventDefault();
+            main.current?.focus({ preventScroll: true });
+          }}
+        >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <SheetDescription className="sr-only">Move between Vision sections.</SheetDescription>
-          <SidebarContent onNavigate={() => setNavOpen(false)} />
+          <SidebarContent
+            onNavigate={() => {
+              leftByLink.current = true;
+              setNavOpen(false);
+            }}
+          />
         </SheetContent>
         <div className="lg:pl-64">
           <Topbar />

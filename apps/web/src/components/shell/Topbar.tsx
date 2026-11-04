@@ -1,6 +1,6 @@
 import { LogOut, Menu, Search } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,7 +20,12 @@ import { ThemeToggle } from './ThemeToggle';
 
 function SearchBox() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const urlQuery = pathname === '/search' ? (params.get('q') ?? '') : '';
+  const [query, setQuery] = useState(urlQuery);
+  // On the search page the box shows the search being run, whoever changed it.
+  useEffect(() => setQuery(urlQuery), [urlQuery]);
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     const q = query.trim();

@@ -1,22 +1,19 @@
 import {
-  Building2,
-  Clapperboard,
   Film,
   LayoutDashboard,
   ListChecks,
   Lock,
   MonitorPlay,
   ScrollText,
-  Search,
   Settings,
   Share2,
-  ShieldCheck,
   Upload,
   Users,
   ChartColumn,
   type LucideIcon,
 } from 'lucide-react';
 import type { QueryClient } from '@tanstack/react-query';
+import type { ComponentType } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
 import { fetchMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
@@ -44,51 +41,22 @@ function stub({ path, index, ...page }: Stub): RouteObject {
   return index ? { index: true, lazy: load } : { path: path ?? '', lazy: load };
 }
 
+/** A page in its own lazily loaded module (default export). */
+const lazyPage = (path: string, load: () => Promise<{ default: ComponentType }>): RouteObject => ({
+  path,
+  lazy: async () => ({ Component: (await load()).default }),
+});
+
 const staffPages = (): RouteObject[] => [
-  stub({
-    index: true,
-    title: 'Library',
-    description: 'Every approved Mantu video, ready to watch and share.',
-    icon: Clapperboard,
-    emptyTitle: 'No videos yet',
-    emptyDescription: 'Published videos appear here. An admin publishes them after review.',
-  }),
-  stub({
-    path: 'customers',
-    title: 'Customers',
-    description: 'Videos grouped by the customer they feature.',
-    icon: Building2,
-    emptyTitle: 'No customers yet',
-    emptyDescription: 'Customers appear once a published video names them.',
-  }),
-  stub({
-    path: 'customers/:id',
-    title: 'Customer',
-    description: 'Every published video that features this customer.',
-    icon: Building2,
-    emptyTitle: 'No videos for this customer',
-    emptyDescription: 'Published videos that name this customer appear here.',
-  }),
-  stub({
-    path: 'anonymised',
-    title: 'Anonymised',
-    description: 'Videos with customer names and logos removed, safe to share more widely.',
-    icon: ShieldCheck,
-    emptyTitle: 'No anonymised videos yet',
-    emptyDescription: 'Anonymised videos appear here once an admin publishes them.',
-  }),
-  stub({
-    path: 'search',
-    title: 'Search',
-    description: 'Find a video by what is said, shown or written in it.',
-    icon: Search,
-    emptyTitle: 'Search the library',
-    emptyDescription: 'Type a name, a topic or a phrase in the search bar above.',
-  }),
   {
-    path: 'videos/:id',
-    lazy: async () => ({ Component: (await import('@/routes/video')).default }),
+    index: true,
+    lazy: async () => ({ Component: (await import('@/routes/home')).default }),
   },
+  lazyPage('customers', () => import('@/routes/customers')),
+  lazyPage('customers/:id', () => import('@/routes/customer')),
+  lazyPage('anonymised', () => import('@/routes/anonymised')),
+  lazyPage('search', () => import('@/routes/search')),
+  lazyPage('videos/:id', () => import('@/routes/video')),
 
   stub({
     path: 'screenings',

@@ -2,11 +2,13 @@ import { Loader2, Play, TriangleAlert } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
+  type Ref,
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
@@ -23,13 +25,24 @@ export type { Chapter } from './Chapters';
 export type { PlayerEvent } from './events';
 export type { Grant, GrantSource } from './grant-loader';
 
+/** What a page can do to the player from outside, through `ref`. */
+export interface PlayerHandle {
+  /** Moves the playhead, clamped to the video; with `play`, starts playback from there. */
+  seek: (ms: number, options?: { play?: boolean }) => void;
+}
+
 export interface VisionPlayerProps {
+  ref?: Ref<PlayerHandle>;
   /** Where playback grants come from. Called again before each one expires. Mount with a new `key` to change video. */
   source: GrantSource;
   chapters?: readonly Chapter[];
   /** Shown faintly over the picture, moving; the viewer's email in a screening. */
   watermarkText?: string;
   poster?: string;
+  /** Where playback starts, in milliseconds (a shared timestamp). Read once: use the handle's `seek` afterwards. */
+  startAtMs?: number;
+  /** Called with the playhead in milliseconds, about four times a second while it moves. */
+  onTime?: (ms: number) => void;
   /** Names the player for screen readers. */
   title?: string;
   className?: string;
@@ -81,19 +94,28 @@ type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void };
  * fullscreen, so the watermark and controls stay on screen.
  */
 export function VisionPlayer({
+  ref,
   source,
   chapters = [],
   watermarkText,
   poster,
+  startAtMs,
+  onTime,
   title,
   className,
   onEvent,
 }: VisionPlayerProps) {
   const container = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const engine = usePlayerEngine(video, source);
+  const engine = usePlayerEngine(video, source, startAtMs);
   const state = useVideoState(video);
   usePlayheadWatchdog(video);
+
+  const onTimeRef = useRef(onTime);
+  onTimeRef.current = onTime;
+  useEffect(() => {
+    onTimeRef.current?.(state.time * 1000);
+  }, [state.time]);
 
   // --- Analytics -------------------------------------------------------------------------------------------------
   const onEventRef = useRef(onEvent);
@@ -191,8 +213,17 @@ export function VisionPlayer({
   };
   const seekTo = (seconds: number) => {
     const el = video.current;
-    if (el) el.currentTime = clamp(seconds, 0, Number.isFinite(el.duration) ? el.duration : 0);
+    if (el)
+      el.currentTime = clamp(seconds, 0, Number.isFinite(el.duration) ? el.duration : seconds);
   };
+  useImperativeHandle(ref, () => ({
+    seek: (ms, options) => {
+      const el = video.current;
+      if (!el) return;
+      seekTo(ms / 1000);
+      if (options?.play && el.paused) el.play().catch(() => undefined);
+    },
+  }));
   const setVolume = (v: number) => {
     const el = video.current;
     if (!el) return;

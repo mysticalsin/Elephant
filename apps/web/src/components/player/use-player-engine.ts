@@ -41,15 +41,19 @@ function classifyGrantError(err: unknown): PlayerErrorKind {
  * Connects a <video> to a grant-backed HLS stream: hls.js (MSE, including Safari's ManagedMediaSource) when it
  * is supported, otherwise the browser's own HLS with a grant that lasts the whole video. Returns the quality
  * levels, the loading and error state, and `retry`, which rebuilds the pipeline from the current position
- * with a fresh grant. To play a different video, mount the player again with a new `key`.
+ * with a fresh grant. `startAtMs` is where the first load starts. To play a different video, mount the player again with a new `key`.
  */
-export function usePlayerEngine(video: RefObject<HTMLVideoElement | null>, source: GrantSource) {
+export function usePlayerEngine(
+  video: RefObject<HTMLVideoElement | null>,
+  source: GrantSource,
+  startAtMs = 0,
+) {
   const [state, setState] = useState<EngineState>(INITIAL);
   const [attempt, setAttempt] = useState(0);
   const hlsRef = useRef<Hls | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
-  const resumeAt = useRef(0);
+  const resumeAt = useRef(Math.max(0, startAtMs) / 1000);
 
   useEffect(() => {
     const el = video.current;

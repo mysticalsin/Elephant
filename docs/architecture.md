@@ -172,9 +172,14 @@ Facts behind the diagram:
 - Tracking is client-reported. The server clamps each event (at most 15 s of watch time per event, 120 events per minute per session, completion only past 90%), but cannot prove playback. Numbers are indicative, not evidence.
 - The moving watermark with the viewer's email is on by default and can be switched off per screening.
 
-### Staff sign-in
+### Staff and viewer sign-in
 
-`POST /api/auth/otp/request` always answers 202. If the address is allowed (an allowed domain, or `BOOTSTRAP_ADMIN_EMAIL`) and not disabled, a code is emailed. `POST /api/auth/otp/verify` creates the user on first sign-in (role `member`, or `admin` for the bootstrap address) and starts a session. The first admin can also sign in with a one-off link: see [runbook.md](runbook.md).
+Two providers, chosen by `AUTH_PROVIDER` (`apps/api/src/config.ts`):
+
+- `otp` (default): Vision emails a 6-digit code. `POST /api/auth/otp/request` always answers 202. If the address is allowed (an allowed domain, or `BOOTSTRAP_ADMIN_EMAIL`) and not disabled, a code is emailed. `POST /api/auth/otp/verify` creates the user on first sign-in (role `member`, or `admin` for the bootstrap address) and starts a session. Needs a working mailer, so a domain.
+- `cloudflare-access` (production today, no domain needed): Cloudflare Access One-time PIN emails and checks the code on two small Access applications (`auth/staff`, `auth/s/*`). Access then returns the browser to `GET /auth/staff` or `GET /auth/s/:token` with a signed token. Vision verifies it (RS256 against the team's `/cdn-cgi/access/certs`, the application's AUD tag, expiry), then applies its own rules (allowed domains, bootstrap admin, disabled users, invited or forwarded viewer) and starts its own session. Vision's own OTP endpoints answer 404. Config: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD_STAFF`, `ACCESS_AUD_VIEWER`. Setup: [deploy-cloudflare.md](deploy-cloudflare.md#email-code-sign-in-with-cloudflare-access).
+
+In both cases sessions are Vision's. The first admin, or anyone locked out, can use a one-off admin link: see [runbook.md](runbook.md#admin-sign-in-link).
 
 ### Daily retention
 
@@ -186,7 +191,7 @@ Summary only. The full penetration test report is `docs/security/pentest-report.
 
 | Control | How it works | Code |
 |---|---|---|
-| Staff OTP | 6 digits, uniform. Valid 10 minutes, 5 attempts. Stored as HMAC under `OTP_PEPPER`. Constant-time compare. A new code replaces the old one. | `core/src/otp.ts` |
+| Staff OTP (`AUTH_PROVIDER=otp`) | 6 digits, uniform. Valid 10 minutes, 5 attempts. Stored as HMAC under `OTP_PEPPER`. Constant-time compare. A new code replaces the old one. | `core/src/otp.ts` |
 | OTP rate limits | Requests: 5 per 15 min per email, 20 per 15 min per network (IPv4 /24, IPv6 /48). Verify: 50 per 15 min per network. Viewer invites also capped at 200 sends per screening per hour. Counters live in D1. | `core/src/rate-limit.ts` |
 | No enumeration | Same 202 and same "Invalid or expired code" whatever the reason. Limits count every address. | `routes/auth.ts` |
 | Staff sessions | Server-side rows. Cookie `__Host-vision_session`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`. Only an HMAC of the id is stored (`SESSION_PEPPER`). Rotated on sign-in. Idle timeout 8 hours, absolute 7 days. The user row is read on every request, so a role change or a disabled account takes effect at once. | `core/src/sessions.ts`, `middleware/session.ts` |

@@ -10,7 +10,7 @@ Every remote command needs `npx wrangler login` first. SQL below uses epoch mill
 
 ## Admin sign-in link
 
-Use it for the first sign-in, and any time email is down or a code does not arrive. From the repo root:
+Use it for the first sign-in, and any time sign-in is broken: a PIN or code does not arrive, or Cloudflare Access is misconfigured (wrong AUD tag, team domain or path). Access sign-in fails closed, so a misconfiguration locks everyone out of the normal route and leaves this link as the way in. From the repo root:
 
 ```bash
 npm run admin:signin-link -w @vision/api -- admin@mantu.com --origin https://vision.yourdomain.com
@@ -27,7 +27,7 @@ npm run admin:signin-link -w @vision/api -- admin@mantu.com --origin https://vis
 
 **Add an admin.**
 
-1. The person needs an account. They sign in once (email code, allowed domain) and become a `member`.
+1. The person needs an account. They sign in once with an email code and become a `member`. In production today the code comes from Cloudflare Access (One-time PIN), see [deploy-cloudflare.md](deploy-cloudflare.md#email-code-sign-in-with-cloudflare-access). Their domain must be allowed.
 2. Admin portal, **Users**, change their role to **admin**. The change is audited (`user.role_change`) and applies on their next request.
 
 **A person outside the allowed domains.** Add their domain first: **Settings**, allowed sign-in domains. Seeded: `mantu.com`, `amaris.com`.
@@ -52,7 +52,7 @@ Wrangler deploys a new Worker version with the new value. Values are at least 32
 |---|---|---|
 | `SESSION_PEPPER` | Suspected session theft, or a leaked database dump | **Everyone is signed out**: all staff sessions and all viewer sessions stop matching. Viewers verify their email again. Use it as the emergency "log everybody out". |
 | `PLAYBACK_SECRET` | Suspected grant leak, or to cut live playback at once | **All live playback grants stop working.** The web player fetches a new grant on its own, so viewers who are still allowed carry on after a hiccup. Native HLS players (Safari fullscreen on iOS) must reload the page. Revoked viewers cannot get a new grant. |
-| `OTP_PEPPER` | Leaked database dump | Codes issued but not yet used stop working. Users ask for a new code. Admin sign-in links are unaffected. |
+| `OTP_PEPPER` | Leaked database dump | **Unused while `AUTH_PROVIDER=cloudflare-access`**: Cloudflare issues the codes, so rotating changes nothing visible (the app still needs a value to start). Under `AUTH_PROVIDER=otp`, codes issued but not yet used stop working and users ask for a new code. Admin sign-in links are unaffected either way. |
 | `SHARE_LINK_KEY` | Almost never | **Stored links become unrecoverable.** The "Copy link" button can no longer show the link of existing screenings. The links themselves still work for recipients (lookup is by hash). Creators must create a new screening to get a copyable link. Rotating is irreversible: only do it after a confirmed compromise of the key. |
 | `MEDIA_TOKEN_SECRET` | Suspected token leak | Tokens for jobs in flight stop working, so those jobs fail. Rotate when no video is processing, then reprocess any failure. |
 | `MEDIA_SECRET` | Suspected leak between Worker and container | The Worker and the container must agree. A running container keeps its old value until it restarts (it sleeps after 15 minutes idle). Rotate when nothing is processing, then wait 15 minutes or redeploy. A mismatch shows as a job status of `unknown`. |
@@ -164,6 +164,12 @@ npx wrangler d1 export vision --remote --output vision-export.sql
 
 R2 has no point-in-time restore. A deleted video is gone. Source files and published HLS live only in R2. If the originals matter, keep copies elsewhere (for example `rclone` to Blob Storage or another bucket).
 
+## Troubleshooting
+
+- **Someone sees an old sign-in page** (a code form that no longer works, or the wrong sign-in flow). The browser cached the old web app. Ask them to hard-refresh (Cmd+Shift+R on Mac, Ctrl+Shift+R on Windows), or open the site in a private window.
+- **Sign-in redirects back with `?error=not_allowed`.** The address is not on an allowed domain, the account is disabled, or the Access token did not verify. Check allowed domains in **Settings**, then the Access AUD tags and team domain in `vars`. Use the admin link meanwhile.
+- **A screening shows `?error=verify`.** The Access assertion was missing or invalid, or the viewer hit the verify rate limit. Retry. If it persists, check the screening application's AUD tag (`ACCESS_AUD_VIEWER`) and path `auth/s/*`.
+
 ## Known limitations
 
 State these plainly to anyone who asks.
@@ -173,9 +179,9 @@ State these plainly to anyone who asks.
 - **Demo AI.** Workers AI and Vectorize have no EU-only processing guarantee. Process only non-confidential demo videos until the AI port moves to Azure OpenAI in an EU Data Zone ([gdpr/processors.md](gdpr/processors.md)). The admin settings banner shows while the demo provider is on.
 - **Customer detection is a safety net, not a guarantee.** It fails closed (any doubt blocks Anonymised) and an admin decides each detection, but a name only spoken in a language or accent the transcript misses, or shown in a tiny logo, can slip through. Review matters.
 - **Tracking is client-reported.** A viewer who tampers with their browser can inflate or falsify their own numbers. Analytics are indicative, not evidence.
-- **Email depends on a domain.** Until a domain is onboarded and the mailer is wired ([custom-domain-and-email.md](custom-domain-and-email.md)), there are no emailed codes or invitations. Use the admin link and copy screening links by hand.
-- **Viewer records are not purged by age.** Events are deleted after the retention period. Viewer email rows and recipient lists stay until erased ([gdpr/retention.md](gdpr/retention.md#not-purged-by-the-daily-job)).
+- **Sign-in codes work without a domain, invitation emails do not.** Staff and viewer sign-in codes come from Cloudflare Access One-time PIN ([deploy-cloudflare.md](deploy-cloudflare.md#email-code-sign-in-with-cloudflare-access)). Vision's own mail (`MAILER=disabled`) still needs a domain and the mailer wiring ([custom-domain-and-email.md](custom-domain-and-email.md)), so there are no invitation emails or forward notices by email: creators copy screening links by hand, and forwards show as in-app notifications. The admin link is the fallback if Access breaks.
+- **Viewer records are purged by age, with exceptions.** Events are deleted after the retention period. Viewers are anonymised and invited addresses deleted 24 months after a screening ends (the retention setting). A screening that never ends (no expiry, not revoked) keeps its audience until it is revoked or erased. Use an expiry date. Details: [gdpr/retention.md](gdpr/retention.md#not-purged-by-the-daily-job).
 - **No Entra sign-in yet.** Email code only ([entra-id.md](entra-id.md)).
-- **Edge processing.** Requests are handled at the nearest Cloudflare location, which can be outside the EU. Data at rest in D1 and R2 is in the EU. Container location is unconfirmed until the first deployment.
+- **Edge processing.** Requests are handled at the nearest Cloudflare location, which can be outside the EU. Data at rest in D1 and R2 is in the EU, and the media container is pinned to the EU jurisdiction (`constraints.jurisdiction` in `wrangler.jsonc`). Vectorize has no jurisdiction option.
 - **Uploads pass through the Worker.** 50 MiB parts, 10 GiB per file. A flaky connection resumes by re-sending parts. Very large files cost Worker time.
 - **A published version is immutable.** Fix a wrong classification on live content by uploading a new version.

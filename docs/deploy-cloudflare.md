@@ -88,7 +88,27 @@ Replace `you@mantu.com` with your address. Use different values for every secret
 
 If wrangler says the Worker `vision` does not exist yet, it offers to create it: accept. If your wrangler version refuses, do step 5 first and set the secrets afterwards. Until all seven exist, every request answers 500.
 
-Optional variable, not a secret: `PRIVACY_CONTACT_EMAIL` (shown on the viewer privacy page, default `privacy@mantu.com`). Add it to `vars` in `wrangler.jsonc` to change it.
+Under Cloudflare Access sign-in `OTP_PEPPER` is still required to start (the config check does not know it is unused) but nothing reads it. See [Email-code sign-in with Cloudflare Access](#email-code-sign-in-with-cloudflare-access).
+
+### Variables (not secrets)
+
+Set in `vars` in `apps/api/wrangler.jsonc`:
+
+| Variable | Value |
+|---|---|
+| `ENVIRONMENT` | `production` |
+| `APP_ORIGIN` | The public origin, no trailing slash |
+| `AI_PROVIDER` | `workers-ai` |
+| `MAILER` | `disabled` until a domain and the mailer exist ([custom-domain-and-email.md](custom-domain-and-email.md)) |
+| `MEDIA_PROVIDER` | `container` |
+| `PLAYBACK_GRANT_TTL_SECONDS` | `300` |
+| `AUTH_PROVIDER` | `cloudflare-access` (email codes sent by Cloudflare, no domain needed) or `otp` (Vision's own mailer, default) |
+| `ACCESS_TEAM_DOMAIN` | Required with `cloudflare-access`: `<team>.cloudflareaccess.com` |
+| `ACCESS_AUD_STAFF` | Required with `cloudflare-access`: AUD tag of the staff Access application |
+| `ACCESS_AUD_VIEWER` | Required with `cloudflare-access`: AUD tag of the screening Access application |
+| `PRIVACY_CONTACT_EMAIL` | Optional. Shown on the viewer privacy page, default `privacy@mantu.com` |
+
+With `AUTH_PROVIDER=cloudflare-access` the three `ACCESS_*` values must all be present or Vision refuses to start. AUD tags are identifiers, not secrets.
 
 ### 5. Origin
 
@@ -111,21 +131,22 @@ Run migrations **before** deploying code that needs them.
 
 ## Deploy
 
+From the repo root:
+
 ```bash
-cd ../..                                  # repo root
 npm ci
-npm run build -w @vision/web              # the Worker serves apps/web/dist
-cd apps/api
-npx wrangler deploy
+npm run deploy
 ```
 
-Do not use `npm run deploy`: it is a stub that exits with an error. The first deploy builds and pushes the media image, which takes a while. Later deploys reuse unchanged layers.
+`npm run deploy` builds the web app (`apps/web/dist`) and runs `wrangler deploy` from `apps/api`. The first deploy builds and pushes the media image, which takes a while, and needs Docker running. Later deploys reuse unchanged layers. `scripts/provision.sh` creates the D1 database, R2 bucket and Vectorize index in one go on a fresh account (it skips anything that exists).
 
 Then do step 5 above (origin) if you have not.
 
 ## First admin sign-in
 
-Email is probably not available yet (no domain, so `MAILER=disabled`). Mint a single-use link instead. From the repo root:
+Normal sign-in is an email code. With `AUTH_PROVIDER=cloudflare-access` Cloudflare sends it: set that up in the next section. With `AUTH_PROVIDER=otp` Vision sends it, which needs a domain and the mailer.
+
+Before either works, or whenever sign-in is broken, use the **admin sign-in link**. It always works and it is the fallback. From the repo root:
 
 ```bash
 npm run admin:signin-link -w @vision/api -- you@mantu.com --origin https://vision.<your-subdomain>.workers.dev
@@ -140,6 +161,55 @@ Who the link works for:
 Minting a link needs Cloudflare account access: the script writes a hashed token into the remote `vision` database with `wrangler d1 execute`, so you must be logged in (`npx wrangler login`) with write access to that database. Then it prints a URL. Open it within 15 minutes. It works once.
 
 Flags: `--env production|dev|e2e` (default `production`), `--origin <url>` (required for production), `--dry-run` (prints the SQL and URL, runs nothing).
+
+## Email-code sign-in with Cloudflare Access
+
+Cloudflare Email Service cannot send until a domain is onboarded. Cloudflare Access can: its **One-time PIN** login method emails a code from Cloudflare. Vision uses Access only to prove that someone controls an email address. Vision still enforces everything else itself: allowed domains, the bootstrap admin, disabled users, invited and forwarded viewers, and its own sessions.
+
+How it fits together:
+
+- Two small Access applications cover only the sign-in paths: `auth/staff` (staff) and `auth/s/*` (screening viewers). The rest of the site is not behind Access.
+- After the PIN, Access sends the browser back to `GET /auth/staff` or `GET /auth/s/:token` with a signed token (`Cf-Access-Jwt-Assertion`). Vision verifies it: RS256 signature against `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, the application's AUD tag, expiry. Then it applies the same rules as the email-code route and starts its own session.
+- While `AUTH_PROVIDER=cloudflare-access`, Vision's own code endpoints (`/api/auth/otp/*` for staff, `/api/public/s/:token/otp/*` for viewers) answer 404, and the sign-in pages follow the provider reported by `GET /api/auth/config`.
+- It fails closed. If an application, AUD tag or team domain is wrong, the sign-in routes refuse and redirect to `/sign-in?error=not_allowed` (or `?error=verify` on a screening). The admin sign-in link keeps working.
+
+### Dashboard steps
+
+1. Open Zero Trust: <https://one.dash.cloudflare.com>. Create a team (the Free plan is enough). Note the team domain, `<team>.cloudflareaccess.com`.
+2. **Settings** > **Authentication** > **Login methods** > add **One-time PIN**.
+3. **Access controls** > **Applications** > **Create new application** > **Self-hosted and private**.
+   - Name: `Vision staff sign-in`.
+   - Public hostname: your Worker's hostname (for example `vision.<your-subdomain>.workers.dev`, or your custom domain). Path: `auth/staff`.
+   - Session duration: 30 minutes.
+   - Policy: action **Allow**, include **Everyone**, login method **One-time PIN** only. A reusable policy named `Vision: anyone with email PIN` works for both applications.
+   - Save. Copy the **Application Audience (AUD) tag**.
+4. Repeat for `Vision screening sign-in`: same hostname, path `auth/s/*`, same policy. Copy its AUD tag.
+5. Edit `apps/api/wrangler.jsonc` `vars`:
+
+   ```jsonc
+   "AUTH_PROVIDER": "cloudflare-access",
+   "ACCESS_TEAM_DOMAIN": "<team>.cloudflareaccess.com",
+   "ACCESS_AUD_STAFF": "<AUD tag of the staff application>",
+   "ACCESS_AUD_VIEWER": "<AUD tag of the screening application>",
+   ```
+
+6. Deploy: `npm run deploy`.
+7. Test: open `/sign-in` in a private window, enter your address, read the PIN from the Cloudflare email, sign in. If anything fails, use the admin sign-in link above and check the AUD tags and path.
+
+Why "Everyone": the policy only lets Access email a PIN to any address. It is not Vision's access control. Who may actually sign in is decided by Vision (allowed sign-in domains, bootstrap admin, disabled accounts) after Access vouches for the address. Viewers are never restricted by domain.
+
+Access sends its own emails, so the sender and wording are Cloudflare's, not Vision's.
+
+### Switching back to Vision's own email codes
+
+Once a domain is onboarded and the mailer is wired and tested ([custom-domain-and-email.md](custom-domain-and-email.md)):
+
+1. Set `"MAILER": "cloudflare"` and `"AUTH_PROVIDER": "otp"` in `vars`. You may leave the `ACCESS_*` vars in place; they are ignored under `otp`.
+2. Deploy: `npm run deploy`. Vision's own code endpoints come back and the Access routes disappear.
+3. Test staff sign-in and a viewer verification. Keep the admin sign-in link at hand in case mail fails.
+4. Delete the two Access applications when you are happy, so nothing stale remains.
+
+Note: `OTP_PEPPER` is only used by Vision's own codes. Rotating it matters again after the switch.
 
 ## Smoke checks
 
@@ -169,7 +239,7 @@ Then in the browser, signed in as admin:
 
 1. Upload a short, non-confidential clip at `/admin/upload`. Watch the status reach `needs_review`.
 2. Review, publish, find it in the library, play it.
-3. Create a screening to yourself. Without email you copy the link from the screening page; open it in a private window. The code step needs email, so full viewer verification waits for the domain.
+3. Create a screening to a second address you control. Without a mailer (`MAILER=disabled`) no invitation is sent, so copy the link from the screening page and open it in a private window. With Cloudflare Access sign-in, viewer verification works without a domain: enter the address, read the PIN Cloudflare emails, and the screening room opens. Check the forward alert too: verify a third address on the same link and confirm the creator is notified in Vision.
 4. Check `/admin/audit` shows the actions.
 
 Tail logs while you test:
@@ -226,7 +296,7 @@ Task 28 completes this section with real results. Leave the placeholders until t
 - [ ] Media image built and the container started.
 - [ ] End-to-end upload to publish on a real clip.
 - [ ] Vector relevance floor calibrated with real `bge-m3` scores.
-- [ ] Container region and jurisdiction confirmed (see [gdpr/processors.md](gdpr/processors.md)).
+- [ ] Container jurisdiction confirmed (`constraints.jurisdiction: "eu"` in `wrangler.jsonc`, see [deployment-record.md](deployment-record.md) and [gdpr/processors.md](gdpr/processors.md)).
 - [ ] Smoke checks above all pass.
 
 

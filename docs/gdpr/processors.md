@@ -22,6 +22,19 @@ Mantu Group. Contact: the address in `PRIVACY_CONTACT_EMAIL` (default `privacy@m
 | Where requests are handled | The nearest Cloudflare edge location, which can be outside the EU. Covered by the DPA and SCCs. |
 | Sub-processors | Cloudflare publishes its list. Subscribe to change notices. |
 
+### Cloudflare Zero Trust (Access, One-time PIN)
+
+Part of the same Cloudflare contract, listed on its own because it holds data Vision cannot erase. While `AUTH_PROVIDER=cloudflare-access` (the deployed setting), every staff member and every external viewer proves their email through Cloudflare Access before Vision starts a session.
+
+| Item | Detail |
+|---|---|
+| Role | Processor (sign-in) |
+| Data | The email address, the one-time PIN it sends, the IP address and user agent of each sign-in attempt, the time and outcome. For viewers, the screening link itself: the share token is part of the path Access redirects through (`/auth/s/<token>`), so it appears in Access's logs. A `CF_Authorization` cookie (the Access session, 30 minutes) is set on the browser. |
+| Where it is kept | Cloudflare's Zero Trust authentication logs and Access user records, under Cloudflare's own retention schedule. Vision does not hold or control these logs. Zero Trust is a global service: the EU jurisdiction on D1 and R2 does not apply to it. |
+| Retention | Set by Cloudflare. Read the current period in the Zero Trust dashboard (Logs, Access) and write it in the change log below. Vision's own 24-month rules do not reach it. |
+| Erasure | Not covered by the Vision Privacy tool. See [dsar-procedure.md](dsar-procedure.md#cloudflare-access-logs). |
+| Contract | The Cloudflare Customer DPA above. |
+
 **What the EU jurisdiction does and does not cover.** D1 and R2 keep data at rest in the EU. A Worker runs wherever the request lands. Cloudflare Containers: `apps/api/wrangler.jsonc` sets `constraints.jurisdiction: "eu"` on the media container, so instances run only in EU regions (confirmed in the Task 28 deployment). Workers AI and Vectorize are the exceptions, see below.
 
 ### Demo-phase exception: Workers AI and Vectorize
@@ -61,3 +74,4 @@ When Azure goes live: move the rows above to "in use", retire the Cloudflare row
 | Date | Change | By |
 |---|---|---|
 | 2026-11-04 | First version: Cloudflare in use, Microsoft planned | Tony Walteur |
+| 2026-11-05 | Added Cloudflare Zero Trust (Access) as the sign-in processor; the log retention period still has to be read from the dashboard and recorded here | Final-review fixes |

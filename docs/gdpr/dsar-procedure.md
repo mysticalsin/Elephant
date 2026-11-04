@@ -48,12 +48,25 @@ What the erase does (`packages/db/src/repos/privacy.ts`):
 
 Things it does not do:
 
+- It does not erase what Cloudflare Access keeps about the address (sign-in logs, user record). See [Cloudflare Access logs](#cloudflare-access-logs) below and do that step as well.
 - It refuses an address that belongs to a staff account ("Staff accounts are managed in Users"). Use the staff procedure below.
 - It does not remove the person from a video's content (faces, voice, name in a video). That is a separate request about the video: ask the library admin to review it, and re-process or delete the video if justified.
 - It does not touch backups. D1 Time Travel keeps 30 days. If you restore the database, run the erase again for any request completed since the restore point. Keep a list of completed erasures with dates for that purpose.
 - Past period analytics can go down afterwards. That is expected.
 
 After the erase: export once more for the same address. It should return no viewer, event or recipient rows. Reply to the requester, record the date.
+
+## Cloudflare Access logs
+
+Vision's erase does not reach Cloudflare Zero Trust. While sign-in runs through Access ([processors.md](processors.md#cloudflare-zero-trust-access-one-time-pin)), Cloudflare holds, for every staff member and viewer who signed in: the email address, the IP address and user agent of each attempt, the time and result, and (for viewers) the screening link in the redirect path. It keeps them on its own schedule.
+
+For an access or erasure request about an address that has signed in through Access:
+
+1. **Find it.** Zero Trust dashboard (https://one.dash.cloudflare.com), **Logs**, **Access**: filter by the email address. **Team & Resources**, **Users** lists the people Access has seen (Access seats), also searchable by email. Note the date range of what you see.
+2. **Access request.** Include what the logs show for that address in the answer (dates, outcomes, network). Do not send other people's entries.
+3. **Erasure.** In **Users**, revoke the person's Access sessions and remove them from the list if the dashboard offers it. Log lines cannot be deleted from the dashboard. Ask Cloudflare to erase them through the account's support channel, citing the data processing agreement, and record the date you asked. Until Cloudflare confirms, tell the requester the logs age out on Cloudflare's own schedule (the period is in the processors register).
+4. A share token in an old log line is dead once its screening is revoked or expired, but revoke the screening first if the request is urgent.
+5. Add the Cloudflare step to the request log, with its date.
 
 ## Staff requests (handled manually)
 
@@ -97,5 +110,6 @@ If someone asks to be removed from a video, that is not a Vision data request. R
 - [ ] Identity verified
 - [ ] Export done and reviewed (if access)
 - [ ] Erase done and re-export is empty (if erasure)
+- [ ] Cloudflare Access logs checked and, for an erasure, Cloudflare asked (date recorded)
 - [ ] Reply sent, date recorded
 - [ ] Erasure added to the post-restore list

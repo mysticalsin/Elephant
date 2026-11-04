@@ -61,7 +61,15 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
             Whether you were invited directly or opened a link that was forwarded to you. If you
             opened a forwarded link, the person who shared it is told.
           </li>
-          <li>One session cookie that keeps you signed in to this screening.</li>
+          <li>
+            When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email
+            address, your full IP address and your browser type, and keeps a log of the attempt. The
+            link you opened is part of that step, so it appears in the log too.
+          </li>
+          <li>
+            One session cookie that keeps you signed in to this screening, and a short-lived cookie
+            from Cloudflare (30 minutes) that remembers you passed the sign-in step.
+          </li>
         </ul>
       </Section>
       <Section title="Why we collect it">
@@ -77,21 +85,25 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
       <Section title="Who sees it">
         <p className={body}>
           The person who shared the screening, and the Mantu staff who run Vision. Cloudflare hosts
-          the service for us under a data processing agreement. We store data in the European Union;
-          requests are handled at the nearest Cloudflare location, which can be outside it, under
-          standard contractual clauses. We do not sell your data or use it for advertising.
+          the service and runs the email-code sign-in for us under a data processing agreement. We
+          store data in the European Union; requests are handled at the nearest Cloudflare location,
+          which can be outside it, under standard contractual clauses. We do not sell your data or
+          use it for advertising.
         </p>
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
           Viewing activity is deleted after {RETENTION}. Sign-in codes are deleted after 24 hours.
-          Your session ends when the screening does, or after 7 days.
+          Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
+          control; ask us if you want it erased. Your session ends when the screening does, or after
+          7 days.
         </p>
       </Section>
       <Section title="Cookies">
         <p className={body}>
-          One cookie, strictly necessary, keeps you signed in to the screening. There are no
-          tracking or advertising cookies, so there is no cookie banner.
+          Two cookies, both strictly necessary: ours keeps you signed in to the screening and
+          Cloudflare's remembers that you completed the sign-in step. There are no tracking or
+          advertising cookies, so there is no cookie banner.
         </p>
       </Section>
       <Section title="Your rights and how to reach us">

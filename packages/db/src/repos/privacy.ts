@@ -79,7 +79,25 @@ function redactStored(text: string | null, email: string): string | null {
   return isJson ? JSON.stringify(out) : String(out);
 }
 
-/** Rows read per round trip, and rows rewritten per batch. */
+/** Deletes rows by id in batches of at most PAGE ids (D1 allows 100 bound parameters per statement: 90 here). */
+async function deleteByIds(
+  db: Db,
+  table: typeof notifications | typeof devOutbox,
+  idColumn: AnyColumn,
+  ids: string[],
+): Promise<void> {
+  for (let i = 0; i < ids.length; i += PAGE) {
+    const page = ids.slice(i, i + PAGE);
+    const statements = [];
+    for (let j = 0; j < page.length; j += 90) {
+      statements.push(db.delete(table).where(inArray(idColumn, page.slice(j, j + 90))));
+    }
+    const [first, ...rest] = statements;
+    if (first) await db.batch([first, ...rest]);
+  }
+}
+
+/** Rows read per round trip, and rows rewritten or deleted per batch. */
 const PAGE = 200;
 
 /** Notifications and audit rows that really mention the address, keyset-paged by id. */
@@ -229,12 +247,14 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
     const [first, ...rest] = updates;
     if (first) await db.batch([first, ...rest]);
   }
-  // Notifications that quote the address (a forward alert names the viewer) are deleted, in set-sized statements.
-  const noteIds = (await collect(notificationHits(db, email))).map((n) => n.id);
-  const noteDeletes = [];
-  for (let i = 0; i < noteIds.length; i += 90) {
-    noteDeletes.push(
-      db.delete(notifications).where(inArray(notifications.id, noteIds.slice(i, i + 90))),
+  // Notifications that quote the address (a forward alert names the viewer) are deleted page by page, before
+  // the atomic batch (idempotent), so no batch grows with the number of rows.
+  for await (const rows of notificationHits(db, email)) {
+    await deleteByIds(
+      db,
+      notifications,
+      notifications.id,
+      rows.map((r) => r.id),
     );
   }
   // Outbox rows addressed to the person, or quoting the address in subject or body (development only).
@@ -250,19 +270,18 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
         ),
       ),
     );
-  const outboxIds = outbox
-    .filter(
-      (m) =>
-        m.toEmail === email ||
-        [m.subject, m.text, m.html].some((t) => addressPattern(email).test(t)),
-    )
-    .map((m) => m.id);
-  const outboxDeletes = [];
-  for (let i = 0; i < outboxIds.length; i += 90) {
-    outboxDeletes.push(
-      db.delete(devOutbox).where(inArray(devOutbox.id, outboxIds.slice(i, i + 90))),
-    );
-  }
+  await deleteByIds(
+    db,
+    devOutbox,
+    devOutbox.id,
+    outbox
+      .filter(
+        (m) =>
+          m.toEmail === email ||
+          [m.subject, m.text, m.html].some((t) => addressPattern(email).test(t)),
+      )
+      .map((m) => m.id),
+  );
 
   await db.batch([
     // Children first: these select by the viewers' address, which the update below replaces.
@@ -280,8 +299,6 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
     db.delete(shareRecipients).where(eq(shareRecipients.email, email)),
     db.delete(otpChallenges).where(eq(otpChallenges.email, email)),
     db.delete(rateLimits).where(rateKeyMatches(email)),
-    ...noteDeletes,
-    ...outboxDeletes,
     auditInsert(db, audit),
   ]);
   return row?.n ?? 0;

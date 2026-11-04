@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runRetention, sha256Hex } from '@vision/core';
 import { createDb, createRetentionStore } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
@@ -727,5 +727,30 @@ describe('forms an address can take in stored text', () => {
     expect(
       await all<{ id: string }>(`SELECT id FROM notifications WHERE id = 'KEEP'`),
     ).toHaveLength(1);
+  });
+
+  it('keeps every batch small when 2,000 notifications name the address', async () => {
+    const insert = env.DB.prepare(
+      `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES (?, ?, 'share_forwarded', ?, 1)`,
+    );
+    const stmts = Array.from({ length: 2000 }, (_, i) =>
+      insert.bind(
+        `BULK${String(i).padStart(4, '0')}`,
+        admin.user.id,
+        JSON.stringify({ email: ANN, i }),
+      ),
+    );
+    for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+    const batch = vi.spyOn(deps.db, 'batch');
+    const res = await call(app, 'POST', '/api/admin/privacy/erase', {
+      cookie: admin.cookie,
+      json: { email: ANN, confirm: ANN },
+    });
+    expect(res.status).toBe(200);
+    expect(await count('notifications')).toBe(4); // the seeded rows name other people
+    const sizes = batch.mock.calls.map(([items]) => items.length);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(15);
+    expect(sizes.length).toBeGreaterThan(5); // the deletes were split into pages
+    batch.mockRestore();
   });
 });

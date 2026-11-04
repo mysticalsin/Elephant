@@ -87,7 +87,7 @@ async function recordSignIn(
   c: Context<AppEnv>,
   deps: AppDeps,
   user: User,
-  method: 'otp' | 'access',
+  method: 'otp' | 'access' | 'link',
 ): Promise<void> {
   await recordAudit(deps.db, {
     actorType: 'user',
@@ -171,6 +171,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       return c.redirect(LINK_EXPIRED_URL, 302);
     }
     await users.markSignedIn(deps.db, user.id, deps.clock.now());
+    await recordSignIn(c, deps, user, 'link');
     await startSession(c, deps, user.id);
     return c.redirect('/', 302);
   });

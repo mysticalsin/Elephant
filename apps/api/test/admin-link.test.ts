@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, users } from '@vision/db';
 import { buildAdminSigninLink, parseCliArgs, wranglerArgs } from '../scripts/admin-link.js';
 import { csrfHeaders, ORIGIN, testApp } from './helpers.js';
@@ -15,7 +15,7 @@ const clock = { now: () => time.now };
 beforeEach(async () => {
   time.now = START;
   await env.DB.batch(
-    ['sessions', 'otp_challenges', 'rate_limits', 'users'].map((t) =>
+    ['sessions', 'otp_challenges', 'rate_limits', 'audit_log', 'users'].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );
@@ -227,6 +227,47 @@ describe('GET /api/auth/link/:token', () => {
     expect(second.headers.get('location')).toBe(EXPIRED);
     expect(second.headers.get('set-cookie')).toBeNull();
     expect(await count('sessions')).toBe(1);
+  });
+
+  it('audits the sign-in as staff.signin with method link, by ids only', async () => {
+    const admin = await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    expect((await open(link.url)).status).toBe(302);
+    const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({
+      actor_type: 'user',
+      actor_id: admin.id,
+      action: 'staff.signin',
+      target_type: 'user',
+      target_id: admin.id,
+      metadata: JSON.stringify({ method: 'link' }),
+    });
+    expect(JSON.stringify(rows.results)).not.toContain('tony@mantu.com');
+  });
+
+  it('writes no sign-in audit row for a refused link', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'member', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    expect((await open(link.url)).headers.get('location')).toBe(EXPIRED);
+    expect(await count('audit_log')).toBe(0);
+  });
+
+  it('a failed audit write fails the sign-in and leaves no session and no cookie', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    await env.DB.exec(
+      `CREATE TRIGGER fail_link_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'staff.signin' BEGIN SELECT RAISE(ABORT, 'audit down'); END`,
+    );
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await open(link.url);
+      expect(res.status).toBe(500);
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(await count('sessions')).toBe(0);
+    } finally {
+      await env.DB.exec('DROP TRIGGER fail_link_audit');
+    }
   });
 
   it('rejects an expired link (15 minutes) without a cookie', async () => {

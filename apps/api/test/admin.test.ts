@@ -1410,6 +1410,56 @@ describe('users', () => {
     expect(await audits('user.enable')).toHaveLength(1);
   });
 
+  it("disabling revokes the user's live screenings, one share.revoke audit row each, and leaves others alone", async () => {
+    const ctx = await setup();
+    const colleague = await signedIn(ctx.deps, 'member');
+    const insert = (id: string, by: string, revokedAt: number | null) =>
+      env.DB.prepare(
+        'INSERT INTO shares (id, token_hash, created_by, created_at, revoked_at) VALUES (?, ?, ?, ?, ?)',
+      )
+        .bind(id, `h-${id}`, by, START, revokedAt)
+        .run();
+    const live = newId(START);
+    const liveToo = newId(START);
+    const already = newId(START);
+    const mine = newId(START);
+    await insert(live, colleague.user.id, null);
+    await insert(liveToo, colleague.user.id, null);
+    await insert(already, colleague.user.id, START - 5);
+    await insert(mine, ctx.member.user.id, null);
+
+    expect((await patch(ctx, colleague.user.id, { disabled: true })).status).toBe(200);
+    const state = async (id: string) =>
+      (await one<{ revoked_at: number | null }>('SELECT revoked_at FROM shares WHERE id = ?', id))
+        ?.revoked_at;
+    expect(await state(live)).toBe(START);
+    expect(await state(liveToo)).toBe(START);
+    expect(await state(already)).toBe(START - 5);
+    expect(await state(mine)).toBeNull();
+
+    const log = await audits('share.revoke');
+    expect(log.map((r) => r.target_id).sort()).toEqual([live, liveToo].sort());
+    expect(log[0]).toMatchObject({ actor_id: ctx.admin.user.id, target_type: 'share' });
+    expect(JSON.parse(log[0]!.metadata as string)).toEqual({ reason: 'creator_disabled' });
+
+    // Enabling again does not bring them back.
+    expect((await patch(ctx, colleague.user.id, { disabled: false })).status).toBe(200);
+    expect(await state(live)).toBe(START);
+  });
+
+  it('a refused disable (last admin) revokes nothing', async () => {
+    const ctx = await setup();
+    const id = newId(START);
+    await env.DB.prepare(
+      'INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(id, `h-${id}`, ctx.admin.user.id, START)
+      .run();
+    expect((await patch(ctx, ctx.admin.user.id, { disabled: true })).status).toBe(409);
+    expect((await one('SELECT revoked_at FROM shares WHERE id = ?', id))?.revoked_at).toBeNull();
+    expect(await audits('share.revoke')).toHaveLength(0);
+  });
+
   it('validates the body and the user id', async () => {
     const ctx = await setup();
     expect((await patch(ctx, ctx.member.user.id, {})).status).toBe(400);

@@ -6,6 +6,7 @@ import {
   getTableColumns,
   gt,
   gte,
+  isNull,
   lt,
   lte,
   or,
@@ -13,7 +14,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { Db } from '../client.js';
-import { auditLog, sessions, users } from '../schema.js';
+import { auditLog, sessions, shares, users } from '../schema.js';
 import { auditInsertIf, type AuditEntry } from './audit.js';
 
 export async function listUsers(db: Db, f: { limit: number; cursor?: { at: number; id: string } }) {
@@ -48,14 +49,15 @@ export async function listUsers(db: Db, f: { limit: number; cursor?: { at: numbe
 
 export interface UserChange {
   role?: 'admin' | 'member';
-  /** true disables (and ends every session); false re-enables. */
+  /** true disables (ends every session, revokes the user's live screenings); false re-enables. */
   disabled?: boolean;
 }
 
 /**
  * Applies a role and/or enabled change. Demoting or disabling an active admin is refused (resolves
  * `last_admin`) unless another active admin exists; the rule is evaluated inside the UPDATE, so two admins
- * demoting each other at once cannot leave the system without one.
+ * demoting each other at once cannot leave the system without one. Disabling also revokes every live screening
+ * of the user, each with the audit row `revokeAudit(shareId)` builds; enabling again does not restore them.
  */
 export async function changeUser(
   db: Db,
@@ -63,6 +65,7 @@ export async function changeUser(
   change: UserChange,
   at: number,
   audits: AuditEntry[],
+  revokeAudit: (shareId: string) => AuditEntry,
 ): Promise<'ok' | 'last_admin'> {
   const set: Partial<typeof users.$inferInsert> = {};
   if (change.role !== undefined) set.role = change.role;
@@ -81,6 +84,12 @@ export async function changeUser(
   // The audit rows and the session cleanup carry the same rule as the UPDATE (which only touches `target`, so
   // the rule reads the same before and after it): they exist only if the change applies.
   const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${needsAnotherAdmin ?? sql`1 = 1`}`;
+  const liveShares = change.disabled
+    ? await db
+        .select({ id: shares.id })
+        .from(shares)
+        .where(and(eq(shares.createdBy, target.id), isNull(shares.revokedAt)))
+    : [];
   const [moved] = await db.batch([
     db
       .update(users)
@@ -91,6 +100,29 @@ export async function changeUser(
       ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), precondition))]
       : []),
     ...audits.map((a) => auditInsertIf(db, a, precondition)),
+    // Audit rows first: they stand only while the share is still live. A share created after the read above is
+    // still revoked by the UPDATE (it matches on the creator), just without its own row.
+    ...liveShares.map(({ id }) =>
+      auditInsertIf(
+        db,
+        revokeAudit(id),
+        sql`${precondition} AND EXISTS (SELECT 1 FROM shares WHERE id = ${id} AND revoked_at IS NULL)`,
+      ),
+    ),
+    ...(change.disabled
+      ? [
+          db
+            .update(shares)
+            .set({ revokedAt: at })
+            .where(
+              and(
+                eq(shares.createdBy, target.id),
+                isNull(shares.revokedAt),
+                sql`${precondition}`,
+              ),
+            ),
+        ]
+      : []),
   ]);
   return moved.length > 0 ? 'ok' : 'last_admin';
 }

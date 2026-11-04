@@ -58,6 +58,14 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
       },
       at,
       audits,
+      (shareId) =>
+        auditFor(deps, c, {
+          action: 'share.revoke',
+          targetType: 'share',
+          targetId: shareId,
+          metadata: { reason: 'creator_disabled' },
+          at,
+        }),
     );
     if (outcome === 'last_admin') {
       throw new AppError('conflict', 'There must be at least one active admin');

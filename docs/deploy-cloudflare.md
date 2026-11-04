@@ -131,7 +131,13 @@ Email is probably not available yet (no domain, so `MAILER=disabled`). Mint a si
 npm run admin:signin-link -w @vision/api -- you@mantu.com --origin https://vision.<your-subdomain>.workers.dev
 ```
 
-The email must equal `BOOTSTRAP_ADMIN_EMAIL`, or belong to an existing admin. The script writes a hashed token into the remote `vision` database with `wrangler d1 execute`, then prints a URL. Open it within 15 minutes. It works once. The first visit creates the admin account.
+Who the link works for:
+
+- **`BOOTSTRAP_ADMIN_EMAIL`, no account yet:** the link creates the admin account and signs it in. This is the first-deployment case.
+- **An existing user:** the user must be an active admin. A member or a disabled account is sent to `/sign-in?link=expired`.
+- **Any other address with no account:** refused the same way. The link never creates anyone but the bootstrap admin.
+
+Minting a link needs Cloudflare account access: the script writes a hashed token into the remote `vision` database with `wrangler d1 execute`, so you must be logged in (`npx wrangler login`) with write access to that database. Then it prints a URL. Open it within 15 minutes. It works once.
 
 Flags: `--env production|dev|e2e` (default `production`), `--origin <url>` (required for production), `--dry-run` (prints the SQL and URL, runs nothing).
 
@@ -190,6 +196,7 @@ Rollback does not touch D1. A migration that already ran stays. Write forward-on
 Database, within the last 30 days:
 
 ```bash
+# the timestamp is an example: use the moment just before the damage (UTC)
 npx wrangler d1 time-travel info vision --timestamp 2026-11-04T09:00:00Z
 npx wrangler d1 time-travel restore vision --timestamp 2026-11-04T09:00:00Z
 ```

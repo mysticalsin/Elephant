@@ -16,10 +16,11 @@ Use it for the first sign-in, and any time email is down or a code does not arri
 npm run admin:signin-link -w @vision/api -- admin@mantu.com --origin https://vision.yourdomain.com
 ```
 
-- The address must belong to an **existing active admin** (the bootstrap admin signs in once to exist). The script inserts a hashed token into the remote `vision` database and prints the URL.
+- Who it works for: `BOOTSTRAP_ADMIN_EMAIL` with no account yet (the link creates the admin and signs it in), or an existing **active admin**. Any other address, a member, or a disabled account is refused and redirected to `/sign-in?link=expired`.
+- Minting needs Cloudflare account access: the script does a remote D1 write (`wrangler d1 execute vision --remote`), so run `npx wrangler login` first. It inserts a hashed token and prints the URL.
 - The URL works once and expires after 15 minutes. Open it in the browser you want signed in.
 - `--dry-run` prints the SQL and URL and changes nothing. `--env dev` and `--env e2e` target the local simulations.
-- A used, expired or unknown link redirects to `/sign-in?link=expired`.
+- The URL is single use and valid 15 minutes. A used, expired or unknown link redirects to `/sign-in?link=expired`.
 - Treat the URL like a password. Do not paste it in chat or tickets.
 
 ## Admins
@@ -33,7 +34,7 @@ npm run admin:signin-link -w @vision/api -- admin@mantu.com --origin https://vis
 
 **Remove an admin.** **Users**, change the role back to member, or disable the account. You cannot disable yourself, and the last active admin cannot be demoted or disabled.
 
-**Locked out.** `BOOTSTRAP_ADMIN_EMAIL` may always sign in, even if its domain is not allowed. Use the admin sign-in link for that address.
+**Locked out.** `BOOTSTRAP_ADMIN_EMAIL` may always sign in, even if its domain is not allowed, and the admin sign-in link works for it even before it has an account. Use the link for that address.
 
 **Change the bootstrap address.** `echo new@mantu.com | npx wrangler secret put BOOTSTRAP_ADMIN_EMAIL`. A new bootstrap address becomes admin only when its account is first created. For an existing user, promote them in **Users**.
 
@@ -146,6 +147,7 @@ Daily check, two minutes: Worker errors, failed videos, the retention run (`rete
 D1 Time Travel keeps point-in-time history for 30 days, automatically.
 
 ```bash
+# the timestamp is an example: use the moment just before the damage (UTC)
 npx wrangler d1 time-travel info vision --timestamp 2026-11-04T09:00:00Z      # note the bookmark
 npx wrangler d1 time-travel restore vision --timestamp 2026-11-04T09:00:00Z
 ```

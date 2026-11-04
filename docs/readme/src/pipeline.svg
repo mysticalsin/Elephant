@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 456" width="1440" height="456" role="img" aria-labelledby="t d" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">Vision AI pipeline</title><desc id="d">Eight steps from upload to publish: media container, transcription, analysis, customer detection, indexing, admin review and publish.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1A0033"/><stop offset="1" stop-color="#2D0057"/></linearGradient>
+<linearGradient id="hot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6600AE"/><stop offset="1" stop-color="#7F00DA"/></linearGradient>
+<marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="#F8F060"/></marker>
+<marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="#D9B8FF"/></marker>
+</defs>
+<rect width="1440" height="456" rx="24" fill="url(#bg)"/>
+<text x="40" y="52" fill="#F8F060" font-size="14" font-weight="700" letter-spacing="2.5">AI PIPELINE</text>
+<text x="40" y="82" fill="#fff" font-size="26" font-weight="800">From upload to a reviewed, searchable video</text>
+<rect x="40" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="62" cy="152" r="12" fill="#F8F060"/><text x="62" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">1</text>
+<g transform="translate(150 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 34V10 M14 20l10-10 10 10 M8 38h32"/></g>
+<text x="54" y="204" fill="#fff" font-size="16" font-weight="700">Upload</text>
+<text x="54" y="230" fill="#D9B8FF" font-size="12">Admin browser</text>
+<text x="54" y="248" fill="#D9B8FF" font-size="12">50 MiB parts, up to</text>
+<text x="54" y="266" fill="#D9B8FF" font-size="12">10 GiB per file</text>
+<path d="M199,216.0 H209" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="212" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="234" cy="152" r="12" fill="#F8F060"/><text x="234" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">2</text>
+<g transform="translate(322 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="8" width="36" height="32" rx="4"/><path d="M14 8v32 M34 8v32 M6 18h8 M6 30h8 M34 18h8 M34 30h8"/></g>
+<text x="226" y="204" fill="#fff" font-size="16" font-weight="700">Media container</text>
+<text x="226" y="230" fill="#D9B8FF" font-size="12">ffmpeg: HLS, keyframes,</text>
+<text x="226" y="248" fill="#D9B8FF" font-size="12">audio chunks, OCR of</text>
+<text x="226" y="266" fill="#D9B8FF" font-size="12">on-screen text</text>
+<path d="M371,216.0 H381" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="384" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="406" cy="152" r="12" fill="#F8F060"/><text x="406" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">3</text>
+<g transform="translate(494 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 24h4 M14 14v20 M22 8v32 M30 16v16 M38 20v8 M44 24h-2"/></g>
+<text x="398" y="204" fill="#fff" font-size="16" font-weight="700">Transcribe</text>
+<text x="398" y="230" fill="#D9B8FF" font-size="12">Workers AI Whisper</text>
+<text x="398" y="248" fill="#D9B8FF" font-size="12">on 16 kHz audio</text>
+<text x="398" y="266" fill="#D9B8FF" font-size="12">chunks</text>
+<path d="M543,216.0 H553" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="556" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="578" cy="152" r="12" fill="#F8F060"/><text x="578" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">4</text>
+<g transform="translate(666 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 6l4 12 12 4-12 4-4 12-4-12-12-4 12-4z"/><path d="M38 6v8 M34 10h8"/></g>
+<text x="570" y="204" fill="#fff" font-size="16" font-weight="700">Analyse</text>
+<text x="570" y="230" fill="#D9B8FF" font-size="12">Kimi reads transcript,</text>
+<text x="570" y="248" fill="#D9B8FF" font-size="12">screen text, keyframes:</text>
+<text x="570" y="266" fill="#D9B8FF" font-size="12">summary, chapters, tags</text>
+<path d="M715,216.0 H725" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="728" y="128" width="156" height="176" rx="16" fill="url(#hot)" stroke="#F8F060" stroke-width="2.2"/>
+<circle cx="750" cy="152" r="12" fill="#F8F060"/><text x="750" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">5</text>
+<g transform="translate(838 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 24C9 14 16 10 24 10s15 4 21 14c-6 10-13 14-21 14S9 34 3 24z"/><circle cx="24" cy="24" r="7"/></g>
+<text x="742" y="204" fill="#fff" font-size="16" font-weight="700">Detect names</text>
+<text x="742" y="230" fill="#D9B8FF" font-size="12">Organisations found in</text>
+<text x="742" y="248" fill="#D9B8FF" font-size="12">speech and on screen;</text>
+<text x="742" y="266" fill="#D9B8FF" font-size="12">fails closed</text>
+<path d="M887,216.0 H897" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="900" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="922" cy="152" r="12" fill="#F8F060"/><text x="922" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">6</text>
+<g transform="translate(1010 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="10" r="5"/><circle cx="10" cy="36" r="5"/><circle cx="38" cy="36" r="5"/><path d="M22 15L12 31 M26 15l10 16 M15 36h18"/></g>
+<text x="914" y="204" fill="#fff" font-size="16" font-weight="700">Index</text>
+<text x="914" y="230" fill="#D9B8FF" font-size="12">bge-m3 vectors in</text>
+<text x="914" y="248" fill="#D9B8FF" font-size="12">Vectorize; text in D1</text>
+<text x="914" y="266" fill="#D9B8FF" font-size="12">full-text search</text>
+<path d="M1059,216.0 H1069" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="1072" y="128" width="156" height="176" rx="16" fill="url(#hot)" stroke="#F8F060" stroke-width="2.2"/>
+<circle cx="1094" cy="152" r="12" fill="#F8F060"/><text x="1094" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">7</text>
+<g transform="translate(1182 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="18"/><path d="M15 24l7 7 12-14"/></g>
+<text x="1086" y="204" fill="#fff" font-size="16" font-weight="700">Admin review</text>
+<text x="1086" y="230" fill="#D9B8FF" font-size="12">Decide every name,</text>
+<text x="1086" y="248" fill="#D9B8FF" font-size="12">edit summary, tags,</text>
+<text x="1086" y="266" fill="#D9B8FF" font-size="12">chapters</text>
+<path d="M1231,216.0 H1241" stroke="#F8F060" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+<rect x="1244" y="128" width="156" height="176" rx="16" fill="#2A0A52" stroke="#7F00DA" stroke-width="1.4"/>
+<circle cx="1266" cy="152" r="12" fill="#F8F060"/><text x="1266" y="157" fill="#1A0033" font-size="14" font-weight="800" text-anchor="middle">8</text>
+<g transform="translate(1354 140) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="40" height="30" rx="6"/><path d="M20 17l12 7-12 7z"/></g>
+<text x="1258" y="204" fill="#fff" font-size="16" font-weight="700">Publish</text>
+<text x="1258" y="230" fill="#D9B8FF" font-size="12">The reviewed version</text>
+<text x="1258" y="248" fill="#D9B8FF" font-size="12">becomes the only one</text>
+<text x="1258" y="266" fill="#D9B8FF" font-size="12">that plays</text>
+<rect x="40" y="332" width="1360" height="64" rx="14" fill="none" stroke="#7F00DA" stroke-width="1.2" stroke-dasharray="6 5"/>
+<g transform="translate(58 348) scale(0.625)" fill="none" stroke="#F8F060" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="21" width="30" height="21" rx="5"/><path d="M15 21v-6a9 9 0 0 1 18 0v6"/></g>
+<text x="104" y="360" fill="#fff" font-size="14" font-weight="700">Nothing publishes by accident</text>
+<text x="104" y="381" fill="#D9B8FF" font-size="13">Any hit, or any uncertainty, blocks publishing to Anonymised until an admin has decided each name. Detections on a live version are locked.</text>
+<text x="40" y="430" fill="#D9B8FF" font-size="12">Steps 2 to 6 run as one Cloudflare Workflow. Each step is idempotent and retried 3 times; a failure marks the version failed and notifies admins.</text>
+</svg>

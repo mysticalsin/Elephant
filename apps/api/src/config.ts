@@ -2,23 +2,34 @@ import { z } from 'zod';
 
 const secret = z.string().min(32, 'must be at least 32 characters');
 
-const envSchema = z.object({
-  ENVIRONMENT: z.enum(['production', 'development', 'e2e']),
-  APP_ORIGIN: z
-    .url()
-    .refine((v) => /^https?:\/\//.test(v), 'must be an http(s) URL')
-    .transform((v) => new URL(v).origin),
-  PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
-  AI_PROVIDER: z.enum(['workers-ai', 'fake']),
-  MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
-  MEDIA_PROVIDER: z.enum(['container', 'fake']),
-  OTP_PEPPER: secret,
-  SESSION_PEPPER: secret,
-  PLAYBACK_SECRET: secret,
-  MEDIA_SECRET: secret,
-  MEDIA_TOKEN_SECRET: secret,
-  BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
-});
+const envSchema = z
+  .object({
+    ENVIRONMENT: z.enum(['production', 'development', 'e2e']),
+    APP_ORIGIN: z
+      .url()
+      .refine((v) => /^https?:\/\//.test(v), 'must be an http(s) URL')
+      .transform((v) => new URL(v).origin),
+    PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
+    AI_PROVIDER: z.enum(['workers-ai', 'fake']),
+    MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
+    MEDIA_PROVIDER: z.enum(['container', 'fake']),
+    OTP_PEPPER: secret,
+    SESSION_PEPPER: secret,
+    PLAYBACK_SECRET: secret,
+    MEDIA_SECRET: secret,
+    MEDIA_TOKEN_SECRET: secret,
+    BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
+  })
+  .superRefine((v, ctx) => {
+    // Only the e2e environment may run very short grants (it exercises refresh constantly).
+    if (v.ENVIRONMENT !== 'e2e' && v.PLAYBACK_GRANT_TTL_SECONDS < 30) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PLAYBACK_GRANT_TTL_SECONDS'],
+        message: 'must be at least 30 outside the e2e environment',
+      });
+    }
+  });
 
 export interface AppConfig {
   environment: 'production' | 'development' | 'e2e';

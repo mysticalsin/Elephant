@@ -711,6 +711,7 @@ describe('POST /api/videos/:id/playback-grant', () => {
     const { res, body } = await grantFor(ctx, v.videoId);
     expect(res.status).toBe(200);
     expect(body.exp).toBe(START + 300_000);
+    expect(body.now).toBe(START);
     expect(body.base).toBe(`/api/play/${body.grant}/`);
     const claims = await verifyGrant(body.grant, SECRET, START);
     expect(claims).toEqual({

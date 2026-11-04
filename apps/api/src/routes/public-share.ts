@@ -295,7 +295,8 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       },
       config.secrets.playbackSecret,
     );
-    return c.json({ grant, exp, base: `/api/play/${grant}/` });
+    // `now` lets the player schedule its refresh from the server's clock, not the device's.
+    return c.json({ grant, exp, now: clock.now(), base: `/api/play/${grant}/` });
   });
 
   // ------------------------------------------------------------ tracking

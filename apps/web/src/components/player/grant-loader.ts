@@ -11,6 +11,8 @@ export interface Grant {
   grant: string;
   /** Epoch milliseconds. */
   exp: number;
+  /** The server's clock (epoch ms) when it issued the grant. Refresh timing uses it, so a wrong device clock cannot skew it. */
+  now?: number;
   /** `/api/play/{grant}/`; the master playlist is `${base}master.m3u8`. */
   base: string;
 }
@@ -26,6 +28,9 @@ export const REFRESH_LEAD_MS = 60_000;
 export const SHORT_GRANT_MS = 120_000;
 /** The smallest wait before a refresh, so a skewed clock can never spin a request loop. */
 const MIN_DELAY_MS = 1_000;
+/** A grant that is already expired when it arrives is replaced after this, doubling up to the cap. */
+const EXPIRED_BACKOFF_MS = 5_000;
+const EXPIRED_BACKOFF_MAX_MS = 60_000;
 /** A failed scheduled refresh is retried this often until the grant runs out. */
 const RETRY_MS = 5_000;
 
@@ -55,6 +60,10 @@ export class GrantManager {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inflight: Promise<Grant> | null = null;
   private dueAt: number | null = null;
+  /** Local time the current grant arrived, and how long it had left then by the server's clock. */
+  private receivedAt = 0;
+  private lifetimeMs = 0;
+  private expiredInARow = 0;
   private destroyed = false;
 
   constructor(
@@ -91,8 +100,20 @@ export class GrantManager {
       .then((grant) => {
         this.grant = grant;
         this.inflight = null;
+        this.receivedAt = Date.now();
+        this.lifetimeMs = grant.exp - (grant.now ?? this.receivedAt);
         if (!this.destroyed) {
-          this.schedule(refreshDelayMs(grant.exp, Date.now()));
+          if (this.lifetimeMs > 0) {
+            this.expiredInARow = 0;
+            this.schedule(refreshDelayMs(this.lifetimeMs, 0));
+          } else {
+            // Already expired on arrival (the server and its clock disagree with the grant): never loop, back
+            // off and let a 403 on a request refresh it meanwhile.
+            this.schedule(
+              Math.min(EXPIRED_BACKOFF_MAX_MS, EXPIRED_BACKOFF_MS * 2 ** this.expiredInARow),
+            );
+            this.expiredInARow += 1;
+          }
           this.options.onRefresh?.(grant);
         }
         return grant;
@@ -123,7 +144,7 @@ export class GrantManager {
     this.timer = setTimeout(() => {
       void this.refresh().catch(() => {
         // Keep trying while the grant is still good; after that a 403 on the next request refreshes it.
-        const left = this.grant ? this.grant.exp - Date.now() : 0;
+        const left = this.lifetimeMs - (Date.now() - this.receivedAt);
         if (!this.destroyed && left > 0) this.schedule(Math.min(RETRY_MS, left));
       });
     }, delay);

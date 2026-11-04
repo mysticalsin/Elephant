@@ -131,6 +131,48 @@ describe('GrantManager', () => {
     manager.destroy();
   });
 
+  it.each([
+    ['ahead', 10 * 60_000],
+    ['behind', -10 * 60_000],
+  ])('schedules from the server clock when the device clock is 10 minutes %s', async (_n, skew) => {
+    const serverNow = Date.now();
+    vi.setSystemTime(serverNow + skew);
+    let n = 0;
+    const getGrant = vi.fn(async () => ({
+      grant: `g${++n}`,
+      exp: serverNow + 300_000,
+      now: serverNow,
+      base: '/api/play/x/',
+    }));
+    const manager = new GrantManager({ getGrant });
+    await manager.start();
+    await vi.advanceTimersByTimeAsync(239_000);
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getGrant).toHaveBeenCalledTimes(2);
+    manager.destroy();
+  });
+
+  it('backs off 5 s, 10 s, 20 s ... up to 60 s for grants that arrive already expired', async () => {
+    const getGrant = vi.fn(async () => ({
+      grant: 'late',
+      exp: Date.now() - 1,
+      now: Date.now(),
+      base: '/api/play/late/',
+    }));
+    const manager = new GrantManager({ getGrant });
+    await manager.start();
+    const gaps = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000];
+    for (const gap of gaps) {
+      const before = getGrant.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(gap - 1);
+      expect(getGrant.mock.calls.length).toBe(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getGrant.mock.calls.length).toBe(before + 1);
+    }
+    manager.destroy();
+  });
+
   it('stops its timer when destroyed', async () => {
     const { manager, getGrant } = make(10_000);
     await manager.start();

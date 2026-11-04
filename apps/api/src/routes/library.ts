@@ -113,7 +113,8 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       config.secrets.playbackSecret,
     );
     c.header('Cache-Control', 'private, no-store');
-    return c.json({ grant, exp, base: `/api/play/${grant}/` });
+    // `now` lets the player schedule its refresh from the server's clock, not the device's.
+    return c.json({ grant, exp, now: clock.now(), base: `/api/play/${grant}/` });
   });
 
   app.get('/api/search', async (c) => {

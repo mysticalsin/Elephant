@@ -43,6 +43,19 @@ export function Menu({
   const id = useId();
   const Icon = ICONS[icon];
 
+  // A menu that unmounts while open (the controls go away on a fatal error) must not leave the player thinking
+  // a menu is open: that would keep the controls on screen for good.
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const openRef = useRef(false);
+  openRef.current = open;
+  useEffect(
+    () => () => {
+      if (openRef.current) onOpenChangeRef.current?.(false);
+    },
+    [],
+  );
+
   const setOpen = (next: boolean) => {
     setOpenState(next);
     onOpenChange?.(next);

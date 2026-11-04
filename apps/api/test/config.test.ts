@@ -42,12 +42,18 @@ describe('loadConfig', () => {
     ).toBe(120);
   });
 
-  it('accepts a grant TTL as short as 5 seconds (the e2e environment uses 10) and rejects shorter', () => {
-    expect(loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '10' }).playbackGrantTtlSeconds).toBe(
-      10,
-    );
-    expect(() => loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '4' })).toThrow(
+  it('allows a grant TTL under 30 seconds only in the e2e environment, and never under 5', () => {
+    const short = { ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '10' };
+    expect(() => loadConfig(short)).toThrow(/PLAYBACK_GRANT_TTL_SECONDS/);
+    expect(() => loadConfig({ ...short, ENVIRONMENT: 'production' })).toThrow(
       /PLAYBACK_GRANT_TTL_SECONDS/,
+    );
+    expect(loadConfig({ ...short, ENVIRONMENT: 'e2e' }).playbackGrantTtlSeconds).toBe(10);
+    expect(() =>
+      loadConfig({ ...VALID, ENVIRONMENT: 'e2e', PLAYBACK_GRANT_TTL_SECONDS: '4' }),
+    ).toThrow(/PLAYBACK_GRANT_TTL_SECONDS/);
+    expect(loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '30' }).playbackGrantTtlSeconds).toBe(
+      30,
     );
   });
 

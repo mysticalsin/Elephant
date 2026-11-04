@@ -764,7 +764,12 @@ describe('POST /videos/:videoId/playback-grant', () => {
     const res = await grantOf(ctx, share.token, v.videoId, cookie);
     expect(res.status).toBe(200);
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
-    const body = (await res.json()) as { grant: string; exp: number; base: string };
+    const body = (await res.json()) as {
+      grant: string;
+      exp: number;
+      now: number;
+      base: string;
+    };
     const [viewer] = await rows<{ id: string }>('SELECT id FROM viewers');
     expect(await verifyGrant(body.grant, env.PLAYBACK_SECRET, START)).toEqual({
       sub: `viewer:${viewer?.id}`,
@@ -774,6 +779,7 @@ describe('POST /videos/:videoId/playback-grant', () => {
       exp: START + 300_000,
     });
     expect(body.exp).toBe(START + 300_000);
+    expect(body.now).toBe(START);
     expect(body.base).toBe(`/api/play/${body.grant}/`);
     const manifest = await play(ctx, body.grant);
     expect(manifest.status).toBe(200);

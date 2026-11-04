@@ -230,7 +230,11 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       now,
       status: q.status,
       cursor,
-      ...(q.scope === 'mine' ? { createdBy: user.id } : {}),
+      ...(q.scope === 'mine'
+        ? { createdBy: user.id }
+        : q.createdBy
+          ? { createdBy: q.createdBy }
+          : {}),
     });
     return c.json({
       items: page.items.map((s) => ({

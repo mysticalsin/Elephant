@@ -115,13 +115,15 @@ interface SharePage {
   nextCursor: string | null;
 }
 
-export function useShareList(scope: ShareScope, status: ListStatus) {
+/** `createdBy` narrows the organisation-wide list (`scope` all) to one creator. */
+export function useShareList(scope: ShareScope, status: ListStatus, createdBy?: string) {
   const query = useInfiniteQuery({
-    queryKey: [...SHARES_KEY, 'list', scope, status],
+    queryKey: [...SHARES_KEY, 'list', scope, status, createdBy ?? null],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
       const search = new URLSearchParams({ scope });
       if (status !== 'all') search.set('status', status);
+      if (scope === 'all' && createdBy) search.set('createdBy', createdBy);
       if (pageParam) search.set('cursor', pageParam);
       return api<SharePage>(`/api/shares?${search}`, { signal });
     },
@@ -318,5 +320,8 @@ export function extendOptions(expiresAt: number | null, now: number = Date.now()
   o.any = o.days7 || o.days30 || o.never || minDate <= max;
   return expiresAt === null ? { ...o, any: false } : o;
 }
+
+/** Erasing a viewer replaces the address with a marker that has no `@` (`erased`, `erased:<id>`). */
+export const isErasedViewer = (email: string): boolean => !email.includes('@');
 
 export const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1);

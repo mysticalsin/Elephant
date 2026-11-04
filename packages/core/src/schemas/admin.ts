@@ -68,6 +68,16 @@ export type AdminVideoListQuery = z.infer<typeof AdminVideoListQuery>;
 
 export const AuditListQuery = PageQuery.extend({
   action: z.string().max(64).optional(),
+  /** A group of actions: `share.` matches `share.create`, `share.revoke`, and so on. */
+  prefix: z
+    .string()
+    .max(32)
+    .regex(/^[a-z_]+\.?$/, 'Invalid prefix')
+    .optional(),
+  actorId: IdSchema.optional(),
+  /** Inclusive lower and upper bound on the entry time, epoch ms. */
+  from: z.coerce.number().int().min(0).optional(),
+  to: z.coerce.number().int().min(0).optional(),
   targetType: z.string().max(64).optional(),
   targetId: z.string().max(64).optional(),
 });
@@ -101,3 +111,9 @@ export const PatchAnalysisBody = z
     message: 'Nothing to change',
   });
 export type PatchAnalysisBody = z.infer<typeof PatchAnalysisBody>;
+
+/** The period of the global analytics screen, in days. */
+export const AnalyticsQuery = z.object({
+  days: z.enum(['30', '90', '365']).default('30').transform(Number),
+});
+export type AnalyticsQuery = z.infer<typeof AnalyticsQuery>;

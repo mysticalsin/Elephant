@@ -295,12 +295,47 @@ const ACTION_LABEL: Record<string, string> = {
   'source.download': 'downloaded a source file',
   'source.delete': 'deleted a source file',
   'share.create': 'created a screening',
+  'share.named_ack': 'confirmed a screening that names customers',
   'share.revoke': 'revoked a screening',
   'share.extend': 'extended a screening',
+  'share.link_view': 'copied a screening link',
+  'viewer.verify': 'verified a viewer',
   'taxonomy.create': 'added a taxonomy term',
+  'taxonomy.update': 'changed a taxonomy term',
+  'taxonomy.deactivate': 'deactivated a taxonomy term',
+  'taxonomy.delete': 'deleted a taxonomy term',
   'customer.create': 'added a customer',
+  'customer.update': 'changed a customer',
+  'customer.delete': 'deleted a customer',
+  'ignored_org.create': 'added an organisation to the not-a-customer list',
+  'ignored_org.delete': 'removed an organisation from the not-a-customer list',
   'user.role_change': 'changed a role',
+  'user.disable': 'disabled an account',
+  'user.enable': 'enabled an account',
+  'allowed_domain.create': 'allowed a sign-in domain',
+  'allowed_domain.delete': 'removed a sign-in domain',
+  'settings.update': 'changed a setting',
+  'privacy.export': 'exported personal data',
+  'privacy.erase': 'erased personal data',
 };
+
+/** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
+export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
+  { prefix: 'video.', label: 'Videos' },
+  { prefix: 'version.', label: 'Versions and summaries' },
+  { prefix: 'detection.', label: 'Customer detections' },
+  { prefix: 'upload.', label: 'Uploads' },
+  { prefix: 'source.', label: 'Source files' },
+  { prefix: 'share.', label: 'Screenings' },
+  { prefix: 'viewer.', label: 'Viewers' },
+  { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
+  { prefix: 'customer.', label: 'Customers' },
+  { prefix: 'ignored_org.', label: 'Not-a-customer list' },
+  { prefix: 'user.', label: 'Users' },
+  { prefix: 'allowed_domain.', label: 'Sign-in domains' },
+  { prefix: 'settings.', label: 'Settings' },
+  { prefix: 'privacy.', label: 'Privacy' },
+];
 
 /** `video.publish` -> `published a video`; unknown actions are shown as written. */
 export const actionLabel = (action: string): string =>

@@ -1,0 +1,335 @@
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { api } from './api';
+import { useAdminMutation } from './admin';
+
+/** Admin-portal data: taxonomy, customers, settings, users, audit, analytics, privacy, notifications. */
+
+export const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Something went wrong. Try again.';
+
+// ------------------------------------------------------------------ taxonomy
+
+export type TermKind = 'service_line' | 'offer' | 'use_case';
+
+export interface Term {
+  id: string;
+  kind: TermKind;
+  name: string;
+  slug: string;
+  position: number;
+  active: boolean;
+}
+
+export const useTerms = (kind: TermKind) =>
+  useQuery({
+    queryKey: ['admin', 'taxonomy', kind],
+    queryFn: ({ signal }) =>
+      api<{ items: Term[] }>(`/api/admin/taxonomy/${kind}`, { signal }).then((r) => r.items),
+  });
+
+/** Every change to a term also refreshes the library, whose filters list the active terms. */
+export function useTermActions(kind: TermKind) {
+  const base = `/api/admin/taxonomy/${kind}`;
+  return {
+    create: useAdminMutation(
+      (input: { name: string; position?: number }) =>
+        api<{ term: Term }>(base, { method: 'POST', body: input }),
+      { library: true },
+    ),
+    update: useAdminMutation(
+      (input: { id: string; name?: string; active?: boolean; position?: number }) => {
+        const { id, ...body } = input;
+        return api<{ term: Term }>(`${base}/${id}`, { method: 'PATCH', body });
+      },
+      { library: true },
+    ),
+    remove: useAdminMutation(
+      (id: string) =>
+        api<{ id: string; deactivated: boolean }>(`${base}/${id}`, { method: 'DELETE' }),
+      { library: true },
+    ),
+  };
+}
+
+// ------------------------------------------------------------------ customers and the not-a-customer list
+
+export function useCustomerActions() {
+  return {
+    create: useAdminMutation(
+      (input: { name: string; aliases: string[] }) =>
+        api('/api/admin/customers', { method: 'POST', body: input }),
+      { library: true },
+    ),
+    update: useAdminMutation(
+      (input: { id: string; name?: string; aliases?: string[] }) => {
+        const { id, ...body } = input;
+        return api(`/api/admin/customers/${id}`, { method: 'PATCH', body });
+      },
+      { library: true },
+    ),
+    remove: useAdminMutation(
+      (id: string) => api<void>(`/api/admin/customers/${id}`, { method: 'DELETE' }),
+      { library: true },
+    ),
+  };
+}
+
+export interface IgnoredOrg {
+  id: string;
+  name: string;
+  reason: string | null;
+  createdAt: number;
+}
+
+export const useIgnoredOrgs = () =>
+  useQuery({
+    queryKey: ['admin', 'ignored-orgs'],
+    queryFn: ({ signal }) =>
+      api<{ items: IgnoredOrg[] }>('/api/admin/ignored-orgs', { signal }).then((r) => r.items),
+  });
+
+export function useIgnoredActions() {
+  return {
+    create: useAdminMutation((input: { name: string; reason?: string }) =>
+      api('/api/admin/ignored-orgs', { method: 'POST', body: input }),
+    ),
+    remove: useAdminMutation((id: string) =>
+      api<void>(`/api/admin/ignored-orgs/${id}`, { method: 'DELETE' }),
+    ),
+  };
+}
+
+// ------------------------------------------------------------------ sign-in domains
+
+export const useDomains = () =>
+  useQuery({
+    queryKey: ['admin', 'domains'],
+    queryFn: ({ signal }) =>
+      api<{ items: { domain: string; createdAt: number }[] }>('/api/admin/allowed-domains', {
+        signal,
+      }).then((r) => r.items),
+  });
+
+export function useDomainActions() {
+  return {
+    create: useAdminMutation((domain: string) =>
+      api('/api/admin/allowed-domains', { method: 'POST', body: { domain } }),
+    ),
+    remove: useAdminMutation((domain: string) =>
+      api<void>(`/api/admin/allowed-domains/${encodeURIComponent(domain)}`, { method: 'DELETE' }),
+    ),
+  };
+}
+
+// ------------------------------------------------------------------ settings
+
+export interface PlatformSettings {
+  retentionMonths: number;
+  aiProvider: string;
+  demoAiBanner: boolean;
+}
+
+export const useSettings = () =>
+  useQuery({
+    queryKey: ['admin', 'settings'],
+    queryFn: ({ signal }) => api<PlatformSettings>('/api/admin/settings', { signal }),
+  });
+
+export const useSaveRetention = () =>
+  useAdminMutation((retentionMonths: number) =>
+    api<PlatformSettings>('/api/admin/settings', { method: 'PUT', body: { retentionMonths } }),
+  );
+
+// ------------------------------------------------------------------ users
+
+export interface StaffRow {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'member';
+  createdAt: number;
+  lastLoginAt: number | null;
+  disabledAt: number | null;
+}
+
+interface UserPage {
+  items: StaffRow[];
+  nextCursor: string | null;
+}
+
+/** All staff accounts: pages of 100 are fetched until the list is complete (a company-sized list). */
+export function useStaff() {
+  const query = useInfiniteQuery({
+    queryKey: ['admin', 'users'],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: '100' });
+      if (pageParam) params.set('cursor', pageParam);
+      return api<UserPage>(`/api/admin/users?${params}`, { signal });
+    },
+    getNextPageParam: (last) => last.nextCursor,
+  });
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  return {
+    ...query,
+    items: query.data?.pages.flatMap((p) => p.items) ?? [],
+    loading: query.isPending || hasNextPage,
+  };
+}
+
+export const usePatchUser = () =>
+  useAdminMutation((input: { id: string; role?: 'admin' | 'member'; disabled?: boolean }) => {
+    const { id, ...body } = input;
+    return api(`/api/admin/users/${id}`, { method: 'PATCH', body });
+  });
+
+// ------------------------------------------------------------------ audit
+
+export interface AuditRow {
+  id: string;
+  actorType: string;
+  actorId: string | null;
+  actorName: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: number;
+}
+
+export interface AuditFilter {
+  prefix: string;
+  actorId: string;
+  /** `YYYY-MM-DD`, local time, inclusive. */
+  from: string;
+  to: string;
+}
+
+/** Local midnight at the start of a `YYYY-MM-DD` day. */
+const dayStart = (day: string) => new Date(`${day}T00:00:00`).getTime();
+
+export function useAudit(filter: AuditFilter) {
+  const query = useInfiniteQuery({
+    queryKey: ['admin', 'audit', filter],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (filter.prefix) params.set('prefix', filter.prefix);
+      if (filter.actorId) params.set('actorId', filter.actorId);
+      if (filter.from) params.set('from', String(dayStart(filter.from)));
+      // The end day is inclusive: up to the last millisecond of it.
+      if (filter.to) params.set('to', String(dayStart(filter.to) + 86_400_000 - 1));
+      if (pageParam) params.set('cursor', pageParam);
+      return api<{ items: AuditRow[]; nextCursor: string | null }>(`/api/admin/audit?${params}`, {
+        signal,
+      });
+    },
+    getNextPageParam: (last) => last.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+  return { ...query, items: query.data?.pages.flatMap((p) => p.items) ?? [] };
+}
+
+// ------------------------------------------------------------------ analytics
+
+export type Period = 30 | 90 | 365;
+
+export interface GlobalAnalytics {
+  days: Period;
+  since: number;
+  totals: {
+    publishedVideos: number;
+    screeningsCreated: number;
+    activeScreenings: number;
+    viewers: number;
+    opens: number;
+    plays: number;
+    watchedMs: number;
+    forwards: number;
+  };
+  topByPlays: { videoId: string; title: string; plays: number; watchedMs: number }[];
+  topByShares: { videoId: string; title: string; shares: number }[];
+  topSharers: { userId: string; name: string; screenings: number }[];
+  recentForwards: {
+    viewerId: string;
+    domain: string;
+    shareId: string;
+    shareTitle: string | null;
+    at: number;
+  }[];
+}
+
+export const useGlobalAnalytics = (days: Period) =>
+  useQuery({
+    queryKey: ['admin', 'analytics', days],
+    queryFn: ({ signal }) => api<GlobalAnalytics>(`/api/admin/analytics?days=${days}`, { signal }),
+    placeholderData: keepPreviousData,
+  });
+
+// ------------------------------------------------------------------ privacy
+
+export interface EraseResult {
+  erased: true;
+  viewers: number;
+}
+
+export const useEraseData = () =>
+  useMutation({
+    mutationFn: (email: string) =>
+      api<EraseResult>('/api/admin/privacy/erase', {
+        method: 'POST',
+        body: { email, confirm: email },
+      }),
+  });
+
+/** Downloads the export as a file. Throws the API's message when the request fails. */
+export async function downloadExport(email: string): Promise<void> {
+  const data = await api<unknown>(`/api/admin/privacy/export?email=${encodeURIComponent(email)}`);
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'vision-export.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ------------------------------------------------------------------ notifications
+
+export interface NotificationItem {
+  id: string;
+  kind: string;
+  payload: Record<string, string> | null;
+  createdAt: number;
+  readAt: number | null;
+}
+
+export const NOTIFICATIONS_KEY = ['notifications'] as const;
+
+export const useNotificationList = (enabled: boolean) =>
+  useQuery({
+    queryKey: [...NOTIFICATIONS_KEY, 'list'],
+    queryFn: ({ signal }) =>
+      api<{ items: NotificationItem[]; nextCursor: string | null }>('/api/notifications?limit=30', {
+        signal,
+      }),
+    enabled,
+  });
+
+export function useMarkRead() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/notifications/${id}/read`, { method: 'POST' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+  });
+}

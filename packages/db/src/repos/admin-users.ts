@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, gt, lt, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  lt,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { auditLog, sessions, users } from '../schema.js';
 import { auditInsertIf, type AuditEntry } from './audit.js';
@@ -82,18 +95,29 @@ export async function changeUser(
   return moved.length > 0 ? 'ok' : 'last_admin';
 }
 
+/** `share.` matches every action of that group; `%`, `_` and the escape character in the prefix are literal. */
+const prefixLike = (prefix: string) => `${prefix.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
 export async function listAudit(
   db: Db,
   f: {
     limit: number;
     cursor?: { at: number; id: string };
     action?: string | undefined;
+    prefix?: string | undefined;
+    actorId?: string | undefined;
+    from?: number | undefined;
+    to?: number | undefined;
     targetType?: string | undefined;
     targetId?: string | undefined;
   },
 ) {
   const where = and(
     f.action ? eq(auditLog.action, f.action) : undefined,
+    f.prefix ? sql`${auditLog.action} LIKE ${prefixLike(f.prefix)} ESCAPE '\\'` : undefined,
+    f.actorId ? eq(auditLog.actorId, f.actorId) : undefined,
+    f.from === undefined ? undefined : gte(auditLog.createdAt, f.from),
+    f.to === undefined ? undefined : lte(auditLog.createdAt, f.to),
     f.targetType ? eq(auditLog.targetType, f.targetType) : undefined,
     f.targetId ? eq(auditLog.targetId, f.targetId) : undefined,
     f.cursor
@@ -104,8 +128,12 @@ export async function listAudit(
       : undefined,
   );
   const rows = await db
-    .select()
+    .select({
+      ...getTableColumns(auditLog),
+      actorName: sql<string | null>`COALESCE(${users.name}, ${users.email})`,
+    })
     .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.actorId))
     .where(where)
     .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
     .limit(f.limit + 1);

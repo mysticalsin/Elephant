@@ -48,6 +48,8 @@ export type PatchShareBody = z.infer<typeof PatchShareBody>;
 export const ShareListQuery = z.object({
   scope: z.enum(['mine', 'all']).default('mine'),
   status: z.enum(['active', 'expired', 'revoked']).optional(),
+  /** Only with `scope=all`: one creator's screenings. */
+  createdBy: IdSchema.optional(),
   cursor: CursorSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });

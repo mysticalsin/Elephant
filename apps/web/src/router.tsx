@@ -1,12 +1,3 @@
-import {
-  Lock,
-  ScrollText,
-  Settings,
-  Share2,
-  Users,
-  ChartColumn,
-  type LucideIcon,
-} from 'lucide-react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ComponentType } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router';
@@ -16,25 +7,6 @@ import { RequireAdmin, RequireUser, Splash } from '@/components/guards';
 import { AppShell } from '@/components/shell/AppShell';
 import { NotFoundPage } from '@/routes/not-found';
 import RouteError from '@/routes/route-error';
-
-interface Stub {
-  path?: string;
-  index?: true;
-  title: string;
-  description: string;
-  icon: LucideIcon;
-  emptyTitle: string;
-  emptyDescription: string;
-}
-
-/** A route whose page a later task builds. The module is lazy, like every page. */
-function stub({ path, index, ...page }: Stub): RouteObject {
-  const load: RouteObject['lazy'] = async () => {
-    const { PlaceholderPage } = await import('@/routes/placeholder');
-    return { element: <PlaceholderPage {...page} /> };
-  };
-  return index ? { index: true, lazy: load } : { path: path ?? '', lazy: load };
-}
 
 /** A page in its own lazily loaded module (default export). */
 const lazyPage = (path: string, load: () => Promise<{ default: ComponentType }>): RouteObject => ({
@@ -68,54 +40,12 @@ const adminPages = (): RouteObject[] => [
   lazyPage('review/:videoId', () => import('@/routes/admin/review')),
   lazyPage('videos', () => import('@/routes/admin/videos')),
   lazyPage('videos/:id', () => import('@/routes/admin/video-edit')),
-  stub({
-    path: 'screenings',
-    title: 'All screenings',
-    description: 'Every screening created by anyone at Mantu.',
-    icon: Share2,
-    emptyTitle: 'No screenings yet',
-    emptyDescription: 'Screenings appear here as soon as staff share videos.',
-  }),
-  stub({
-    path: 'analytics',
-    title: 'Analytics',
-    description: 'How screenings are watched.',
-    icon: ChartColumn,
-    emptyTitle: 'No views yet',
-    emptyDescription: 'Viewing figures appear once recipients watch a screening.',
-  }),
-  stub({
-    path: 'users',
-    title: 'Users',
-    description: 'Who can sign in to Vision, and their role.',
-    icon: Users,
-    emptyTitle: 'No users yet',
-    emptyDescription: 'People appear here after their first sign-in.',
-  }),
-  stub({
-    path: 'settings',
-    title: 'Settings',
-    description: 'Allowed domains, customer and taxonomy lists.',
-    icon: Settings,
-    emptyTitle: 'Nothing to configure yet',
-    emptyDescription: 'Domains, customers and service lines are managed here.',
-  }),
-  stub({
-    path: 'audit',
-    title: 'Audit log',
-    description: 'A record of sensitive actions.',
-    icon: ScrollText,
-    emptyTitle: 'No entries yet',
-    emptyDescription: 'Sensitive actions are recorded here as they happen.',
-  }),
-  stub({
-    path: 'privacy',
-    title: 'Privacy',
-    description: 'Export or erase everything held for an email address.',
-    icon: Lock,
-    emptyTitle: 'No requests yet',
-    emptyDescription: 'Search for an email address to export or erase its data.',
-  }),
+  lazyPage('screenings', () => import('@/routes/admin/all-screenings')),
+  lazyPage('analytics', () => import('@/routes/admin/analytics')),
+  lazyPage('users', () => import('@/routes/admin/users')),
+  lazyPage('settings', () => import('@/routes/admin/settings')),
+  lazyPage('audit', () => import('@/routes/admin/audit')),
+  lazyPage('privacy', () => import('@/routes/admin/privacy')),
 ];
 
 /**

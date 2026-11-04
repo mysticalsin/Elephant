@@ -8,6 +8,7 @@ import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
 import { isApiPath, isInternalPath, isPlayPath } from './paths.js';
 import { adminAnalysisRoutes } from './routes/admin-analysis.js';
+import { adminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { adminPrivacyRoutes } from './routes/admin-privacy.js';
 import { adminReviewRoutes } from './routes/admin-review.js';
 import { adminSettingsRoutes } from './routes/admin-settings.js';
@@ -50,6 +51,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminVideoRoutes(deps));
   app.route('/', adminReviewRoutes(deps));
   app.route('/', adminAnalysisRoutes(deps));
+  app.route('/', adminAnalyticsRoutes(deps));
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));

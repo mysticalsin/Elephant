@@ -1,0 +1,234 @@
+import {
+  ChartColumn,
+  Clock,
+  Eye,
+  Film,
+  Forward,
+  MonitorPlay,
+  Play,
+  Share2,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
+import { RankedList } from '@/components/admin/RankedList';
+import { When } from '@/components/share/When';
+import { PageHeader } from '@/components/shell/PageHeader';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
+import { formatNumber, formatWatchTime } from '@/lib/format';
+import { useGlobalAnalytics, type GlobalAnalytics, type Period } from '@/lib/portal';
+
+const PERIODS: { value: Period; label: string }[] = [
+  { value: 30, label: '30 days' },
+  { value: 90, label: '90 days' },
+  { value: 365, label: '12 months' },
+];
+
+const isPeriod = (n: number): n is Period => PERIODS.some((p) => p.value === n);
+
+interface Tile {
+  label: string;
+  Icon: LucideIcon;
+  value: (t: GlobalAnalytics['totals']) => string;
+  /** True when the figure is a snapshot of now rather than a count within the period. */
+  now?: boolean;
+}
+
+const TILES: Tile[] = [
+  {
+    label: 'Published videos',
+    Icon: Film,
+    value: (t) => formatNumber(t.publishedVideos),
+    now: true,
+  },
+  { label: 'Screenings created', Icon: Share2, value: (t) => formatNumber(t.screeningsCreated) },
+  {
+    label: 'Active screenings',
+    Icon: MonitorPlay,
+    value: (t) => formatNumber(t.activeScreenings),
+    now: true,
+  },
+  { label: 'Viewers', Icon: Users, value: (t) => formatNumber(t.viewers) },
+  { label: 'Opens', Icon: Eye, value: (t) => formatNumber(t.opens) },
+  { label: 'Plays', Icon: Play, value: (t) => formatNumber(t.plays) },
+  { label: 'Watch time', Icon: Clock, value: (t) => formatWatchTime(t.watchedMs) },
+  { label: 'Forwards', Icon: Forward, value: (t) => formatNumber(t.forwards) },
+];
+
+/** How screenings are being used across Mantu, for a period. */
+export default function AnalyticsPage() {
+  const [params, setParams] = useSearchParams();
+  const raw = Number(params.get('days'));
+  const days: Period = isPeriod(raw) ? raw : 30;
+  const query = useGlobalAnalytics(days);
+  const data = query.data;
+  const label = PERIODS.find((p) => p.value === days)?.label ?? '';
+
+  return (
+    <>
+      <PageHeader
+        title="Analytics"
+        description="How screenings are used across Mantu. Counts cover the period you choose; published and active are as of now."
+        actions={
+          <div
+            role="group"
+            aria-label="Period"
+            className="inline-flex items-center gap-1 rounded-full bg-muted p-1"
+          >
+            {PERIODS.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                aria-pressed={days === p.value}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  if (p.value === 30) next.delete('days');
+                  else next.set('days', String(p.value));
+                  setParams(next, { replace: true });
+                }}
+                className={cn(
+                  'inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+                  days === p.value
+                    ? 'bg-card text-heading shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      {query.isError && !data ? (
+        <EmptyState
+          icon={ChartColumn}
+          title="Analytics could not be loaded"
+          description={query.error.message}
+          action={<Button onClick={() => void query.refetch()}>Try again</Button>}
+        />
+      ) : (
+        <div
+          className={cn('grid gap-8', query.isFetching && data && 'opacity-70 transition-opacity')}
+        >
+          <section
+            aria-label={`Totals, last ${label}`}
+            className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          >
+            {TILES.map(({ label: name, Icon, value, now }) => (
+              <div
+                key={name}
+                className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-card"
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <Icon className="size-4" aria-hidden="true" />
+                  {name}
+                </span>
+                {data ? (
+                  <span className="text-4xl font-bold tabular-nums text-heading">
+                    {value(data.totals)}
+                  </span>
+                ) : (
+                  <Skeleton className="h-10 w-20" />
+                )}
+                <span className="-mt-2 text-xs text-muted-foreground">
+                  {now ? 'Now' : `Last ${label}`}
+                </span>
+              </div>
+            ))}
+          </section>
+
+          {data ? (
+            <>
+              <div className="grid gap-6 lg:grid-cols-2">
+                <RankedList
+                  title="Most played videos"
+                  unit="plays"
+                  unitOne="play"
+                  empty="No video has been played in this period."
+                  rows={data.topByPlays.map((v) => ({
+                    key: v.videoId,
+                    label: v.title,
+                    value: v.plays,
+                    detail: `${formatWatchTime(v.watchedMs)} watched`,
+                    to: `/videos/${v.videoId}`,
+                  }))}
+                />
+                <RankedList
+                  title="Most shared videos"
+                  unit="screenings"
+                  unitOne="screening"
+                  empty="No video has been shared in this period."
+                  rows={data.topByShares.map((v) => ({
+                    key: v.videoId,
+                    label: v.title,
+                    value: v.shares,
+                    to: `/videos/${v.videoId}`,
+                  }))}
+                />
+                <RankedList
+                  title="Top sharers"
+                  unit="screenings"
+                  unitOne="screening"
+                  empty="Nobody has created a screening in this period."
+                  rows={data.topSharers.map((s) => ({
+                    key: s.userId,
+                    label: s.name,
+                    value: s.screenings,
+                  }))}
+                />
+
+                <section
+                  aria-label="Recent forwards"
+                  className="grid content-start gap-4 rounded-3xl border border-border bg-card p-6 shadow-card"
+                >
+                  <h2 className="text-lg">Recent forwards</h2>
+                  <p className="-mt-2 text-sm text-muted-foreground">
+                    People who opened a link that was forwarded to them. Only their organisation is
+                    shown.
+                  </p>
+                  {data.recentForwards.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No forwarded link was opened in this period.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {data.recentForwards.map((f) => (
+                        <li
+                          key={f.viewerId}
+                          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0"
+                        >
+                          <span className="min-w-0 text-sm">
+                            <span className="font-medium text-heading">{f.domain}</span>{' '}
+                            <span className="text-muted-foreground">opened</span>{' '}
+                            <Link
+                              to={`/screenings/${f.shareId}`}
+                              className="text-heading hover:underline"
+                            >
+                              {f.shareTitle ?? 'a screening'}
+                            </Link>
+                          </span>
+                          <When ms={f.at} className="text-sm text-muted-foreground" />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </>
+          ) : (
+            <div role="status" className="grid gap-6 lg:grid-cols-2">
+              <span className="sr-only">Loading analytics</span>
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-64 w-full rounded-3xl" />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

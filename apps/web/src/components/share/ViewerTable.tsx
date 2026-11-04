@@ -1,7 +1,7 @@
 import { formatNumber, formatPercent, formatWatchTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { Badge } from '@/components/ui/badge';
-import { domainOf, type ShareItem, type ShareViewer } from '@/lib/shares';
+import { domainOf, isErasedViewer, type ShareItem, type ShareViewer } from '@/lib/shares';
 import { When } from './When';
 
 const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -88,13 +88,25 @@ export function ViewerTable({
             {viewers.map((v) => (
               <tr key={v.email} className="border-b border-border last:border-0">
                 <th scope="row" className="px-4 py-4 text-left font-normal">
-                  <p className="font-medium text-foreground">{v.email}</p>
-                  <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    <Badge tone={v.origin === 'forward' ? 'warning' : 'purple'}>
-                      {v.origin === 'forward' ? 'Forwarded' : 'Invited'}
-                    </Badge>
-                    {domainOf(v.email)}
-                  </p>
+                  {isErasedViewer(v.email) ? (
+                    <>
+                      <p className="font-medium text-foreground">Erased viewer</p>
+                      <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Badge tone="neutral">Erased</Badge>
+                        Address removed at the viewer&apos;s request
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-medium text-foreground">{v.email}</p>
+                      <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Badge tone={v.origin === 'forward' ? 'warning' : 'purple'}>
+                          {v.origin === 'forward' ? 'Forwarded' : 'Invited'}
+                        </Badge>
+                        {domainOf(v.email)}
+                      </p>
+                    </>
+                  )}
                 </th>
                 <td className={num}>{formatNumber(v.opens)}</td>
                 <td className={num}>{formatNumber(v.plays)}</td>

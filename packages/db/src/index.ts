@@ -11,6 +11,7 @@ export { recordAudit, type AuditEntry } from './repos/audit.js';
 
 export * as adminVideos from './repos/admin-videos.js';
 export * as adminUsers from './repos/admin-users.js';
+export * as adminAnalytics from './repos/admin-analytics.js';
 export * as catalog from './repos/catalog.js';
 export * as detectionsRepo from './repos/detections.js';
 export * as settingsRepo from './repos/settings.js';

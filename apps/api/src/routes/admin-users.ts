@@ -81,6 +81,10 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
     const page = await adminUsers.listAudit(db, {
       limit: q.limit,
       action: q.action,
+      prefix: q.prefix,
+      actorId: q.actorId,
+      from: q.from,
+      to: q.to,
       targetType: q.targetType,
       targetId: q.targetId,
       ...(cursor ? { cursor } : {}),

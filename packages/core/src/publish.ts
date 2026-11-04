@@ -50,7 +50,9 @@ export function canPublish(
   const reasons: string[] = [];
 
   if (!PUBLISHABLE_VERSION_STATUSES.includes(version.status)) {
-    reasons.push(`Version is ${version.status}; only a version in review or ready can be published`);
+    reasons.push(
+      `Version is ${version.status}; only a version in review or ready can be published`,
+    );
   }
 
   const pending = detections.filter((d) => d.status === 'pending').length;

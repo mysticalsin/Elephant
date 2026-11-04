@@ -175,7 +175,7 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
           action: 'customer.create',
           targetType: 'customer',
           targetId: id,
-          metadata: { name: body.name, aliases: aliases.length },
+          metadata: { aliases: aliases.length },
           at,
         }),
     );
@@ -239,7 +239,7 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
         action: 'customer.delete',
         targetType: 'customer',
         targetId: customer.id,
-        metadata: { name: customer.name },
+        metadata: {},
       }),
     );
     return c.body(null, 204);
@@ -272,7 +272,7 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
             action: 'ignored_org.create',
             targetType: 'ignored_org',
             targetId: id,
-            metadata: { name: body.name },
+            metadata: {},
             at,
           }),
       );
@@ -295,7 +295,7 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
         action: 'ignored_org.delete',
         targetType: 'ignored_org',
         targetId: org.id,
-        metadata: { name: org.name },
+        metadata: {},
       }),
     );
     return c.body(null, 204);

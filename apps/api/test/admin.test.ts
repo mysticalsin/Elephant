@@ -1967,6 +1967,8 @@ describe('customer aliases (cap enforced in SQL)', () => {
       ).status,
     ).toBe(200);
     expect((await aliasesOf(c)).length).toBe(20);
+    // The alias that fills the list must not cost the confirmation its audit row.
+    expect(await audits('detection.confirm')).toHaveLength(1);
   });
 
   it('two stale snapshots both land (no lost update) and never exceed the cap', async () => {
@@ -2002,6 +2004,44 @@ describe('customer aliases (cap enforced in SQL)', () => {
     const aliases = await aliasesOf(c);
     expect(aliases).toHaveLength(20);
     expect(aliases.slice(-2)).toEqual(['New 0', 'New 1']);
+    expect(await audits('detection.confirm')).toHaveLength(2);
+  });
+});
+
+describe('audit metadata: customer and organisation names', () => {
+  it('customer and ignored-org mutations record ids only', async () => {
+    const ctx = await setup();
+    const post = (path: string, json: unknown) =>
+      call(ctx.app, 'POST', path, { cookie: ctx.admin.cookie, json });
+    const customer = (
+      await json(
+        await post('/api/admin/customers', { name: 'Zorblax Industries', aliases: ['Zorb'] }),
+      )
+    ).customer;
+    await call(ctx.app, 'PATCH', `/api/admin/customers/${customer.id}`, {
+      cookie: ctx.admin.cookie,
+      json: { name: 'Zorblax Holdings' },
+    });
+    const org = (await json(await post('/api/admin/ignored-orgs', { name: 'Quuxsoft Vendor' })))
+      .ignoredOrg;
+    await call(ctx.app, 'DELETE', `/api/admin/ignored-orgs/${org.id}`, {
+      cookie: ctx.admin.cookie,
+    });
+    await call(ctx.app, 'DELETE', `/api/admin/customers/${customer.id}`, {
+      cookie: ctx.admin.cookie,
+    });
+    const actions = (await rows<{ action: string }>('SELECT action FROM audit_log'))
+      .map((r) => r.action)
+      .sort();
+    expect(actions).toEqual([
+      'customer.create',
+      'customer.delete',
+      'customer.update',
+      'ignored_org.create',
+      'ignored_org.delete',
+    ]);
+    const all = JSON.stringify(await rows('SELECT metadata FROM audit_log'));
+    for (const secret of ['Zorb', 'Quuxsoft']) expect(all).not.toContain(secret);
   });
 });
 

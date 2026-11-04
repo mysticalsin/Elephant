@@ -27,7 +27,9 @@ export function newId(now: number = Date.now()): string {
  * per key (insert it with ON CONFLICT DO NOTHING). The timestamp part carries no time: it is hash bits.
  */
 export async function stableId(key: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)),
+  );
   let out = '';
   for (let i = 0; i < TIME_LEN + RANDOM_LEN; i++) {
     const bit = i * 5;

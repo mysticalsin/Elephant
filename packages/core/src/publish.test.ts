@@ -42,9 +42,9 @@ describe('canPublish', () => {
     expect(canPublish(ready, [], customers).ok).toBe(false);
     expect(canPublish(ready, [dismissed], customers).ok).toBe(false);
     // A "confirmed" row without a customer link does not count.
-    expect(canPublish(ready, [{ status: 'confirmed', matchedCustomerId: null }], customers).ok).toBe(
-      false,
-    );
+    expect(
+      canPublish(ready, [{ status: 'confirmed', matchedCustomerId: null }], customers).ok,
+    ).toBe(false);
   });
 
   it('Anonymised needs the explicit no-customer confirmation, even with no detections at all', () => {

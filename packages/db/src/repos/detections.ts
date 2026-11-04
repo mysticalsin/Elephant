@@ -64,7 +64,10 @@ export async function confirmExisting(
   const room = sql`EXISTS (SELECT 1 FROM customers WHERE id = ${customer.id}
     ${alias ? sql`AND json_array_length(aliases) < ${MAX_ALIASES_PER_CUSTOMER}` : sql``})`;
   const precondition = sql`${resolvable(detection)} AND ${room}`;
-  const [moved] = await db.batch([
+  // The audit row goes first: the alias UPDATE below changes what `room` reads, so a gate evaluated after it
+  // would be false exactly when the alias fills the list (19 -> 20).
+  const [, moved] = await db.batch([
+    auditInsertIf(db, audit, precondition),
     db
       .update(detections)
       .set({
@@ -83,7 +86,6 @@ export async function confirmExisting(
             .where(and(eq(customers.id, customer.id), precondition)),
         ]
       : []),
-    auditInsertIf(db, audit, precondition),
   ]);
   if (outcomeOf(moved)) return 'ok';
   return whyRefused(db, detection, customer.id, !!alias);

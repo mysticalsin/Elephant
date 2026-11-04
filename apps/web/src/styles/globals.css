@@ -140,6 +140,14 @@
     background-position-x: -200%;
   }
 }
+@keyframes vx-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
 @keyframes vx-rise {
   from {
     opacity: 0;
@@ -188,6 +196,9 @@
   .vx-toast[data-state='closed'] {
     animation: vx-toast-out 150ms ease-out;
   }
+  .vx-indeterminate {
+    animation: vx-slide 1.4s ease-in-out infinite;
+  }
   .vx-skeleton {
     background-image: linear-gradient(
       90deg,
@@ -214,5 +225,8 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .vx-indeterminate {
+    animation: none !important;
   }
 }

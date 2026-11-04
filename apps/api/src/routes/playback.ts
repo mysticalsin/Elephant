@@ -6,7 +6,7 @@ import {
   shareState,
   type GrantClaims,
 } from '@vision/core';
-import { library, users, viewers } from '@vision/db';
+import { adminVideos, library, users, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { resolveRange } from '../http-range.js';
@@ -64,14 +64,36 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     throw new AppError('forbidden', 'Playback is no longer available');
   }
 
-  /** The grant is honoured only for the video's current published version while the video is published. */
+  /**
+   * The grant is honoured for the video's current published version while the video is published. The one other
+   * case is an admin previewing a version that is not (or no longer) the published one.
+   */
   async function authorizeManifest(claims: GrantClaims): Promise<void> {
     const found = await library.findPublished(db, claims.videoId);
     if (!found || found.version.id !== claims.versionId) {
-      throw new AppError('forbidden', 'Playback is no longer available');
+      await authorizeAdminPreview(claims);
+      return;
     }
     await authorizeSubject(claims);
     if (found.version.hlsPrefix !== hlsBase(claims)) throw new AppError('not_found', 'Not found');
+  }
+
+  /** A user grant for any processed version of a live video, honoured only while that user is an active admin. */
+  async function authorizeAdminPreview(claims: GrantClaims): Promise<void> {
+    const [kind, userId] = claims.sub.split(':');
+    const user = kind === 'user' && userId ? await users.findById(db, userId) : null;
+    if (!user || user.disabledAt !== null || user.role !== 'admin') {
+      throw new AppError('forbidden', 'Playback is no longer available');
+    }
+    const found = await adminVideos.findVersionWithVideo(db, claims.versionId);
+    if (
+      !found ||
+      found.videoStatus === 'deleted' ||
+      found.version.videoId !== claims.videoId ||
+      found.version.hlsPrefix !== hlsBase(claims)
+    ) {
+      throw new AppError('forbidden', 'Playback is no longer available');
+    }
   }
 
   async function serveManifest(

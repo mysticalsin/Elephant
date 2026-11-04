@@ -41,11 +41,35 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     const page = await adminVideos.list(db, {
       limit: q.limit,
       ...(q.status ? { status: q.status } : {}),
+      ...(q.versionStatus ? { versionStatus: q.versionStatus } : {}),
       ...(q.section ? { section: q.section } : {}),
       ...(q.q ? { q: q.q } : {}),
       ...(cursor ? { cursor } : {}),
     });
     return c.json({ items: page.items, nextCursor: cursorOf(page.nextCursor) });
+  });
+
+  /** Versions waiting for review, oldest first. */
+  app.get('/api/admin/review-queue', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const rows = await adminVideos.reviewQueue(db);
+    return c.json({
+      items: rows.map(({ hasPoster, pending, total, ...r }) => ({
+        ...r,
+        detections: { pending, total },
+        posterUrl: hasPoster ? `/api/admin/versions/${r.versionId}/poster` : null,
+      })),
+    });
+  });
+
+  /** The dashboard: counts by the latest version's state, live screenings, and the ten latest audit entries. */
+  app.get('/api/admin/summary', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const [counts, recentActivity] = await Promise.all([
+      adminVideos.summaryCounts(db, clock.now()),
+      adminVideos.recentActivity(db, 10),
+    ]);
+    return c.json({ counts, recentActivity });
   });
 
   app.get('/api/admin/videos/:id', async (c) => {

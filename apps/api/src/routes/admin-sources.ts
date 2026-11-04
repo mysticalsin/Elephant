@@ -1,4 +1,5 @@
 import { AppError, assertCan } from '@vision/core';
+import { auditFor } from '../admin-audit.js';
 import { recordAudit, sourceFiles } from '@vision/db';
 import { Hono } from 'hono';
 import { attachmentDisposition } from '../content-disposition.js';
@@ -38,6 +39,30 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
         'Cache-Control': 'private, no-store',
       },
     });
+  });
+
+  app.delete('/api/admin/sources/:id', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.write');
+    const source = await sourceFiles.findById(deps.db, c.req.param('id'));
+    if (!source) throw new AppError('not_found', 'Source file not found');
+    const at = deps.clock.now();
+    // The row and its audit entry go together; the stored file goes after. A failure in between leaves an
+    // unreferenced object, never a row that points at nothing. The filename stays out of the audit entry.
+    const removed = await sourceFiles.remove(
+      deps.db,
+      source.id,
+      auditFor(deps, c, {
+        action: 'source.delete',
+        targetType: 'source_file',
+        targetId: source.id,
+        metadata: { videoId: source.videoId, size: source.size },
+        at,
+      }),
+    );
+    if (!removed) throw new AppError('not_found', 'Source file not found');
+    await deps.storage.delete(source.key);
+    return c.body(null, 204);
   });
 
   return app;

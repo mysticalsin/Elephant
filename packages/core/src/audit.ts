@@ -7,6 +7,8 @@ export const AUDIT_ACTIONS = [
   'video.unarchive',
   'video.delete',
   'version.reprocess',
+  'source.delete',
+  'version.analysis_update',
   'detection.confirm',
   'detection.dismiss',
   'taxonomy.create',

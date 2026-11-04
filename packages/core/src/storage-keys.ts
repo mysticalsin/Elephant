@@ -54,7 +54,8 @@ export const hlsPrefix = (videoId: string, versionId: string, rendition: Renditi
 export const posterKey = (videoId: string, versionId: string) =>
   `${versionPrefix(videoId, versionId)}/poster.jpg`;
 
-export const frameKey = (videoId: string, versionId: string, n: number) =>
+/** `n` is the frame's index as the media container named it: a string keeps its zero padding (`000`). */
+export const frameKey = (videoId: string, versionId: string, n: number | string) =>
   `${versionPrefix(videoId, versionId)}/frames/${n}.jpg`;
 
 export const audioKey = (videoId: string, versionId: string, n: number) =>

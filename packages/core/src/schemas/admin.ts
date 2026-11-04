@@ -59,6 +59,8 @@ export const PageQuery = z.object({
 
 export const AdminVideoListQuery = PageQuery.extend({
   status: z.enum(['processing', 'needs_review', 'published', 'archived', 'deleted']).optional(),
+  /** The state of the video's latest version: how the admin list tells processing, review and failed apart. */
+  versionStatus: z.enum(['processing', 'needs_review', 'failed']).optional(),
   section: z.enum(['customers', 'anonymised']).optional(),
   q: z.string().trim().max(100).optional(),
 });
@@ -80,3 +82,22 @@ export const PrivacyEraseBody = z
   .object({ email: EmailSchema, confirm: EmailSchema })
   .refine((b) => b.email === b.confirm, { message: 'confirm must match email', path: ['confirm'] });
 export type PrivacyEraseBody = z.infer<typeof PrivacyEraseBody>;
+
+/** An admin's edit of what the AI wrote: the summary and/or the chapter list (at least one). */
+export const PatchAnalysisBody = z
+  .object({
+    summary: z.string().max(5000).nullable().optional(),
+    chapters: z
+      .array(
+        z.object({
+          startMs: z.number().int().min(0).max(86_400_000),
+          title: z.string().trim().min(1).max(120),
+        }),
+      )
+      .max(60)
+      .optional(),
+  })
+  .refine((b) => b.summary !== undefined || b.chapters !== undefined, {
+    message: 'Nothing to change',
+  });
+export type PatchAnalysisBody = z.infer<typeof PatchAnalysisBody>;

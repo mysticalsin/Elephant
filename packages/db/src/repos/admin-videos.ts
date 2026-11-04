@@ -2,6 +2,7 @@ import { PUBLISHABLE_VERSION_STATUSES, type PublishSection } from '@vision/core'
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
+  auditLog,
   detections,
   notifications,
   searchChunks,
@@ -9,6 +10,7 @@ import {
   shares,
   sourceFiles,
   uploads,
+  users,
   videoAnalysis,
   videoCustomers,
   videos,
@@ -25,6 +27,8 @@ const USE_CASE_ROWS_PER_INSERT = 40;
 
 export interface AdminVideoFilter {
   status?: VideoStatus;
+  /** The state of the latest version (the one the list shows). */
+  versionStatus?: 'processing' | 'needs_review' | 'failed';
   section?: VideoSection;
   q?: string;
   limit: number;
@@ -39,6 +43,7 @@ export async function list(db: Db, f: AdminVideoFilter) {
     f.status ? eq(videos.status, f.status) : ne(videos.status, 'deleted'),
   ];
   if (f.section) conditions.push(eq(videos.section, f.section));
+  if (f.versionStatus) conditions.push(eq(videoVersions.status, f.versionStatus));
   if (f.q) conditions.push(sql`${videos.title} LIKE ${`%${escapeLike(f.q)}%`} ESCAPE '\\'`);
   if (f.cursor) {
     conditions.push(
@@ -74,6 +79,102 @@ export async function list(db: Db, f: AdminVideoFilter) {
     nextCursor:
       rows.length > f.limit && last ? { at: last.video.createdAt, id: last.video.id } : null,
   };
+}
+
+// ---------------------------------------------------------------- review queue and summary
+
+/**
+ * Versions waiting for review: the latest version of every live video that is in `needs_review`, oldest first,
+ * with how many of its detections are still pending, who uploaded it and whether it replaces a published version.
+ */
+export async function reviewQueue(db: Db) {
+  const rows = await db
+    .select({
+      videoId: videos.id,
+      title: videos.title,
+      versionId: videoVersions.id,
+      versionNumber: videoVersions.number,
+      posterKey: videoVersions.posterKey,
+      uploadedAt: videoVersions.createdAt,
+      uploadedByName: users.name,
+      uploadedByEmail: users.email,
+      published: videos.publishedVersionId,
+      pending: sql<number>`(SELECT count(*) FROM ${detections} WHERE ${detections.versionId} = ${videoVersions.id} AND ${detections.status} = 'pending')`,
+      total: sql<number>`(SELECT count(*) FROM ${detections} WHERE ${detections.versionId} = ${videoVersions.id})`,
+    })
+    .from(videos)
+    .innerJoin(videoVersions, eq(videoVersions.id, videos.currentVersionId))
+    .leftJoin(users, eq(users.id, videoVersions.createdBy))
+    .where(and(ne(videos.status, 'deleted'), eq(videoVersions.status, 'needs_review')))
+    .orderBy(asc(videoVersions.createdAt), asc(videoVersions.id));
+  return rows.map((r) => ({
+    videoId: r.videoId,
+    title: r.title,
+    versionId: r.versionId,
+    versionNumber: r.versionNumber,
+    hasPoster: r.posterKey !== null,
+    uploadedAt: r.uploadedAt,
+    uploadedBy: r.uploadedByName ?? r.uploadedByEmail,
+    isNewVersion: r.published !== null,
+    pending: Number(r.pending),
+    total: Number(r.total),
+  }));
+}
+
+/** The dashboard numbers: videos by the state of their latest version, published videos and live screenings. */
+export async function summaryCounts(db: Db, now: number) {
+  const [row] = await db
+    .select({
+      needsReview: sql<number>`count(*) FILTER (WHERE ${videoVersions.status} = 'needs_review')`,
+      processing: sql<number>`count(*) FILTER (WHERE ${videoVersions.status} = 'processing')`,
+      failed: sql<number>`count(*) FILTER (WHERE ${videoVersions.status} = 'failed')`,
+      published: sql<number>`count(*) FILTER (WHERE ${videos.status} = 'published')`,
+    })
+    .from(videos)
+    .leftJoin(videoVersions, eq(videoVersions.id, videos.currentVersionId))
+    .where(ne(videos.status, 'deleted'));
+  const [live] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(shares)
+    .where(
+      and(
+        isNull(shares.revokedAt),
+        or(isNull(shares.expiresAt), sql`${shares.expiresAt} > ${now}`),
+      ),
+    );
+  return {
+    needsReview: Number(row?.needsReview ?? 0),
+    processing: Number(row?.processing ?? 0),
+    failed: Number(row?.failed ?? 0),
+    published: Number(row?.published ?? 0),
+    screeningsActive: Number(live?.n ?? 0),
+  };
+}
+
+/** The latest audit entries with the name (or email) of the person who acted. */
+export async function recentActivity(db: Db, limit: number) {
+  const rows = await db
+    .select({
+      id: auditLog.id,
+      action: auditLog.action,
+      targetType: auditLog.targetType,
+      targetId: auditLog.targetId,
+      at: auditLog.createdAt,
+      actorName: users.name,
+      actorEmail: users.email,
+    })
+    .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.actorId))
+    .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+    .limit(limit);
+  return rows.map((r) => ({
+    id: r.id,
+    action: r.action,
+    targetType: r.targetType,
+    targetId: r.targetId,
+    at: r.at,
+    actorName: r.actorName ?? r.actorEmail,
+  }));
 }
 
 export async function listVersions(db: Db, videoId: string) {
@@ -199,6 +300,59 @@ export async function update(
     auditInsert(db, audit),
   ] as const;
   await db.batch([statements[0], ...statements.slice(1)]);
+}
+
+// ---------------------------------------------------------------- analysis edits
+
+/**
+ * Saves an admin's edit of the summary and/or chapters, keeps the summary's search chunk (`{versionId}:s`) in step,
+ * and writes the audit entry, all in one batch. Resolves false when the version has no analysis.
+ * Chunks are deleted and re-inserted, never updated in place, like every other chunk write.
+ */
+export async function updateAnalysis(
+  db: Db,
+  input: {
+    videoId: string;
+    versionId: string;
+    summary?: string | null;
+    chapters?: { startMs: number; title: string }[];
+  },
+  audit: AuditEntry,
+): Promise<boolean> {
+  const { versionId, videoId } = input;
+  const [existing] = await db
+    .select({ versionId: videoAnalysis.versionId })
+    .from(videoAnalysis)
+    .where(eq(videoAnalysis.versionId, versionId))
+    .limit(1);
+  if (!existing) return false;
+  const chunkId = `${versionId}:s`;
+  const set: Partial<typeof videoAnalysis.$inferInsert> = {};
+  if (input.summary !== undefined) set.summary = input.summary;
+  if (input.chapters !== undefined) set.chapters = input.chapters;
+  await db.batch([
+    db.update(videoAnalysis).set(set).where(eq(videoAnalysis.versionId, versionId)),
+    ...(input.summary === undefined
+      ? []
+      : [
+          db.delete(searchChunks).where(eq(searchChunks.id, chunkId)),
+          ...(input.summary === null || input.summary.trim() === ''
+            ? []
+            : [
+                db.insert(searchChunks).values({
+                  id: chunkId,
+                  videoId,
+                  versionId,
+                  kind: 'summary',
+                  startMs: null,
+                  endMs: null,
+                  text: input.summary.trim(),
+                }),
+              ]),
+        ]),
+    auditInsert(db, audit),
+  ]);
+  return true;
 }
 
 // ---------------------------------------------------------------- publish

@@ -3,6 +3,8 @@ import {
   assertCan,
   frameKey,
   normalizeOrg,
+  PlaybackGrantBody,
+  signGrant,
   ResolveDetectionBody,
   ReviewQuery,
   newId,
@@ -14,14 +16,16 @@ import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
-import { idParam, parseJson, parseQuery } from '../validate.js';
+import { idParam, parseJson, parseOptionalJson, parseQuery } from '../validate.js';
 
+/** A native HLS player cannot refresh its grant: it gets the video's length plus this much slack. */
+const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
 const FRAME_INDEX = /\/frames\/(\d+)\.jpg$/;
 
 /** Review: the payload an admin decides on, the evidence images, and resolving customer-name detections. */
 export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  const { db, clock, storage } = deps;
+  const { db, clock, storage, config } = deps;
 
   const requireAdminAction = (
     c: Context<AppEnv>,
@@ -118,7 +122,33 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
     const version = await versionOf(c);
     const raw = c.req.param('n') ?? '';
     if (!/^\d{1,6}$/.test(raw)) throw new AppError('not_found', 'Not found');
-    return image(c, frameKey(version.videoId, version.id, Number(raw)));
+    // The index stays as written (`000`): the container zero-pads frame names.
+    return image(c, frameKey(version.videoId, version.id, raw));
+  });
+
+  /**
+   * A grant to watch one version before it is published. Same format as every grant, bound to this version; the
+   * play routes honour it only for a user who is an admin when the manifest is fetched.
+   */
+  app.post('/api/admin/versions/:versionId/playback-grant', async (c) => {
+    const version = await versionOf(c);
+    if (!version.hlsPrefix) throw new AppError('not_found', 'This version has not been processed');
+    const body = await parseOptionalJson(c, PlaybackGrantBody);
+    const ttlSeconds = body.native
+      ? Math.ceil((version.durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS
+      : config.playbackGrantTtlSeconds;
+    const exp = clock.now() + ttlSeconds * 1000;
+    const grant = await signGrant(
+      {
+        sub: `user:${currentUser(c).id}`,
+        videoId: version.videoId,
+        versionId: version.id,
+        exp,
+      },
+      config.secrets.playbackSecret,
+    );
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ grant, exp, now: clock.now(), base: `/api/play/${grant}/` });
   });
 
   app.get('/api/admin/versions/:versionId/poster', async (c) => {

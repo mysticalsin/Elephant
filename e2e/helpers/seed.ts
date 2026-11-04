@@ -25,7 +25,7 @@ interface ReviewResponse {
 
 /**
  * Publishes a video through the admin API and returns its id: upload (one multipart part), wait for the fake
- * pipeline to reach `needs_review`, resolve every detection (confirm for `customers`, dismiss for `anonymised`),
+ * pipeline to reach `needs_review`, resolve every detection (the first is confirmed for `customers`, the rest and all for `anonymised` are dismissed),
  * publish, then name it `title` (and set `language` and `serviceLineId` when given). `admin` is an API context signed in as an admin with the CSRF headers set.
  */
 export async function seedPublishedVideo(
@@ -70,10 +70,13 @@ export async function seedPublishedVideo(
     return videoId;
   }
 
+  // The fixture's text matches every customer earlier seeds created (each knows it as an alias), so a new upload can
+  // carry several pending detections. Confirm only the first as a new customer and dismiss the rest: confirming
+  // each as yet another customer would make the number of customers, and of detections, double with every seed.
   let resolved = 0;
   for (const detection of review.detections.filter((d) => d.status === 'pending')) {
     const body =
-      section === 'customers'
+      section === 'customers' && resolved === 0
         ? { action: 'confirm', newCustomerName: `E2E Customer ${randomBytes(4).toString('hex')}` }
         : { action: 'dismiss', reason: 'Not a customer (e2e seed)' };
     const res = await admin.post(`/api/admin/detections/${detection.id}/resolve`, { data: body });

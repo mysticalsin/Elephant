@@ -14,7 +14,9 @@ const NOW = 1_800_000_000_000;
 
 /** Records every call; `remaining` says how many rows each method still has to delete. */
 function fakeStore(
-  remaining: Partial<Record<keyof Omit<RetentionStore, 'retentionSetting'>, number>> = {},
+  remaining: Partial<
+    Record<keyof Omit<RetentionStore, 'retentionSetting' | 'deleteAbandonedUploads'>, number>
+  > = {},
   setting: unknown = undefined,
 ) {
   const calls: { method: string; args: number[] }[] = [];
@@ -39,6 +41,23 @@ function fakeStore(
     anonymiseEndedViewers: (b, l) => take('anonymiseEndedViewers', l, b),
     deleteEndedShareRecipients: (b, l) => take('deleteEndedShareRecipients', l, b),
     deleteEndedShareViewerSessions: (b, l) => take('deleteEndedShareViewerSessions', l, b),
+    listAbandonedUploads: (b, l) => {
+      calls.push({ method: 'listAbandonedUploads', args: [b, l] });
+      const n = Math.min(left['listAbandonedUploads' as keyof typeof left] ?? 0, l);
+      left['listAbandonedUploads' as keyof typeof left] =
+        (left['listAbandonedUploads' as keyof typeof left] ?? 0) - n;
+      return Promise.resolve(
+        Array.from({ length: n }, (_, i) => ({
+          id: `U${i}`,
+          key: `k${i}`,
+          r2UploadId: i === 0 ? null : `r${i}`,
+        })),
+      );
+    },
+    deleteAbandonedUploads: (ids) => {
+      calls.push({ method: 'deleteAbandonedUploads', args: [ids.length] });
+      return Promise.resolve(ids.length);
+    },
   };
   return { store, calls };
 }
@@ -74,6 +93,7 @@ describe('runRetention', () => {
       viewersAnonymised: 0,
       shareRecipients: 0,
       endedShareSessions: 0,
+      abandonedUploads: 0,
     });
     const by = Object.fromEntries(calls.map((c) => [c.method, c.args]));
     expect(by['deleteOtpChallenges']).toEqual([NOW - 24 * HOUR, RETENTION_BATCH]);
@@ -157,9 +177,37 @@ describe('runRetention', () => {
       anonymiseEndedViewers: big,
       deleteEndedShareRecipients: big,
       deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
     });
     await runRetention({ store }, NOW);
     expect(calls.length).toBeLessThanOrEqual(900);
+  });
+
+  it('purges uploads unfinished after 7 days: aborts their parts, then deletes them; a failed abort does not keep the row', async () => {
+    const { store, calls } = fakeStore({ listAbandonedUploads: 3 });
+    const aborted: string[] = [];
+    const storage = {
+      abortMultipart: (key: string) => {
+        aborted.push(key);
+        return key === 'k2' ? Promise.reject(new Error('gone')) : Promise.resolve();
+      },
+    };
+    const result = await runRetention({ store, storage }, NOW);
+    expect(result.abandonedUploads).toBe(3);
+    expect(calls.find((c) => c.method === 'listAbandonedUploads')?.args).toEqual([
+      NOW - 7 * DAY,
+      25,
+    ]);
+    // U0 has no storage upload id: nothing to abort for it.
+    expect(aborted).toEqual(['k1', 'k2']);
+    expect(calls.find((c) => c.method === 'deleteAbandonedUploads')?.args).toEqual([3]);
+  });
+
+  it('handles at most 100 abandoned uploads per run', async () => {
+    const { store, calls } = fakeStore({ listAbandonedUploads: 1000 });
+    const result = await runRetention({ store }, NOW);
+    expect(result.abandonedUploads).toBe(100);
+    expect(calls.filter((c) => c.method === 'listAbandonedUploads')).toHaveLength(4);
   });
 
   it('logs one summary line of counts on success', async () => {

@@ -1,4 +1,5 @@
 import { DEFAULT_RETENTION_MONTHS, MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from './audit.js';
+import type { Storage } from './ports.js';
 import { SESSION_IDLE_MS } from './sessions.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -9,12 +10,17 @@ export const OTP_RETENTION_MS = 24 * HOUR_MS;
 export const RATE_LIMIT_RETENTION_MS = 24 * HOUR_MS;
 export const DEV_OUTBOX_RETENTION_MS = 7 * DAY_MS;
 export const READ_NOTIFICATION_RETENTION_MS = 90 * DAY_MS;
+/** An upload never completed after this long is abandoned: its row (and the filename in it) and its parts go. */
+export const ABANDONED_UPLOAD_RETENTION_MS = 7 * DAY_MS;
+/** Each abandoned upload costs a storage call, so a run handles at most 4 x 25 of them; the rest wait a day. */
+export const UPLOAD_PURGE_BATCH = 25;
+export const UPLOAD_PURGE_MAX_BATCHES = 4;
 
 /** A calendar month is approximated as 30.44 days (365.25 / 12); exact month arithmetic is not worth a date library. */
 export const MONTH_MS = 30.44 * DAY_MS;
 
 /**
- * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read)
+ * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
  * stays under 900 D1 statements per run; a bigger backlog drains over the following days.
  */
 export const RETENTION_BATCH = 500;
@@ -65,10 +71,19 @@ export interface RetentionStore {
   deleteEndedShareRecipients(endedBefore: number, limit: number): Promise<number>;
   /** Viewer sessions of screenings that ended before `endedBefore` (a revoked screening's sessions outlive it). */
   deleteEndedShareViewerSessions(endedBefore: number, limit: number): Promise<number>;
+  /** Uploads started before `before` that never completed (`completed_at` unset), at most `limit`. */
+  listAbandonedUploads(
+    before: number,
+    limit: number,
+  ): Promise<{ id: string; key: string; r2UploadId: string | null }[]>;
+  /** Deletes those uploads, only while they are still incomplete; resolves to how many were deleted. */
+  deleteAbandonedUploads(ids: readonly string[]): Promise<number>;
 }
 
 export interface RetentionDeps {
   store: RetentionStore;
+  /** Where abandoned multipart uploads are aborted. Without it only the rows are purged. */
+  storage?: Pick<Storage, 'abortMultipart'>;
   /** Receives table names and counts only, never row content. */
   log?: (event: string, data: Record<string, unknown>) => void;
 }
@@ -85,6 +100,7 @@ export interface RetentionResult {
   viewersAnonymised: number;
   shareRecipients: number;
   endedShareSessions: number;
+  abandonedUploads: number;
 }
 
 async function drain(deleteBatch: (limit: number) => Promise<number>): Promise<number> {
@@ -93,6 +109,22 @@ async function drain(deleteBatch: (limit: number) => Promise<number>): Promise<n
     const n = await deleteBatch(RETENTION_BATCH);
     total += n;
     if (n < RETENTION_BATCH) break;
+  }
+  return total;
+}
+
+/** Aborts the storage side of each abandoned upload (a failure there must not keep the row), then deletes the rows. */
+async function purgeAbandonedUploads(deps: RetentionDeps, before: number): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < UPLOAD_PURGE_MAX_BATCHES; i += 1) {
+    const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
+    for (const upload of batch) {
+      if (upload.r2UploadId === null) continue;
+      await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
+    }
+    total +=
+      batch.length === 0 ? 0 : await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
+    if (batch.length < UPLOAD_PURGE_BATCH) break;
   }
   return total;
 }
@@ -123,6 +155,8 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     ['viewersAnonymised', (l) => store.anonymiseEndedViewers(eventsBefore, l)],
     ['shareRecipients', (l) => store.deleteEndedShareRecipients(eventsBefore, l)],
     ['endedShareSessions', (l) => store.deleteEndedShareViewerSessions(eventsBefore, l)],
+    // Upload filenames can name a customer; an upload nobody finished has no other owner.
+    ['abandonedUploads', () => purgeAbandonedUploads(deps, now - ABANDONED_UPLOAD_RETENTION_MS)],
   ];
 
   const result: RetentionResult = {
@@ -137,6 +171,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     viewersAnonymised: 0,
     shareRecipients: 0,
     endedShareSessions: 0,
+    abandonedUploads: 0,
   };
   const failed: string[] = [];
   for (const [table, deleteBatch] of jobs) {

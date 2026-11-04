@@ -54,6 +54,7 @@ const TABLES = [
   'video_versions',
   'videos',
   'sessions',
+  'uploads',
   'users',
 ];
 
@@ -298,6 +299,34 @@ describe('retention job (D1)', () => {
     expect((await all<{ id: string }>('SELECT id FROM audit_log')).map((r) => r.id)).toEqual([
       'A5',
     ]);
+  });
+
+  it('purges uploads never completed after 7 days, with their storage upload, and keeps the rest', async () => {
+    const aborted: string[] = [];
+    const storage = {
+      abortMultipart: (key: string) => {
+        aborted.push(key);
+        return Promise.resolve();
+      },
+    };
+    const upload = (id: string, createdAt: number, completedAt: number | null) =>
+      run(
+        `INSERT INTO uploads (id, kind, key, r2_upload_id, filename, created_by, created_at, completed_at) VALUES (?, 'final', ?, ?, 'Globex-demo.mp4', NULL, ?, ?)`,
+        id,
+        `key-${id}`,
+        `r2-${id}`,
+        createdAt,
+        completedAt,
+      );
+    await upload('old-open', NOW - 8 * DAY, null);
+    await upload('new-open', NOW - 6 * DAY, null);
+    await upload('old-done', NOW - 30 * DAY, NOW - 29 * DAY);
+    const r = await runRetention({ store: createRetentionStore(db), storage }, NOW);
+    expect(r.abandonedUploads).toBe(1);
+    expect(aborted).toEqual(['key-old-open']);
+    expect(
+      (await all<{ id: string }>('SELECT id FROM uploads ORDER BY id')).map((x) => x.id),
+    ).toEqual(['new-open', 'old-done']);
   });
 
   it('purges expired and idle sessions, expired viewer sessions, old rate limits, dev outbox and read notifications', async () => {

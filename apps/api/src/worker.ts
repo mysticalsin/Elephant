@@ -24,6 +24,7 @@ import type { Hono } from 'hono';
 import { createApp } from './app.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { systemClock } from './deps.js';
+import { httpsRedirect } from './https.js';
 import type { Env } from './env.js';
 import { runScheduled } from './scheduled.js';
 import type { AppEnv } from './types.js';
@@ -120,7 +121,8 @@ function appFor(env: Env): Hono<AppEnv> {
 }
 
 export default {
-  fetch: (request, env, ctx) => appFor(env).fetch(request, env, ctx),
+  fetch: (request, env, ctx) =>
+    httpsRedirect(request, env.ENVIRONMENT) ?? appFor(env).fetch(request, env, ctx),
 
   // Daily cron (wrangler.jsonc): purges data past retention. The run outlives the handler via waitUntil.
   scheduled: (_controller, env, ctx) => {

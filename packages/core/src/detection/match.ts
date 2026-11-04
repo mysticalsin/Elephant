@@ -298,8 +298,13 @@ export function findMatches(text: string, index: NameIndex): Hit[] {
       allLower &&= t.lower;
       anyNsd ||= hasNsd[i + k - 1] === true;
 
-      for (const entry of index.byCompact.get(compact) ?? [])
-        offer(entry, 1, i, i + k - 1, allLower);
+      // Windows that start or end at "and" share their compact form with the window without it; skip them so the
+      // span never absorbs a stray "and". A lone "and" is looked up as itself (a customer literally named "And").
+      const edgeAnd = tokens[i]?.norm === CONJUNCTION || t.norm === CONJUNCTION;
+      const key = k === 1 && t.norm === CONJUNCTION ? CONJUNCTION : edgeAnd ? null : compact;
+      if (key !== null) {
+        for (const entry of index.byCompact.get(key) ?? []) offer(entry, 1, i, i + k - 1, allLower);
+      }
 
       let matches = index.cache.get(norm);
       if (!matches) {

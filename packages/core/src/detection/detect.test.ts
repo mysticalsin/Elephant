@@ -461,4 +461,32 @@ describe('detectCustomers', () => {
     expect(ids).toContain('c4');
     expect(elapsed).toBeLessThan(1000);
   });
+
+  describe('"and" next to a customer name', () => {
+    const c = [
+      { id: 'bnp', name: 'BNP Paribas', aliases: ['BNP'] },
+      { id: 'or', name: 'Orange', aliases: [] },
+      { id: 'ac', name: 'Acme', aliases: [] },
+    ];
+    it.each([
+      ['we met Siemens and BNP today', 'bnp', 'BNP', 'bnp'],
+      ['Orange and BNP Paribas', 'bnp', 'BNP', 'bnp'],
+      ['Acme and Orange', 'or', 'Orange', 'orange'],
+      ['Acme and Orange', 'ac', 'Acme', 'acme'],
+      ['BNP and', 'bnp', 'BNP', 'bnp'],
+    ])('%s -> %s', (text, id, span, normalized) => {
+      const d = run({ customers: c, transcript: [{ startMs: 0, text }] }).find(
+        (x) => x.matchedCustomerId === id,
+      );
+      expect(d).toMatchObject({ text: span, normalized });
+    });
+    it('still detects a customer literally named "And" on its own token', () => {
+      const out = run({
+        customers: [{ id: 'and', name: 'And', aliases: [] }],
+        transcript: [{ startMs: 0, text: 'rock and roll' }],
+      });
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ matchedCustomerId: 'and', text: 'and', normalized: 'and' });
+    });
+  });
 });

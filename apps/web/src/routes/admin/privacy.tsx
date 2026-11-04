@@ -42,11 +42,14 @@ function EraseDialog({
     event.preventDefault();
     if (!ready) return;
     setError(null);
-    erase.mutate(email, {
-      onSuccess: (result) => onClose(result),
-      // A staff address answers 409 "Staff accounts are managed in Users": shown as the server wrote it.
-      onError: (err) => setError(errorMessage(err)),
-    });
+    erase.mutate(
+      { email, confirm: retyped },
+      {
+        onSuccess: (result) => onClose(result),
+        // A staff address answers 409 "Staff accounts are managed in Users": shown as the server wrote it.
+        onError: (err) => setError(errorMessage(err)),
+      },
+    );
   };
 
   return (

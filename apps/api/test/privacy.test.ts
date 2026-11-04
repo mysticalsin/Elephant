@@ -377,10 +377,10 @@ describe('retention job (D1)', () => {
   });
 });
 
-describe('GET /api/admin/privacy/export', () => {
+describe('POST /api/admin/privacy/export', () => {
   beforeEach(seed);
   const exportFor = (email: string, cookie = admin.cookie) =>
-    call(app, 'GET', `/api/admin/privacy/export?email=${encodeURIComponent(email)}`, { cookie });
+    call(app, 'POST', '/api/admin/privacy/export', { cookie, json: { email } });
 
   it('returns everything held for the address as a no-store attachment', async () => {
     const res = await exportFor(' Jane.Doe@Client.com ');
@@ -444,9 +444,18 @@ describe('GET /api/admin/privacy/export', () => {
     expect((await exportFor('not-an-email')).status).toBe(400);
   });
 
+  it('does not serve the address in a URL: GET is not an export', async () => {
+    const res = await call(app, 'GET', `/api/admin/privacy/export?email=${VICTIM}`, {
+      cookie: admin.cookie,
+    });
+    expect(res.status).toBe(404);
+  });
+
   it('is admin-only', async () => {
     expect((await exportFor(VICTIM, member.cookie)).status).toBe(403);
-    expect((await call(app, 'GET', `/api/admin/privacy/export?email=${VICTIM}`)).status).toBe(401);
+    expect(
+      (await call(app, 'POST', '/api/admin/privacy/export', { json: { email: VICTIM } })).status,
+    ).toBe(401);
   });
 });
 
@@ -637,7 +646,10 @@ describe('look-alike addresses are other people', () => {
   it('exports only the exact address', async () => {
     await seedLookAlikes([ANN, ...ALIKES]);
     const body = (await (
-      await call(app, 'GET', `/api/admin/privacy/export?email=${ANN}`, { cookie: admin.cookie })
+      await call(app, 'POST', '/api/admin/privacy/export', {
+        cookie: admin.cookie,
+        json: { email: ANN },
+      })
     ).json()) as Export;
     expect(body.rateLimitKeys).toBe(2);
     expect((body.notifications as { id: string }[]).map((n) => n.id)).toEqual(['NN0']);
@@ -673,7 +685,10 @@ describe('forms an address can take in stored text', () => {
   it('exports and erases every real mention and nothing else', async () => {
     await seedForms();
     const body = (await (
-      await call(app, 'GET', `/api/admin/privacy/export?email=${ANN}`, { cookie: admin.cookie })
+      await call(app, 'POST', '/api/admin/privacy/export', {
+        cookie: admin.cookie,
+        json: { email: ANN },
+      })
     ).json()) as Export;
     expect((body.auditMentions as { id: string }[]).map((a) => a.id)).toEqual([
       'F1',

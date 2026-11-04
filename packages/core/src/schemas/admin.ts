@@ -85,7 +85,7 @@ export type AuditListQuery = z.infer<typeof AuditListQuery>;
 
 export const ReviewQuery = z.object({ versionId: IdSchema.optional() });
 
-export const PrivacyExportQuery = z.object({ email: EmailSchema });
+export const PrivacyExportBody = z.object({ email: EmailSchema });
 
 /** `confirm` must repeat the address, so an erase cannot be sent by accident. */
 export const PrivacyEraseBody = z

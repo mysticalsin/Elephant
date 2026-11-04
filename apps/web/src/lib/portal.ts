@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { api } from './api';
 import { useAdminMutation } from './admin';
 
@@ -175,8 +176,13 @@ export function useStaff() {
     },
     getNextPageParam: (last) => last.nextCursor,
   });
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
-  if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query;
+  // Fetch the remaining pages one after the other. Never while a page is loading, and never after a failure:
+  // a failed page leaves `hasNextPage` true, which would otherwise start another request on every render.
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+    // The page count is a dependency so a page that arrives without a visible "fetching" render still continues.
+  }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage, query.data?.pages.length]);
   return {
     ...query,
     items: query.data?.pages.flatMap((p) => p.items) ?? [],
@@ -282,16 +288,15 @@ export interface EraseResult {
 
 export const useEraseData = () =>
   useMutation({
-    mutationFn: (email: string) =>
-      api<EraseResult>('/api/admin/privacy/erase', {
-        method: 'POST',
-        body: { email, confirm: email },
-      }),
+    // `confirm` is what was typed in the dialog: the server checks it against the address.
+    mutationFn: ({ email, confirm }: { email: string; confirm: string }) =>
+      api<EraseResult>('/api/admin/privacy/erase', { method: 'POST', body: { email, confirm } }),
   });
 
 /** Downloads the export as a file. Throws the API's message when the request fails. */
 export async function downloadExport(email: string): Promise<void> {
-  const data = await api<unknown>(`/api/admin/privacy/export?email=${encodeURIComponent(email)}`);
+  // POST, so the address is in the body and never in a URL.
+  const data = await api<unknown>('/api/admin/privacy/export', { method: 'POST', body: { email } });
   const url = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
   );
@@ -316,15 +321,23 @@ export interface NotificationItem {
 
 export const NOTIFICATIONS_KEY = ['notifications'] as const;
 
-export const useNotificationList = (enabled: boolean) =>
-  useQuery({
+export function useNotificationList(enabled: boolean) {
+  const query = useInfiniteQuery({
     queryKey: [...NOTIFICATIONS_KEY, 'list'],
-    queryFn: ({ signal }) =>
-      api<{ items: NotificationItem[]; nextCursor: string | null }>('/api/notifications?limit=30', {
-        signal,
-      }),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: '30' });
+      if (pageParam) params.set('cursor', pageParam);
+      return api<{ items: NotificationItem[]; nextCursor: string | null }>(
+        `/api/notifications?${params}`,
+        { signal },
+      );
+    },
+    getNextPageParam: (last) => last.nextCursor,
     enabled,
   });
+  return { ...query, items: query.data?.pages.flatMap((p) => p.items) ?? [] };
+}
 
 export function useMarkRead() {
   const client = useQueryClient();

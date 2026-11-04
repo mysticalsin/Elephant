@@ -83,6 +83,10 @@ export default function UsersPage() {
   const [error, setError] = useState<string | null>(null);
   const rows = staff.items.filter((u) => matchesUser(u, query));
   const copy = pending ? copyFor(pending) : null;
+  const losesOwnAccess =
+    pending !== null &&
+    pending.user.id === me?.id &&
+    (pending.change.kind === 'disabled' ? pending.change.to : pending.change.to === 'member');
 
   const open = (user: StaffRow, change: Change) => {
     setError(null);
@@ -239,7 +243,14 @@ export default function UsersPage() {
         open={pending !== null}
         onOpenChange={(next) => !next && setPending(null)}
         title={copy?.title ?? ''}
-        description={<p>{copy?.body}</p>}
+        description={
+          <>
+            <p>{copy?.body}</p>
+            {losesOwnAccess ? (
+              <p className="font-medium text-warning-text">You will lose admin access.</p>
+            ) : null}
+          </>
+        }
         confirmLabel={copy?.confirm ?? 'Confirm'}
         danger={copy?.danger ?? false}
         pending={patch.isPending}

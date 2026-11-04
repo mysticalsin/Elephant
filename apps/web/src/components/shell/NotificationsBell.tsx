@@ -97,7 +97,7 @@ function Item({ item, onNavigate }: { item: NotificationItem; onNavigate: () => 
 function Panel({ onNavigate }: { onNavigate: () => void }) {
   const list = useNotificationList(true);
   const markRead = useMarkRead();
-  const unreadIds = list.data?.items.filter((n) => n.readAt === null).map((n) => n.id) ?? [];
+  const unreadIds = list.items.filter((n) => n.readAt === null).map((n) => n.id);
 
   return (
     <>
@@ -136,7 +136,7 @@ function Panel({ onNavigate }: { onNavigate: () => void }) {
               Try again
             </Button>
           </div>
-        ) : list.data.items.length === 0 ? (
+        ) : list.items.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-6 pb-8 pt-10 text-center">
             <span className="inline-flex h-11 w-[4.5rem] items-center justify-center rounded-full bg-accent text-accent-foreground">
               <BellOff className="size-5" aria-hidden="true" />
@@ -144,11 +144,25 @@ function Panel({ onNavigate }: { onNavigate: () => void }) {
             <p className="text-sm text-muted-foreground">You are all caught up.</p>
           </div>
         ) : (
-          <ul aria-label="Notifications">
-            {list.data.items.map((n) => (
-              <Item key={n.id} item={n} onNavigate={onNavigate} />
-            ))}
-          </ul>
+          <>
+            <ul aria-label="Notifications">
+              {list.items.map((n) => (
+                <Item key={n.id} item={n} onNavigate={onNavigate} />
+              ))}
+            </ul>
+            {list.hasNextPage ? (
+              <div className="flex justify-center p-4">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  Load more
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </div>
     </>

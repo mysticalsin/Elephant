@@ -225,6 +225,7 @@ describe('GET /api/admin/audit filters', () => {
     await entry(ctx.member.user.id, 'share.create', NOW + 2000);
     await entry(ctx.admin.user.id, 'settings.update', NOW + 3000);
     await entry(ctx.admin.user.id, 'ignored_org.create', NOW + 4000);
+    await entry(ctx.admin.user.id, 'ignoredXorg.x', NOW + 5000);
     const get = async (query: string) =>
       (
         await json(
@@ -235,8 +236,8 @@ describe('GET /api/admin/audit filters', () => {
     expect((await get('prefix=share.')).map((i) => i.action)).toEqual(
       ['share.create', 'share.revoke', 'share.create'].reverse(),
     );
-    expect(await get('prefix=ignored_org.')).toHaveLength(1);
-    // `_` is not a wildcard: "ignored_org." does not match "ignoredXorg.".
+    // `_` is a literal: the decoy `ignoredXorg.x` is not an `ignored_org.` entry.
+    expect((await get('prefix=ignored_org.')).map((i) => i.action)).toEqual(['ignored_org.create']);
     expect(await get(`actorId=${ctx.member.user.id}`)).toHaveLength(1);
     expect((await get(`actorId=${ctx.member.user.id}`))[0]?.actorName).toBe(ctx.member.user.email);
     expect((await get(`from=${NOW + 1000}&to=${NOW + 3000}`)).map((i) => i.action)).toEqual([

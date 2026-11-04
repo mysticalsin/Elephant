@@ -254,7 +254,15 @@ export function CustomersTab() {
               Its name and aliases are no longer looked for in new videos. If the name turns up
               again, the review screen shows it as an unknown name and asks what to do with it.
             </p>
-            <p>A customer that a video or a detection already uses cannot be deleted.</p>
+            {removing && removing.videoCount > 0 ? (
+              <p className="font-medium text-warning-text">
+                Linked to {formatNumber(removing.videoCount)} published{' '}
+                {removing.videoCount === 1 ? 'video' : 'videos'}: a customer that videos use cannot
+                be deleted.
+              </p>
+            ) : (
+              <p>A customer that a video or a detection already uses cannot be deleted.</p>
+            )}
           </>
         }
         confirmLabel="Delete customer"

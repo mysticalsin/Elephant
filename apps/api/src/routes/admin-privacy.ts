@@ -1,20 +1,21 @@
-import { AppError, assertCan, PrivacyEraseBody, PrivacyExportQuery, sha256Hex } from '@vision/core';
+import { AppError, assertCan, PrivacyEraseBody, PrivacyExportBody, sha256Hex } from '@vision/core';
 import { privacy, recordAudit, users } from '@vision/db';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
-import { parseJson, parseQuery } from '../validate.js';
+import { parseJson } from '../validate.js';
 
 /** Data-subject requests (GDPR articles 15 and 17) for external people, i.e. viewers. Admin only. */
 export function adminPrivacyRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db, clock } = deps;
 
-  app.get('/api/admin/privacy/export', async (c) => {
+  // POST with the address in the body: it never appears in a request URL, an access log or browser history.
+  app.post('/api/admin/privacy/export', async (c) => {
     assertCan(currentUser(c).role, 'privacy.manage');
-    const { email } = parseQuery(c, PrivacyExportQuery);
+    const { email } = await parseJson(c, PrivacyExportBody);
     const data = await privacy.exportFor(db, email);
     // The audit row names the request by a hash, never the address; no record, no export.
     await recordAudit(

@@ -5,6 +5,7 @@ export * from './crypto.js';
 export * from './errors.js';
 export * from './authz.js';
 export * from './ports.js';
+export * from './ai/index.js';
 export * from './storage-keys.js';
 export * from './schemas/index.js';
 export * from './otp.js';

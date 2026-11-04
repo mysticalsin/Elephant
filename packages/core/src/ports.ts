@@ -1,5 +1,6 @@
 /** Ports: runtime-agnostic interfaces implemented by platform adapters (Cloudflare now, Node/Azure later). */
 
+import type { Analysis, AnalyzeInput, Transcription } from './ai/types.js';
 import type { Role } from './authz.js';
 
 export interface Clock {
@@ -175,4 +176,14 @@ export interface SessionStore {
   /** Sets `lastSeenAt` (never moves it backwards). */
   touch(idHash: string, at: number): Promise<void>;
   delete(idHash: string): Promise<void>;
+}
+
+/** Speech-to-text, video analysis and embeddings (Workers AI now, Azure OpenAI later). */
+export interface Ai {
+  /** Transcribes one audio chunk; segment times are offset by `startMs` (the chunk's position in the video). */
+  transcribe(audio: ArrayBuffer, startMs: number): Promise<Transcription>;
+  /** One structured analysis call over transcript, screen text and keyframes. Throws AppError('validation') if the model cannot produce a valid answer. */
+  analyze(input: AnalyzeInput): Promise<Analysis>;
+  /** One 1024-dimensional vector per text, in order. */
+  embed(texts: string[]): Promise<number[][]>;
 }

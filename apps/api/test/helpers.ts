@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { createMailer, R2Storage } from '@vision/cf';
+import { createMailer, FakeAi, R2Storage } from '@vision/cf';
 import { createSession, type MediaJobs, type Workflow } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore, users } from '@vision/db';
 import { createApp } from '../src/app.js';
@@ -49,6 +49,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     storage: new R2Storage(env.BUCKET),
     workflow: recordingWorkflow(),
     media: recordingMedia(),
+    ai: new FakeAi(),
     ...overrides,
   };
 }

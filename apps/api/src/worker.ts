@@ -2,10 +2,12 @@ import {
   ContainerMediaJobs,
   createMailer,
   DeferredWorkflow,
+  FakeAi,
   FakeMediaJobs,
   R2Storage,
+  WorkersAi,
 } from '@vision/cf';
-import type { Clock, MediaJobs, Storage } from '@vision/core';
+import type { Ai, Clock, MediaJobs, Storage } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
@@ -27,6 +29,12 @@ function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock
   });
 }
 
+function createAi(env: Env, config: AppConfig): Ai {
+  if (config.aiProvider === 'fake') return new FakeAi();
+  if (!env.AI) throw new Error('AI_PROVIDER=workers-ai needs the AI binding');
+  return new WorkersAi(env.AI);
+}
+
 function buildApp(env: Env): Hono<AppEnv> {
   // Throws on missing or invalid config, so a misconfigured deploy fails on its first request.
   const config = loadConfig(env);
@@ -46,6 +54,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       // Task 12 replaces this with the real Cloudflare Workflow.
       workflow: new DeferredWorkflow(),
       media: createMedia(env, config, storage, clock),
+      ai: createAi(env, config),
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

@@ -1,0 +1,97 @@
+import { z } from 'zod';
+import type { Analysis, AnalysisVocab, NewTermKind } from './types.js';
+
+export const SUMMARY_MAX = 600;
+export const TITLE_MAX = 200;
+
+/** What the model is asked to return, validated before anything is trusted. */
+export const rawAnalysisSchema = z.object({
+  title: z.string().trim().min(1).max(TITLE_MAX),
+  summary: z.string().trim().min(1).max(SUMMARY_MAX),
+  chapters: z.array(
+    z.object({ startMs: z.number().int().min(0), title: z.string().trim().min(1).max(200) }),
+  ),
+  language: z.string().trim().min(2).max(8),
+  serviceLine: z.string().trim().min(1).nullable(),
+  offer: z.string().trim().min(1).nullable(),
+  useCases: z.array(z.string().trim().min(1)),
+  organizations: z.array(
+    z.object({
+      name: z.string().trim().min(1).max(200),
+      source: z.enum(['speech', 'screen']),
+      ms: z.number().int().min(0),
+      isLikelyCustomer: z.boolean(),
+    }),
+  ),
+});
+export type RawAnalysis = z.infer<typeof rawAnalysisSchema>;
+
+/** JSON Schema form of `rawAnalysisSchema`, sent to the model as the structured-output schema. */
+export const analysisJsonSchema = z.toJSONSchema(rawAnalysisSchema) as Record<string, unknown>;
+
+/** Exact match first, then trimmed/case-insensitive; resolves to the canonical vocab value. */
+function matchVocab(value: string, allowed: string[]): string | undefined {
+  if (allowed.includes(value)) return value;
+  const wanted = value.trim().toLowerCase();
+  return allowed.find((a) => a.trim().toLowerCase() === wanted);
+}
+
+/**
+ * Turns the model's validated answer into an `Analysis`: vocab values that are not in the vocabulary become
+ * null (or are dropped from `useCases`) and are reported in `newTermSuggestions`; chapters are sorted, deduped
+ * by start and clipped to the video; organisations are merged case-insensitively keeping the earliest mention.
+ */
+export function normalizeAnalysis(
+  raw: RawAnalysis,
+  vocab: AnalysisVocab,
+  durationMs: number,
+): Analysis {
+  const suggestions: Analysis['newTermSuggestions'] = [];
+  const suggest = (kind: NewTermKind, name: string) => {
+    if (!suggestions.some((s) => s.kind === kind && s.name.toLowerCase() === name.toLowerCase())) {
+      suggestions.push({ kind, name });
+    }
+  };
+
+  const pickOne = (value: string | null, allowed: string[], kind: NewTermKind): string | null => {
+    if (value === null) return null;
+    const match = matchVocab(value, allowed);
+    if (match === undefined) suggest(kind, value);
+    return match ?? null;
+  };
+
+  const serviceLine = pickOne(raw.serviceLine, vocab.serviceLines, 'service_line');
+  const offer = pickOne(raw.offer, vocab.offers, 'offer');
+
+  const useCases: string[] = [];
+  for (const u of raw.useCases) {
+    const match = matchVocab(u, vocab.useCases);
+    if (match === undefined) suggest('use_case', u);
+    else if (!useCases.includes(match)) useCases.push(match);
+  }
+
+  const chapters: Analysis['chapters'] = [];
+  for (const c of [...raw.chapters].sort((a, b) => a.startMs - b.startMs)) {
+    if (c.startMs < 0 || c.startMs > durationMs) continue;
+    if (chapters.some((x) => x.startMs === c.startMs)) continue;
+    chapters.push({ startMs: c.startMs, title: c.title });
+  }
+
+  const organizations: Analysis['organizations'] = [];
+  for (const o of [...raw.organizations].sort((a, b) => a.ms - b.ms)) {
+    if (organizations.some((x) => x.name.toLowerCase() === o.name.toLowerCase())) continue;
+    organizations.push({ ...o });
+  }
+
+  return {
+    title: raw.title,
+    summary: raw.summary,
+    chapters,
+    language: raw.language.toLowerCase(),
+    serviceLine,
+    offer,
+    useCases,
+    newTermSuggestions: suggestions,
+    organizations,
+  };
+}

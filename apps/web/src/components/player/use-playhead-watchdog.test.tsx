@@ -1,0 +1,59 @@
+import { renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePlayheadWatchdog } from './use-playhead-watchdog';
+
+/** A <video> whose state the test controls (jsdom has no media pipeline). */
+function fakeVideo(state: {
+  paused: boolean;
+  ended: boolean;
+  seeking: boolean;
+  readyState: number;
+  currentTime: number;
+}) {
+  const el = document.createElement('video');
+  for (const key of Object.keys(state) as (keyof typeof state)[]) {
+    Object.defineProperty(el, key, { get: () => state[key], configurable: true });
+  }
+  const pause = vi.fn(() => void (state.paused = true));
+  const play = vi.fn(() => {
+    state.paused = false;
+    return Promise.resolve();
+  });
+  el.pause = pause;
+  el.play = play;
+  return { el, pause, play };
+}
+
+describe('usePlayheadWatchdog', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const base = { paused: false, ended: false, seeking: false, readyState: 4, currentTime: 0.3 };
+
+  it('restarts a video whose playhead has not moved for two seconds while it should be playing', () => {
+    const state = { ...base };
+    const { el, pause, play } = fakeVideo(state);
+    renderHook(() => usePlayheadWatchdog({ current: el }));
+    vi.advanceTimersByTime(2_000);
+    expect(pause).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a moving, paused, buffering or seeking video alone', () => {
+    const state = { ...base };
+    const { el, pause } = fakeVideo(state);
+    renderHook(() => usePlayheadWatchdog({ current: el }));
+    for (let i = 0; i < 6; i++) {
+      state.currentTime += 1; // moving
+      vi.advanceTimersByTime(1_000);
+    }
+    state.currentTime = 9;
+    for (const patch of [{ paused: true }, { readyState: 2 }, { seeking: true }, { ended: true }]) {
+      Object.assign(state, base, { currentTime: 9 }, patch);
+      vi.advanceTimersByTime(6_000);
+    }
+    expect(pause).not.toHaveBeenCalled();
+  });
+});

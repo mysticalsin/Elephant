@@ -85,14 +85,11 @@ const staffPages = (): RouteObject[] => [
     emptyTitle: 'Search the library',
     emptyDescription: 'Type a name, a topic or a phrase in the search bar above.',
   }),
-  stub({
+  {
     path: 'videos/:id',
-    title: 'Video',
-    description: 'Watch, read the transcript and share.',
-    icon: Film,
-    emptyTitle: 'Video not available',
-    emptyDescription: 'Open a video from the library to watch it here.',
-  }),
+    lazy: async () => ({ Component: (await import('@/routes/video')).default }),
+  },
+
   stub({
     path: 'screenings',
     title: 'My screenings',

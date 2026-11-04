@@ -8,7 +8,7 @@ const envSchema = z.object({
     .url()
     .refine((v) => /^https?:\/\//.test(v), 'must be an http(s) URL')
     .transform((v) => new URL(v).origin),
-  PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
   AI_PROVIDER: z.enum(['workers-ai', 'fake']),
   MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
   MEDIA_PROVIDER: z.enum(['container', 'fake']),

@@ -1,0 +1,82 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { expect, type APIRequestContext } from '@playwright/test';
+
+/** A short mp4. With MEDIA_PROVIDER=fake the pipeline never reads it: every job yields the same 10 s, 480p HLS clip. */
+const FIXTURE = new URL('../../services/media/tests/fixtures/sample.mp4', import.meta.url);
+
+export interface SeedOptions {
+  title: string;
+  section: 'customers' | 'anonymised';
+}
+
+interface ReviewResponse {
+  version: { status: string };
+  detections: { id: string; status: string }[];
+}
+
+/**
+ * Publishes a video through the admin API and returns its id: upload (one multipart part), wait for the fake
+ * pipeline to reach `needs_review`, resolve every detection (confirm for `customers`, dismiss for `anonymised`),
+ * publish, then name it `title`. `admin` is an API context signed in as an admin with the CSRF headers set.
+ */
+export async function seedPublishedVideo(
+  admin: APIRequestContext,
+  { title, section }: SeedOptions,
+): Promise<string> {
+  const bytes = readFileSync(FIXTURE);
+  const created = await admin.post('/api/admin/uploads', {
+    data: {
+      kind: 'final',
+      filename: `${title}.mp4`,
+      size: bytes.byteLength,
+      contentType: 'video/mp4',
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { uploadId } = (await created.json()) as { uploadId: string };
+
+  const part = await admin.put(`/api/admin/uploads/${uploadId}/parts/1`, {
+    data: bytes,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(bytes.byteLength),
+    },
+  });
+  expect(part.ok(), await part.text()).toBe(true);
+
+  const completed = await admin.post(`/api/admin/uploads/${uploadId}/complete`);
+  expect(completed.ok(), await completed.text()).toBe(true);
+  const { videoId } = (await completed.json()) as { videoId: string };
+
+  let review!: ReviewResponse;
+  await expect(async () => {
+    const res = await admin.get(`/api/admin/videos/${videoId}/review`);
+    expect(res.ok()).toBe(true);
+    review = (await res.json()) as ReviewResponse;
+    expect(review.version.status).toBe('needs_review');
+  }).toPass({ timeout: 60_000 });
+
+  let resolved = 0;
+  for (const detection of review.detections.filter((d) => d.status === 'pending')) {
+    const body =
+      section === 'customers'
+        ? { action: 'confirm', newCustomerName: `E2E Customer ${randomBytes(4).toString('hex')}` }
+        : { action: 'dismiss', reason: 'Not a customer (e2e seed)' };
+    const res = await admin.post(`/api/admin/detections/${detection.id}/resolve`, { data: body });
+    expect(res.ok(), await res.text()).toBe(true);
+    resolved += 1;
+  }
+  if (section === 'customers') {
+    expect(resolved, 'the fake AI should detect a customer name to confirm').toBeGreaterThan(0);
+  }
+
+  const published = await admin.post(`/api/admin/videos/${videoId}/publish`, {
+    data: { section, ...(section === 'anonymised' ? { noCustomerConfirmed: true } : {}) },
+  });
+  expect(published.ok(), await published.text()).toBe(true);
+
+  const renamed = await admin.patch(`/api/admin/videos/${videoId}`, { data: { title } });
+  expect(renamed.ok(), await renamed.text()).toBe(true);
+  return videoId;
+}

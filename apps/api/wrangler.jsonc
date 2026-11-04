@@ -142,7 +142,8 @@
         "AI_PROVIDER": "fake",
         "MAILER": "dev-outbox",
         "MEDIA_PROVIDER": "fake",
-        "PLAYBACK_GRANT_TTL_SECONDS": "300",
+        // Short on purpose: the e2e player tests live through grant refreshes constantly (the API allows 5 s and up).
+        "PLAYBACK_GRANT_TTL_SECONDS": "10",
       },
     },
   },

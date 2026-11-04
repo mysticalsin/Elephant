@@ -42,6 +42,15 @@ describe('loadConfig', () => {
     ).toBe(120);
   });
 
+  it('accepts a grant TTL as short as 5 seconds (the e2e environment uses 10) and rejects shorter', () => {
+    expect(loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '10' }).playbackGrantTtlSeconds).toBe(
+      10,
+    );
+    expect(() => loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '4' })).toThrow(
+      /PLAYBACK_GRANT_TTL_SECONDS/,
+    );
+  });
+
   it('normalises APP_ORIGIN to an origin', () => {
     expect(loadConfig({ ...VALID, APP_ORIGIN: 'http://localhost:8787/' }).appOrigin).toBe(
       'http://localhost:8787',

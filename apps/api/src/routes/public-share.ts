@@ -13,6 +13,7 @@ import {
   sessionIdHash,
   sha256Hex,
   shareState,
+  nativeGrantTtlSeconds,
   signGrant,
   statDeltaOf,
   verifyOtp,
@@ -37,9 +38,6 @@ import type { AppEnv } from '../types.js';
 import { idParam, parseJson, parseOptionalJson } from '../validate.js';
 
 export const VIEWER_COOKIE = '__Host-vision_viewer';
-
-/** A native HLS player cannot refresh its grant: it gets the video's length plus this much slack. */
-const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
 
 /** The one error every failed verification returns: wrong, reused, expired, locked, never issued, or a dead link. */
 const invalidCode = () => new AppError('validation', 'Invalid or expired code');
@@ -329,7 +327,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     const body = await parseOptionalJson(c, PlaybackGrantBody);
 
     const ttlSeconds = body.native
-      ? Math.ceil((item.durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS
+      ? nativeGrantTtlSeconds(item.durationMs)
       : config.playbackGrantTtlSeconds;
     // Never outlives the viewer session (itself capped by the share's expiry).
     const exp = Math.min(clock.now() + ttlSeconds * 1000, session.expiresAt);

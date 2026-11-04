@@ -4,6 +4,7 @@ import {
   frameKey,
   normalizeOrg,
   PlaybackGrantBody,
+  nativeGrantTtlSeconds,
   signGrant,
   ResolveDetectionBody,
   ReviewQuery,
@@ -18,8 +19,6 @@ import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { idParam, parseJson, parseOptionalJson, parseQuery } from '../validate.js';
 
-/** A native HLS player cannot refresh its grant: it gets the video's length plus this much slack. */
-const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
 const FRAME_INDEX = /\/frames\/(\d+)\.jpg$/;
 
 /** Review: the payload an admin decides on, the evidence images, and resolving customer-name detections. */
@@ -135,7 +134,7 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!version.hlsPrefix) throw new AppError('not_found', 'This version has not been processed');
     const body = await parseOptionalJson(c, PlaybackGrantBody);
     const ttlSeconds = body.native
-      ? Math.ceil((version.durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS
+      ? nativeGrantTtlSeconds(version.durationMs)
       : config.playbackGrantTtlSeconds;
     const exp = clock.now() + ttlSeconds * 1000;
     const grant = await signGrant(

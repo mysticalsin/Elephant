@@ -778,6 +778,13 @@ describe('POST /api/videos/:id/playback-grant', () => {
     expect(plain.exp).toBe(START + 300_000);
   });
 
+  it('caps a native-HLS grant at 4 hours, whatever the video length', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { durationMs: 10 * 3_600_000 });
+    const { body } = await grantFor(ctx, v.videoId, { native: true });
+    expect(body.exp).toBe(START + 4 * 3600 * 1000);
+  });
+
   it('is 404 for unpublished and unknown videos, 400 for a bad body, 403 without the CSRF header', async () => {
     const ctx = await setup();
     const review = await seedVideo(ctx, { status: 'needs_review' });

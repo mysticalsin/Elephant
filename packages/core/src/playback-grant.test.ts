@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { base64url } from './crypto.js';
-import { signGrant, verifyGrant, type GrantClaims } from './playback-grant.js';
+import { nativeGrantTtlSeconds, signGrant, verifyGrant, type GrantClaims } from './playback-grant.js';
 
 const SECRET = 'test-playback-secret-0123456789abcdef0123456789';
 const NOW = 1_700_000_000_000;
@@ -77,5 +77,18 @@ describe('playback grants', () => {
     expect(await verifyGrant(forged({ ...claims, exp: '9' }), SECRET, NOW)).toBeNull();
     expect(await verifyGrant(forged([claims]), SECRET, NOW)).toBeNull();
     expect(await verifyGrant(forged('not json'), SECRET, NOW)).toBeNull();
+  });
+});
+
+describe('nativeGrantTtlSeconds', () => {
+  it('is the video length plus 30 minutes, rounded up', () => {
+    expect(nativeGrantTtlSeconds(600_500)).toBe(601 + 1800);
+    expect(nativeGrantTtlSeconds(null)).toBe(1800);
+  });
+
+  it('never exceeds 4 hours, however long the video claims to be', () => {
+    expect(nativeGrantTtlSeconds(3 * 3600 * 1000)).toBe(3 * 3600 + 1800);
+    expect(nativeGrantTtlSeconds(4 * 3600 * 1000)).toBe(4 * 3600);
+    expect(nativeGrantTtlSeconds(10 * 3600 * 1000)).toBe(4 * 3600);
   });
 });

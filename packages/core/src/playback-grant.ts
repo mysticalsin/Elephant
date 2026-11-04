@@ -99,3 +99,16 @@ export async function verifyGrant(
   const claims = parseClaims(payload);
   return claims && now < claims.exp ? claims : null;
 }
+
+/** A native HLS player cannot refresh its grant, so it gets the video's length plus this much slack... */
+export const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
+/** ...but never more than this, whatever the video's length: `native` is a client-chosen flag. */
+export const NATIVE_GRANT_MAX_SECONDS = 4 * 60 * 60;
+
+/** Lifetime of a native-HLS grant: video length + 30 minutes, capped at 4 hours. */
+export function nativeGrantTtlSeconds(durationMs: number | null): number {
+  return Math.min(
+    Math.ceil((durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS,
+    NATIVE_GRANT_MAX_SECONDS,
+  );
+}

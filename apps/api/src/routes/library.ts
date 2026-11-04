@@ -6,6 +6,7 @@ import {
   PlaybackGrantBody,
   rrfMerge,
   SearchQuery,
+  nativeGrantTtlSeconds,
   signGrant,
   snippetAround,
   tokenizeQuery,
@@ -19,9 +20,6 @@ import { idParam, parseCursor, parseOptionalJson, parseQuery } from '../validate
 
 /** Candidates each side of the hybrid search contributes before fusion. */
 const CANDIDATES = 50;
-/** A native HLS player cannot refresh its grant: it gets the video's length plus this much slack. */
-const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
-
 /**
  * Member-facing read API: library, customers, video detail, poster, search and playback grants.
  * Everything here shows published videos only; anything else is a plain 404 (no existence leak).
@@ -105,7 +103,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
     const body = await parseOptionalJson(c, PlaybackGrantBody);
 
     const ttlSeconds = body.native
-      ? Math.ceil((found.version.durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS
+      ? nativeGrantTtlSeconds(found.version.durationMs)
       : config.playbackGrantTtlSeconds;
     const exp = clock.now() + ttlSeconds * 1000;
     const grant = await signGrant(

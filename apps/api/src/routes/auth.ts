@@ -15,6 +15,7 @@ import {
 } from '@vision/core';
 import { adminLinks, allowedDomains, isUniqueViolation, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { accessEmail, safeNext } from '../access.js';
 import { afterResponse } from '../after-response.js';
 import type { AppDeps } from '../deps.js';
 import { requireUser } from '../middleware/auth.js';
@@ -89,6 +90,14 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
 
+  // With Cloudflare Access the code is Cloudflare's: Vision never issues one, so these endpoints must not
+  // answer as if it did (the mailer may be disabled and nothing would arrive).
+  if (deps.config.auth.provider === 'cloudflare-access') {
+    app.post('/api/auth/otp/:step{request|verify}', () => {
+      throw new AppError('not_found', 'Not found');
+    });
+  }
+
   app.post('/api/auth/otp/request', async (c) => {
     const { email } = await parseJson(c, RequestOtpBody);
     // Rate limits come first and count every address, so they cannot be used to probe accounts.
@@ -126,7 +135,14 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     const email = BASE64URL_256BIT.test(token)
       ? await adminLinks.consume(deps.db, await hashAdminLinkToken(token), deps.clock.now())
       : null;
-    const user = email === null ? null : await users.findByEmail(deps.db, email);
+    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin is created here; any other
+    // address needs an existing active admin.
+    const user =
+      email === null
+        ? null
+        : isBootstrapAdmin(deps, email)
+          ? await findOrCreateUser(deps, email)
+          : await users.findByEmail(deps.db, email);
     if (!user || user.role !== 'admin' || user.disabledAt !== null) {
       return c.redirect(LINK_EXPIRED_URL, 302);
     }
@@ -134,6 +150,38 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     await startSession(c, deps, user.id);
     return c.redirect('/', 302);
   });
+
+  // Which sign-in the page should offer. Nothing secret: the Access team and audiences stay server-side.
+  app.get('/api/auth/config', (c) => c.json({ authProvider: deps.config.auth.provider }));
+
+  // Cloudflare Access One-time PIN: Access has already emailed the code and checked it; this route checks the
+  // signed assertion and then applies exactly the rules of the OTP verify route above. Browser navigation, so
+  // every refusal is a redirect.
+  if (deps.config.auth.provider === 'cloudflare-access') {
+    const { audStaff } = deps.config.auth;
+    app.get('/auth/staff', async (c) => {
+      c.header('Cache-Control', 'no-store');
+      const refused = () => c.redirect('/sign-in?error=not_allowed', 302);
+      try {
+        await enforceOtpVerifyLimit(deps.rateLimiter, {
+          scope: 'staff',
+          ip: c.req.header('CF-Connecting-IP'),
+        });
+      } catch (err) {
+        if (err instanceof AppError) return refused();
+        throw err;
+      }
+      const email = await accessEmail(c, deps, audStaff);
+      if (email === null || !(await isAllowedAddress(deps, email))) return refused();
+
+      const user = await findOrCreateUser(deps, email);
+      if (user.disabledAt !== null) return refused();
+
+      await users.markSignedIn(deps.db, user.id, deps.clock.now());
+      await startSession(c, deps, user.id);
+      return c.redirect(safeNext(c.req.query('next')), 302);
+    });
+  }
 
   app.post('/api/auth/signout', async (c) => {
     await endSession(c, deps);

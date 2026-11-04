@@ -34,7 +34,7 @@
       "binding": "DB",
       "migrations_dir": "../../packages/db/migrations",
       "database_name": "vision",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3d63f841-6a23-4849-8c9f-48fcc2309902",
     },
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media", "jurisdiction": "eu" }],
@@ -59,6 +59,8 @@
       "image": "../../services/media/Dockerfile",
       "instance_type": "standard-3",
       "max_instances": 3,
+      // EU data residency: containers only run in EEUR/WEUR.
+      "constraints": { "jurisdiction": "eu" },
     },
   ],
   "durable_objects": { "bindings": [{ "name": "MEDIA", "class_name": "VisionMedia" }] },
@@ -66,12 +68,18 @@
 
   "vars": {
     "ENVIRONMENT": "production",
-    // Placeholder (.invalid is a reserved TLD): the real origin is set in Task 28.
-    "APP_ORIGIN": "https://vision.invalid",
+    // The account workers.dev URL (no custom domain yet).
+    "APP_ORIGIN": "https://vision.tony-walteur.workers.dev",
     "AI_PROVIDER": "workers-ai",
     "MAILER": "disabled",
     "MEDIA_PROVIDER": "container",
     "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    // Sign-in codes are emailed by Cloudflare Access One-time PIN (no mail domain yet; MAILER is disabled).
+    // The AUD tags are identifiers, not secrets (docs/deploy-cloudflare.md).
+    "AUTH_PROVIDER": "cloudflare-access",
+    "ACCESS_TEAM_DOMAIN": "tony-walteur.cloudflareaccess.com",
+    "ACCESS_AUD_STAFF": "5522c857b940d651e48ad84ce15d7ccff50cfba0f8585a208fc8cdfb85612fb9",
+    "ACCESS_AUD_VIEWER": "6ee590178aad6ba39370b6ddde1079c6f401763ba7c1dbac85a6f730b472431f",
   },
 
   // Wrangler environments do not inherit bindings or vars, so each is complete.

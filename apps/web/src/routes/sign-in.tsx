@@ -14,6 +14,7 @@ import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
 import { safeNext, useMe, type StaffUser } from '@/lib/auth';
 import { useCountdown } from '@/lib/countdown';
+import { useAuthProvider } from '@/lib/viewer';
 import { ME_KEY } from '@/lib/query';
 
 export const RESEND_AFTER_SECONDS = 30;
@@ -230,10 +231,38 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
   );
 }
 
+/** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser back to /auth/staff. */
+function AccessStep({ next, refused }: { next: string; refused: boolean }) {
+  return (
+    <div className="grid grid-cols-1 gap-6">
+      <div>
+        <h1 className="text-3xl text-white">Sign in to Vision</h1>
+        <p className="mt-2 text-muted-foreground">
+          We&apos;ll email you a 6-digit code (from Cloudflare) to confirm it&apos;s you.
+        </p>
+      </div>
+      {refused ? (
+        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> This email address
+          cannot use Vision. Use your work email, or ask an administrator for access.
+        </p>
+      ) : null}
+      <Button
+        type="button"
+        size="lg"
+        onClick={() => window.location.assign(`/auth/staff?next=${encodeURIComponent(next)}`)}
+      >
+        Sign in with email code
+      </Button>
+    </div>
+  );
+}
+
 export default function SignInPage() {
   const [params] = useSearchParams();
   const me = useMe();
   const [email, setEmail] = useState<string | null>(null);
+  const provider = useAuthProvider();
 
   if (me.data) return <Navigate to={safeNext(params.get('next'))} replace />;
 
@@ -274,7 +303,16 @@ export default function SignInPage() {
             </div>
           ) : null}
           <div className="rounded-3xl border border-white/10 bg-card/90 p-7 shadow-pop backdrop-blur-xl sm:p-9">
-            {email === null ? (
+            {provider === undefined ? (
+              <p role="status" className="text-muted-foreground">
+                Loading
+              </p>
+            ) : provider === 'cloudflare-access' ? (
+              <AccessStep
+                next={safeNext(params.get('next'))}
+                refused={params.get('error') === 'not_allowed'}
+              />
+            ) : email === null ? (
               <EmailStep onSent={setEmail} />
             ) : (
               <CodeStep email={email} onBack={() => setEmail(null)} />

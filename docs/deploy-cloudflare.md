@@ -228,3 +228,8 @@ Task 28 completes this section with real results. Leave the placeholders until t
 - [ ] Vector relevance floor calibrated with real `bge-m3` scores.
 - [ ] Container region and jurisdiction confirmed (see [gdpr/processors.md](gdpr/processors.md)).
 - [ ] Smoke checks above all pass.
+
+
+## First deployment record
+
+The live record of the first deployment (resource ids, what was verified, Cloudflare Access setup) is in [deployment-record.md](deployment-record.md).

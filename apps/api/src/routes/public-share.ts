@@ -30,6 +30,7 @@ import {
 import { recordAudit, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
+import { accessEmail } from '../access.js';
 import { afterResponse } from '../after-response.js';
 import type { AppDeps } from '../deps.js';
 import type { AppEnv } from '../types.js';
@@ -97,7 +98,9 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   // ------------------------------------------------------------ landing
 
   /** Facts every screening page shows, whatever the link: no token, no session, nothing about any screening. */
-  app.get('/api/public/meta', (c) => c.json({ privacyContactEmail: config.privacyContactEmail }));
+  app.get('/api/public/meta', (c) =>
+    c.json({ privacyContactEmail: config.privacyContactEmail, authProvider: config.auth.provider }),
+  );
 
   app.get(base, async (c) => {
     const { share } = await lookup(c);
@@ -114,47 +117,11 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // ------------------------------------------------------------ verification
 
-  app.post(`${base}/otp/request`, async (c) => {
-    const { email } = await parseJson(c, ViewerRequestOtpBody);
-    const { tokenHash, share } = await lookup(c);
-    // Counted for every link, live or not (a dead link's stand-in key is its token hash), before anything is sent.
-    await enforceViewerOtpRequestLimits(deps.rateLimiter, {
-      shareKey: share?.id ?? `x:${tokenHash}`,
-      email,
-      ip: c.req.header('CF-Connecting-IP'),
-    });
-    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
-    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
-      await afterResponse(c, 'viewer code delivery', async () => {
-        const { code } = await issueOtp(otpDeps(), {
-          purpose: 'viewer',
-          email,
-          shareId: share.id,
-        });
-        await deps.mailer.send({
-          to: email,
-          ...viewerCodeEmail({ appOrigin: config.appOrigin, code, title: share.title }),
-        });
-      });
-    }
-    return c.json({ ok: true }, 202);
-  });
-
-  app.post(`${base}/otp/verify`, async (c) => {
-    const { email, code } = await parseJson(c, ViewerVerifyOtpBody);
-    await enforceOtpVerifyLimit(deps.rateLimiter, {
-      scope: 'viewer',
-      ip: c.req.header('CF-Connecting-IP'),
-    });
-    const { share } = await lookup(c);
-    if (!isActive(share)) throw invalidCode();
-    // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
-    if (
-      (await verifyOtp(otpDeps(), { purpose: 'viewer', email, code, shareId: share.id })) !== 'ok'
-    ) {
-      throw invalidCode();
-    }
-
+  /**
+   * Everything that follows a verified email, by whichever route verified it: records the viewer (forward notice
+   * included), starts the session, audits it and sets the cookie.
+   */
+  async function establishViewerSession(c: Context<AppEnv>, share: PublicShare, email: string) {
     const now = clock.now();
     const viewer = await viewers.ensureViewer(db, {
       shareId: share.id,
@@ -219,8 +186,86 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       // one must not wipe the others. The server enforces each session's expiry.
       maxAge: VIEWER_SESSION_MAX_MS / 1000,
     });
+  }
+
+  // With Cloudflare Access the code is Cloudflare's: no Vision code is issued, so do not answer as if one was sent.
+  if (config.auth.provider === 'cloudflare-access') {
+    app.post(`${base}/otp/:step{request|verify}`, () => {
+      throw new AppError('not_found', 'Not found');
+    });
+  }
+
+  app.post(`${base}/otp/request`, async (c) => {
+    const { email } = await parseJson(c, ViewerRequestOtpBody);
+    const { tokenHash, share } = await lookup(c);
+    // Counted for every link, live or not (a dead link's stand-in key is its token hash), before anything is sent.
+    await enforceViewerOtpRequestLimits(deps.rateLimiter, {
+      shareKey: share?.id ?? `x:${tokenHash}`,
+      email,
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
+    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
+      await afterResponse(c, 'viewer code delivery', async () => {
+        const { code } = await issueOtp(otpDeps(), {
+          purpose: 'viewer',
+          email,
+          shareId: share.id,
+        });
+        await deps.mailer.send({
+          to: email,
+          ...viewerCodeEmail({ appOrigin: config.appOrigin, code, title: share.title }),
+        });
+      });
+    }
+    return c.json({ ok: true }, 202);
+  });
+
+  app.post(`${base}/otp/verify`, async (c) => {
+    const { email, code } = await parseJson(c, ViewerVerifyOtpBody);
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    const { share } = await lookup(c);
+    if (!isActive(share)) throw invalidCode();
+    // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
+    if (
+      (await verifyOtp(otpDeps(), { purpose: 'viewer', email, code, shareId: share.id })) !== 'ok'
+    ) {
+      throw invalidCode();
+    }
+
+    await establishViewerSession(c, share, email);
     return c.json({ ok: true });
   });
+
+  // Cloudflare Access One-time PIN: Access emailed and checked the code; here the signed assertion is checked and
+  // the same viewer rules as `otp/verify` apply. Browser navigation, so every outcome is a redirect to the page.
+  if (config.auth.provider === 'cloudflare-access') {
+    const { audViewer } = config.auth;
+    app.get('/auth/s/:token', async (c) => {
+      c.header('Cache-Control', 'no-store');
+      const page = `/s/${encodeURIComponent(c.req.param('token'))}`;
+      const failed = () => c.redirect(`${page}?error=verify`, 302);
+      try {
+        await enforceOtpVerifyLimit(deps.rateLimiter, {
+          scope: 'viewer',
+          ip: c.req.header('CF-Connecting-IP'),
+        });
+      } catch (err) {
+        if (err instanceof AppError) return failed();
+        throw err;
+      }
+      const { share } = await lookup(c);
+      // An ended link shows its ended page; nothing is created for it.
+      if (!isActive(share)) return c.redirect(page, 302);
+      const email = await accessEmail(c, deps, audViewer);
+      if (email === null) return failed();
+      await establishViewerSession(c, share, email);
+      return c.redirect(page, 302);
+    });
+  }
 
   // ------------------------------------------------------------ the screening room
 

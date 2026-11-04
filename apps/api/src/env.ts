@@ -19,6 +19,11 @@ export interface Env {
   MAILER: string;
   MEDIA_PROVIDER: string;
   PLAYBACK_GRANT_TTL_SECONDS?: string;
+  /** 'otp' (default) or 'cloudflare-access'; the ACCESS_* vars are required for the latter. */
+  AUTH_PROVIDER?: string;
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD_STAFF?: string;
+  ACCESS_AUD_VIEWER?: string;
 
   OTP_PEPPER: string;
   SESSION_PEPPER: string;

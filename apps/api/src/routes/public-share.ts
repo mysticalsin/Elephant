@@ -238,6 +238,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   if (config.auth.provider === 'cloudflare-access') {
     const { audViewer } = config.auth;
     app.get('/auth/s/:token', async (c) => {
+      c.header('Cache-Control', 'no-store');
       const page = `/s/${encodeURIComponent(c.req.param('token'))}`;
       const failed = () => c.redirect(`${page}?error=verify`, 302);
       try {

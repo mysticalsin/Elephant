@@ -174,8 +174,11 @@ describe('GET /auth/staff', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
   });
 
-  it('does not exist when AUTH_PROVIDER is otp', async () => {
-    const app = testApp({ clock, accessVerifier: fakeVerifier });
+  it('does not exist when AUTH_PROVIDER is otp (the request falls through to the static assets)', async () => {
+    const app = testApp(
+      { clock, accessVerifier: fakeVerifier },
+      { assets: async () => new Response('asset', { status: 404 }) },
+    );
     const res = await get(app, '/auth/staff', {
       'Cf-Access-Jwt-Assertion': staffToken('jane@mantu.com'),
     });
@@ -310,6 +313,17 @@ describe('GET /auth/s/:token', () => {
       'Cf-Access-Jwt-Assertion': viewerToken('jane@client.com'),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('other /auth paths', () => {
+  it('reach the static assets (immutable response headers) instead of failing', async () => {
+    const app = testApp(
+      { clock, config: testConfig(ACCESS_VARS), accessVerifier: fakeVerifier },
+      { assets: async () => Response.redirect(`${ORIGIN}/spa`, 302) },
+    );
+    const res = await get(app, '/auth/unknown');
+    expect(res.status).toBe(302);
   });
 });
 

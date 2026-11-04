@@ -89,7 +89,6 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   };
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
-  app.use('/auth/*', noStore);
 
   app.post('/api/auth/otp/request', async (c) => {
     const { email } = await parseJson(c, RequestOtpBody);
@@ -153,6 +152,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   if (deps.config.auth.provider === 'cloudflare-access') {
     const { audStaff } = deps.config.auth;
     app.get('/auth/staff', async (c) => {
+      c.header('Cache-Control', 'no-store');
       const refused = () => c.redirect('/sign-in?error=not_allowed', 302);
       try {
         await enforceOtpVerifyLimit(deps.rateLimiter, {

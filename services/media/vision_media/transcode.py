@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .probe import ProbeResult
-from .tools import SafeError, ffmpeg_cmd, grab_frame, run_tool, save_jpeg
+from .tools import SafeError, ffmpeg_cmd, ffprobe_cmd, grab_frame, run_tool, save_jpeg
 
 # (height, target video bitrate in bit/s) -- Global Constraints: 1080p 5 Mbps, 720p 2.8 Mbps, 480p 1.2 Mbps.
 LADDER: tuple[tuple[int, int], ...] = ((1080, 5_000_000), (720, 2_800_000), (480, 1_200_000))
@@ -95,7 +95,7 @@ def _describe(out_dir: Path, has_audio: bool) -> tuple[int, int, str]:
     """(width, height, CODECS) of an encoded rendition, read back from its first segment."""
     meta = json.loads(
         run_tool(
-            ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", str(out_dir / "seg_00000.ts")],
+            ffprobe_cmd("-print_format", "json", "-show_streams", str(out_dir / "seg_00000.ts")),
             fail="transcode failed",
             timeout=60,
         )

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .tools import SafeError, run_tool
+from .tools import SafeError, ffprobe_cmd, run_tool
 
 PROBE_TIMEOUT_S = 120
 
@@ -53,7 +53,7 @@ def probe(path: Path) -> ProbeResult:
     """Raise NotAVideo unless the file has a real video stream and a positive duration."""
     try:
         raw = run_tool(
-            ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+            ffprobe_cmd("-print_format", "json", "-show_format", "-show_streams", str(path)),
             fail="not a video",
             timeout=PROBE_TIMEOUT_S,
         )

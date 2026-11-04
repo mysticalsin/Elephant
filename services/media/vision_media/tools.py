@@ -33,8 +33,16 @@ def run_tool(cmd: list[str], *, fail: str, timeout: float | None = None) -> byte
     return proc.stdout
 
 
+# Uploaded media is untrusted: never let a container or playlist make ffmpeg/ffprobe open network (or other) protocols.
+PROTOCOL_WHITELIST = ["-protocol_whitelist", "file,pipe"]
+
+
 def ffmpeg_cmd(*args: str) -> list[str]:
-    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args]
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *PROTOCOL_WHITELIST, *args]
+
+
+def ffprobe_cmd(*args: str) -> list[str]:
+    return ["ffprobe", "-v", "error", *PROTOCOL_WHITELIST, *args]
 
 
 def grab_frame(src: Path, seconds: float) -> Image.Image | None:

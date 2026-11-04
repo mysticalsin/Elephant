@@ -1,4 +1,4 @@
-import { normalizeOrg, tokenizeText } from './normalize.js';
+import { NON_SPACED_SCRIPT, normalizeOrg, tokenizeText } from './normalize.js';
 
 /** Minimum Jaro-Winkler score for a fuzzy match. */
 export const MATCH_THRESHOLD = 0.92;
@@ -6,6 +6,12 @@ export const MATCH_THRESHOLD = 0.92;
 export const WEAK_CONFIDENCE = 0.5;
 const DEFAULT_MAX_WINDOW = 5;
 const SHORT_NAME_MAX_CHARS = 3;
+/** Confidence for a name found inside a larger compact token ("SocGenPortal", "トヨタ自動車"). */
+export const CONTAINMENT_CONFIDENCE = 0.8;
+/** Latin names/aliases need at least this many compact characters to be searched for inside larger tokens. */
+const CONTAINMENT_MIN_CHARS = 5;
+/** Conjunction ignored in compact comparison, like "&" (which tokenisation already drops): "H and M" = "H&M". */
+const CONJUNCTION = 'and';
 
 /**
  * Single-word customer names that are also everyday words. A lowercase-only occurrence of one of these in the
@@ -128,10 +134,12 @@ interface NameEntry {
   normalized: string;
   /** Bit set of the characters in `normalized` (cheap necessary-condition filter before Jaro-Winkler). */
   mask: number;
-  /** `normalized` without spaces. */
+  /** `normalized` without spaces and without "and" tokens ("AT&T" and "AT and T" both -> "att"). */
   compact: string;
+  /** Contains a character of a script written without spaces (CJK, Thai, ...). */
+  nsd: boolean;
   tokenCount: number;
-  /** <= 3 characters: only exact token-window equality counts. */
+  /** <= 3 compact characters: only exact compact equality counts (no fuzzy, no containment). */
   short: boolean;
   /** One token that is an everyday word. */
   common: boolean;
@@ -146,6 +154,13 @@ export interface Customer {
 export interface NameIndex {
   maxTokens: number;
   candidates(windowTokens: number): NameEntry[];
+  /** Compact form -> entries with exactly that compact form. */
+  byCompact: Map<string, NameEntry[]>;
+  /** Entries searched for inside larger compact text: all non-spaced-script names, Latin ones of 5+ chars. */
+  nsdEntries: NameEntry[];
+  containEntries: NameEntry[];
+  /** Token -> Latin entries contained in it (memoised). */
+  containCache: Map<string, NameEntry[]>;
   /** Window text -> entries it matches (memoised: transcripts repeat phrases). */
   cache: Map<string, { entry: NameEntry; score: number }[]>;
 }
@@ -158,13 +173,16 @@ export function buildNameIndex(customers: readonly Customer[]): NameIndex {
       const normalized = normalizeOrg(raw);
       if (normalized === '' || seen.has(`${c.id}\u0000${normalized}`)) continue;
       seen.add(`${c.id}\u0000${normalized}`);
-      const compact = normalized.replaceAll(' ', '');
-      const tokenCount = normalized.split(' ').length;
+      const parts = normalized.split(' ');
+      const kept = parts.filter((t) => t !== CONJUNCTION);
+      const compact = (kept.length > 0 ? kept : parts).join('');
+      const tokenCount = parts.length;
       entries.push({
         customerId: c.id,
         normalized,
         mask: charMask(normalized),
         compact,
+        nsd: NON_SPACED_SCRIPT.test(compact),
         tokenCount,
         short: compact.length <= SHORT_NAME_MAX_CHARS,
         common: tokenCount === 1 && COMMON_WORDS.has(normalized),
@@ -172,8 +190,10 @@ export function buildNameIndex(customers: readonly Customer[]): NameIndex {
     }
   }
   const byCount = new Map<number, NameEntry[]>();
+  const byCompact = new Map<string, NameEntry[]>();
   let maxTokens = 0;
   for (const e of entries) {
+    byCompact.set(e.compact, [...(byCompact.get(e.compact) ?? []), e]);
     maxTokens = Math.max(maxTokens, e.tokenCount);
     const list = byCount.get(e.tokenCount) ?? [];
     list.push(e);
@@ -195,6 +215,10 @@ export function buildNameIndex(customers: readonly Customer[]): NameIndex {
       return list;
     },
     cache: new Map(),
+    byCompact,
+    nsdEntries: entries.filter((e) => e.nsd),
+    containEntries: entries.filter((e) => !e.nsd && e.compact.length >= CONTAINMENT_MIN_CHARS),
+    containCache: new Map(),
   };
 }
 
@@ -204,14 +228,9 @@ function popcount(x: number): number {
   return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
 }
 
-function score(
-  windowNorm: string,
-  windowCompact: string,
-  windowMask: number,
-  entry: NameEntry,
-): number {
-  if (entry.short) return windowNorm === entry.normalized ? 1 : 0;
-  if (windowCompact === entry.compact) return 1;
+/** Fuzzy score of a window against a name (exact compact equality is handled before this, via byCompact). */
+function score(windowNorm: string, windowMask: number, entry: NameEntry): number {
+  if (entry.short) return 0;
   const la = windowNorm.length;
   const lb = entry.normalized.length;
   if (Math.min(la, lb) / Math.max(la, lb) < MIN_LENGTH_RATIO) return 0;
@@ -238,47 +257,85 @@ export interface Hit {
 }
 
 /**
- * Slides 1..N token windows (N = 5, or the longest customer name if longer) over `text` and compares each with
- * every customer name/alias of the same token count +/- 1. Returns the best hit per customer.
+ * Slides 1..N token windows (N = 5, or the longest customer name if longer) over `text`. Per window:
+ *  1. compact equality with a name/alias (spacing, punctuation and "and"/"&" ignored) -> 1.0, any name length;
+ *  2. Jaro-Winkler >= 0.92 against names/aliases of the same token count +/- 1 (not for names <= 3 chars);
+ *  3. a non-spaced-script name (CJK, Thai, ...) contained in the window's compact text -> 0.8.
+ * Per single token: a Latin name/alias of 5+ compact characters contained in a larger token -> 0.8.
+ * A lowercase-only occurrence of a common one-word name is capped at 0.5. Returns the best hit per customer.
  */
 export function findMatches(text: string, index: NameIndex): Hit[] {
   const tokens = tokenizeText(text);
+  const hasNsd = tokens.map((t) => hasNonAscii(t.norm) && NON_SPACED_SCRIPT.test(t.norm));
   const maxWindow = Math.max(DEFAULT_MAX_WINDOW, index.maxTokens);
   const best = new Map<string, Hit>();
+
+  const offer = (entry: NameEntry, base: number, from: number, to: number, allLower: boolean) => {
+    const confidence = allLower && entry.common ? Math.min(base, WEAK_CONFIDENCE) : base;
+    const prev = best.get(entry.customerId);
+    if (prev && prev.confidence >= confidence) return;
+    const span = text.slice(tokens[from]?.start ?? 0, tokens[to]?.end ?? text.length);
+    best.set(entry.customerId, {
+      customerId: entry.customerId,
+      text: span,
+      normalized: normalizeOrg(span),
+      confidence,
+    });
+  };
+
   for (let i = 0; i < tokens.length; i++) {
     let norm = '';
     let compact = '';
     let mask = 0;
     let allLower = true;
+    let anyNsd = false;
     for (let k = 1; k <= maxWindow && i + k <= tokens.length; k++) {
       const t = tokens[i + k - 1];
       if (!t) break;
       norm = k === 1 ? t.norm : `${norm} ${t.norm}`;
-      compact += t.norm;
+      if (t.norm !== CONJUNCTION) compact += t.norm;
       mask |= charMask(t.norm) | (k > 1 ? SPACE_MASK : 0);
       allLower &&= t.lower;
+      anyNsd ||= hasNsd[i + k - 1] === true;
+
+      for (const entry of index.byCompact.get(compact) ?? [])
+        offer(entry, 1, i, i + k - 1, allLower);
+
       let matches = index.cache.get(norm);
       if (!matches) {
         matches = [];
         for (const entry of index.candidates(k)) {
-          const s = score(norm, compact, mask, entry);
+          const s = score(norm, mask, entry);
           if (s > 0) matches.push({ entry, score: s });
         }
         index.cache.set(norm, matches);
       }
-      for (const { entry, score: s } of matches) {
-        const confidence = allLower && entry.common ? WEAK_CONFIDENCE : s;
-        const prev = best.get(entry.customerId);
-        if (prev && prev.confidence >= confidence) continue;
-        const first = tokens[i];
-        best.set(entry.customerId, {
-          customerId: entry.customerId,
-          text: text.slice(first?.start ?? 0, t.end),
-          normalized: normalizeOrg(text.slice(first?.start ?? 0, t.end)),
-          confidence,
-        });
+      for (const { entry, score: s } of matches) offer(entry, s, i, i + k - 1, allLower);
+
+      if (anyNsd) {
+        for (const entry of index.nsdEntries) {
+          if (compact.length > entry.compact.length && compact.includes(entry.compact)) {
+            offer(entry, CONTAINMENT_CONFIDENCE, i, i + k - 1, allLower);
+          }
+        }
+      }
+
+      if (k === 1 && t.norm.length >= CONTAINMENT_MIN_CHARS) {
+        let inside = index.containCache.get(t.norm);
+        if (!inside) {
+          inside = index.containEntries.filter(
+            (e) => t.norm.length > e.compact.length && t.norm.includes(e.compact),
+          );
+          index.containCache.set(t.norm, inside);
+        }
+        for (const entry of inside) offer(entry, CONTAINMENT_CONFIDENCE, i, i, allLower);
       }
     }
   }
   return [...best.values()];
+}
+
+function hasNonAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return true;
+  return false;
 }

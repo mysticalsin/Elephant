@@ -103,7 +103,7 @@ describe('detectCustomers', () => {
     expect(
       run({ customers: c, transcript: [{ startMs: 0, text: 'we met BNP today' }] }),
     ).toHaveLength(1);
-    expect(run({ customers: c, transcript: [{ startMs: 0, text: 'bn p' }] })).toEqual([]);
+    expect(run({ customers: c, transcript: [{ startMs: 0, text: 'bn px' }] })).toEqual([]);
   });
 
   it('ignores unrelated text', () => {
@@ -253,5 +253,212 @@ describe('detectCustomers', () => {
       }).length;
       if (expected) expect(got, `${name} / ${text}`).toBeGreaterThan(0);
     }
+  });
+
+  describe('known customers beat the ignored list', () => {
+    const azure = [{ id: 'az', name: 'Azure', aliases: [] }];
+    it('text sources', () => {
+      const t = run({
+        customers: azure,
+        transcript: [{ startMs: 5, text: 'Azure rocks' }],
+        ignored: ['azure'],
+      });
+      expect(t.map((d) => d.matchedCustomerId)).toEqual(['az']);
+      const sc = run({
+        customers: azure,
+        screen: [{ ms: 7, text: 'AZURE', frameKey: 'f' }],
+        ignored: ['Azure'],
+      });
+      expect(sc.map((d) => d.matchedCustomerId)).toEqual(['az']);
+    });
+    it('LLM source: ignored only suppresses the unmatched fallback', () => {
+      const llm = [{ name: 'Azure', source: 'speech' as const, ms: 9, isLikelyCustomer: true }];
+      const matched = run({ customers: azure, llmOrgs: llm, ignored: ['azure'] });
+      expect(matched.map((d) => d.matchedCustomerId)).toEqual(['az']);
+      expect(run({ llmOrgs: llm, ignored: ['azure'] })).toEqual([]);
+    });
+  });
+
+  describe('short names tolerate spacing and punctuation', () => {
+    const hits = (name: string, text: string) =>
+      run({
+        customers: [{ id: 'x', name, aliases: [] }],
+        transcript: [{ startMs: 0, text }],
+      }).length;
+    it.each([
+      ['AT&T', 'ATT'],
+      ['AT&T', 'we use AT&T'],
+      ['AT&T', 'AT and T'],
+      ['H&M', 'HM'],
+      ['H&M', 'H and M'],
+      ['H&M', 'H & M stores'],
+      ['BNP', 'the B N P team'],
+      ['BNP', 'B.N.P.'],
+      ['Marks and Spencer', 'Marks & Spencer'],
+    ])('%s matches "%s"', (name, text) => {
+      expect(hits(name, text)).toBe(1);
+    });
+    it.each([
+      ['BNP', 'bnpx'],
+      ['AT&T', 'attic'],
+      ['H&M', 'hmm'],
+    ])('%s does not match "%s"', (name, text) => {
+      expect(hits(name, text)).toBe(0);
+    });
+  });
+
+  describe('scripts without spaces', () => {
+    const hit = (name: string, text: string) =>
+      run({
+        customers: [{ id: 'x', name, aliases: [] }],
+        transcript: [{ startMs: 0, text }],
+      });
+    it('finds names inside CJK runs', () => {
+      expect(hit('トヨタ', 'トヨタ自動車のデモ')).toHaveLength(1);
+      expect(hit('华为', '我们和华为合作')).toHaveLength(1);
+      expect(hit('삼성전자', '삼성전자는 좋다')).toHaveLength(1);
+      expect(hit('삼성 전자', '삼성전자는 좋다')).toHaveLength(1);
+      expect(hit('ไทย', 'บริษัทไทยจำกัด')).toHaveLength(1);
+    });
+    it('reports containment below exact confidence and exact equality at 1', () => {
+      expect(hit('华为', '我们和华为合作')[0]?.confidence).toBe(0.8);
+      expect(hit('华为', '华为')[0]?.confidence).toBe(1);
+    });
+    it('does not merge distinct kana via combining marks', () => {
+      expect(hit('ハンク', 'バンクのデモ')).toEqual([]);
+      expect(hit('バンク', 'バンクのデモ')).toHaveLength(1);
+      expect(hit('バンク', 'バンクのデモ'.normalize('NFD'))).toHaveLength(1);
+    });
+    it('does not match unrelated CJK text', () => {
+      expect(hit('华为', '我们和苹果合作')).toEqual([]);
+    });
+  });
+
+  describe('compact containment in larger tokens', () => {
+    const hit = (name: string, text: string) =>
+      run({
+        customers: [{ id: 'x', name, aliases: [] }],
+        transcript: [{ startMs: 0, text }],
+      });
+    it('matches AcmeBank against "Acme Bank" and "Acmebank"', () => {
+      expect(hit('Acme Bank', 'AcmeBank portal')).toHaveLength(1);
+      expect(hit('Acmebank', 'AcmeBank portal')).toHaveLength(1);
+    });
+    it('matches a 6-character alias inside a larger token at 0.8', () => {
+      const out = run({
+        customers: [{ id: 'sg', name: 'Société Générale', aliases: ['SocGen'] }],
+        transcript: [{ startMs: 0, text: 'open SocGenPortal now' }],
+      });
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ matchedCustomerId: 'sg', confidence: 0.8 });
+    });
+    it('does not apply to names shorter than 5 characters', () => {
+      expect(hit('Acme', 'Acmebank portal')).toEqual([]);
+      expect(hit('BNP', 'BNPParibas')).toEqual([]);
+    });
+  });
+
+  it('handles a realistic transcript (12k common words, 200 company names) under 1 s', () => {
+    const common = (
+      'the of and to in is you that it he was for on are as with his they at be this from i have or by one ' +
+      'had not but what all were when we there can an your which their said if do will each about how up out ' +
+      'them then she many some so these would other into has more her two like him see time could no make ' +
+      'than first been its who now people my made over did down only way find use may water long little very ' +
+      'after words called just where most know get through back much before go good new write our me man too ' +
+      'any day same right look think also around another came come work three word must because does part ' +
+      'even place well such here take why help put different away again off went old number great tell men ' +
+      'say small every found still between name should home big give air line set own under read last never ' +
+      'us left end along while might next sound below saw something thought both few those always show large ' +
+      'often together asked house don world going want school important until form food keep children feet ' +
+      'land side without boy once animal life enough took sometimes four head above kind began almost live ' +
+      'page got earth need far hand high year mother light country father let night picture being study ' +
+      'second soon story since white ever paper hard near sentence better best across during today however ' +
+      'sure knew try told young sun thing whole hear example heard several change answer room sea against ' +
+      'top turned learn point city play toward five using himself usually money seen didn car morning'
+    ).split(' ');
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return Math.floor(seed / 65536) % n;
+    };
+    const real = [
+      'Orange',
+      'Total',
+      'Carrefour',
+      'Danone',
+      'Michelin',
+      'Renault',
+      'Peugeot',
+      'Airbus',
+      'Thales',
+      'Capgemini',
+      'Sanofi',
+      "L'Oréal",
+      'Engie',
+      'AXA',
+      'BNP Paribas',
+      'Société Générale',
+      'Crédit Agricole',
+      'Air France',
+      'Deutsche Bank',
+      'Banco Santander',
+      'Royal Dutch Shell',
+      'British Petroleum',
+      'Vodafone Group',
+      'Unilever',
+      'Nestlé SA',
+      'Siemens AG',
+      'Allianz SE',
+      'Telefónica',
+      'Iberdrola',
+      'Banque Populaire',
+      'Caisse dEpargne',
+      'La Poste',
+      'Saint-Gobain',
+      'Schneider Electric',
+    ];
+    const syl = [
+      'val',
+      'tor',
+      'kor',
+      'bex',
+      'lum',
+      'nor',
+      'dic',
+      'fre',
+      'ight',
+      'sol',
+      'ara',
+      'mon',
+      'tek',
+      'vi',
+      'sta',
+    ];
+    const gen = (): string => {
+      const w = (): string => {
+        const a = (syl[rnd(syl.length)] ?? '') + (syl[rnd(syl.length)] ?? '');
+        return a.charAt(0).toUpperCase() + a.slice(1);
+      };
+      return rnd(2) === 0 ? w() : `${w()} ${w()}`;
+    };
+    const names = [...real];
+    while (names.length < 200) names.push(gen());
+    const customers = names.map((name, i) => ({
+      id: `c${i}`,
+      name,
+      aliases: i % 5 === 0 ? [name.split(' ')[0] ?? name] : [],
+    }));
+    const words: string[] = [];
+    for (let i = 0; i < 12_000; i++) words.push(common[rnd(common.length)] ?? 'the');
+    words[6000] = 'Societe Generale';
+    words[9000] = 'Michelin';
+    const text = words.join(' ');
+    const start = Date.now();
+    const out = run({ customers, transcript: [{ startMs: 1, text }] });
+    const elapsed = Date.now() - start;
+    const ids = out.map((d) => d.matchedCustomerId);
+    expect(ids).toContain('c15');
+    expect(ids).toContain('c4');
+    expect(elapsed).toBeLessThan(1000);
   });
 });

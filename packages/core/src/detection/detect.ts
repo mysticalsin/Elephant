@@ -30,7 +30,8 @@ const LLM_CONFIDENCE = 0.7;
 
 /**
  * Finds every place a video may name a customer. Fails closed: anything uncertain is reported, with a lower
- * confidence, rather than dropped. The only thing that removes a detection is the explicit `ignored` list.
+ * confidence, rather than dropped. The `ignored` list only suppresses detections that match no known customer:
+ * a known customer is always reported.
  */
 export function detectCustomers(input: DetectInput): Detection[] {
   const index = buildNameIndex(input.customers);
@@ -44,7 +45,6 @@ export function detectCustomers(input: DetectInput): Detection[] {
     frameKey: string | null,
   ) => {
     for (const hit of findMatches(text, index)) {
-      if (ignored.has(hit.normalized)) continue;
       found.push({
         text: hit.text,
         normalized: hit.normalized,
@@ -61,7 +61,7 @@ export function detectCustomers(input: DetectInput): Detection[] {
 
   for (const org of input.llmOrgs) {
     const normalized = normalizeOrg(org.name);
-    if (normalized === '' || ignored.has(normalized)) continue;
+    if (normalized === '') continue;
     const hits = findMatches(org.name, index);
     // A known customer is a customer whatever the LLM thinks.
     for (const hit of hits) {
@@ -75,7 +75,7 @@ export function detectCustomers(input: DetectInput): Detection[] {
         confidence: LLM_CONFIDENCE,
       });
     }
-    if (hits.length === 0 && org.isLikelyCustomer) {
+    if (hits.length === 0 && org.isLikelyCustomer && !ignored.has(normalized)) {
       found.push({
         text: org.name,
         normalized,

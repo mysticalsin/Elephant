@@ -272,6 +272,28 @@ describe('GET /api/auth/link/:token', () => {
     expect(await count('users')).toBe(0);
   });
 
+  it('creates the bootstrap admin on first link use, then signs in and burns the link', async () => {
+    const link = await plant('admin@mantu.com');
+    const res = await open(link.url);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/');
+    const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(cookie).toMatch(new RegExp(`^${COOKIE}=`));
+    const created = await users.findByEmail(db, 'admin@mantu.com');
+    expect(created).toMatchObject({ role: 'admin', name: 'Admin', lastLoginAt: START });
+    expect(await count('users')).toBe(1);
+    expect((await open(link.url)).headers.get('location')).toBe(EXPIRED);
+  });
+
+  it('refuses the bootstrap email when that user is disabled', async () => {
+    const u = await users.create(db, { email: 'admin@mantu.com', role: 'admin', createdAt: START });
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
+    const res = await open((await plant('admin@mantu.com')).url);
+    expect(res.headers.get('location')).toBe(EXPIRED);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('sessions')).toBe(0);
+  });
+
   it.each(['short', 'A'.repeat(43), 'A'.repeat(44), `${'A'.repeat(42)}!`, '%00'])(
     'rejects an unknown or malformed token (%s)',
     async (token) => {

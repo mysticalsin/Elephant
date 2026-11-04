@@ -34,7 +34,7 @@
       "binding": "DB",
       "migrations_dir": "../../packages/db/migrations",
       "database_name": "vision",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3d63f841-6a23-4849-8c9f-48fcc2309902",
     },
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media", "jurisdiction": "eu" }],
@@ -59,6 +59,8 @@
       "image": "../../services/media/Dockerfile",
       "instance_type": "standard-3",
       "max_instances": 3,
+      // EU data residency: containers only run in EEUR/WEUR.
+      "constraints": { "jurisdiction": "eu" },
     },
   ],
   "durable_objects": { "bindings": [{ "name": "MEDIA", "class_name": "VisionMedia" }] },

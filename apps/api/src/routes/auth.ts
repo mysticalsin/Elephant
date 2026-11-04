@@ -126,7 +126,14 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     const email = BASE64URL_256BIT.test(token)
       ? await adminLinks.consume(deps.db, await hashAdminLinkToken(token), deps.clock.now())
       : null;
-    const user = email === null ? null : await users.findByEmail(deps.db, email);
+    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin is created here; any other
+    // address needs an existing active admin.
+    const user =
+      email === null
+        ? null
+        : isBootstrapAdmin(deps, email)
+          ? await findOrCreateUser(deps, email)
+          : await users.findByEmail(deps.db, email);
     if (!user || user.role !== 'admin' || user.disabledAt !== null) {
       return c.redirect(LINK_EXPIRED_URL, 302);
     }

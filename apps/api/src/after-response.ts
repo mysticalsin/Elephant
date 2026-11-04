@@ -12,10 +12,14 @@ export async function afterResponse(
   label: string,
   work: () => Promise<void>,
 ): Promise<void> {
-  const task = work().catch((err: unknown) => {
-    if (err instanceof MailerDisabledError) return; // delivery switched off: expected, still 202
-    console.error(`${label} failed:`, err instanceof Error ? err.name : 'unknown');
-  });
+  // The work starts on a later tick, not now: whatever it does before its first await (and any microtask that
+  // follows a fast database answer) would otherwise run before the response is sent and show up in its timing.
+  const task = new Promise<void>((resolve) => setTimeout(resolve, 0))
+    .then(work)
+    .catch((err: unknown) => {
+      if (err instanceof MailerDisabledError) return; // delivery switched off: expected, still 202
+      console.error(`${label} failed:`, err instanceof Error ? err.name : 'unknown');
+    });
   let waitUntil: ((promise: Promise<unknown>) => void) | undefined;
   try {
     const ctx = c.executionCtx; // throws when the request carries no ExecutionContext

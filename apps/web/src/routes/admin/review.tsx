@@ -301,7 +301,12 @@ function ReviewView({ data }: { data: ReviewData }) {
             <Skeleton className="h-96 w-full rounded-3xl" />
           )}
           <Card id="analysis-title" title="AI summary and chapters">
-            <AnalysisEditor key={version.id} versionId={version.id} analysis={analysis} />
+            <AnalysisEditor
+              key={version.id}
+              versionId={version.id}
+              analysis={analysis}
+              locked={locked}
+            />
           </Card>
           <div id="publish" className="scroll-mt-24">
             <PublishPanel video={video} version={version} detections={detections} />

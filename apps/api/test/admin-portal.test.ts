@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newId, posterKey, signGrant, sourceFileKey, verifyGrant } from '@vision/core';
 import { createDb, schema, sourceFiles, videos } from '@vision/db';
 import { MemorySearchIndex } from '@vision/cf';
@@ -454,5 +454,106 @@ describe('GET /api/admin/versions/:versionId/frames/:n', () => {
     });
     expect(res.status).toBe(200);
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([4, 5]);
+  });
+});
+
+describe('analysis edits: duration and the live version', () => {
+  async function seeded(ctx: Ctx, durationMs: number | null) {
+    const v = await seedVideo(ctx);
+    await env.DB.prepare(
+      `INSERT INTO video_analysis (version_id, transcript, summary, chapters, created_at) VALUES (?, '[]', 'S', '[]', ?)`,
+    )
+      .bind(v.versionId, START)
+      .run();
+    await env.DB.prepare('UPDATE video_versions SET duration_ms = ? WHERE id = ?')
+      .bind(durationMs, v.versionId)
+      .run();
+    return v;
+  }
+  const patch = (ctx: Ctx, versionId: string, json: unknown) =>
+    call(ctx.app, 'PATCH', `/api/admin/versions/${versionId}/analysis`, {
+      cookie: ctx.admin.cookie,
+      json,
+    });
+
+  it('rejects a chapter that starts after the end of the video, naming it', async () => {
+    const ctx = await setup();
+    const v = await seeded(ctx, 10_000);
+    const res = await patch(ctx, v.versionId, {
+      chapters: [
+        { startMs: 0, title: 'Intro' },
+        { startMs: 10_001, title: 'Epilogue' },
+      ],
+    });
+    expect(res.status).toBe(400);
+    expect((await json(res)).error.message).toContain('Chapter 2 (Epilogue)');
+    // exactly at the end is allowed; nothing was saved by the refusal
+    expect(
+      (await patch(ctx, v.versionId, { chapters: [{ startMs: 10_000, title: 'End' }] })).status,
+    ).toBe(200);
+  });
+
+  it('accepts any chapter time while the duration is unknown', async () => {
+    const ctx = await setup();
+    const v = await seeded(ctx, null);
+    expect(
+      (await patch(ctx, v.versionId, { chapters: [{ startMs: 80_000_000, title: 'x' }] })).status,
+    ).toBe(200);
+  });
+
+  it('is locked for the published version, like its detections', async () => {
+    const ctx = await setup();
+    const v = await seeded(ctx, 10_000);
+    await env.DB.prepare(
+      `UPDATE videos SET status = 'published', published_version_id = ? WHERE id = ?`,
+    )
+      .bind(v.versionId, v.videoId)
+      .run();
+    const res = await patch(ctx, v.versionId, { summary: 'Changed' });
+    expect(res.status).toBe(409);
+    const row = await env.DB.prepare('SELECT summary FROM video_analysis WHERE version_id = ?')
+      .bind(v.versionId)
+      .first<{ summary: string }>();
+    expect(row?.summary).toBe('S');
+  });
+});
+
+describe('DELETE /api/admin/sources/:id when storage fails', () => {
+  it('still answers 204 once the row and audit entry are committed, and logs the id, never the filename', async () => {
+    const base = testDeps();
+    const failing = {
+      ...base.storage,
+      delete: () => Promise.reject(new Error('r2 down')),
+    } as unknown as typeof base.storage;
+    const deps = testDeps({
+      storage: Object.assign(Object.create(base.storage), { delete: failing.delete }),
+    });
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const ctx = { app, deps, admin, member: admin } as Ctx;
+    const { videoId } = await seedVideo(ctx);
+    const id = newId(START);
+    const key = sourceFileKey(videoId, id, 'raw.braw');
+    await sourceFiles.create(db, {
+      id,
+      videoId,
+      key,
+      name: 'raw.braw',
+      size: 1,
+      contentType: null,
+      createdBy: admin.user.id,
+      createdAt: START,
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await call(app, 'DELETE', `/api/admin/sources/${id}`, { cookie: admin.cookie });
+    expect(res.status).toBe(204);
+    expect(await sourceFiles.findById(db, id)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.any(String), id, 'Error');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('raw.braw');
+    warn.mockRestore();
+    // a malformed id is a plain 404
+    expect(
+      (await call(app, 'DELETE', '/api/admin/sources/not-an-id', { cookie: admin.cookie })).status,
+    ).toBe(404);
   });
 });

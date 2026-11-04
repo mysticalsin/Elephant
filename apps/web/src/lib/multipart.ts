@@ -204,7 +204,9 @@ export class MultipartUpload {
 
   /** Stops sending after the parts in flight are abandoned; `resume()` carries on with what is missing. */
   pause(): void {
-    if (this.state !== 'uploading' && this.state !== 'starting') return;
+    // Only while parts are being sent: before that there is nothing to pause, and aborting the set-up calls
+    // would end in an error instead of a pause.
+    if (this.state !== 'uploading') return;
     this.stopReason = 'pause';
     this.controller.abort();
   }
@@ -251,7 +253,9 @@ export class MultipartUpload {
       await this.request(`${API}/${saved.uploadId}`);
       return saved;
     } catch (err) {
-      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+      // Only "gone" or "already completed" means the record is useless. A 401 (session ended), 403, 408 or 429
+      // says nothing about the upload: keep the record so a multi-GB upload is not restarted from zero.
+      if (err instanceof ApiError && [404, 409, 410].includes(err.status)) {
         this.forget();
         return undefined;
       }

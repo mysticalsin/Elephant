@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DismissDialog } from '@/components/admin/DetectionList';
 import { PublishPanel } from '@/components/admin/PublishPanel';
-import { parseTime } from '@/components/admin/AnalysisEditor';
+import { AnalysisEditor, parseTime } from '@/components/admin/AnalysisEditor';
 import type { AdminVideoDetail, Detection, ReviewData } from '@/lib/admin';
 import { json, renderRoutes, renderWithProviders } from './helpers';
 
@@ -216,5 +216,28 @@ describe('parseTime', () => {
     expect(parseTime('90')).toBe(90_000);
     expect(parseTime('1:xx')).toBeNull();
     expect(parseTime('')).toBeNull();
+  });
+});
+
+describe('AnalysisEditor for a live version', () => {
+  it('is read-only and explains why', () => {
+    renderWithProviders(
+      <AnalysisEditor
+        versionId="01R"
+        locked
+        analysis={{
+          summary: 'The summary.',
+          chapters: [{ startMs: 0, title: 'Intro' }],
+          transcript: [],
+          languageDetected: 'en',
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Upload a new version to change a live video's summary."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save summary/ })).toBeNull();
+    expect(screen.queryByLabelText('AI summary')).toBeNull();
+    expect(screen.getByText('The summary.')).toBeInTheDocument();
   });
 });

@@ -25,9 +25,12 @@ export function parseTime(text: string): number | null {
 export function AnalysisEditor({
   versionId,
   analysis,
+  locked = false,
 }: {
   versionId: string;
   analysis: Analysis | null;
+  /** The version is live: its summary and chapters can no longer change. */
+  locked?: boolean;
 }) {
   const summaryId = useId();
   const [summary, setSummary] = useState(analysis?.summary ?? '');
@@ -46,6 +49,24 @@ export function AnalysisEditor({
 
   const parsed = rows.map((r) => ({ ...r, ms: parseTime(r.time) }));
   const invalid = parsed.some((r) => r.ms === null || r.title.trim() === '');
+
+  if (analysis && locked) {
+    return (
+      <div className="grid gap-4">
+        <p className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">
+          Upload a new version to change a live video's summary.
+        </p>
+        <p className="text-base leading-relaxed whitespace-pre-line">{analysis.summary}</p>
+        <ol className="grid gap-1 text-sm text-muted-foreground tabular-nums">
+          {(analysis.chapters ?? []).map((c) => (
+            <li key={c.startMs}>
+              {formatDuration(c.startMs / 1000)} {c.title}
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
 
   if (!analysis) {
     return (

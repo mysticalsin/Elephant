@@ -6,6 +6,7 @@ import { attachmentDisposition } from '../content-disposition.js';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
+import { idParam } from '../validate.js';
 
 /** Admin-only access to raw/source files. */
 export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -44,7 +45,7 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
   app.delete('/api/admin/sources/:id', async (c) => {
     const user = currentUser(c);
     assertCan(user.role, 'source.write');
-    const source = await sourceFiles.findById(deps.db, c.req.param('id'));
+    const source = await sourceFiles.findById(deps.db, idParam(c, 'id'));
     if (!source) throw new AppError('not_found', 'Source file not found');
     const at = deps.clock.now();
     // The row and its audit entry go together; the stored file goes after. A failure in between leaves an
@@ -61,7 +62,17 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
       }),
     );
     if (!removed) throw new AppError('not_found', 'Source file not found');
-    await deps.storage.delete(source.key);
+    try {
+      await deps.storage.delete(source.key);
+    } catch (err) {
+      // The row and its audit entry are committed: the file is orphaned, the delete is not undone. The storage key
+      // carries the filename, which stays out of logs, so the source id identifies it.
+      console.warn(
+        'source file object not deleted:',
+        source.id,
+        err instanceof Error ? err.name : 'unknown',
+      );
+    }
     return c.body(null, 204);
   });
 

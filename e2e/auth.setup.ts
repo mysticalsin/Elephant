@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { expect, test as setup } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_STATE, readCode } from './fixtures';
 
-// Signs in the bootstrap admin once per browser project through the API and saves the session.
+// Signs in the bootstrap admin once (this setup project runs once; chromium and webkit both reuse the saved
+// session) through the API.
 // Sign-in codes are limited per address, so admin tests reuse this session instead of signing in again.
 setup('sign in as admin', async ({ playwright, baseURL }) => {
   const request = await playwright.request.newContext({

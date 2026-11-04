@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, test } from './fixtures';
+import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 
 // The fake AI gives every video the same on-screen text: the fixture OCR contains "ACME Logistics", which the
@@ -89,6 +89,8 @@ async function expectNoSeriousViolations(page: Page) {
 test.describe('upload, review, publish', () => {
   test('an uploaded video is reviewed, its customer confirmed, and published to Customers', async ({
     page,
+    playwright,
+    baseURL,
   }) => {
     test.setTimeout(360_000);
     const customerName = `ACME Logistics ${tag}`;
@@ -150,17 +152,42 @@ test.describe('upload, review, publish', () => {
       /^\/videos\//,
     );
 
-    // The library endpoints members use list the customer and the video under it (`/api/library` is the same
-    // route for every staff role; the member's own view is covered by library.spec).
-    const customers = (await (await admin.get('/api/library/customers')).json()) as {
-      items: { id: string; name: string }[];
-    };
-    const customer = customers.items.find((c) => c.name === customerName);
-    expect(customer, 'the new customer is listed in the library').toBeDefined();
-    const library = (await (await admin.get(`/api/library?customer=${customer?.id}`)).json()) as {
-      items: { title: string }[];
-    };
-    expect(library.items.map((v) => v.title)).toContain(TITLES.uploaded);
+    // A member finds it under that customer. The member signs in through an isolated request context that
+    // carries no storage state (never the admin's), so the admin session is untouched.
+    const octet = () => 1 + Math.floor(Math.random() * 253);
+    const member = await playwright.request.newContext({
+      baseURL: baseURL ?? '',
+      ignoreHTTPSErrors: true,
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: {
+        'X-Vision-Request': '1',
+        Origin: baseURL ?? '',
+        'CF-Connecting-IP': `10.${octet()}.${octet()}.${octet()}`,
+      },
+    });
+    try {
+      const email = uniqueEmail();
+      expect((await member.post('/api/auth/otp/request', { data: { email } })).status()).toBe(202);
+      const verified = await member.post('/api/auth/otp/verify', {
+        data: { email, code: await readCode(member, email) },
+      });
+      expect(verified.ok()).toBe(true);
+      const me = (await (await member.get('/api/me')).json()) as { user: { role: string } };
+      expect(me.user.role).toBe('member');
+      const customers = (await (await member.get('/api/library/customers')).json()) as {
+        items: { id: string; name: string }[];
+      };
+      const customer = customers.items.find((c) => c.name === customerName);
+      expect(customer, 'the new customer is listed for a member').toBeDefined();
+      const library = (await (
+        await member.get(`/api/library?customer=${customer?.id}`)
+      ).json()) as {
+        items: { title: string }[];
+      };
+      expect(library.items.map((v) => v.title)).toContain(TITLES.uploaded);
+    } finally {
+      await member.dispose();
+    }
   });
 
   test('refuses a file that is not a video, and says why', async ({ page }) => {

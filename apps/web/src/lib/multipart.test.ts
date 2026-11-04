@@ -415,3 +415,67 @@ describe('resumableUploads', () => {
     expect(resumableUploads('source', 'V2', store)).toEqual([]);
   });
 });
+
+describe('MultipartUpload resume safety', () => {
+  const saved = (file: File) => {
+    const store = memoryStore();
+    store.setItem(
+      'vision.uploads',
+      JSON.stringify({ [fileKeyOf(file)]: { uploadId: 'U1', kind: 'final', partSize: PART } }),
+    );
+    return store;
+  };
+
+  it.each([401, 403, 408, 429, 500])(
+    'keeps the resume record and starts no new upload when the check answers %i',
+    async (status) => {
+      const file = makeFile(8);
+      const server = fakeServer(8);
+      const store = saved(file);
+      const base = server.fetch;
+      server.fetch = (async (input, init) =>
+        String(input) === '/api/admin/uploads/U1' && (init?.method ?? 'GET') === 'GET'
+          ? err(status)
+          : base(input, init)) as typeof fetch;
+      await expect(upload(file, server, store).start()).rejects.toMatchObject({ status });
+      expect(store.data.size).toBe(1);
+      expect(server.calls.some((c) => c.method === 'POST' && c.path === '/api/admin/uploads')).toBe(
+        false,
+      );
+    },
+  );
+
+  it.each([404, 409, 410])('forgets the record and starts afresh on %i', async (status) => {
+    const file = makeFile(8);
+    const server = fakeServer(8);
+    const store = saved(file);
+    let first = true;
+    const base = server.fetch;
+    server.fetch = (async (input, init) => {
+      if (first && String(input) === '/api/admin/uploads/U1' && (init?.method ?? 'GET') === 'GET') {
+        first = false;
+        return err(status);
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    await expect(upload(file, server, store).start()).resolves.toMatchObject({ videoId: 'V1' });
+    expect(server.calls.some((c) => c.method === 'POST' && c.path === '/api/admin/uploads')).toBe(
+      true,
+    );
+  });
+
+  it('ignores a pause while it is still starting: no error state, the upload goes on', async () => {
+    const file = makeFile(8);
+    const server = fakeServer(8);
+    const states: string[] = [];
+    const up: MultipartUpload = upload(file, server, memoryStore(), {
+      onProgress: (p) => {
+        states.push(p.state);
+        if (p.state === 'starting') up.pause();
+      },
+    });
+    await expect(up.start()).resolves.toMatchObject({ videoId: 'V1' });
+    expect(states).not.toContain('error');
+    expect(states).not.toContain('paused');
+  });
+});

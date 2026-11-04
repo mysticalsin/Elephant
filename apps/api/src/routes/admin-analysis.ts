@@ -1,5 +1,5 @@
 import { AppError, assertCan, PatchAnalysisBody } from '@vision/core';
-import { adminVideos } from '@vision/db';
+import { adminVideos, videos } from '@vision/db';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -17,7 +17,26 @@ export function adminAnalysisRoutes(deps: AppDeps): Hono<AppEnv> {
     const found = await adminVideos.findVersionWithVideo(db, idParam(c, 'versionId'));
     if (!found || found.videoStatus === 'deleted') throw new AppError('not_found', 'Not found');
     const { version } = found;
+    const video = await videos.findById(db, version.videoId);
+    // What is live is not edited in place, like its detections.
+    if (video?.publishedVersionId === version.id) {
+      throw new AppError(
+        'conflict',
+        "The published version cannot be edited; upload a new version to change a live video's summary",
+      );
+    }
     const body = await parseJson(c, PatchAnalysisBody);
+    if (body.chapters && version.durationMs !== null) {
+      const length = version.durationMs;
+      const late = body.chapters.findIndex((ch) => ch.startMs > length);
+      if (late >= 0) {
+        const ch = body.chapters[late];
+        throw new AppError(
+          'validation',
+          `Chapter ${late + 1} (${ch?.title ?? ''}) starts after the end of the video`,
+        );
+      }
+    }
     const summary = body.summary === undefined ? undefined : (body.summary?.trim() ?? null);
 
     const at = clock.now();

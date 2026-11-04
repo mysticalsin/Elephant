@@ -408,14 +408,17 @@ test('pausing flushes a progress event with the time actually played', async ({ 
   const all = await events(page);
   const last = all.at(-1);
   expect(last?.type).toBe('progress');
-  // A stall on a busy machine splits the playing time over several progress events and shortens it: add them up, and
-  // check what must hold on any machine: some time was reported at the pause, at a playhead past 1.5 s. (Wall time against playhead
-  // is not checked: a busy machine stalls the picture without the player noticing.)
+  // A stall on a busy machine splits the playing time over several progress events: add them up. It was played from 0
+  // and paused straight after the playhead passed 2 s, so the total is not nothing and cannot exceed what the
+  // playhead covered by much (the player counts wall time while it believes it is playing).
   const watched = all
     .filter((e) => e.type === 'progress')
     .reduce((sum, e) => sum + e.watchedDeltaMs, 0);
-  expect(watched).toBeGreaterThan(0);
-  expect(last?.positionMs).toBeGreaterThan(1_500);
+  const position = last?.positionMs ?? 0;
+  // The event's position is where the picture stopped (whatever the speed of the machine), not a made-up number.
+  expect(Math.abs(position - (await time(page)) * 1000)).toBeLessThan(600);
+  expect(watched).toBeGreaterThan(50);
+  expect(watched).toBeLessThanOrEqual(position + 5_000);
 });
 
 test('a failed grant shows a friendly error with a retry that works', async ({ page }) => {

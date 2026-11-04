@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /** axe-core with every WCAG 2.0, 2.1 and 2.2 A and AA rule axe knows. */
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -36,10 +36,26 @@ async function seriousViolations(page: Page): Promise<string[]> {
  */
 export async function expectNoSeriousViolations(page: Page): Promise<void> {
   let found = await seriousViolations(page);
+  const first = found;
   for (const wait of SETTLE_MS) {
     if (found.length === 0) break;
     await page.waitForTimeout(wait);
     found = await seriousViolations(page);
   }
+  if (first.length > 0 && found.length === 0) {
+    // Never a silent rescue: the report and the console say which rules fired and went away.
+    const rules = first.map((v) => v.split(' ')[0]).join(', ');
+    test.info().annotations.push({ type: 'a11y-rescued', description: `${page.url()}: ${rules}` });
+    console.warn(`a11y: ${rules} reported on ${page.url()} and gone after the page settled`);
+  }
   expect(found).toEqual([]);
+}
+
+/** The theme the test asked for is the one on screen: the `dark` class (set before first paint) and color-scheme agree. */
+export async function expectTheme(page: Page, scheme: 'light' | 'dark'): Promise<void> {
+  const dark = scheme === 'dark';
+  await expect(page.locator('html')).toHaveClass(dark ? /(^|\s)dark(\s|$)/ : /^(?!.*\bdark\b).*$/);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(
+    scheme,
+  );
 }

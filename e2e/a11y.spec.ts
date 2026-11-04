@@ -1,7 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
-import { expectNoSeriousViolations } from './helpers/a11y';
+import {
+  ADMIN_EMAIL,
+  ADMIN_STATE,
+  expect,
+  readCode,
+  signInThroughUi,
+  test,
+  uniqueEmail,
+} from './fixtures';
+import { expectNoSeriousViolations, expectTheme } from './helpers/a11y';
 import { seedPublishedVideo } from './helpers/seed';
 
 // axe (WCAG 2.0, 2.1 and 2.2, levels A and AA) on every route of the product, in the light and the dark theme:
@@ -91,8 +99,8 @@ interface Route {
   /** Set before the page loads, e.g. the reel the screening builder needs. */
   prepare?: (page: Page) => Promise<void>;
 }
-const heading = (name: string | RegExp) => (page: Page) =>
-  page.getByRole('heading', { level: 1, name });
+const heading = (name: string) => (page: Page) =>
+  page.getByRole('heading', { level: 1, name, exact: true });
 const player = (page: Page) => page.getByRole('button', { name: 'Play', exact: true });
 
 const staffRoutes: Route[] = [
@@ -130,12 +138,16 @@ const staffRoutes: Route[] = [
 ];
 
 const adminRoutes: Route[] = [
-  { name: 'dashboard', path: () => '/admin', ready: heading(/./) },
-  { name: 'upload', path: () => '/admin/upload', ready: heading(/./) },
-  { name: 'review queue', path: () => '/admin/review', ready: heading(/./) },
+  { name: 'dashboard', path: () => '/admin', ready: heading('Dashboard') },
+  { name: 'upload', path: () => '/admin/upload', ready: heading('Upload') },
+  { name: 'review queue', path: () => '/admin/review', ready: heading('Review queue') },
   { name: 'review', path: () => `/admin/review/${ctx.reviewVideo}`, ready: player },
-  { name: 'videos', path: () => '/admin/videos', ready: heading(/./) },
-  { name: 'video edit', path: () => `/admin/videos/${ctx.customersVideo}`, ready: heading(/./) },
+  { name: 'videos', path: () => '/admin/videos', ready: heading('Videos') },
+  {
+    name: 'video edit',
+    path: () => `/admin/videos/${ctx.customersVideo}`,
+    ready: heading(TITLES.customers),
+  },
   {
     name: 'settings: service lines',
     path: () => '/admin/settings',
@@ -187,12 +199,21 @@ const adminRoutes: Route[] = [
   { name: 'privacy', path: () => '/admin/privacy', ready: (p) => p.getByLabel('Email address') },
 ];
 
-async function check(page: Page, route: Route) {
+/** Not an error page, not the sign-in page: what a failed load or a lost session would show instead of the route. */
+async function expectRoute(page: Page, route: Route, scheme: 'light' | 'dark') {
   await route.prepare?.(page);
   await page.goto(route.path());
   await expect(route.ready(page).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('main')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(new URL(route.path(), page.url()).pathname);
+  await expect(page.getByRole('heading', { level: 1, name: /not found/i })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Vision' })).toHaveCount(0);
+  await expectTheme(page, scheme);
   await page.waitForLoadState('networkidle');
+}
+
+async function check(page: Page, route: Route, scheme: 'light' | 'dark') {
+  await expectRoute(page, route, scheme);
   await expectNoSeriousViolations(page);
 }
 
@@ -204,16 +225,24 @@ for (const scheme of ['light', 'dark'] as const) {
       test.use({ storageState: ADMIN_STATE });
       for (const route of staffRoutes) {
         test(`${route.name} has no serious violations`, async ({ page }) => {
-          await check(page, route);
+          await check(page, route, scheme);
         });
       }
+    });
+
+    test('an unknown address shows the not-found page', async ({ page }) => {
+      await page.goto('/no-such-page');
+      await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+      await expectTheme(page, scheme);
+      await page.waitForLoadState('networkidle');
+      await expectNoSeriousViolations(page);
     });
 
     test.describe('admin', () => {
       test.use({ storageState: ADMIN_STATE });
       for (const route of adminRoutes) {
         test(`${route.name} has no serious violations`, async ({ page }) => {
-          await check(page, route);
+          await check(page, route, scheme);
         });
       }
     });
@@ -221,9 +250,20 @@ for (const scheme of ['light', 'dark'] as const) {
     test.describe('signed out and viewer', () => {
       test.use({ storageState: { cookies: [], origins: [] } });
 
+      test('a member opening an admin page sees the not-found page', async ({ page }) => {
+        await signInThroughUi(page, uniqueEmail('member'));
+        await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeAttached();
+        await page.goto('/admin/upload');
+        await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+        await expectTheme(page, scheme);
+        await page.waitForLoadState('networkidle');
+        await expectNoSeriousViolations(page);
+      });
+
       test('sign-in', async ({ page }) => {
         await page.goto('/sign-in');
         await expect(page.getByLabel('Work email')).toBeVisible();
+        await expectTheme(page, scheme);
         await page.waitForLoadState('networkidle');
         await expectNoSeriousViolations(page);
       });
@@ -231,6 +271,7 @@ for (const scheme of ['light', 'dark'] as const) {
       test('viewer: landing, code step and room', async ({ page }) => {
         await page.goto(`/s/${ctx.token}`);
         await expect(page.getByLabel('Email address')).toBeVisible();
+        await expectTheme(page, scheme);
         await page.waitForLoadState('networkidle');
         await expectNoSeriousViolations(page);
 

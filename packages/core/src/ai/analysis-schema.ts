@@ -39,7 +39,7 @@ function matchVocab(value: string, allowed: string[]): string | undefined {
 /**
  * Turns the model's validated answer into an `Analysis`: vocab values that are not in the vocabulary become
  * null (or are dropped from `useCases`) and are reported in `newTermSuggestions`; chapters are sorted, deduped
- * by start and clipped to the video; organisations are merged case-insensitively keeping the earliest mention.
+ * by start and clipped to the video; organisations are merged case-insensitively keeping the earliest mention (customer flag: any duplicate).
  */
 export function normalizeAnalysis(
   raw: RawAnalysis,
@@ -79,8 +79,10 @@ export function normalizeAnalysis(
 
   const organizations: Analysis['organizations'] = [];
   for (const o of [...raw.organizations].sort((a, b) => a.ms - b.ms)) {
-    if (organizations.some((x) => x.name.toLowerCase() === o.name.toLowerCase())) continue;
-    organizations.push({ ...o });
+    const seen = organizations.find((x) => x.name.toLowerCase() === o.name.toLowerCase());
+    // Earliest mention wins; customer detection fails closed (any duplicate flagged as customer counts).
+    if (seen) seen.isLikelyCustomer ||= o.isLikelyCustomer;
+    else organizations.push({ ...o });
   }
 
   return {

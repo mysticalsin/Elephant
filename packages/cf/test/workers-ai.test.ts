@@ -1,6 +1,11 @@
 import { AppError, type AnalyzeInput } from '@vision/core';
 import { describe, expect, it, vi } from 'vitest';
-import { ANALYSIS_MODEL, EMBED_MODEL, TRANSCRIBE_MODEL } from '../src/ai/models.js';
+import {
+  ANALYSIS_MODEL,
+  EMBED_MODEL,
+  MAX_FRAME_BYTES,
+  TRANSCRIBE_MODEL,
+} from '../src/ai/models.js';
 import { WorkersAi } from '../src/ai/workers-ai.js';
 
 function mockBinding(...replies: unknown[]) {
@@ -153,6 +158,52 @@ describe('WorkersAi.analyze', () => {
     const ai = mockBinding(chat(JSON.stringify(far)));
     const out = await new WorkersAi(ai).analyze(analyzeInput);
     expect(out.chapters).toEqual([{ startMs: 0, title: 'a' }]);
+  });
+});
+
+describe('WorkersAi.analyze hardening', () => {
+  const frame = (ms: number, bytes = 3) => ({ ms, jpeg: new Uint8Array(bytes).buffer });
+  const images = (call: unknown) =>
+    (
+      (call as { messages: { content: unknown }[] }).messages[1]?.content as { type: string }[]
+    ).filter((p) => p.type === 'image_url');
+
+  it('sends at most 4 frames and skips oversized ones', async () => {
+    const ai = mockBinding(
+      chat(JSON.stringify(validAnalysis)),
+      chat(JSON.stringify(validAnalysis)),
+    );
+    const adapter = new WorkersAi(ai);
+    await adapter.analyze({ ...analyzeInput, frames: [1, 2, 3, 4, 5, 6].map((n) => frame(n)) });
+    expect(images(ai.run.mock.calls[0]?.[1])).toHaveLength(4);
+    await adapter.analyze({
+      ...analyzeInput,
+      frames: [frame(1), frame(2, MAX_FRAME_BYTES + 1), frame(3)],
+    });
+    expect(images(ai.run.mock.calls[1]?.[1])).toHaveLength(2);
+  });
+
+  it('uses a different random boundary per call', async () => {
+    const ai = mockBinding(
+      chat(JSON.stringify(validAnalysis)),
+      chat(JSON.stringify(validAnalysis)),
+    );
+    const adapter = new WorkersAi(ai);
+    await adapter.analyze(analyzeInput);
+    await adapter.analyze(analyzeInput);
+    const sys = (i: number) =>
+      (ai.run.mock.calls[i]?.[1] as { messages: { content: string }[] }).messages[0]?.content;
+    expect(sys(0)).not.toBe(sys(1));
+  });
+
+  it('never echoes model output in the retry prompt or the thrown error', async () => {
+    const secret = 'SECRET-MODEL-OUTPUT';
+    const ai = mockBinding(chat(`{"x": ${secret}`), chat(`{"y": ${secret}`));
+    const err = await new WorkersAi(ai).analyze(analyzeInput).catch((e: unknown) => e);
+    expect((err as AppError).message).not.toContain(secret);
+    const retry = JSON.stringify((ai.run.mock.calls[1]?.[1] as { messages: unknown }).messages);
+    expect(retry).not.toContain(secret);
+    expect(retry).toContain('not valid JSON');
   });
 });
 

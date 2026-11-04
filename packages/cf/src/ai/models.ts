@@ -37,3 +37,7 @@ export const ANALYSIS_MODEL = '@cf/moonshotai/kimi-k2.6';
 
 export const EMBED_BATCH_SIZE = 100;
 export const EMBED_DIMENSIONS = 1024;
+
+/** Keyframes sent to the analysis model: at most this many, each at most this many bytes (larger ones are skipped). */
+export const MAX_FRAMES = 4;
+export const MAX_FRAME_BYTES = 1.5 * 1024 * 1024;

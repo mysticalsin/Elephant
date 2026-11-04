@@ -1,7 +1,7 @@
 import {
   analysisJsonSchema,
   AppError,
-  ANALYSIS_SYSTEM_PROMPT,
+  buildAnalysisSystemPrompt,
   buildAnalysisUserText,
   correctionPrompt,
   normalizeAnalysis,
@@ -16,6 +16,8 @@ import {
   EMBED_BATCH_SIZE,
   EMBED_DIMENSIONS,
   EMBED_MODEL,
+  MAX_FRAME_BYTES,
+  MAX_FRAMES,
   TRANSCRIBE_MODEL,
 } from './models.js';
 
@@ -106,19 +108,23 @@ export class WorkersAi implements Ai {
 
   async analyze(input: AnalyzeInput): Promise<Analysis> {
     const durationMs = input.durationMs ?? observedDurationMs(input);
+    const frames = input.frames
+      .filter((f) => f.jpeg.byteLength <= MAX_FRAME_BYTES)
+      .slice(0, MAX_FRAMES);
+    const boundary = crypto.randomUUID();
     const userContent = [
-      { type: 'text', text: buildAnalysisUserText(input, durationMs) },
-      ...input.frames.map((f) => ({
+      { type: 'text', text: buildAnalysisUserText({ ...input, frames }, durationMs, boundary) },
+      ...frames.map((f) => ({
         type: 'image_url',
         image_url: { url: `data:image/jpeg;base64,${toBase64(f.jpeg)}` },
       })),
     ];
     const messages: { role: string; content: unknown }[] = [
-      { role: 'system', content: ANALYSIS_SYSTEM_PROMPT },
+      { role: 'system', content: buildAnalysisSystemPrompt(boundary) },
       { role: 'user', content: userContent },
     ];
 
-    let problem = '';
+    let problem: string;
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await this.ai.run(ANALYSIS_MODEL, {
         messages,
@@ -133,15 +139,17 @@ export class WorkersAi implements Ai {
       try {
         const parsed = rawAnalysisSchema.safeParse(extractJson(result));
         if (parsed.success) return normalizeAnalysis(parsed.data, input.vocab, durationMs);
+        // Only structured validation messages (never model output) go into the next prompt.
         problem = parsed.error.issues
           .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
-          .join('; ');
-      } catch (e) {
-        problem = e instanceof Error ? e.message : 'invalid JSON';
+          .join('; ')
+          .slice(0, 300);
+      } catch {
+        problem = 'the answer was not valid JSON';
       }
-      messages.push({ role: 'user', content: correctionPrompt(problem) });
+      if (attempt === 0) messages.push({ role: 'user', content: correctionPrompt(problem) });
     }
-    throw new AppError('validation', `The AI analysis was not valid after a retry: ${problem}`);
+    throw new AppError('validation', 'The AI analysis was not valid after a retry');
   }
 
   async embed(texts: string[]): Promise<number[][]> {

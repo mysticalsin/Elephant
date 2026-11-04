@@ -46,6 +46,26 @@ describe('rawAnalysisSchema', () => {
   });
 });
 
+describe('normalizeAnalysis duplicates', () => {
+  it('flags a merged organisation as customer when any duplicate is', () => {
+    const out = normalizeAnalysis(
+      rawAnalysisSchema.parse(
+        raw({
+          organizations: [
+            { name: 'Acme', source: 'screen', ms: 1000, isLikelyCustomer: false },
+            { name: 'ACME', source: 'speech', ms: 8000, isLikelyCustomer: true },
+          ],
+        }),
+      ),
+      vocab,
+      60_000,
+    );
+    expect(out.organizations).toEqual([
+      { name: 'Acme', source: 'screen', ms: 1000, isLikelyCustomer: true },
+    ]);
+  });
+});
+
 describe('normalizeAnalysis', () => {
   const parse = (o: Record<string, unknown> = {}) => rawAnalysisSchema.parse(raw(o));
 

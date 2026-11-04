@@ -7,6 +7,10 @@ import {
   OTP_VERIFY_IP_LIMIT,
   enforceOtpRequestLimits,
   enforceOtpVerifyLimit,
+  enforceSearchLimit,
+  enforceShareCreateLimit,
+  SEARCH_PER_MINUTE,
+  SHARE_CREATE_PER_HOUR,
   enforceViewerOtpRequestLimits,
   viewerSendAllowed,
   VIEWER_SEND_CEILING,
@@ -177,5 +181,40 @@ describe('viewerSendAllowed', () => {
       windowMs: 3_600_000,
     });
     expect(VIEWER_SEND_CEILING).toBe(200);
+  });
+});
+
+describe('per-user limits', () => {
+  const recording = (allowed: boolean) => {
+    const seen: unknown[] = [];
+    const l: RateLimiter = {
+      hit: (key, limit, windowMs) => {
+        seen.push({ key, limit, windowMs });
+        return Promise.resolve({ allowed, retryAfterMs: allowed ? 0 : 4321 });
+      },
+    };
+    return { l, seen };
+  };
+
+  it('counts 30 screenings per hour and 60 searches per minute, per user', async () => {
+    const { l, seen } = recording(true);
+    await enforceShareCreateLimit(l, 'U1');
+    await enforceSearchLimit(l, 'U1');
+    expect([SHARE_CREATE_PER_HOUR, SEARCH_PER_MINUTE]).toEqual([30, 60]);
+    expect(seen).toEqual([
+      { key: 'shares:create:U1', limit: 30, windowMs: 3_600_000 },
+      { key: 'search:user:U1', limit: 60, windowMs: 60_000 },
+    ]);
+  });
+
+  it('throws rate_limited with the retry delay when denied', async () => {
+    const { l } = recording(false);
+    for (const enforce of [enforceShareCreateLimit, enforceSearchLimit]) {
+      await expect(enforce(l, 'U1')).rejects.toMatchObject({
+        code: 'rate_limited',
+        status: 429,
+        details: { retryAfterMs: 4321 },
+      });
+    }
   });
 });

@@ -125,3 +125,27 @@ const HOUR_MS = 60 * 60 * 1000;
 export async function viewerSendAllowed(limiter: RateLimiter, shareId: string): Promise<boolean> {
   return (await limiter.hit(`viewer:sends:${shareId}`, VIEWER_SEND_CEILING, HOUR_MS)).allowed;
 }
+
+/** Screenings one staff member may create per hour: each can mail up to 50 people, so this bounds mail volume. */
+export const SHARE_CREATE_PER_HOUR = 30;
+/** Library searches one staff member may run per minute: each one costs an embedding call. */
+export const SEARCH_PER_MINUTE = 60;
+
+async function enforceUserLimit(
+  limiter: RateLimiter,
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<void> {
+  throwIfDenied([await limiter.hit(key, limit, windowMs)]);
+}
+
+/** Counts one screening creation against the user's hourly limit; throws `rate_limited` (429) beyond it. */
+export function enforceShareCreateLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `shares:create:${userId}`, SHARE_CREATE_PER_HOUR, HOUR_MS);
+}
+
+/** Counts one library search against the user's per-minute limit; throws `rate_limited` (429) beyond it. */
+export function enforceSearchLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `search:user:${userId}`, SEARCH_PER_MINUTE, 60_000);
+}

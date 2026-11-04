@@ -537,6 +537,21 @@ describe('GET /api/videos/:id/poster', () => {
 // ------------------------------------------------------------------ search
 
 describe('GET /api/search', () => {
+  it('allows 60 searches per minute per user; the 61st is 429, a colleague and the next minute are fine', async () => {
+    const ctx = await setup();
+    const colleague = await signedIn(ctx.deps, 'member');
+    for (let i = 0; i < 60; i += 1) {
+      expect((await get(ctx, '/api/search?q=invoice')).status).toBe(200);
+    }
+    const over = await get(ctx, '/api/search?q=invoice');
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).not.toBeNull();
+    expect(await json(over)).toMatchObject({ error: { code: 'rate_limited' } });
+    expect((await get(ctx, '/api/search?q=invoice', colleague)).status).toBe(200);
+    clock.t = START + 60_000;
+    expect((await get(ctx, '/api/search?q=invoice')).status).toBe(200);
+  });
+
   it('ranks the matching video first and returns the chunk time and a snippet', async () => {
     const ctx = await setup();
     const hit = await seedVideo(ctx, {

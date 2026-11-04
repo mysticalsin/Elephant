@@ -6,6 +6,7 @@ import {
   decryptShareToken,
   defaultShareTitle,
   encryptShareToken,
+  enforceShareCreateLimit,
   MailerDisabledError,
   newShareToken,
   normalizeShareBodyInput,
@@ -85,6 +86,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/shares', async (c) => {
     const user = currentUser(c);
     assertCan(user.role, 'share.create');
+    await enforceShareCreateLimit(deps.rateLimiter, user.id);
     const now = clock.now();
     const body = await parseJson(
       c,

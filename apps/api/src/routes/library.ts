@@ -1,5 +1,6 @@
 import {
   AppError,
+  enforceSearchLimit,
   ftsMatchQuery,
   LibraryQuery,
   PlaybackGrantBody,
@@ -122,6 +123,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/search', async (c) => {
+    await enforceSearchLimit(deps.rateLimiter, currentUser(c).id);
     const { q, limit } = parseQuery(c, SearchQuery);
     const match = ftsMatchQuery(q);
 

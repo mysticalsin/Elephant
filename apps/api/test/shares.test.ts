@@ -147,6 +147,25 @@ async function seedViewing(shareId: string, videoId: string) {
 }
 
 describe('POST /api/shares', () => {
+  it('allows 30 screenings per hour per user; the 31st is 429 with the shared error shape', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx);
+    for (let i = 0; i < 30; i += 1) {
+      expect((await create(ctx, ctx.member, { ...base, videoIds: [v] })).status).toBe(201);
+    }
+    const over = await create(ctx, ctx.member, { ...base, videoIds: [v] });
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).not.toBeNull();
+    expect(await over.json()).toMatchObject({ error: { code: 'rate_limited' } });
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM shares').first('n')).toBe(30);
+
+    // Per user: a colleague is unaffected, and the window ends after an hour.
+    expect((await create(ctx, ctx.other, { ...base, videoIds: [v] })).status).toBe(201);
+    clock.t = START + 3_600_000;
+    const later = await reSignIn(ctx, ctx.member);
+    expect((await create(ctx, later, { ...base, videoIds: [v] })).status).toBe(201);
+  });
+
   it('creates a share: url carries the token, only its SHA-256 is stored, expiry is exactly now + 30 days', async () => {
     const ctx = await setup();
     const v1 = await seedVideo(ctx, { title: 'First' });

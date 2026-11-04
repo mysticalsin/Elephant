@@ -1,0 +1,65 @@
+# Retention
+
+What Vision deletes, when, and how. Source of truth: `packages/core/src/retention.ts` (rules) and `packages/db/src/retention-store.ts` (queries). If this page disagrees with them, the code wins.
+
+## How it runs
+
+- A cron trigger runs the job daily at **03:00 UTC** (`"crons": ["0 3 * * *"]` in `apps/api/wrangler.jsonc`). It does not run in the `dev` and `e2e` environments.
+- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, so a run stays under 900 D1 statements (the upload purge below adds at most 8). A bigger backlog drains over the following days. The cap keeps a run under D1's per-invocation statement limit.
+- A failing table is logged by name (`retention.failed`, with the error class only) and skipped. The others still run. The run then fails so the cron history shows it. The next run retries.
+- Logs carry table names and counts, never row content (`retention.done`).
+- Check it: `cd apps/api && npx wrangler tail vision --search retention`.
+
+## The rules
+
+| Data (table) | Deleted when | Default |
+|---|---|---|
+| Sign-in codes and admin links (`otp_challenges`) | Created more than 24 hours ago | 24 hours |
+| Staff sessions (`sessions`) | Absolute expiry reached, or not seen for the idle limit | 7 days absolute, 8 hours idle |
+| Viewer sessions (`viewer_sessions`) | `expires_at` reached: the screening's end or 7 days, whichever is first | up to 7 days |
+| Rate-limit counters (`rate_limits`) | Window started more than 24 hours ago (keys can hold email addresses and network prefixes) | 24 hours |
+| Dev outbox (`dev_outbox`) | Created more than 7 days ago. Development and e2e only. | 7 days |
+| Viewing events (`view_events`) | Older than the retention setting | **24 months** |
+| Audit log (`audit_log`) | Older than the retention setting | **24 months** |
+| Read notifications (`notifications`) | Read more than 90 days ago. **Unread ones are kept.** | 90 days |
+| Viewers (`viewers`): email and domain | The screening **ended** (expired or revoked, whichever came first) more than `retentionMonths` ago. The row is **anonymised**, not deleted: email becomes `erased:<viewer id>`, domain becomes `erased`. | **24 months** after the screening ended |
+| Invited addresses (`share_recipients`) | Same rule: the screening ended more than `retentionMonths` ago. Deleted. | **24 months** after the screening ended |
+| Viewer sessions of ended screenings (`viewer_sessions`) | Same rule. (Sessions normally die within 7 days; this also removes sessions of a screening that was revoked.) | **24 months** after the screening ended |
+| Abandoned uploads (`uploads`): the row, with the file name, and its R2 multipart upload | Started more than 7 days ago and never completed. The Worker aborts the R2 upload first (a failure there does not keep the row), then deletes the row. At most 100 per run. Completed uploads are not touched: their file name belongs to a video. | 7 days |
+
+### The retention setting
+
+One setting, `retentionMonths`, drives viewing events and the audit log. Admin portal: **Settings** > **Retention**. Allowed range 1 to 60 months. A missing or out-of-range stored value falls back to 24. A month is counted as 30.44 days (365.25 / 12). Changes are audited (`settings.update`) and apply at the next daily run. A shorter setting deletes older rows at that run.
+
+### Extending a screening after the purge
+
+The purge is not undone. If a screening that ended more than the retention period ago is extended later (`share.extend` lifts a lapsed or revoked screening), its viewers stay anonymised and its invite list stays deleted. New viewers are recorded as usual.
+
+### What stays
+
+- **Aggregate totals** (`view_stats`: opens, plays, watch time, furthest point, completion per viewer per video) are kept when events are deleted and when the viewer is anonymised. Totals carry no timeline and, after anonymisation, no address. The screening's headline numbers do not change.
+- Screenings, their items, and the library itself.
+
+## Not purged by the daily job
+
+These stay until someone deletes them:
+
+| Data | Why it matters | What ends it |
+|---|---|---|
+| Viewers and invited addresses of a screening that **never ends** (no expiry, not revoked) | The screening is still live, so its audience is still in use | Revoke or let it expire, then the rule above applies; or a privacy erase |
+| `shares` (title, personal message) | The message can name people | Not deleted automatically |
+| Staff `users` rows | Needed for ownership and audit | Manual, see [dsar-procedure.md](dsar-procedure.md) |
+
+Viewing **events** are deleted after the retention period whether or not the screening ended. For a screening that never ends the viewer's address stays with the live screening; the privacy notice says viewing activity is deleted after 24 months, and that holds for events, which are the activity. Prefer an expiry date when creating screenings for customers.
+
+## Deleting a video
+
+Deleting a video (admin) removes its metadata and its R2 files, and keeps a tombstone row so screenings show "no longer available". Share items stay. Search chunks and vectors are removed. R2 deletion is permanent: there is no restore.
+
+## Backups
+
+D1 Time Travel keeps 30 days of history. A restore brings back rows the job deleted, up to 30 days back. After a restore, run the job's effect again (it runs on its own at 03:00 UTC), and re-apply any privacy erase done since the restore point. See [runbook.md](../runbook.md#backups).
+
+## Erased viewers and analytics
+
+An erase deletes that person's viewing events. Period analytics are computed from events, so counts for past periods can go down after an erase. The analytics page says so. Totals in `view_stats` and the per-screening headline numbers do not change.

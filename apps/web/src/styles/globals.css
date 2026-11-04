@@ -1,0 +1,232 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Self-hosted Space Grotesk (@fontsource, OFL). Latin subset, woff2 only: every supported browser reads it. */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/space-grotesk/files/space-grotesk-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2') format('woff2');
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+    font-family: var(--font-sans);
+    background: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Set by src/lib/remove-scroll.tsx while a dialog, sheet or menu is open. */
+  html.vx-scroll-locked {
+    overflow: hidden;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    color: var(--heading);
+    letter-spacing: -0.015em;
+  }
+  h1 {
+    font-weight: 700;
+  }
+  h2,
+  h3 {
+    font-weight: 500;
+  }
+  a {
+    color: var(--link);
+  }
+  ::selection {
+    background: var(--purple);
+    color: #fff;
+  }
+  /* One consistent, visible focus ring (WCAG 2.4.7, 2.4.11). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button,
+  [role='button'],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Radix open/close motion: 150-250 ms ease-out. */
+@keyframes vx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vx-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vx-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes vx-pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes vx-slide-left-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes vx-slide-left-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes vx-slide-right-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes vx-slide-right-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes vx-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes vx-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes vx-shimmer {
+  to {
+    background-position-x: -200%;
+  }
+}
+@keyframes vx-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@keyframes vx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes vx-shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+@layer components {
+  .vx-overlay[data-state='open'] {
+    animation: vx-fade-in 200ms var(--ease-out-soft);
+  }
+  .vx-overlay[data-state='closed'] {
+    animation: vx-fade-out 150ms ease-out;
+  }
+  .vx-pop[data-state='open'] {
+    animation: vx-pop-in 160ms var(--ease-out-soft);
+  }
+  .vx-pop[data-state='closed'] {
+    animation: vx-pop-out 120ms ease-out;
+  }
+  .vx-sheet-left[data-state='open'] {
+    animation: vx-slide-left-in 220ms var(--ease-out-soft);
+  }
+  .vx-sheet-left[data-state='closed'] {
+    animation: vx-slide-left-out 160ms ease-out;
+  }
+  .vx-sheet-right[data-state='open'] {
+    animation: vx-slide-right-in 220ms var(--ease-out-soft);
+  }
+  .vx-sheet-right[data-state='closed'] {
+    animation: vx-slide-right-out 160ms ease-out;
+  }
+  .vx-toast[data-state='open'] {
+    animation: vx-toast-in 200ms var(--ease-out-soft);
+  }
+  .vx-toast[data-state='closed'] {
+    animation: vx-toast-out 150ms ease-out;
+  }
+  .vx-indeterminate {
+    animation: vx-slide 1.4s ease-in-out infinite;
+  }
+  .vx-skeleton {
+    background-image: linear-gradient(
+      90deg,
+      var(--muted) 25%,
+      color-mix(in srgb, var(--muted) 55%, var(--card)) 50%,
+      var(--muted) 75%
+    );
+    background-size: 200% 100%;
+    animation: vx-shimmer 1.6s linear infinite;
+  }
+  .vx-rise {
+    animation: vx-rise 420ms var(--ease-out-soft) both;
+  }
+  .vx-shake {
+    animation: vx-shake 320ms ease-in-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .vx-indeterminate {
+    animation: none !important;
+  }
+}

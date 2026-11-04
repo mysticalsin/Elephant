@@ -1,0 +1,14 @@
+# Local development secrets. Copy to `.dev.vars.dev` (used by `wrangler dev --env dev`).
+# `.dev.vars*` files are git-ignored; never commit real values.
+# Generate each secret with: openssl rand -base64 32
+OTP_PEPPER=
+SESSION_PEPPER=
+PLAYBACK_SECRET=
+MEDIA_SECRET=
+MEDIA_TOKEN_SECRET=
+# Seals share links at rest so their creator can copy them again.
+SHARE_LINK_KEY=
+BOOTSTRAP_ADMIN_EMAIL=you@mantu.com
+
+# Where viewers send privacy requests (shown on screening pages). Optional; default privacy@mantu.com.
+# PRIVACY_CONTACT_EMAIL=privacy@mantu.com

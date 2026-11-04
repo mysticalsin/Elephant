@@ -1,0 +1,26 @@
+import { AnalyticsQuery, assertCan } from '@vision/core';
+import { adminAnalytics } from '@vision/db';
+import { Hono } from 'hono';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { parseQuery } from '../validate.js';
+
+const DAY_MS = 86_400_000;
+
+/** Organisation-wide viewing figures for the admin analytics screen. */
+export function adminAnalyticsRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock } = deps;
+
+  app.get('/api/admin/analytics', async (c) => {
+    assertCan(currentUser(c).role, 'audit.read');
+    const { days } = parseQuery(c, AnalyticsQuery);
+    const now = clock.now();
+    const data = await adminAnalytics.globalAnalytics(db, { since: now - days * DAY_MS, now });
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ days, since: now - days * DAY_MS, ...data });
+  });
+
+  return app;
+}

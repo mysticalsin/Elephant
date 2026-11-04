@@ -1,0 +1,301 @@
+import {
+  AdminVideoListQuery,
+  AppError,
+  assertCan,
+  canPublish,
+  DeleteVideoBody,
+  PatchVideoBody,
+  PublishVideoBody,
+  type Action,
+} from '@vision/core';
+import { adminAnalytics, adminVideos, detectionsRepo, users, catalog, versions, videos } from '@vision/db';
+import { Hono, type Context } from 'hono';
+import { auditFor } from '../admin-audit.js';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
+
+/** Admin video management: list, edit, publish, archive, delete, versions, reprocess. */
+export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock, storage, workflow, search } = deps;
+
+  const actor = (c: Context<AppEnv>, action: Action) => {
+    const user = currentUser(c);
+    assertCan(user.role, action);
+    return user;
+  };
+
+  /** A video that exists and is not a tombstone. */
+  async function liveVideo(c: Context<AppEnv>) {
+    const video = await videos.findById(db, idParam(c, 'id'));
+    if (!video || video.status === 'deleted') throw new AppError('not_found', 'Video not found');
+    return video;
+  }
+
+  app.get('/api/admin/videos', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const q = parseQuery(c, AdminVideoListQuery);
+    const cursor = parseCursor(q.cursor);
+    const page = await adminVideos.list(db, {
+      limit: q.limit,
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.versionStatus ? { versionStatus: q.versionStatus } : {}),
+      ...(q.section ? { section: q.section } : {}),
+      ...(q.q ? { q: q.q } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    return c.json({ items: page.items, nextCursor: cursorOf(page.nextCursor) });
+  });
+
+  /** Versions waiting for review, oldest first. */
+  app.get('/api/admin/review-queue', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const rows = await adminVideos.reviewQueue(db);
+    return c.json({
+      items: rows.map(({ hasPoster, pending, total, ...r }) => ({
+        ...r,
+        detections: { pending, total },
+        posterUrl: hasPoster ? `/api/admin/versions/${r.versionId}/poster` : null,
+      })),
+    });
+  });
+
+  /** The dashboard: counts by the latest version's state, live screenings, and the ten latest audit entries. */
+  app.get('/api/admin/summary', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const [counts, recentActivity] = await Promise.all([
+      adminVideos.summaryCounts(db, clock.now()),
+      adminVideos.recentActivity(db, 10),
+    ]);
+    return c.json({ counts, recentActivity });
+  });
+
+  app.get('/api/admin/videos/:id', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const video = await liveVideo(c);
+    const [versionList, customerIds, useCaseIds, sources, engagement] = await Promise.all([
+      adminVideos.listVersions(db, video.id),
+      adminVideos.customerIdsOf(db, video.id),
+      adminVideos.useCaseIdsOf(db, video.id),
+      adminVideos.sourcesOf(db, video.id),
+      adminAnalytics.videoEngagement(db, video.id),
+    ]);
+    return c.json({ video, versions: versionList, customerIds, useCaseIds, sources, engagement });
+  });
+
+  app.get('/api/admin/videos/:id/versions', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const video = await liveVideo(c);
+    const items = await adminVideos.listVersions(db, video.id);
+    return c.json({
+      items: items.map((v) => ({
+        ...v,
+        isCurrent: v.id === video.currentVersionId,
+        isPublished: v.id === video.publishedVersionId,
+      })),
+    });
+  });
+
+  app.patch('/api/admin/videos/:id', async (c) => {
+    actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const body = await parseJson(c, PatchVideoBody);
+    const changes = Object.fromEntries(
+      Object.entries(body).filter(([, v]) => v !== undefined),
+    ) as adminVideos.VideoUpdate;
+    if (Object.keys(changes).length === 0) throw new AppError('validation', 'Nothing to change');
+
+    if (changes.serviceLineId) await requireTerm('service_line', [changes.serviceLineId]);
+    if (changes.offerId) await requireTerm('offer', [changes.offerId]);
+    if (changes.useCaseIds) {
+      changes.useCaseIds = [...new Set(changes.useCaseIds)];
+      await requireTerm('use_case', changes.useCaseIds);
+    }
+    if (changes.ownerUserId) {
+      const owner = await users.findById(db, changes.ownerUserId);
+      if (!owner || owner.disabledAt !== null) {
+        throw new AppError('validation', 'Owner must be an active staff member');
+      }
+    }
+
+    const at = clock.now();
+    await adminVideos.update(
+      db,
+      video.id,
+      changes,
+      at,
+      auditFor(deps, c, {
+        action: 'video.update',
+        targetType: 'video',
+        targetId: video.id,
+        metadata: { fields: Object.keys(changes) },
+        at,
+      }),
+    );
+    const updated = await videos.findById(db, video.id);
+    return c.json({ video: updated });
+  });
+
+  async function requireTerm(kind: 'service_line' | 'offer' | 'use_case', ids: string[]) {
+    const ok = await catalog.activeTermIds(db, kind, ids);
+    if (ids.some((id) => !ok.has(id))) {
+      throw new AppError('validation', `Unknown or inactive ${kind.replace('_', ' ')}`);
+    }
+  }
+
+  app.post('/api/admin/videos/:id/publish', async (c) => {
+    actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const body = await parseJson(c, PublishVideoBody);
+    if (video.status === 'archived') {
+      throw new AppError('conflict', 'Unarchive the video before publishing a version');
+    }
+    const versionId = body.versionId ?? video.currentVersionId;
+    if (!versionId) throw new AppError('conflict', 'Video has no version to publish');
+    const version = await adminVideos.findVersion(db, video.id, versionId);
+    if (!version) throw new AppError('not_found', 'Version not found');
+
+    const detections = await detectionsRepo.listForVersion(db, version.id);
+    const decision = {
+      section: body.section,
+      noCustomerConfirmed: body.noCustomerConfirmed,
+    };
+    const check = canPublish(version, detections, decision);
+    if (!check.ok) {
+      throw new AppError('conflict', 'This version cannot be published yet', {
+        reasons: check.reasons,
+      });
+    }
+
+    const at = clock.now();
+    const result = await adminVideos.publish(db, {
+      video,
+      versionId: version.id,
+      section: body.section,
+      at,
+      audit: auditFor(deps, c, {
+        action: 'video.publish',
+        targetType: 'video',
+        targetId: video.id,
+        metadata: {
+          versionId: version.id,
+          versionNumber: version.number,
+          section: body.section,
+          previousSection: video.section,
+          ...(body.section === 'anonymised' ? { noCustomerConfirmed: true } : {}),
+        },
+        at,
+      }),
+    });
+    // The database re-checks the rules at commit; a detection resolved in between blocks the publish.
+    if (!result) {
+      throw new AppError('conflict', 'The review changed while publishing; check it and try again');
+    }
+    return c.json({
+      video: await videos.findById(db, video.id),
+      flaggedShareIds: result.flaggedShareIds,
+    });
+  });
+
+  app.post('/api/admin/videos/:id/archive', async (c) => {
+    actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const at = clock.now();
+    const ok = await adminVideos.archive(
+      db,
+      video.id,
+      at,
+      auditFor(deps, c, { action: 'video.archive', targetType: 'video', targetId: video.id, at }),
+    );
+    if (!ok) throw new AppError('conflict', 'Only a published video can be archived');
+    return c.json({ video: await videos.findById(db, video.id) });
+  });
+
+  app.post('/api/admin/videos/:id/unarchive', async (c) => {
+    actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const at = clock.now();
+    const ok = await adminVideos.unarchive(
+      db,
+      video.id,
+      at,
+      auditFor(deps, c, { action: 'video.unarchive', targetType: 'video', targetId: video.id, at }),
+    );
+    if (!ok) {
+      throw new AppError(
+        'conflict',
+        'Only an archived video with a published version can be restored',
+      );
+    }
+    return c.json({ video: await videos.findById(db, video.id) });
+  });
+
+  app.delete('/api/admin/videos/:id', async (c) => {
+    actor(c, 'video.write');
+    const videoId = idParam(c, 'id');
+    const video = await videos.findById(db, videoId);
+    if (!video) throw new AppError('not_found', 'Video not found');
+
+    // A tombstone means an earlier delete may have stopped before storage was cleaned: run the cleanup again.
+    if (video.status !== 'deleted') {
+      const body = await parseJson(c, DeleteVideoBody);
+      if (body.confirm !== video.title) {
+        throw new AppError('validation', 'Type the exact video title to confirm deletion');
+      }
+      // Vectorize deletes by id only and the tombstone purges the chunk rows that hold the ids: remove the vectors
+      // first. If this fails the video is untouched and the delete can simply be repeated.
+      const chunkIds = await adminVideos.chunkIdsOf(db, video.id);
+      if (chunkIds.length > 0) await search.deleteByIds(chunkIds);
+      const at = clock.now();
+      await adminVideos.tombstone(
+        db,
+        video.id,
+        at,
+        auditFor(deps, c, { action: 'video.delete', targetType: 'video', targetId: video.id, at }),
+      );
+    }
+    await storage.deletePrefix(`videos/${video.id}/`);
+    await storage.deletePrefix(`sources/${video.id}/`);
+    return c.json({ id: video.id, status: 'deleted' });
+  });
+
+  app.post('/api/admin/videos/:id/versions/:versionId/reprocess', async (c) => {
+    actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const version = await adminVideos.findVersion(db, video.id, idParam(c, 'versionId'));
+    if (!version) throw new AppError('not_found', 'Version not found');
+    if (version.status !== 'failed') {
+      throw new AppError('conflict', 'Only a failed version can be reprocessed');
+    }
+
+    const at = clock.now();
+    const started = await adminVideos.beginReprocess(
+      db,
+      video.id,
+      version.id,
+      at,
+      auditFor(deps, c, {
+        action: 'version.reprocess',
+        targetType: 'video_version',
+        targetId: version.id,
+        metadata: { videoId: video.id, versionNumber: version.number },
+        at,
+      }),
+    );
+    if (!started) throw new AppError('conflict', 'Only a failed version can be reprocessed');
+
+    let workflowId: string;
+    try {
+      workflowId = await workflow.start(version.id);
+    } catch (err) {
+      await versions.markFailed(db, version.id, 'Processing could not be started');
+      throw err;
+    }
+    await versions.setWorkflowId(db, version.id, workflowId);
+    return c.json({ versionId: version.id, status: 'processing', workflowId }, 202);
+  });
+
+  return app;
+}

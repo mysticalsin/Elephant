@@ -1,0 +1,378 @@
+import { env } from 'cloudflare:test';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, users } from '@vision/db';
+import { buildAdminSigninLink, parseCliArgs, wranglerArgs } from '../scripts/admin-link.js';
+import { csrfHeaders, ORIGIN, testApp } from './helpers.js';
+
+const COOKIE = '__Host-vision_session';
+const START = 1_700_000_000_000;
+const MIN = 60_000;
+
+const db = createDb(env.DB);
+const time = { now: START };
+const clock = { now: () => time.now };
+
+beforeEach(async () => {
+  time.now = START;
+  await env.DB.batch(
+    ['sessions', 'otp_challenges', 'rate_limits', 'audit_log', 'users'].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
+  );
+});
+
+async function sha256Hex(s: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const count = async (table: string) =>
+  (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+
+describe('buildAdminSigninLink', () => {
+  const TOKEN = 'T'.repeat(43);
+  const ID = '01JSEED00000000000000DATA0';
+
+  it('builds the URL and an INSERT that stores only the token hash, expiring in 15 minutes', async () => {
+    const link = await buildAdminSigninLink({
+      email: 'tony@mantu.com',
+      origin: 'https://vision.example',
+      now: START,
+      token: TOKEN,
+      id: ID,
+    });
+    expect(link.url).toBe(`https://vision.example/api/auth/link/${TOKEN}`);
+    expect(link.token).toBe(TOKEN);
+    expect(link.sql).toBe(
+      'INSERT INTO otp_challenges (id, purpose, email, share_id, code_hash, attempts, expires_at, consumed_at, created_at) ' +
+        `VALUES ('${ID}', 'admin_link', 'tony@mantu.com', NULL, '${await sha256Hex(TOKEN)}', 0, ${START + 15 * MIN}, NULL, ${START});`,
+    );
+    expect(link.sql).not.toContain(TOKEN);
+  });
+
+  it('generates a fresh 256-bit token and ULID by default', async () => {
+    const a = await buildAdminSigninLink({ email: 'tony@mantu.com', origin: ORIGIN, now: START });
+    const b = await buildAdminSigninLink({ email: 'tony@mantu.com', origin: ORIGIN, now: START });
+    expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a.token).not.toBe(b.token);
+    expect(a.sql).toMatch(/VALUES \('[0-9A-HJKMNP-TV-Z]{26}', 'admin_link'/);
+  });
+
+  it('normalizes the email and the origin', async () => {
+    const link = await buildAdminSigninLink({
+      email: '  Tony.W@Mantu.COM ',
+      origin: 'https://vision.example/some/path/?x=1',
+      now: START,
+      token: TOKEN,
+    });
+    expect(link.sql).toContain("'tony.w@mantu.com'");
+    expect(link.url).toBe(`https://vision.example/api/auth/link/${TOKEN}`);
+  });
+
+  it.each([
+    "tony@mantu.com'; DROP TABLE users; --",
+    "o'brien@mantu.com",
+    'tony@mantu.com; select 1',
+    'tony mantu@mantu.com',
+    'tony@mantu',
+    '@mantu.com',
+    'tony@',
+    'to\nny@mantu.com',
+    'a@b@mantu.com',
+    '"quoted"@mantu.com',
+    '',
+  ])('rejects the unsafe or invalid email %j', async (email) => {
+    await expect(buildAdminSigninLink({ email, origin: ORIGIN, now: START })).rejects.toThrow(
+      /email/i,
+    );
+  });
+
+  it.each(['not a url', 'ftp://vision.example', ''])(
+    'rejects the invalid origin %j',
+    async (origin) => {
+      await expect(
+        buildAdminSigninLink({ email: 'tony@mantu.com', origin, now: START }),
+      ).rejects.toThrow(/origin/i);
+    },
+  );
+
+  it('produces SQL that D1 accepts and the app redeems once', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await buildAdminSigninLink({
+      email: 'tony@mantu.com',
+      origin: ORIGIN,
+      now: START,
+    });
+    await env.DB.prepare(link.sql).run();
+    expect(await count('otp_challenges')).toBe(1);
+    const res = await testApp({ clock }).request(link.url);
+    expect(res.status).toBe(302);
+  });
+});
+
+describe('parseCliArgs', () => {
+  it('takes the email and defaults to production, which needs an explicit origin', () => {
+    expect(() => parseCliArgs(['tony@mantu.com'])).toThrow(/--origin/);
+    expect(parseCliArgs(['tony@mantu.com', '--origin', 'https://vision.example'])).toEqual({
+      email: 'tony@mantu.com',
+      env: 'production',
+      origin: 'https://vision.example',
+      dryRun: false,
+    });
+  });
+
+  it('defaults the origin for the local environments', () => {
+    expect(parseCliArgs(['--env', 'dev', 'tony@mantu.com'])).toMatchObject({
+      env: 'dev',
+      origin: 'http://localhost:8787',
+    });
+    expect(parseCliArgs(['tony@mantu.com', '--env=e2e', '--dry-run'])).toMatchObject({
+      env: 'e2e',
+      origin: 'http://localhost:8788',
+      dryRun: true,
+    });
+  });
+
+  it.each([
+    [[], /email/i],
+    [['a@mantu.com', 'b@mantu.com'], /email/i],
+    [['a@mantu.com', '--env', 'staging'], /--env/],
+    [['a@mantu.com', '--env'], /--env/],
+    [['a@mantu.com', '--nope'], /--nope/],
+    [['a@mantu.com', '--origin'], /--origin/],
+  ] as const)('rejects %j', (argv, message) => {
+    expect(() => parseCliArgs([...argv])).toThrow(message);
+  });
+});
+
+describe('wranglerArgs', () => {
+  const sql = "INSERT INTO t VALUES ('x');";
+  it('targets the production database remotely', () => {
+    expect(wranglerArgs('production', sql)).toEqual([
+      'wrangler',
+      'd1',
+      'execute',
+      'vision',
+      '--remote',
+      '--command',
+      sql,
+    ]);
+  });
+  it('targets the local simulation for the dev and e2e environments', () => {
+    expect(wranglerArgs('dev', sql)).toEqual([
+      'wrangler',
+      'd1',
+      'execute',
+      'vision-dev',
+      '--env',
+      'dev',
+      '--local',
+      '--command',
+      sql,
+    ]);
+    expect(wranglerArgs('e2e', sql)).toEqual([
+      'wrangler',
+      'd1',
+      'execute',
+      'vision-e2e',
+      '--env',
+      'e2e',
+      '--local',
+      '--command',
+      sql,
+    ]);
+  });
+});
+
+describe('GET /api/auth/link/:token', () => {
+  const EXPIRED = '/sign-in?link=expired';
+
+  async function plant(email: string, at = time.now) {
+    const link = await buildAdminSigninLink({ email, origin: ORIGIN, now: at });
+    await env.DB.prepare(link.sql).run();
+    return link;
+  }
+  const open = (url: string, cookie?: string) =>
+    testApp({ clock }).request(url, { headers: cookie ? { Cookie: cookie } : {} });
+
+  it('signs an admin in once: cookie + redirect to /, then the same link is rejected', async () => {
+    await users.create(db, {
+      email: 'tony@mantu.com',
+      name: 'Tony',
+      role: 'admin',
+      createdAt: START,
+    });
+    const link = await plant('tony@mantu.com');
+    const app = testApp({ clock });
+
+    const first = await app.request(link.url);
+    expect(first.status).toBe(302);
+    expect(first.headers.get('location')).toBe('/');
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    const header = first.headers.get('set-cookie') ?? '';
+    expect(header.split('; ')).toEqual(
+      expect.arrayContaining(['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=604800']),
+    );
+    const cookie = header.split(';')[0] ?? '';
+    expect(cookie).toMatch(new RegExp(`^${COOKIE}=[A-Za-z0-9_-]{43}$`));
+
+    const me = await app.request(`${ORIGIN}/api/me`, { headers: { Cookie: cookie } });
+    expect(await me.json()).toEqual({
+      user: { id: expect.any(String), email: 'tony@mantu.com', name: 'Tony', role: 'admin' },
+    });
+    expect((await users.findByEmail(db, 'tony@mantu.com'))?.lastLoginAt).toBe(START);
+
+    const second = await app.request(link.url);
+    expect(second.status).toBe(302);
+    expect(second.headers.get('location')).toBe(EXPIRED);
+    expect(second.headers.get('set-cookie')).toBeNull();
+    expect(await count('sessions')).toBe(1);
+  });
+
+  it('audits the sign-in as staff.signin with method link, by ids only', async () => {
+    const admin = await users.create(db, {
+      email: 'tony@mantu.com',
+      role: 'admin',
+      createdAt: START,
+    });
+    const link = await plant('tony@mantu.com');
+    expect((await open(link.url)).status).toBe(302);
+    const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({
+      actor_type: 'user',
+      actor_id: admin.id,
+      action: 'staff.signin',
+      target_type: 'user',
+      target_id: admin.id,
+      metadata: JSON.stringify({ method: 'link' }),
+    });
+    expect(JSON.stringify(rows.results)).not.toContain('tony@mantu.com');
+  });
+
+  it('writes no sign-in audit row for a refused link', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'member', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    expect((await open(link.url)).headers.get('location')).toBe(EXPIRED);
+    expect(await count('audit_log')).toBe(0);
+  });
+
+  it('a failed audit write fails the sign-in and leaves no session and no cookie', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    await env.DB.exec(
+      `CREATE TRIGGER fail_link_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'staff.signin' BEGIN SELECT RAISE(ABORT, 'audit down'); END`,
+    );
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await open(link.url);
+      expect(res.status).toBe(500);
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(await count('sessions')).toBe(0);
+    } finally {
+      await env.DB.exec('DROP TRIGGER fail_link_audit');
+    }
+  });
+
+  it('rejects an expired link (15 minutes) without a cookie', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    time.now = START + 15 * MIN;
+    const res = await open(link.url);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(EXPIRED);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('accepts a link one millisecond before it expires', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const link = await plant('tony@mantu.com');
+    time.now = START + 15 * MIN - 1;
+    expect((await open(link.url)).headers.get('location')).toBe('/');
+  });
+
+  it.each([
+    ['a member', 'member'],
+    ['a disabled admin', 'disabled'],
+  ])('rejects a link for %s and burns it', async (_name, kind) => {
+    const u = await users.create(db, {
+      email: 'tony@mantu.com',
+      role: kind === 'member' ? 'member' : 'admin',
+      createdAt: START,
+    });
+    if (kind === 'disabled')
+      await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
+    const link = await plant('tony@mantu.com');
+    const res = await open(link.url);
+    expect(res.headers.get('location')).toBe(EXPIRED);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('sessions')).toBe(0);
+  });
+
+  it('rejects a link for an email with no user and creates nobody', async () => {
+    const link = await plant('ghost@mantu.com');
+    const res = await open(link.url);
+    expect(res.headers.get('location')).toBe(EXPIRED);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('users')).toBe(0);
+  });
+
+  it('creates the bootstrap admin on first link use, then signs in and burns the link', async () => {
+    const link = await plant('admin@mantu.com');
+    const res = await open(link.url);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/');
+    const cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(cookie).toMatch(new RegExp(`^${COOKIE}=`));
+    const created = await users.findByEmail(db, 'admin@mantu.com');
+    expect(created).toMatchObject({ role: 'admin', name: 'Admin', lastLoginAt: START });
+    expect(await count('users')).toBe(1);
+    expect((await open(link.url)).headers.get('location')).toBe(EXPIRED);
+  });
+
+  it('refuses the bootstrap email when that user is disabled', async () => {
+    const u = await users.create(db, { email: 'admin@mantu.com', role: 'admin', createdAt: START });
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
+    const res = await open((await plant('admin@mantu.com')).url);
+    expect(res.headers.get('location')).toBe(EXPIRED);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('sessions')).toBe(0);
+  });
+
+  it.each(['short', 'A'.repeat(43), 'A'.repeat(44), `${'A'.repeat(42)}!`, '%00'])(
+    'rejects an unknown or malformed token (%s)',
+    async (token) => {
+      const res = await open(`${ORIGIN}/api/auth/link/${token}`);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(EXPIRED);
+      expect(res.headers.get('set-cookie')).toBeNull();
+    },
+  );
+
+  it('rotates: a session presented with the link is deleted', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const app = testApp({ clock });
+    const first = await app.request((await plant('tony@mantu.com')).url);
+    const oldCookie = first.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const second = await app.request((await plant('tony@mantu.com')).url, {
+      headers: { Cookie: oldCookie },
+    });
+    const newCookie = second.headers.get('set-cookie')?.split(';')[0] ?? '';
+    expect(newCookie).not.toBe(oldCookie);
+    expect(await count('sessions')).toBe(1);
+    expect((await app.request(`${ORIGIN}/api/me`, { headers: { Cookie: oldCookie } })).status).toBe(
+      401,
+    );
+  });
+
+  it('is not an OTP: the staff verify endpoint does not accept the token', async () => {
+    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    await plant('tony@mantu.com');
+    const res = await testApp({ clock }).request(`${ORIGIN}/api/auth/otp/verify`, {
+      method: 'POST',
+      headers: { ...csrfHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'tony@mantu.com', code: '000000' }),
+    });
+    expect(res.status).toBe(400);
+  });
+});

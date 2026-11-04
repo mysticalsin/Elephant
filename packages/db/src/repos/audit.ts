@@ -1,0 +1,53 @@
+import { newId } from '@vision/core';
+import { sql, type SQL } from 'drizzle-orm';
+import type { Db } from '../client.js';
+import { auditLog } from '../schema.js';
+import type { ActorType } from '../types.js';
+
+export interface AuditEntry {
+  actorType: ActorType;
+  actorId?: string | null;
+  /** Dotted verb, e.g. `upload.complete`, `source.download`. */
+  action: string;
+  targetType?: string | null;
+  targetId?: string | null;
+  /** Small JSON detail. Never put secrets or file contents here. */
+  metadata?: Record<string, unknown> | null;
+  /** Truncated client address (see the API's `ipPrefix`), never a full IP. */
+  ipPrefix?: string | null;
+  /** Epoch ms. */
+  at: number;
+}
+
+/** The INSERT for one audit row, for callers that commit it atomically inside a `db.batch`. */
+export function auditInsert(db: Db, entry: AuditEntry) {
+  return db.insert(auditLog).values({
+    id: newId(entry.at),
+    actorType: entry.actorType,
+    actorId: entry.actorId ?? null,
+    action: entry.action,
+    targetType: entry.targetType ?? null,
+    targetId: entry.targetId ?? null,
+    metadata: entry.metadata ?? null,
+    ipPrefix: entry.ipPrefix ?? null,
+    createdAt: entry.at,
+  });
+}
+
+/** Appends one audit row. Callers that must not proceed without a record await it before acting. */
+export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
+  await auditInsert(db, entry);
+}
+
+/**
+ * Like `auditInsert`, but the row is written only when `guard` (a SQL boolean expression) holds at that point of
+ * the batch. Lets a conditional mutation and its audit row stand or fall together.
+ */
+export function auditInsertIf(db: Db, entry: AuditEntry, guard: SQL) {
+  return db.insert(auditLog).select(
+    sql`SELECT ${newId(entry.at)}, ${entry.actorType}, ${entry.actorId ?? null}, ${entry.action},
+        ${entry.targetType ?? null}, ${entry.targetId ?? null},
+        ${entry.metadata ? JSON.stringify(entry.metadata) : null}, ${entry.ipPrefix ?? null}, ${entry.at}
+        WHERE ${guard}`,
+  );
+}

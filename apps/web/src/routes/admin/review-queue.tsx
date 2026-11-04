@@ -1,0 +1,89 @@
+import { ListChecks, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router';
+import { AdminPoster } from '@/components/admin/AdminPoster';
+import { DemoAiBanner } from '@/components/admin/DemoAiBanner';
+import { PageHeader } from '@/components/shell/PageHeader';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useReviewQueue } from '@/lib/admin';
+import { formatDateTime } from '@/lib/format';
+
+/** Versions waiting for a decision, oldest first. */
+export default function ReviewQueuePage() {
+  const queue = useReviewQueue();
+  return (
+    <>
+      <PageHeader
+        title="Review queue"
+        description="Check what Vision detected before a video is published. The oldest wait at the top."
+      />
+      <DemoAiBanner />
+      {queue.isPending ? (
+        <div className="grid gap-3" role="status">
+          <span className="sr-only">Loading the queue</span>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-28 w-full rounded-3xl" />
+          ))}
+        </div>
+      ) : queue.isError ? (
+        <EmptyState
+          icon={TriangleAlert}
+          title="The queue could not be loaded"
+          description="Check your connection, then try again."
+          action={<Button onClick={() => void queue.refetch()}>Try again</Button>}
+        />
+      ) : queue.data.items.length === 0 ? (
+        <EmptyState
+          icon={ListChecks}
+          title="The queue is clear"
+          description="Processed videos wait here for review before publishing."
+          action={
+            <Button asChild>
+              <Link to="/admin/upload">Upload a video</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="grid gap-3">
+          {queue.data.items.map((item) => {
+            const { pending, total } = item.detections;
+            return (
+              <li
+                key={item.versionId}
+                className="grid gap-4 rounded-3xl border border-border bg-card p-4 shadow-(--shadow-card) sm:grid-cols-[11rem_1fr_auto] sm:items-center"
+              >
+                <AdminPoster src={item.posterUrl} className="w-full sm:w-44" />
+                <div className="grid min-w-0 gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="min-w-0 text-lg break-words">{item.title}</h2>
+                    {item.isNewVersion ? (
+                      <Badge tone="purple">New version {item.versionNumber}</Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    <Badge tone={pending > 0 ? 'warning' : 'neutral'}>
+                      {total === 0
+                        ? 'No names detected'
+                        : `${pending} of ${total} ${total === 1 ? 'name' : 'names'} to decide`}
+                    </Badge>
+                    <span>
+                      Uploaded {formatDateTime(item.uploadedAt)}
+                      {item.uploadedBy ? ` by ${item.uploadedBy}` : ''}
+                    </span>
+                  </div>
+                </div>
+                <Button asChild>
+                  <Link to={`/admin/review/${item.videoId}?versionId=${item.versionId}`}>
+                    Review<span className="sr-only">: {item.title}</span>
+                  </Link>
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

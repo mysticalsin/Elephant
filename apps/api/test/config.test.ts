@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+
+const VALID = {
+  ENVIRONMENT: 'development',
+  APP_ORIGIN: 'http://localhost:8787',
+  AI_PROVIDER: 'fake',
+  MAILER: 'dev-outbox',
+  MEDIA_PROVIDER: 'fake',
+  OTP_PEPPER: 'o'.repeat(32),
+  SESSION_PEPPER: 's'.repeat(32),
+  PLAYBACK_SECRET: 'p'.repeat(32),
+  MEDIA_SECRET: 'm'.repeat(32),
+  MEDIA_TOKEN_SECRET: 't'.repeat(32),
+  SHARE_LINK_KEY: 'l'.repeat(32),
+  BOOTSTRAP_ADMIN_EMAIL: 'Admin@Mantu.com',
+};
+
+describe('loadConfig', () => {
+  it('builds a typed config and applies defaults', () => {
+    const config = loadConfig(VALID);
+    expect(config).toEqual({
+      environment: 'development',
+      appOrigin: 'http://localhost:8787',
+      playbackGrantTtlSeconds: 300,
+      privacyContactEmail: 'privacy@mantu.com',
+      aiProvider: 'fake',
+      mailer: 'dev-outbox',
+      mediaProvider: 'fake',
+      auth: { provider: 'otp' },
+      secrets: {
+        otpPepper: 'o'.repeat(32),
+        sessionPepper: 's'.repeat(32),
+        playbackSecret: 'p'.repeat(32),
+        mediaSecret: 'm'.repeat(32),
+        mediaTokenSecret: 't'.repeat(32),
+        shareLinkKey: 'l'.repeat(32),
+        bootstrapAdminEmail: 'admin@mantu.com',
+      },
+    });
+  });
+
+  it('reads the playback grant TTL from a string var', () => {
+    expect(
+      loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '120' }).playbackGrantTtlSeconds,
+    ).toBe(120);
+  });
+
+  it('reads the privacy contact from PRIVACY_CONTACT_EMAIL and rejects a non-address', () => {
+    expect(
+      loadConfig({ ...VALID, PRIVACY_CONTACT_EMAIL: 'DPO@Mantu.com' }).privacyContactEmail,
+    ).toBe('dpo@mantu.com');
+    expect(() => loadConfig({ ...VALID, PRIVACY_CONTACT_EMAIL: 'nope' })).toThrow(
+      /PRIVACY_CONTACT_EMAIL/,
+    );
+  });
+
+  it('allows a grant TTL under 30 seconds only in the e2e environment, and never under 5', () => {
+    const short = { ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '10' };
+    expect(() => loadConfig(short)).toThrow(/PLAYBACK_GRANT_TTL_SECONDS/);
+    expect(() => loadConfig({ ...short, ENVIRONMENT: 'production' })).toThrow(
+      /PLAYBACK_GRANT_TTL_SECONDS/,
+    );
+    expect(loadConfig({ ...short, ENVIRONMENT: 'e2e' }).playbackGrantTtlSeconds).toBe(10);
+    expect(() =>
+      loadConfig({ ...VALID, ENVIRONMENT: 'e2e', PLAYBACK_GRANT_TTL_SECONDS: '4' }),
+    ).toThrow(/PLAYBACK_GRANT_TTL_SECONDS/);
+    expect(loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '30' }).playbackGrantTtlSeconds).toBe(
+      30,
+    );
+  });
+
+  it('normalises APP_ORIGIN to an origin', () => {
+    expect(loadConfig({ ...VALID, APP_ORIGIN: 'http://localhost:8787/' }).appOrigin).toBe(
+      'http://localhost:8787',
+    );
+  });
+
+  it('fails loudly naming every missing secret, never a value', () => {
+    const rest: Record<string, string> = { ...VALID };
+    delete rest['OTP_PEPPER'];
+    delete rest['PLAYBACK_SECRET'];
+    const attempt = () => loadConfig(rest);
+    expect(attempt).toThrow(/OTP_PEPPER/);
+    expect(attempt).toThrow(/PLAYBACK_SECRET/);
+  });
+
+  it('rejects short secrets without echoing them', () => {
+    const attempt = () => loadConfig({ ...VALID, SESSION_PEPPER: 'short-secret' });
+    expect(attempt).toThrow(/SESSION_PEPPER/);
+    expect(attempt).not.toThrow(/short-secret/);
+  });
+
+  it.each([
+    ['ENVIRONMENT', 'staging'],
+    ['AI_PROVIDER', 'openai'],
+    ['MAILER', 'smtp'],
+    ['MEDIA_PROVIDER', 'lambda'],
+    ['APP_ORIGIN', 'not a url'],
+    ['APP_ORIGIN', 'ftp://example.com'],
+    ['BOOTSTRAP_ADMIN_EMAIL', 'not-an-email'],
+    ['PLAYBACK_GRANT_TTL_SECONDS', '0'],
+    ['PLAYBACK_GRANT_TTL_SECONDS', 'abc'],
+  ])('rejects an invalid %s (%s)', (key, value) => {
+    expect(() => loadConfig({ ...VALID, [key]: value })).toThrow(new RegExp(key));
+  });
+
+  describe('production safety', () => {
+    const PROD = {
+      ...VALID,
+      ENVIRONMENT: 'production',
+      APP_ORIGIN: 'https://vision.mantu.example',
+      MAILER: 'cloudflare',
+      AI_PROVIDER: 'workers-ai',
+      MEDIA_PROVIDER: 'container',
+    };
+
+    it('accepts a complete production config', () => {
+      expect(loadConfig(PROD).environment).toBe('production');
+    });
+
+    it('requires an https origin', () => {
+      expect(() => loadConfig({ ...PROD, APP_ORIGIN: 'http://vision.mantu.example' })).toThrow(
+        /APP_ORIGIN/,
+      );
+    });
+
+    it('refuses fake providers', () => {
+      expect(() => loadConfig({ ...PROD, MEDIA_PROVIDER: 'fake' })).toThrow(/MEDIA_PROVIDER/);
+      expect(() => loadConfig({ ...PROD, AI_PROVIDER: 'fake' })).toThrow(/AI_PROVIDER/);
+    });
+
+    it('requires a Worker-only media token secret of at least 32 characters', () => {
+      const without: Record<string, string> = { ...PROD };
+      delete without['MEDIA_TOKEN_SECRET'];
+      expect(() => loadConfig(without)).toThrow(/MEDIA_TOKEN_SECRET/);
+      expect(() => loadConfig({ ...PROD, MEDIA_TOKEN_SECRET: 'short' })).toThrow(
+        /MEDIA_TOKEN_SECRET/,
+      );
+    });
+
+    it('refuses the dev outbox mailer, which would expose sign-in codes', () => {
+      expect(() => loadConfig({ ...PROD, MAILER: 'dev-outbox' })).toThrow(/MAILER/);
+    });
+  });
+});
+
+describe('loadConfig: AUTH_PROVIDER', () => {
+  const ACCESS = {
+    AUTH_PROVIDER: 'cloudflare-access',
+    ACCESS_TEAM_DOMAIN: 'Acme.CloudflareAccess.com',
+    ACCESS_AUD_STAFF: 'a'.repeat(64),
+    ACCESS_AUD_VIEWER: 'b'.repeat(64),
+  };
+
+  it('reads the Access team and both audiences', () => {
+    expect(loadConfig({ ...VALID, ...ACCESS }).auth).toEqual({
+      provider: 'cloudflare-access',
+      teamDomain: 'acme.cloudflareaccess.com',
+      audStaff: 'a'.repeat(64),
+      audViewer: 'b'.repeat(64),
+    });
+  });
+
+  it('names every missing ACCESS_* variable when cloudflare-access is chosen', () => {
+    expect(() => loadConfig({ ...VALID, AUTH_PROVIDER: 'cloudflare-access' })).toThrow(
+      /ACCESS_TEAM_DOMAIN: is required.*ACCESS_AUD_STAFF: is required.*ACCESS_AUD_VIEWER: is required/,
+    );
+  });
+
+  it('rejects an unknown provider and a malformed team domain', () => {
+    expect(() => loadConfig({ ...VALID, AUTH_PROVIDER: 'magic' })).toThrow(/AUTH_PROVIDER/);
+    expect(() =>
+      loadConfig({ ...VALID, ...ACCESS, ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com/' }),
+    ).toThrow(/ACCESS_TEAM_DOMAIN/);
+  });
+});

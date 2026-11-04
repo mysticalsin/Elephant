@@ -1,0 +1,184 @@
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { api, ApiError } from './api';
+import type { LibraryFilters } from './filters';
+
+export type Section = 'customers' | 'anonymised';
+
+/** A library tile: what `GET /api/library` returns for each published video. */
+export interface VideoCard {
+  id: string;
+  title: string;
+  section: Section | null;
+  posterUrl: string | null;
+  durationMs: number | null;
+  serviceLine: { id: string; name: string } | null;
+  offer: { id: string; name: string } | null;
+  language: string | null;
+  customers: { id: string; name: string }[];
+  ownerName: string | null;
+  publishedAt: number | null;
+}
+
+export interface TranscriptSegment {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface ChapterItem {
+  startMs: number;
+  title: string;
+}
+
+export interface VideoDetail extends VideoCard {
+  description: string | null;
+  summary: string | null;
+  chapters: ChapterItem[];
+  transcript: TranscriptSegment[];
+  useCases: { id: string; name: string }[];
+}
+
+export interface Term {
+  id: string;
+  name: string;
+}
+
+export interface Taxonomy {
+  serviceLines: Term[];
+  offers: Term[];
+  useCases: Term[];
+  languages: string[];
+  owners: Term[];
+}
+
+export interface CustomerSummary {
+  id: string;
+  name: string;
+  videoCount: number;
+}
+
+export interface SearchHit {
+  video: VideoCard;
+  snippet: string;
+  ms: number | null;
+  kind: string;
+  score: number;
+}
+
+interface LibraryPage {
+  items: VideoCard[];
+  nextCursor: string | null;
+}
+
+const queryString = (params: Record<string, string | number | undefined>) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+};
+
+export interface ListOptions {
+  section?: Section;
+  filters?: LibraryFilters;
+  limit?: number;
+}
+
+const listPath = (options: ListOptions, cursor?: string | null) =>
+  `/api/library${queryString({ ...options.filters, section: options.section, limit: options.limit, cursor: cursor ?? undefined })}`;
+
+/** The newest `limit` videos for a rail or the hero. */
+export function useVideoList(options: ListOptions, enabled = true) {
+  return useQuery({
+    queryKey: ['library', 'list', options],
+    queryFn: ({ signal }) => api<LibraryPage>(listPath(options), { signal }),
+    enabled,
+  });
+}
+
+/** A filtered grid with "Load more": every page so far, flattened. */
+export function useVideoGrid(options: ListOptions) {
+  const query = useInfiniteQuery({
+    queryKey: ['library', 'grid', options],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => api<LibraryPage>(listPath(options, pageParam), { signal }),
+    getNextPageParam: (last) => last.nextCursor,
+    // Changing a filter keeps the old grid on screen (dimmed) until the new one arrives.
+    placeholderData: keepPreviousData,
+  });
+  return { ...query, items: query.data?.pages.flatMap((p) => p.items) ?? [] };
+}
+
+export const useTaxonomy = () =>
+  useQuery({
+    queryKey: ['library', 'taxonomy'],
+    queryFn: ({ signal }) => api<Taxonomy>('/api/taxonomy', { signal }),
+    staleTime: 5 * 60_000,
+  });
+
+export const useCustomers = () =>
+  useQuery({
+    queryKey: ['library', 'customers'],
+    queryFn: ({ signal }) =>
+      api<{ items: CustomerSummary[] }>('/api/library/customers', { signal }).then((r) => r.items),
+  });
+
+/** Never retries a 4xx: an unknown or unpublished video is a plain "not found". */
+const retryServerErrors = (count: number, error: unknown) =>
+  !(error instanceof ApiError && error.status < 500) && count < 2;
+
+export const useVideo = (id: string) =>
+  useQuery({
+    queryKey: ['video', id],
+    queryFn: ({ signal }) => api<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`, { signal }),
+    retry: retryServerErrors,
+  });
+
+/** Several videos at once, in the order of `ids`; shares the cache with `useVideo`. `data` is undefined while loading or when unavailable. */
+export const useVideos = (ids: readonly string[]) =>
+  useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['video', id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`, { signal }),
+      retry: retryServerErrors,
+    })),
+  });
+
+/**
+ * Titles and availability for a list of video ids. A 4xx (unpublished, deleted) makes a video `unavailable`; any other
+ * failure (network, 5xx) makes it `failed`, which `retry` tries again: a hiccup is not "no longer available".
+ */
+export function useVideoTitles(ids: readonly string[]) {
+  const results = useVideos(ids);
+  const byId = new Map(ids.map((id, i) => [id, results[i]] as const));
+  const gone = (id: string) => {
+    const r = byId.get(id);
+    return !!r && !r.data && r.error instanceof ApiError && r.error.status < 500;
+  };
+  return {
+    titleOf: (id: string) => byId.get(id)?.data?.title ?? 'A video',
+    loading: results.some((r) => r.isPending),
+    unavailable: ids.filter(gone),
+    failed: ids.filter((id) => {
+      const r = byId.get(id);
+      return !!r && !r.data && r.isError && !gone(id);
+    }),
+    retry: () => results.forEach((r) => r.isError && void r.refetch()),
+  };
+}
+
+export const useSearch = (q: string) =>
+  useQuery<SearchHit[]>({
+    queryKey: ['library', 'search', q],
+    queryFn: ({ signal }) =>
+      api<{ items: SearchHit[] }>(`/api/search${queryString({ q, limit: 30 })}`, { signal }).then(
+        (r) => r.items,
+      ),
+    enabled: q.length > 0,
+    placeholderData: keepPreviousData,
+  });
+
+export const videoPath = (id: string, atMs?: number | null) =>
+  atMs ? `/videos/${id}?t=${Math.round(atMs)}` : `/videos/${id}`;

@@ -1,0 +1,155 @@
+{
+  // Vision: one Worker serves the Hono API and the React SPA (static assets).
+  //
+  // Resource ids below are the live ones recorded in docs/deployment-record.md; deploys go through `npm run deploy`.
+  //
+  // PROCESS_VIDEO is the video processing workflow (class ProcessVideoWorkflow, exported by src/worker.ts); each
+  // environment has its own workflow name. The MEDIA container is declared once, here at the top level:
+  // dev, e2e and the test config run MEDIA_PROVIDER=fake and have no container (no Docker needed).
+  //
+  // Secrets are never listed here. Production: `wrangler secret put <NAME>`.
+  // Local dev: `.dev.vars.dev` (see `.dev.vars.example`). Required secrets:
+  // OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, SHARE_LINK_KEY, BOOTSTRAP_ADMIN_EMAIL.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "vision",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The Worker runs first for ALL paths: API routes are handled by Hono and every
+  // other path is served through env.ASSETS so static responses get the security headers too.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  "d1_databases": [
+    // Placeholder database_id: replaced in Task 28.
+    {
+      "binding": "DB",
+      "migrations_dir": "../../packages/db/migrations",
+      "database_name": "vision",
+      "database_id": "3d63f841-6a23-4849-8c9f-48fcc2309902",
+    },
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media", "jurisdiction": "eu" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "vision-chunks" }],
+  "ai": { "binding": "AI" },
+
+  "workflows": [
+    {
+      "name": "vision-process-video",
+      "binding": "PROCESS_VIDEO",
+      "class_name": "ProcessVideoWorkflow",
+    },
+  ],
+
+  "triggers": { "crons": ["0 3 * * *"] },
+
+  // Media processing container (services/media): ffmpeg, keyframes, OCR. Wrangler builds the image from the
+  // Dockerfile at deploy time (needs Docker). Each job runs in its own instance, addressed by job id.
+  "containers": [
+    {
+      "class_name": "VisionMedia",
+      "image": "../../services/media/Dockerfile",
+      "instance_type": "standard-3",
+      "max_instances": 3,
+      // EU data residency: containers only run in EEUR/WEUR.
+      "constraints": { "jurisdiction": "eu" },
+    },
+  ],
+  "durable_objects": { "bindings": [{ "name": "MEDIA", "class_name": "VisionMedia" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VisionMedia"] }],
+
+  "vars": {
+    "ENVIRONMENT": "production",
+    // The account workers.dev URL (no custom domain yet).
+    "APP_ORIGIN": "https://vision.tony-walteur.workers.dev",
+    "AI_PROVIDER": "workers-ai",
+    "MAILER": "disabled",
+    "MEDIA_PROVIDER": "container",
+    "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    // Sign-in codes are emailed by Cloudflare Access One-time PIN (no mail domain yet; MAILER is disabled).
+    // The AUD tags are identifiers, not secrets (docs/deploy-cloudflare.md).
+    "AUTH_PROVIDER": "cloudflare-access",
+    "ACCESS_TEAM_DOMAIN": "tony-walteur.cloudflareaccess.com",
+    "ACCESS_AUD_STAFF": "5522c857b940d651e48ad84ce15d7ccff50cfba0f8585a208fc8cdfb85612fb9",
+    "ACCESS_AUD_VIEWER": "6ee590178aad6ba39370b6ddde1079c6f401763ba7c1dbac85a6f730b472431f",
+  },
+
+  // Wrangler environments do not inherit bindings or vars, so each is complete.
+  // dev and e2e are local-only: fake providers, no Workers AI, Vectorize or container bindings.
+  "env": {
+    "dev": {
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": true,
+      },
+      "d1_databases": [
+        // Local simulation only; the id is a placeholder.
+        {
+          "binding": "DB",
+          "migrations_dir": "../../packages/db/migrations",
+          "database_name": "vision-dev",
+          "database_id": "00000000-0000-0000-0000-000000000001",
+        },
+      ],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-dev" }],
+      "workflows": [
+        {
+          "name": "vision-process-video-dev",
+          "binding": "PROCESS_VIDEO",
+          "class_name": "ProcessVideoWorkflow",
+        },
+      ],
+      "triggers": { "crons": [] },
+      "vars": {
+        "ENVIRONMENT": "development",
+        "APP_ORIGIN": "http://localhost:8787",
+        "AI_PROVIDER": "fake",
+        "MAILER": "dev-outbox",
+        "MEDIA_PROVIDER": "fake",
+        "PLAYBACK_GRANT_TTL_SECONDS": "300",
+      },
+    },
+    "e2e": {
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": true,
+      },
+      "d1_databases": [
+        // Local simulation only; the id is a placeholder.
+        {
+          "binding": "DB",
+          "migrations_dir": "../../packages/db/migrations",
+          "database_name": "vision-e2e",
+          "database_id": "00000000-0000-0000-0000-000000000002",
+        },
+      ],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-e2e" }],
+      "workflows": [
+        {
+          "name": "vision-process-video-e2e",
+          "binding": "PROCESS_VIDEO",
+          "class_name": "ProcessVideoWorkflow",
+        },
+      ],
+      "triggers": { "crons": [] },
+      "vars": {
+        "ENVIRONMENT": "e2e",
+        "APP_ORIGIN": "https://localhost:8788",
+        "AI_PROVIDER": "fake",
+        "MAILER": "dev-outbox",
+        "MEDIA_PROVIDER": "fake",
+        // Short on purpose: the e2e player tests live through grant refreshes constantly (the API allows 5 s and up).
+        "PLAYBACK_GRANT_TTL_SECONDS": "10",
+      },
+    },
+  },
+}

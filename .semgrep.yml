@@ -1,0 +1,106 @@
+# Vision project rules for Semgrep. Run together with the registry packs by scripts/security/semgrep.sh
+# (p/typescript, p/react, p/secrets, p/owasp-top-ten). Each rule guards a decision from the Task 26 penetration test;
+# scripts/security/semgrep-fixtures/ holds one hit and one clean case per rule (checked by the same script).
+rules:
+  - id: vision-sql-raw-non-literal
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      sql.raw() with anything but a string literal is SQL injection waiting to happen. Bind values with sql`${value}`.
+      A reviewed exception (a fixed table name chosen in code) carries a nosemgrep comment that says why.
+    patterns:
+      - pattern: sql.raw($X)
+      - pattern-not: sql.raw("...")
+      - pattern-not: sql.raw('...')
+    paths:
+      include: ['/apps/*/src/**', '/packages/*/src/**']
+      exclude: ['**/*.test.ts']
+
+  - id: vision-d1-prepare-interpolation
+    languages: [typescript]
+    severity: ERROR
+    message: D1 .prepare() with an interpolated template literal. Use .bind() parameters.
+    pattern-regex: \.prepare\(\s*`[^`]*\$\{
+    paths:
+      include: ['/apps/*/src/**', '/packages/*/src/**']
+      exclude: ['**/*.test.ts']
+
+  - id: vision-math-random
+    languages: [typescript]
+    severity: ERROR
+    message: Math.random() is predictable. Tokens, codes and ids come from crypto.getRandomValues / the core helpers.
+    pattern: Math.random()
+    paths:
+      include: ['/apps/api/src/**', '/packages/*/src/**']
+      exclude: ['**/*.test.ts']
+
+  - id: vision-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      dangerouslySetInnerHTML / innerHTML / document.write put text into the page unescaped. Titles, messages, emails
+      and customer names are user input; render them as React text.
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $X.innerHTML = $Y
+      - pattern: $X.outerHTML = $Y
+      - pattern: document.write(...)
+    paths:
+      include: ['/apps/web/src/**']
+      exclude: ['**/*.test.ts', '**/*.test.tsx']
+
+  - id: vision-dynamic-code
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: eval and new Function are refused by the CSP and have no place in the Worker either.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+    paths:
+      include: ['/apps/*/src/**', '/packages/*/src/**']
+      exclude: ['**/*.test.ts', '**/*.test.tsx']
+
+  - id: vision-id-param-unvalidated
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      A path parameter goes straight into a lookup. Use idParam(c, 'name') (validate.ts) so anything that is not a
+      ULID is a plain 404 before the database is asked.
+    pattern-regex: find\w*\([^)]*c\.req\.param\(
+    paths:
+      include: ['/apps/api/src/routes/**']
+
+  - id: vision-wildcard-cors
+    languages: [typescript]
+    severity: ERROR
+    message: Vision is same-origin only. No CORS middleware and no wildcard Access-Control-Allow-Origin.
+    pattern-either:
+      - pattern: import { cors } from 'hono/cors'
+      - pattern-regex: |-
+          Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*
+    paths:
+      include: ['/apps/api/src/**']
+      exclude: ['**/*.test.ts']
+
+  - id: vision-secret-in-log
+    languages: [typescript]
+    severity: ERROR
+    message: A token, secret, pepper, cookie or grant is being logged. Logs carry ids and error class names only.
+    pattern-regex: |-
+      console\.(log|info|warn|error|debug)\([^;]*\b(token|secret|pepper|cookie|grant|password)\b
+    paths:
+      include: ['/apps/api/src/**', '/packages/*/src/**']
+      exclude: ['**/*.test.ts']
+
+  - id: vision-jwt-verify-without-required-claims
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      jwtVerify must pass requiredClaims (at least exp), because a token without an expiry would never expire.
+    patterns:
+      - pattern: jwtVerify($T, $K, {...})
+      - pattern-not: |-
+          jwtVerify($T, $K, {..., requiredClaims: [...], ...})
+    paths:
+      include: ['/packages/cf/src/**', '/apps/api/src/**']
+      exclude: ['**/*.test.ts']

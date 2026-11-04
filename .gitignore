@@ -4,8 +4,14 @@ dist/
 .wrangler/
 .venv/
 __pycache__/
-.dev.vars
+.dev.vars*
+!.dev.vars.example
 .env*
 !.env.example
 test-results/
 playwright-report/
+.superpowers/
+.vitest/
+.pytest_cache/
+
+e2e/.auth/

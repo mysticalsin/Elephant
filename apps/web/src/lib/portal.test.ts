@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { auditTarget } from './audit-links';
+import { describeNotification } from './notification-text';
+import { barWidths } from '@/components/admin/RankedList';
+import { addAlias, MAX_ALIASES, MAX_ALIAS_LENGTH } from '@/components/admin/settings/AliasEditor';
+import { matchesCustomer } from '@/components/admin/settings/CustomersTab';
+import { accountsOn } from '@/components/admin/settings/DomainsTab';
+import { parseMonths } from '@/components/admin/settings/RetentionTab';
+import { positionChanges } from '@/components/admin/settings/TaxonomyTab';
+import { confirmsEmail, normalisedEmail } from '@/routes/admin/privacy';
+import { matchesUser } from '@/routes/admin/users';
+import { isErasedViewer } from './shares';
+
+describe('positionChanges', () => {
+  it('lists only the terms whose position differs from their place in the list', () => {
+    const list = [
+      { id: 'a', position: 0 },
+      { id: 'b', position: 2 },
+      { id: 'c', position: 1 },
+    ];
+    expect(positionChanges(list)).toEqual([
+      { id: 'b', position: 1 },
+      { id: 'c', position: 2 },
+    ]);
+  });
+
+  it('renumbers terms that share a position (as seeded rows can)', () => {
+    expect(
+      positionChanges([
+        { id: 'a', position: 0 },
+        { id: 'b', position: 0 },
+        { id: 'c', position: 0 },
+      ]),
+    ).toEqual([
+      { id: 'b', position: 1 },
+      { id: 'c', position: 2 },
+    ]);
+  });
+});
+
+describe('addAlias', () => {
+  it('trims and appends', () => {
+    expect(addAlias(['Acme'], '  ACME Ltd ')).toEqual({ ok: true, list: ['Acme', 'ACME Ltd'] });
+  });
+
+  it('refuses empty, too long, duplicate (ignoring case) and a full list, with the reason', () => {
+    expect(addAlias([], '   ')).toMatchObject({ ok: false });
+    expect(addAlias([], 'x'.repeat(MAX_ALIAS_LENGTH + 1))).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('120'),
+    });
+    expect(addAlias(['Acme'], 'acme')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('already'),
+    });
+    const full = Array.from({ length: MAX_ALIASES }, (_, i) => `a${i}`);
+    expect(addAlias(full, 'one more')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('20'),
+    });
+    expect(addAlias([], 'x'.repeat(MAX_ALIAS_LENGTH))).toMatchObject({ ok: true });
+  });
+});
+
+describe('list filters', () => {
+  it('matches customers by name or alias', () => {
+    const c = { name: 'Acme Logistics', aliases: ['ACME', 'Acme GmbH'] };
+    expect(matchesCustomer(c, 'logis')).toBe(true);
+    expect(matchesCustomer(c, 'gmbh')).toBe(true);
+    expect(matchesCustomer(c, 'globex')).toBe(false);
+    expect(matchesCustomer(c, '  ')).toBe(true);
+  });
+
+  it('matches users by name or email', () => {
+    const u = { name: 'Jane Doe', email: 'jane@mantu.com' };
+    expect(matchesUser(u, 'DOE')).toBe(true);
+    expect(matchesUser(u, 'mantu.com')).toBe(true);
+    expect(matchesUser(u, 'bob')).toBe(false);
+  });
+
+  it('counts the accounts on a domain, not on a domain that merely ends the same way', () => {
+    const staff = [{ email: 'a@mantu.com' }, { email: 'b@MANTU.com' }, { email: 'c@notmantu.com' }];
+    expect(accountsOn('mantu.com', staff)).toBe(2);
+  });
+});
+
+describe('parseMonths', () => {
+  it('accepts whole months from 1 to 60 only', () => {
+    expect(parseMonths('1')).toBe(1);
+    expect(parseMonths('60')).toBe(60);
+    for (const bad of ['0', '61', '-3', '2.5', '', 'abc', '1e1'])
+      expect(parseMonths(bad)).toBeNull();
+  });
+});
+
+describe('barWidths', () => {
+  it('scales to the largest value', () => {
+    expect(barWidths([10, 5, 0])).toEqual([100, 50, 0]);
+    expect(barWidths([0, 0])).toEqual([0, 0]);
+    expect(barWidths([])).toEqual([]);
+  });
+});
+
+describe('privacy email', () => {
+  it('normalises case and spaces, rejects non-addresses', () => {
+    expect(normalisedEmail('  Pat@Client.COM ')).toBe('pat@client.com');
+    expect(normalisedEmail('pat')).toBeNull();
+  });
+
+  it('confirms only the same address', () => {
+    expect(confirmsEmail('pat@client.com', 'PAT@client.com ')).toBe(true);
+    expect(confirmsEmail('pat@client.com', 'pat@client.co')).toBe(false);
+    expect(confirmsEmail('pat@client.com', '')).toBe(false);
+  });
+});
+
+describe('auditTarget', () => {
+  it('links to where the target lives', () => {
+    expect(auditTarget('video', 'V1', null)).toEqual({ label: 'Video', to: '/admin/videos/V1' });
+    expect(auditTarget('share', 'S1', null)).toEqual({ label: 'Screening', to: '/screenings/S1' });
+    expect(auditTarget('video_version', 'X', { videoId: 'V9' })?.to).toBe('/admin/videos/V9');
+    expect(auditTarget('taxonomy_term', 'T', { kind: 'offer' })?.to).toBe(
+      '/admin/settings?tab=offers',
+    );
+    expect(auditTarget('customer', 'C', null)?.to).toBe('/admin/settings?tab=customers');
+  });
+
+  it('does not build a link from an id that is not safe in a path', () => {
+    expect(auditTarget('video', '../x?y#z', null)?.to).toBe('/admin/videos/..%2Fx%3Fy%23z');
+  });
+
+  it('has no link for records without a page, and none at all without a type', () => {
+    expect(auditTarget('detection', 'D', null)).toEqual({ label: 'Detection', to: null });
+    expect(auditTarget('video_version', 'X', null)?.to).toBeNull();
+    expect(auditTarget(null, null, null)).toBeNull();
+  });
+});
+
+describe('describeNotification', () => {
+  it('sends each kind where the brief says', () => {
+    expect(
+      describeNotification({ kind: 'version_ready', payload: { videoId: 'V1', versionId: 'W' } })
+        .to,
+    ).toBe('/admin/review/V1');
+    expect(describeNotification({ kind: 'version_failed', payload: { videoId: 'V1' } }).to).toBe(
+      '/admin/videos/V1',
+    );
+    expect(describeNotification({ kind: 'share_flagged', payload: { shareId: 'S1' } }).to).toBe(
+      '/screenings/S1',
+    );
+    const forwarded = describeNotification({
+      kind: 'share_forwarded',
+      payload: { shareId: 'S2', email: 'pat@client.com' },
+    });
+    expect(forwarded.to).toBe('/screenings/S2');
+    expect(forwarded.text).toContain('pat@client.com');
+  });
+
+  it('still shows a kind it does not know, without a link', () => {
+    expect(describeNotification({ kind: 'something_new', payload: null })).toEqual({
+      text: 'You have a new notification.',
+      to: null,
+    });
+  });
+});
+
+describe('isErasedViewer', () => {
+  it('recognises the erase marker, never a real address', () => {
+    expect(isErasedViewer('erased')).toBe(true);
+    expect(isErasedViewer('erased:01J0')).toBe(true);
+    expect(isErasedViewer('pat@client.com')).toBe(false);
+  });
+});

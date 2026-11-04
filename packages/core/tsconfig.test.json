@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src"],
+  "exclude": ["src/web-crypto.d.ts", "src/web-streams.d.ts"]
+}

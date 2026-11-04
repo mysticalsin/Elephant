@@ -1,0 +1,371 @@
+import {
+  AppError,
+  emailDomain,
+  enforceOtpVerifyLimit,
+  enforceViewerEventLimit,
+  enforceViewerOtpRequestLimits,
+  issueOtp,
+  newViewerSessionToken,
+  normalizeEvent,
+  parseViewerCookie,
+  PlaybackGrantBody,
+  serializeViewerCookie,
+  sessionIdHash,
+  sha256Hex,
+  shareState,
+  nativeGrantTtlSeconds,
+  signGrant,
+  statDeltaOf,
+  verifyOtp,
+  VIEWER_SESSION_MAX_MS,
+  viewerSendAllowed,
+  ViewerEventInput,
+  ViewerRequestOtpBody,
+  ViewerVerifyOtpBody,
+  viewerCodeEmail,
+  forwardNoticeEmail,
+  viewerSessionExpiry,
+  withNewViewerToken,
+  type OtpDeps,
+} from '@vision/core';
+import { recordAudit, viewers } from '@vision/db';
+import { Hono, type Context } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
+import { accessEmail } from '../access.js';
+import { afterResponse } from '../after-response.js';
+import type { AppDeps } from '../deps.js';
+import type { AppEnv } from '../types.js';
+import { idParam, parseJson, parseOptionalJson } from '../validate.js';
+
+export const VIEWER_COOKIE = '__Host-vision_viewer';
+
+/** The one error every failed verification returns: wrong, reused, expired, locked, never issued, or a dead link. */
+const invalidCode = () => new AppError('validation', 'Invalid or expired code');
+
+type PublicShare = NonNullable<Awaited<ReturnType<typeof viewers.findShareByTokenHash>>>;
+
+/**
+ * Screenings, viewer side: `/api/public/s/:token/*`. The share token in the path is the only credential for the
+ * landing state and code requests; everything else also needs a viewer session for THAT share (cookie
+ * `__Host-vision_viewer`, after an email code). Every request hashes the token and does one lookup, whatever the
+ * token looks like, and a link that is unknown, revoked, expired or ended answers identically.
+ */
+export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock, config, storage } = deps;
+  const base = '/api/public/s/:token';
+
+  // Responses depend on a cookie and on time: never cache them unless the route says otherwise (the poster) (the headers also set Referrer-Policy globally).
+  app.use('/api/public/*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
+  });
+
+  const otpDeps = (): OtpDeps => ({
+    otpStore: deps.otpStore,
+    clock,
+    pepper: config.secrets.otpPepper,
+  });
+
+  /** SHA-256 of the path token (always computed, even for garbage) and the one lookup. */
+  async function lookup(c: Context<AppEnv>) {
+    const tokenHash = await sha256Hex(c.req.param('token') ?? '');
+    return { tokenHash, share: await viewers.findShareByTokenHash(db, tokenHash) };
+  }
+
+  const isActive = (share: PublicShare | null): share is PublicShare =>
+    share !== null && shareState(share, clock.now()) === 'active';
+
+  /**
+   * The live share and the viewer session that belongs to it. A dead link is 410 whatever the reason (an unknown
+   * token is not told apart from a revoked one); a live link without a session of its own is 401, which also
+   * covers a session of another share.
+   */
+  async function viewerContext(c: Context<AppEnv>) {
+    const { share } = await lookup(c);
+    if (!isActive(share)) throw new AppError('gone', 'This screening has ended');
+    const tokens = parseViewerCookie(getCookie(c, VIEWER_COOKIE));
+    const hashes = await Promise.all(
+      tokens.map((t) => sessionIdHash(config.secrets.sessionPepper, t)),
+    );
+    const session = await viewers.findSession(db, hashes, share.id, clock.now());
+    if (!session) throw new AppError('unauthenticated', 'Verify your email to continue');
+    return { share, session };
+  }
+
+  // ------------------------------------------------------------ landing
+
+  /** Facts every screening page shows, whatever the link: no token, no session, nothing about any screening. */
+  app.get('/api/public/meta', (c) =>
+    c.json({ privacyContactEmail: config.privacyContactEmail, authProvider: config.auth.provider }),
+  );
+
+  app.get(base, async (c) => {
+    const { share } = await lookup(c);
+    if (!isActive(share)) return c.json({ state: 'ended' });
+    return c.json({
+      state: 'active',
+      sender: { name: share.senderName },
+      title: share.title,
+      message: share.message,
+      itemCount: share.itemCount,
+      expiresAt: share.expiresAt,
+    });
+  });
+
+  // ------------------------------------------------------------ verification
+
+  /**
+   * Everything that follows a verified email, by whichever route verified it: records the viewer (forward notice
+   * included), starts the session, audits it and sets the cookie.
+   */
+  async function establishViewerSession(c: Context<AppEnv>, share: PublicShare, email: string) {
+    const now = clock.now();
+    const viewer = await viewers.ensureViewer(db, {
+      shareId: share.id,
+      email,
+      domain: emailDomain(email),
+      creatorId: share.createdBy,
+      at: now,
+    });
+    if (
+      viewer.created &&
+      viewer.origin === 'forward' &&
+      (await viewerSendAllowed(deps.rateLimiter, share.id))
+    ) {
+      await afterResponse(c, 'forward notice delivery', () =>
+        deps.mailer.send({
+          to: share.senderEmail,
+          ...forwardNoticeEmail({
+            appOrigin: config.appOrigin,
+            viewerEmail: email,
+            title: share.title,
+          }),
+        }),
+      );
+    }
+
+    const { token, idHash } = await newViewerSessionToken(config.secrets.sessionPepper);
+    const expiresAt = viewerSessionExpiry(share.expiresAt, now);
+    await viewers.createSession(db, {
+      idHash,
+      viewerId: viewer.id,
+      shareId: share.id,
+      expiresAt,
+      createdAt: now,
+    });
+    await recordAudit(db, {
+      actorType: 'viewer',
+      actorId: viewer.id,
+      action: 'viewer.verify',
+      targetType: 'share',
+      targetId: share.id,
+      ipPrefix: c.var.ipPrefix,
+      at: now,
+    });
+
+    // Keep only live sessions of OTHER screenings: expired or revoked tokens and an older session of this very
+    // screening (replaced by the new one) must not occupy the five slots.
+    const presented = parseViewerCookie(getCookie(c, VIEWER_COOKIE));
+    const presentedHashes = await Promise.all(
+      presented.map((t) => sessionIdHash(config.secrets.sessionPepper, t)),
+    );
+    const live = await viewers.liveSessions(db, presentedHashes, now);
+    const kept = presented.filter((_, i) =>
+      live.some((s) => s.idHash === presentedHashes[i] && s.shareId !== share.id),
+    );
+    const tokens = withNewViewerToken(kept, token);
+    setCookie(c, VIEWER_COOKIE, serializeViewerCookie(tokens), {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax',
+      path: '/',
+      // The 7-day ceiling, not this session's own end: the cookie holds sessions of several screenings and a short
+      // one must not wipe the others. The server enforces each session's expiry.
+      maxAge: VIEWER_SESSION_MAX_MS / 1000,
+    });
+  }
+
+  // With Cloudflare Access the code is Cloudflare's: no Vision code is issued, so do not answer as if one was sent.
+  if (config.auth.provider === 'cloudflare-access') {
+    app.post(`${base}/otp/:step{request|verify}`, () => {
+      throw new AppError('not_found', 'Not found');
+    });
+  }
+
+  app.post(`${base}/otp/request`, async (c) => {
+    const { email } = await parseJson(c, ViewerRequestOtpBody);
+    const { tokenHash, share } = await lookup(c);
+    // Counted for every link, live or not (a dead link's stand-in key is its token hash), before anything is sent.
+    await enforceViewerOtpRequestLimits(deps.rateLimiter, {
+      shareKey: share?.id ?? `x:${tokenHash}`,
+      email,
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
+    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
+      await afterResponse(c, 'viewer code delivery', async () => {
+        const { code } = await issueOtp(otpDeps(), {
+          purpose: 'viewer',
+          email,
+          shareId: share.id,
+        });
+        await deps.mailer.send({
+          to: email,
+          ...viewerCodeEmail({ appOrigin: config.appOrigin, code, title: share.title }),
+        });
+      });
+    }
+    return c.json({ ok: true }, 202);
+  });
+
+  app.post(`${base}/otp/verify`, async (c) => {
+    const { email, code } = await parseJson(c, ViewerVerifyOtpBody);
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    const { share } = await lookup(c);
+    if (!isActive(share)) throw invalidCode();
+    // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
+    if (
+      (await verifyOtp(otpDeps(), { purpose: 'viewer', email, code, shareId: share.id })) !== 'ok'
+    ) {
+      throw invalidCode();
+    }
+
+    await establishViewerSession(c, share, email);
+    return c.json({ ok: true });
+  });
+
+  // Cloudflare Access One-time PIN: Access emailed and checked the code; here the signed assertion is checked and
+  // the same viewer rules as `otp/verify` apply. Browser navigation, so every outcome is a redirect to the page.
+  if (config.auth.provider === 'cloudflare-access') {
+    const { audViewer } = config.auth;
+    app.get('/auth/s/:token', async (c) => {
+      c.header('Cache-Control', 'no-store');
+      const page = `/s/${encodeURIComponent(c.req.param('token'))}`;
+      const failed = () => c.redirect(`${page}?error=verify`, 302);
+      try {
+        await enforceOtpVerifyLimit(deps.rateLimiter, {
+          scope: 'viewer',
+          ip: c.req.header('CF-Connecting-IP'),
+        });
+      } catch (err) {
+        if (err instanceof AppError) return failed();
+        throw err;
+      }
+      const { share } = await lookup(c);
+      // An ended link shows its ended page; nothing is created for it.
+      if (!isActive(share)) return c.redirect(page, 302);
+      const email = await accessEmail(c, deps, audViewer);
+      if (email === null) return failed();
+      await establishViewerSession(c, share, email);
+      return c.redirect(page, 302);
+    });
+  }
+
+  // ------------------------------------------------------------ the screening room
+
+  app.get(`${base}/reel`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    const token = c.req.param('token');
+    const items = await viewers.reelOf(db, share.id);
+    return c.json({
+      title: share.title,
+      expiresAt: share.expiresAt,
+      sender: { name: share.senderName, email: share.senderEmail },
+      viewerEmail: session.email,
+      watermark: share.watermark,
+      items: items.map((i) => {
+        // Re-checked on every read: the create-time check was not atomic and videos are archived or deleted later.
+        const available = i.status === 'published' && i.durationMs !== null;
+        return {
+          videoId: i.videoId,
+          title: i.title,
+          durationMs: available ? i.durationMs : null,
+          posterUrl: available ? `/api/public/s/${token}/videos/${i.videoId}/poster` : null,
+          chapters: available ? (i.chapters ?? []) : [],
+          available,
+        };
+      }),
+    });
+  });
+
+  /** The share's video with a published version, or a plain 404 (not in the share, or no longer available). */
+  async function playableItem(shareId: string, videoId: string) {
+    const item = await viewers.itemOf(db, shareId, videoId);
+    if (
+      !item ||
+      item.status !== 'published' ||
+      item.versionId === null ||
+      item.durationMs === null
+    ) {
+      throw new AppError('not_found', 'Video not available');
+    }
+    return { ...item, versionId: item.versionId, durationMs: item.durationMs };
+  }
+
+  app.get(`${base}/videos/:videoId/poster`, async (c) => {
+    const { share } = await viewerContext(c);
+    const item = await playableItem(share.id, idParam(c, 'videoId'));
+    const poster = item.posterKey ? await storage.get(item.posterKey) : null;
+    if (!poster) throw new AppError('not_found', 'Poster not found');
+    return new Response(poster.body, {
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': String(poster.size),
+        'Cache-Control': 'private, max-age=300',
+      },
+    });
+  });
+
+  app.post(`${base}/videos/:videoId/playback-grant`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    const item = await playableItem(share.id, idParam(c, 'videoId'));
+    if (!item.hlsPrefix) throw new AppError('not_found', 'Video not available');
+    const body = await parseOptionalJson(c, PlaybackGrantBody);
+
+    const ttlSeconds = body.native
+      ? nativeGrantTtlSeconds(item.durationMs)
+      : config.playbackGrantTtlSeconds;
+    // Never outlives the viewer session (itself capped by the share's expiry).
+    const exp = Math.min(clock.now() + ttlSeconds * 1000, session.expiresAt);
+    const grant = await signGrant(
+      {
+        sub: `viewer:${session.viewerId}`,
+        shareId: share.id,
+        videoId: item.videoId,
+        versionId: item.versionId,
+        exp,
+      },
+      config.secrets.playbackSecret,
+    );
+    // `now` lets the player schedule its refresh from the server's clock, not the device's.
+    return c.json({ grant, exp, now: clock.now(), base: `/api/play/${grant}/` });
+  });
+
+  // ------------------------------------------------------------ tracking
+
+  app.post(`${base}/events`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    await enforceViewerEventLimit(deps.rateLimiter, session.idHash);
+    const body = await parseJson(c, ViewerEventInput);
+    // The id must be one of the share's available videos before anything is stored for it.
+    const item = await playableItem(share.id, body.videoId);
+    const event = normalizeEvent(body, item.durationMs);
+    await viewers.recordEvent(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      videoId: item.videoId,
+      type: event.type,
+      positionMs: event.positionMs,
+      watchedMs: event.watchedMs,
+      delta: statDeltaOf(event),
+      at: clock.now(),
+    });
+    return c.body(null, 204);
+  });
+
+  return app;
+}

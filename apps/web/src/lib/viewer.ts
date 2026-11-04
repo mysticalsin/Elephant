@@ -1,0 +1,213 @@
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
+import type { Chapter } from '@/components/player/Chapters';
+import type { PlayerEvent } from '@/components/player/events';
+import { api, ApiError } from './api';
+
+/** The screening link's landing state: `ended` for every dead link, whatever the reason (the server never says which). */
+export type Landing =
+  | { state: 'ended' }
+  | {
+      state: 'active';
+      sender: { name: string };
+      title: string;
+      message: string | null;
+      itemCount: number;
+      /** `null`: the link never expires. */
+      expiresAt: number | null;
+    };
+
+export interface ReelItem {
+  videoId: string;
+  title: string;
+  durationMs: number | null;
+  posterUrl: string | null;
+  chapters: Chapter[];
+  available: boolean;
+}
+
+/** What a verified viewer gets: the playlist and who is watching. */
+export interface Reel {
+  title: string;
+  expiresAt: number | null;
+  sender: { name: string; email: string };
+  viewerEmail: string;
+  watermark: boolean;
+  items: ReelItem[];
+}
+
+/** Every viewer endpoint of one screening. The token is base64url, so it needs no escaping, but is escaped anyway. */
+export const viewerBase = (token: string) => `/api/public/s/${encodeURIComponent(token)}`;
+
+export function useLanding(token: string) {
+  return useQuery({
+    queryKey: ['viewer', token, 'landing'],
+    queryFn: () => api<Landing>(viewerBase(token)),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+/** The playlist. 401: no session for this screening yet. 410: the screening has ended. */
+export function useScreeningReel(token: string) {
+  return useQuery({
+    queryKey: ['viewer', token, 'reel'],
+    queryFn: () => api<Reel>(`${viewerBase(token)}/reel`),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+/** How sign-in codes are delivered: by Vision itself (`otp`) or by Cloudflare Access One-time PIN. */
+export type AuthProvider = 'otp' | 'cloudflare-access';
+
+/**
+ * The sign-in method, `undefined` while it is being asked, and `unavailable` when it could not be had. There is no
+ * safe default to guess: the email form against a Cloudflare Access deployment would send nothing, so the pages
+ * say sign-in is unavailable and offer a retry (`retry`) rather than show a form that cannot work.
+ */
+export function useAuthProvider(): {
+  provider: AuthProvider | 'unavailable' | undefined;
+  retry: () => void;
+  /** A retry is in flight. */
+  retrying: boolean;
+} {
+  const meta = useViewerMeta();
+  const retry = () => void meta.refetch();
+  const retrying = meta.isFetching;
+  // A retry after a failure goes back to `pending`: keep showing the unavailable card (with its progress) meanwhile.
+  if (meta.isPending && meta.errorUpdateCount > 0)
+    return { provider: 'unavailable', retry, retrying };
+  if (meta.isPending) return { provider: undefined, retry, retrying };
+  if (meta.isError) return { provider: 'unavailable', retry, retrying };
+  return { provider: meta.data?.authProvider ?? 'otp', retry, retrying };
+}
+
+/** Facts every screening page shows, whatever the link. */
+export function useViewerMeta() {
+  return useQuery({
+    queryKey: ['viewer', 'meta'],
+    queryFn: () =>
+      api<{ privacyContactEmail: string; authProvider?: AuthProvider }>('/api/public/meta'),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+export const isStatus = (err: unknown, status: number): boolean =>
+  err instanceof ApiError && err.status === status;
+
+/** Seconds until a rate-limited request may be repeated (from the error details), when the server said. */
+export function retryAfterSeconds(err: unknown): number | undefined {
+  if (!(err instanceof ApiError) || err.code !== 'rate_limited') return undefined;
+  const ms = (err.details as { retryAfterMs?: unknown } | undefined)?.retryAfterMs;
+  return typeof ms === 'number' && Number.isFinite(ms)
+    ? Math.max(1, Math.ceil(ms / 1000))
+    : undefined;
+}
+
+/** `45 seconds`, `1 minute`, `12 minutes`, `2 hours`: rounded up, because it is a wait, not a countdown. */
+export function formatWait(seconds: number): string {
+  if (seconds < 60) {
+    const n = Math.max(1, Math.ceil(seconds));
+    return n === 1 ? '1 second' : `${n} seconds`;
+  }
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+  const hours = Math.ceil(minutes / 60);
+  return hours === 1 ? '1 hour' : `${hours} hours`;
+}
+
+export const firstAvailable = (items: readonly ReelItem[]): ReelItem | undefined =>
+  items.find((i) => i.available);
+
+/** The next video after `videoId` that can be played; none when it was the last one. */
+export function nextAvailable(items: readonly ReelItem[], videoId: string): ReelItem | undefined {
+  const at = items.findIndex((i) => i.videoId === videoId);
+  return items.slice(at + 1).find((i) => i.available);
+}
+
+/**
+ * Reports one analytics event. Fire and forget, with `keepalive` so a report made while the page is going away
+ * (tab closed, navigated) still leaves. Resolves to the HTTP status, 0 when the network failed: never rejects.
+ */
+export function sendViewerEvent(
+  token: string,
+  videoId: string,
+  event: PlayerEvent | { type: 'open'; positionMs: 0; watchedDeltaMs: 0 },
+): Promise<number> {
+  return fetch(`${viewerBase(token)}/events`, {
+    method: 'POST',
+    keepalive: true,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Vision-Request': '1' },
+    body: JSON.stringify({ videoId, ...event }),
+  }).then(
+    (res) => res.status,
+    () => 0,
+  );
+}
+
+/** The tab title, and a request to search engines to stay away: a screening link is private. */
+export function useViewerDocument(): void {
+  useEffect(() => {
+    document.title = 'Vision · Mantu';
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    document.head.append(meta);
+    return () => meta.remove();
+  }, []);
+}
+
+// ------------------------------------------------------------------ what this browser session has watched
+
+export interface Watched {
+  /** The furthest point reached, 0 to 1. */
+  ratio: number;
+  /** The video ran to its end. */
+  done: boolean;
+}
+
+const WATCHED_KEY = 'vision.watched';
+
+function readWatched(): Record<string, Watched> {
+  try {
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(WATCHED_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, Watched>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * How far this browser tab got in each video, for the playlist ticks. Kept in the tab's session storage only: it
+ * is a convenience, the sender's numbers come from the server. Works in memory when storage is blocked.
+ */
+export function useWatched() {
+  const [watched, setWatched] = useState<Record<string, Watched>>(readWatched);
+  const record = useCallback(
+    (videoId: string, positionMs: number, durationMs: number | null, done: boolean) => {
+      setWatched((prev) => {
+        const before = prev[videoId];
+        const ratio = durationMs && durationMs > 0 ? Math.min(1, positionMs / durationMs) : 0;
+        const next: Watched = {
+          ratio: done ? 1 : Math.max(before?.ratio ?? 0, ratio),
+          done: done || before?.done === true,
+        };
+        if (before && before.ratio === next.ratio && before.done === next.done) return prev;
+        const all = { ...prev, [videoId]: next };
+        try {
+          sessionStorage.setItem(WATCHED_KEY, JSON.stringify(all));
+        } catch {
+          /* kept in memory only */
+        }
+        return all;
+      });
+    },
+    [],
+  );
+  return { watched, record };
+}

@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RETENTION_BATCH,
+  resolveRetentionMonths,
+  retentionCutoff,
+  runRetention,
+  type RetentionStore,
+} from './retention.js';
+import { SESSION_IDLE_MS } from './sessions.js';
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const NOW = 1_800_000_000_000;
+
+/** Records every call; `remaining` says how many rows each method still has to delete. */
+function fakeStore(
+  remaining: Partial<
+    Record<keyof Omit<RetentionStore, 'retentionSetting' | 'deleteAbandonedUploads'>, number>
+  > = {},
+  setting: unknown = undefined,
+) {
+  const calls: { method: string; args: number[] }[] = [];
+  const left = { ...remaining };
+  const take = (method: string, limit: number, ...args: number[]) => {
+    calls.push({ method, args: [...args, limit] });
+    const key = method as keyof typeof left;
+    const n = Math.min(left[key] ?? 0, limit);
+    left[key] = (left[key] ?? 0) - n;
+    return Promise.resolve(n);
+  };
+  const store: RetentionStore = {
+    retentionSetting: () => Promise.resolve(setting),
+    deleteOtpChallenges: (b, l) => take('deleteOtpChallenges', l, b),
+    deleteSessions: (n, i, l) => take('deleteSessions', l, n, i),
+    deleteViewerSessions: (n, l) => take('deleteViewerSessions', l, n),
+    deleteRateLimits: (b, l) => take('deleteRateLimits', l, b),
+    deleteDevOutbox: (b, l) => take('deleteDevOutbox', l, b),
+    deleteViewEvents: (b, l) => take('deleteViewEvents', l, b),
+    deleteAuditLog: (b, l) => take('deleteAuditLog', l, b),
+    deleteReadNotifications: (b, l) => take('deleteReadNotifications', l, b),
+    anonymiseEndedViewers: (b, l) => take('anonymiseEndedViewers', l, b),
+    deleteEndedShareRecipients: (b, l) => take('deleteEndedShareRecipients', l, b),
+    deleteEndedShareViewerSessions: (b, l) => take('deleteEndedShareViewerSessions', l, b),
+    listAbandonedUploads: (b, l) => {
+      calls.push({ method: 'listAbandonedUploads', args: [b, l] });
+      const n = Math.min(left['listAbandonedUploads' as keyof typeof left] ?? 0, l);
+      left['listAbandonedUploads' as keyof typeof left] =
+        (left['listAbandonedUploads' as keyof typeof left] ?? 0) - n;
+      return Promise.resolve(
+        Array.from({ length: n }, (_, i) => ({
+          id: `U${i}`,
+          key: `k${i}`,
+          r2UploadId: i === 0 ? null : `r${i}`,
+        })),
+      );
+    },
+    deleteAbandonedUploads: (ids) => {
+      calls.push({ method: 'deleteAbandonedUploads', args: [ids.length] });
+      return Promise.resolve(ids.length);
+    },
+  };
+  return { store, calls };
+}
+
+describe('resolveRetentionMonths', () => {
+  it('uses a stored whole number from 1 to 60, else the default of 24', () => {
+    expect(resolveRetentionMonths(6)).toBe(6);
+    expect(resolveRetentionMonths(60)).toBe(60);
+    for (const bad of [undefined, 0, 61, 2.5, '12', null])
+      expect(resolveRetentionMonths(bad)).toBe(24);
+  });
+});
+
+describe('retentionCutoff', () => {
+  it('counts a month as 30.44 days', () => {
+    expect(retentionCutoff(NOW, 24)).toBe(Math.round(NOW - 24 * 30.44 * DAY));
+  });
+});
+
+describe('runRetention', () => {
+  it('deletes each table against its own cutoff and reports counts', async () => {
+    const { store, calls } = fakeStore({ deleteOtpChallenges: 3, deleteViewEvents: 2 });
+    const result = await runRetention({ store }, NOW);
+    expect(result).toEqual({
+      otpChallenges: 3,
+      sessions: 0,
+      viewerSessions: 0,
+      rateLimits: 0,
+      devOutbox: 0,
+      viewEvents: 2,
+      auditLog: 0,
+      readNotifications: 0,
+      viewersAnonymised: 0,
+      shareRecipients: 0,
+      endedShareSessions: 0,
+      abandonedUploads: 0,
+    });
+    const by = Object.fromEntries(calls.map((c) => [c.method, c.args]));
+    expect(by['deleteOtpChallenges']).toEqual([NOW - 24 * HOUR, RETENTION_BATCH]);
+    expect(by['deleteSessions']).toEqual([NOW, NOW - SESSION_IDLE_MS, RETENTION_BATCH]);
+    expect(by['deleteViewerSessions']).toEqual([NOW, RETENTION_BATCH]);
+    expect(by['deleteRateLimits']).toEqual([NOW - 24 * HOUR, RETENTION_BATCH]);
+    expect(by['deleteDevOutbox']).toEqual([NOW - 7 * DAY, RETENTION_BATCH]);
+    expect(by['deleteViewEvents']).toEqual([retentionCutoff(NOW, 24), RETENTION_BATCH]);
+    expect(by['deleteAuditLog']).toEqual([retentionCutoff(NOW, 24), RETENTION_BATCH]);
+    expect(by['deleteReadNotifications']).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
+  });
+
+  it('purges viewers, invite lists and sessions of ended screenings on the retention clock', async () => {
+    const { store, calls } = fakeStore(
+      { anonymiseEndedViewers: 4, deleteEndedShareRecipients: 2 },
+      6,
+    );
+    const result = await runRetention({ store }, NOW);
+    expect(result).toMatchObject({
+      viewersAnonymised: 4,
+      shareRecipients: 2,
+      endedShareSessions: 0,
+    });
+    for (const m of [
+      'anonymiseEndedViewers',
+      'deleteEndedShareRecipients',
+      'deleteEndedShareViewerSessions',
+    ]) {
+      expect(calls.find((c) => c.method === m)?.args).toEqual([
+        retentionCutoff(NOW, 6),
+        RETENTION_BATCH,
+      ]);
+    }
+  });
+
+  it('applies the retention setting to view events and the audit log', async () => {
+    const { store, calls } = fakeStore({}, 6);
+    await runRetention({ store }, NOW);
+    for (const m of ['deleteViewEvents', 'deleteAuditLog']) {
+      expect(calls.find((c) => c.method === m)?.args[0]).toBe(retentionCutoff(NOW, 6));
+    }
+  });
+
+  it('loops in bounded batches until a batch comes back short', async () => {
+    const { store, calls } = fakeStore({ deleteViewEvents: RETENTION_BATCH * 2 + 7 });
+    const result = await runRetention({ store }, NOW);
+    expect(result.viewEvents).toBe(RETENTION_BATCH * 2 + 7);
+    expect(calls.filter((c) => c.method === 'deleteViewEvents')).toHaveLength(3);
+  });
+
+  it('stops a table after a fixed number of batches so one run stays bounded', async () => {
+    const { store, calls } = fakeStore({ deleteRateLimits: Number.MAX_SAFE_INTEGER });
+    const result = await runRetention({ store }, NOW);
+    const rounds = calls.filter((c) => c.method === 'deleteRateLimits').length;
+    expect(rounds).toBeLessThanOrEqual(80);
+    expect(result.rateLimits).toBe(rounds * RETENTION_BATCH);
+  });
+
+  it('logs the table name only and carries on past a failing table, then fails the run', async () => {
+    const { store, calls } = fakeStore({ deleteViewEvents: 1 });
+    store.deleteSessions = () => Promise.reject(new Error('d1 down: jane@client.com'));
+    const logs: [string, unknown][] = [];
+    await expect(runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW)).rejects.toThrow(
+      'retention failed for: sessions',
+    );
+    expect(logs).toEqual([['retention.failed', { table: 'sessions', error: 'Error' }]]);
+    expect(calls.some((c) => c.method === 'deleteReadNotifications')).toBe(true);
+  });
+
+  it('uses at most 900 delete statements in one run, however large the backlog', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    await runRetention({ store }, NOW);
+    expect(calls.length).toBeLessThanOrEqual(900);
+  });
+
+  it('purges uploads unfinished after 7 days: aborts their parts, then deletes them; a failed abort does not keep the row', async () => {
+    const { store, calls } = fakeStore({ listAbandonedUploads: 3 });
+    const aborted: string[] = [];
+    const storage = {
+      abortMultipart: (key: string) => {
+        aborted.push(key);
+        return key === 'k2' ? Promise.reject(new Error('gone')) : Promise.resolve();
+      },
+    };
+    const result = await runRetention({ store, storage }, NOW);
+    expect(result.abandonedUploads).toBe(3);
+    expect(calls.find((c) => c.method === 'listAbandonedUploads')?.args).toEqual([
+      NOW - 7 * DAY,
+      25,
+    ]);
+    // U0 has no storage upload id: nothing to abort for it.
+    expect(aborted).toEqual(['k1', 'k2']);
+    expect(calls.find((c) => c.method === 'deleteAbandonedUploads')?.args).toEqual([3]);
+  });
+
+  it('handles at most 100 abandoned uploads per run', async () => {
+    const { store, calls } = fakeStore({ listAbandonedUploads: 1000 });
+    const result = await runRetention({ store }, NOW);
+    expect(result.abandonedUploads).toBe(100);
+    expect(calls.filter((c) => c.method === 'listAbandonedUploads')).toHaveLength(4);
+  });
+
+  it('logs one summary line of counts on success', async () => {
+    const { store } = fakeStore({ deleteOtpChallenges: 1 });
+    const logs: [string, unknown][] = [];
+    await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
+    expect(logs).toEqual([['retention.done', expect.objectContaining({ otpChallenges: 1 })]]);
+  });
+});

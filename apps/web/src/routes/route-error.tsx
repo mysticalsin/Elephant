@@ -1,0 +1,22 @@
+import { isRouteErrorResponse, useRouteError } from 'react-router';
+import { NotFoundPage } from '@/routes/not-found';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TriangleAlert } from 'lucide-react';
+
+/** Shown when a page throws or its code fails to load (for example after a new release). */
+export default function RouteError() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && error.status === 404) return <NotFoundPage embedded />;
+  if (import.meta.env.DEV) console.error(error);
+  return (
+    <div role="alert">
+      <EmptyState
+        icon={TriangleAlert}
+        title="This page could not load"
+        description="Reload to try again. If it keeps happening, tell the Vision team."
+        action={<Button onClick={() => window.location.reload()}>Reload</Button>}
+      />
+    </div>
+  );
+}

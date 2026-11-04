@@ -1,0 +1,32 @@
+{
+  // Test-only config for @cloudflare/vitest-plugin. Keep in sync with `env.dev` in wrangler.jsonc.
+  // Assets come from a tiny stub directory, so the API tests never need the Vite build of apps/web.
+  // Secrets are supplied by vitest.config.ts.
+  "name": "vision-test",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./test/fixtures/assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "vision-test", "database_id": "test" }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-test" }],
+  "workflows": [
+    {
+      "name": "vision-process-video-test",
+      "binding": "PROCESS_VIDEO",
+      "class_name": "ProcessVideoWorkflow",
+    },
+  ],
+  "vars": {
+    "ENVIRONMENT": "development",
+    "APP_ORIGIN": "http://localhost:8787",
+    "AI_PROVIDER": "fake",
+    "MAILER": "dev-outbox",
+    "MEDIA_PROVIDER": "fake",
+    "PLAYBACK_GRANT_TTL_SECONDS": "300",
+  },
+}

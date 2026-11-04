@@ -1,0 +1,117 @@
+/*
+ * Vision design tokens (Mantu brand, spec §9).
+ * Brand colours are constants; semantic tokens swap between light and dark.
+ * Yellow is an accent on dark surfaces only: never use it as text on a light background.
+ */
+
+:root {
+  --purple: #6600ae;
+  --purple-dark: #2b0058;
+  --purple-bright: #7f00da;
+  --purple-soft: #c9a3f0;
+  --yellow: #f8f060;
+  --black: #17121a;
+  --gray-deep: #3d3c3e;
+  --gray: #d6d6d6;
+  --bg-light: #f4f1f6;
+
+  --gradient-impact: radial-gradient(120% 120% at 0% 100%, #2b0058 0%, #2b0058 40%, #6600ae 100%);
+  --gradient-hero: radial-gradient(120% 120% at 0% 100%, #17121a 0%, #2b0058 100%);
+
+  /* Semantic, light theme */
+  --background: #f4f1f6;
+  --foreground: #17121a;
+  --card: #ffffff;
+  --card-foreground: #17121a;
+  --muted: #ebe6f0;
+  --muted-foreground: #5f5c64;
+  --border: #d6d6d6;
+  --input: #8f8b96;
+  --primary: #6600ae;
+  --primary-hover: #7f00da;
+  --primary-foreground: #ffffff;
+  --accent: #efe5f8;
+  --accent-foreground: #2b0058;
+  --heading: #2b0058;
+  --link: #6600ae;
+  --ring: #6600ae;
+  --danger: #b42318;
+  --danger-foreground: #ffffff;
+  --danger-soft: #fdecea;
+  --success-soft: #e3f5e6;
+  --success-text: #0b5d1e;
+  --warning-soft: #fdf0e0;
+  --warning-text: #8a4300;
+  --overlay: rgb(23 18 26 / 0.55);
+  --shadow-card: 0 1px 2px rgb(23 18 26 / 0.05), 0 8px 24px -12px rgb(43 0 88 / 0.18);
+  --shadow-pop: 0 12px 40px -8px rgb(43 0 88 / 0.35);
+}
+
+.dark {
+  --background: #17121a;
+  --foreground: #f4f1f6;
+  --card: #211a26;
+  --card-foreground: #f4f1f6;
+  --muted: #2b2231;
+  --muted-foreground: #b9b3c0;
+  --border: #3b3042;
+  --input: #7d7585;
+  --primary: #7f00da;
+  --primary-hover: #9500ff;
+  --primary-foreground: #ffffff;
+  --accent: #34204a;
+  --accent-foreground: #f4f1f6;
+  --heading: #f4f1f6;
+  --link: #c9a3f0;
+  --ring: #c9a3f0;
+  --danger: #f97066;
+  --danger-foreground: #17121a;
+  --danger-soft: #3a1b1b;
+  --success-soft: #11301a;
+  --success-text: #7ddc8f;
+  --warning-soft: #3a2610;
+  --warning-text: #f5b266;
+  --overlay: rgb(10 6 14 / 0.7);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 12px 40px -8px rgb(0 0 0 / 0.7);
+}
+
+@theme inline {
+  --font-sans: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+
+  --color-purple: var(--purple);
+  --color-purple-dark: var(--purple-dark);
+  --color-purple-bright: var(--purple-bright);
+  --color-purple-soft: var(--purple-soft);
+  --color-yellow: var(--yellow);
+  --color-ink: var(--black);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-heading: var(--heading);
+  --color-link: var(--link);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-soft: var(--danger-soft);
+  --color-success-soft: var(--success-soft);
+  --color-success-text: var(--success-text);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-text: var(--warning-text);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}

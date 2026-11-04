@@ -1,0 +1,57 @@
+import { AppError, assertCan, PrivacyEraseBody, PrivacyExportBody, sha256Hex } from '@vision/core';
+import { privacy, recordAudit, users } from '@vision/db';
+import { Hono } from 'hono';
+import { auditFor } from '../admin-audit.js';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { parseJson } from '../validate.js';
+
+/** Data-subject requests (GDPR articles 15 and 17) for external people, i.e. viewers. Admin only. */
+export function adminPrivacyRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock } = deps;
+
+  // POST with the address in the body: it never appears in a request URL, an access log or browser history.
+  app.post('/api/admin/privacy/export', async (c) => {
+    assertCan(currentUser(c).role, 'privacy.manage');
+    const { email } = await parseJson(c, PrivacyExportBody);
+    const data = await privacy.exportFor(db, email);
+    // The audit row names the request by a hash, never the address; no record, no export.
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'privacy.export',
+        targetType: 'privacy',
+        targetId: 'export',
+        metadata: { emailSha256: await sha256Hex(email) },
+        at: clock.now(),
+      }),
+    );
+    c.header('Cache-Control', 'no-store');
+    c.header('Content-Disposition', 'attachment; filename="vision-export.json"');
+    return c.json({ email, ...data });
+  });
+
+  app.post('/api/admin/privacy/erase', async (c) => {
+    assertCan(currentUser(c).role, 'privacy.manage');
+    const { email } = await parseJson(c, PrivacyEraseBody);
+    if (await users.findByEmail(db, email)) {
+      throw new AppError('conflict', 'Staff accounts are managed in Users');
+    }
+    const viewers = await privacy.erase(
+      db,
+      email,
+      auditFor(deps, c, {
+        action: 'privacy.erase',
+        targetType: 'privacy',
+        targetId: 'erase',
+        metadata: { emailSha256: await sha256Hex(email) },
+        at: clock.now(),
+      }),
+    );
+    return c.json({ erased: true, viewers });
+  });
+
+  return app;
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@vision/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "predev": "npm run build -w @vision/web",
+    "dev": "wrangler dev --env dev",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests",
+    "admin:signin-link": "node --import tsx scripts/admin-signin-link.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.5",
+    "@vision/cf": "0.1.0",
+    "@vision/core": "0.1.0",
+    "@vision/db": "0.1.0",
+    "hono": "^4.13.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.11",
+    "@cloudflare/workers-types": "^5.20261101.1",
+    "tsx": "^4.23.15",
+    "wrangler": "^4.156.0"
+  }
+}

@@ -1,0 +1,327 @@
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { EmailSchema, normalizeEmail, SHARE_MAX_EXPIRY_YEARS } from '@vision/core';
+import { api, ApiError } from './api';
+
+// ------------------------------------------------------------------ types (mirror apps/api/src/routes/shares.ts)
+
+export type ShareStatus = 'active' | 'expired' | 'revoked';
+export type ListStatus = ShareStatus | 'all';
+export type ShareScope = 'mine' | 'all';
+export type EmailDelivery = 'sent' | 'partial' | 'failed' | 'dev-outbox' | 'disabled' | 'none';
+
+export type ExpiryInput =
+  { kind: 'days'; days: 7 | 15 | 30 } | { kind: 'date'; at: number } | { kind: 'never' };
+
+export interface ShareListItem {
+  id: string;
+  title: string;
+  createdBy: { id: string; name: string | null };
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  flaggedAt: number | null;
+  status: ShareStatus;
+  itemCount: number;
+  viewerCount: number;
+  opens: number;
+  plays: number;
+}
+
+export interface ShareTotals {
+  opens: number;
+  plays: number;
+  watchedMs: number;
+  viewers: number;
+  forwards: number;
+}
+
+export interface ShareViewer {
+  email: string;
+  origin: 'invited' | 'forward';
+  opens: number;
+  plays: number;
+  watchedMs: number;
+  /** Video id to 0..1. */
+  completionByVideo: Record<string, number>;
+  firstSeen: number;
+  lastSeen: number;
+}
+
+export interface ShareItem {
+  videoId: string;
+  title: string;
+  posterUrl: string | null;
+  status: 'available' | 'unavailable';
+}
+
+export type TimelineType = 'open' | 'play' | 'progress' | 'complete';
+
+export interface ShareDetail {
+  share: {
+    id: string;
+    title: string;
+    message: string | null;
+    createdBy: { id: string; name: string | null };
+    createdAt: number;
+    expiresAt: number | null;
+    revokedAt: number | null;
+    flaggedAt: number | null;
+    watermark: boolean;
+    namedAckAt: number | null;
+    status: ShareStatus;
+  };
+  items: ShareItem[];
+  viewers: ShareViewer[];
+  viewersTruncated: boolean;
+  totals: ShareTotals;
+  timeline: { email: string; type: TimelineType; videoId: string; at: number }[];
+}
+
+export interface CreateShareInput {
+  videoIds: string[];
+  recipients: string[];
+  message?: string;
+  title?: string;
+  expiry: ExpiryInput;
+  watermark: boolean;
+  acknowledgeNamedCustomers?: true;
+}
+
+export interface CreatedShare {
+  id: string;
+  url: string;
+  emailDelivery: EmailDelivery;
+  invitedCount: number;
+  failedRecipients: string[];
+}
+
+export interface NamedCustomerGroup {
+  videoId: string;
+  customers: string[];
+}
+
+// ------------------------------------------------------------------ queries
+
+export const SHARES_KEY = ['shares'] as const;
+
+interface SharePage {
+  items: ShareListItem[];
+  nextCursor: string | null;
+}
+
+/** `createdBy` narrows the organisation-wide list (`scope` all) to one creator. */
+export function useShareList(scope: ShareScope, status: ListStatus, createdBy?: string) {
+  const query = useInfiniteQuery({
+    queryKey: [...SHARES_KEY, 'list', scope, status, createdBy ?? null],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const search = new URLSearchParams({ scope });
+      if (status !== 'all') search.set('status', status);
+      if (scope === 'all' && createdBy) search.set('createdBy', createdBy);
+      if (pageParam) search.set('cursor', pageParam);
+      return api<SharePage>(`/api/shares?${search}`, { signal });
+    },
+    getNextPageParam: (last) => last.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+  return { ...query, items: query.data?.pages.flatMap((p) => p.items) ?? [] };
+}
+
+export const useShare = (id: string) =>
+  useQuery({
+    queryKey: [...SHARES_KEY, 'detail', id],
+    queryFn: ({ signal }) => api<ShareDetail>(`/api/shares/${encodeURIComponent(id)}`, { signal }),
+    retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+  });
+
+export function useCreateShare() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateShareInput) =>
+      api<CreatedShare>('/api/shares', { method: 'POST', body: input }),
+    onSuccess: () => client.invalidateQueries({ queryKey: SHARES_KEY }),
+  });
+}
+
+export function useExtendShare(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (expiry: ExpiryInput) =>
+      api<{ id: string; expiresAt: number | null }>(`/api/shares/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: { expiry },
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: SHARES_KEY }),
+  });
+}
+
+export function useRevokeShare(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<{ id: string; revokedAt: number }>(`/api/shares/${encodeURIComponent(id)}/revoke`, {
+        method: 'POST',
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: SHARES_KEY }),
+  });
+}
+
+/** The named customers a 409 carries, or null when the error is something else. */
+export function namedCustomersOf(error: unknown): NamedCustomerGroup[] | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const groups = (error.details as { namedCustomers?: unknown } | undefined)?.namedCustomers;
+  if (!Array.isArray(groups)) return null;
+  return groups.filter(
+    (g): g is NamedCustomerGroup =>
+      !!g && typeof g.videoId === 'string' && Array.isArray(g.customers),
+  );
+}
+
+/** Ids of videos the API refused because they are not published (409 with `videoIds`), or null. */
+export function unavailableVideosOf(error: unknown): string[] | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const ids = (error.details as { videoIds?: unknown } | undefined)?.videoIds;
+  return Array.isArray(ids) ? ids.filter((i): i is string => typeof i === 'string') : null;
+}
+
+// ------------------------------------------------------------------ the link
+
+/** The screening's link, fetched when asked for (creator or admin). Never cached by the client. */
+export const fetchShareLink = (id: string) =>
+  api<{ url: string }>(`/api/shares/${encodeURIComponent(id)}/link`).then((r) => r.url);
+
+// ------------------------------------------------------------------ recipients
+
+export const MAX_RECIPIENTS = 50;
+
+export interface ParsedRecipients {
+  valid: string[];
+  invalid: string[];
+}
+
+/** `Jane Doe <jane@x.com>` (an address mail clients paste): the display name is dropped, the address kept. */
+// Starts at the beginning or after a separator (not inside the domain of the address before it). No lookbehind:
+// older Safari cannot parse one. The separator is captured and put back.
+const NAMED_ADDRESS = /(^|[\s;,>])(?:"[^"]*"|[^<>;,@"]*)\s*<([^<>\s]+)>/g;
+
+/**
+ * Splits pasted text on commas, semicolons and whitespace, normalises and validates each address. Entries written
+ * as `Name <address>` (Outlook, Gmail) give the address; the name is dropped.
+ */
+export function parseRecipients(text: string): ParsedRecipients {
+  const valid: string[] = [];
+  const invalid: string[] = [];
+  for (const raw of text.replace(NAMED_ADDRESS, '$1 $2 ').split(/[\s,;<>]+/)) {
+    const token = raw.trim().replace(/^["']|["']$/g, '');
+    if (!token) continue;
+    const parsed = EmailSchema.safeParse(token);
+    if (parsed.success) valid.push(normalizeEmail(token));
+    else invalid.push(token);
+  }
+  return { valid, invalid };
+}
+
+// ------------------------------------------------------------------ expiry
+
+/** `YYYY-MM-DD` of a local date. */
+export function toDateInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Earliest and latest custom expiry day: tomorrow, and the day before five years from today. */
+export function customDateBounds(now: number = Date.now()): { min: string; max: string } {
+  const min = new Date(now);
+  min.setDate(min.getDate() + 1);
+  const max = new Date(now);
+  max.setFullYear(max.getFullYear() + SHARE_MAX_EXPIRY_YEARS);
+  max.setDate(max.getDate() - 1);
+  return { min: toDateInput(min), max: toDateInput(max) };
+}
+
+/** The last moment (23:59:59, local time) of a `YYYY-MM-DD` day as epoch milliseconds; null when not a date. */
+export function endOfDay(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const at = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 0);
+  return Number.isNaN(at.getTime()) ? null : at.getTime();
+}
+
+/** True when `value` is a date between `min` and `max` (inclusive, `YYYY-MM-DD` compares as text). */
+export const isDateWithin = (value: string, min: string, max: string): boolean =>
+  endOfDay(value) !== null && value >= min && value <= max;
+
+// ------------------------------------------------------------------ analytics maths
+
+export interface VideoCompletion {
+  videoId: string;
+  /** Mean completion (0..1) of the viewers who started the video; null when nobody did. */
+  average: number | null;
+  /** Viewers who started it. */
+  started: number;
+}
+
+export function completionPerVideo(
+  items: readonly { videoId: string }[],
+  viewers: readonly ShareViewer[],
+): VideoCompletion[] {
+  return items.map(({ videoId }) => {
+    const values = viewers.flatMap((v) => {
+      const c = v.completionByVideo[videoId];
+      return c === undefined ? [] : [c];
+    });
+    const sum = values.reduce((a, b) => a + b, 0);
+    return {
+      videoId,
+      average: values.length > 0 ? sum / values.length : null,
+      started: values.length,
+    };
+  });
+}
+
+/** Mean completion over every (viewer, video) pair that was started; null when nothing was. */
+export function averageCompletion(viewers: readonly ShareViewer[]): number | null {
+  const values = viewers.flatMap((v) => Object.values(v.completionByVideo));
+  if (values.length === 0) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+/** How a screening can be extended: only to a later moment than its current expiry. */
+export interface ExtendOptions {
+  days7: boolean;
+  days30: boolean;
+  never: boolean;
+  /** Earliest day (`YYYY-MM-DD`) a picked date may be: tomorrow, and after the current expiry day. */
+  minDate: string;
+  maxDate: string;
+  /** False when there is nothing longer to offer (it never expires). */
+  any: boolean;
+}
+
+export function extendOptions(expiresAt: number | null, now: number = Date.now()): ExtendOptions {
+  const { min, max } = customDateBounds(now);
+  const after = expiresAt === null ? Infinity : expiresAt;
+  const dayAfterExpiry = expiresAt === null ? null : toDateInput(new Date(expiresAt + 86_400_000));
+  const minDate = dayAfterExpiry && dayAfterExpiry > min ? dayAfterExpiry : min;
+  const o = {
+    days7: now + 7 * 86_400_000 > after,
+    days30: now + 30 * 86_400_000 > after,
+    never: expiresAt !== null,
+    minDate,
+    maxDate: max,
+    any: false,
+  };
+  o.any = o.days7 || o.days30 || o.never || minDate <= max;
+  return expiresAt === null ? { ...o, any: false } : o;
+}
+
+/** Erasing a viewer replaces the address with a marker that has no `@` (`erased`, `erased:<id>`). */
+export const isErasedViewer = (email: string): boolean => !email.includes('@');
+
+export const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1);

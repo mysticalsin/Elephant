@@ -1,0 +1,63 @@
+import { z } from 'zod';
+import { CursorSchema } from './admin.js';
+import { EmailSchema, IdSchema } from './common.js';
+
+export const ShareExpiry = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('days'),
+    days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  }),
+  /** `at` is epoch milliseconds. */
+  z.object({ kind: z.literal('date'), at: z.number().int() }),
+  z.object({ kind: z.literal('never') }),
+]);
+export type ShareExpiry = z.infer<typeof ShareExpiry>;
+
+/**
+ * Structural schema (no clock). Fine for form-shape checks in the web client;
+ * the API must use `createShareBodySchema(now)` so past expiry dates are rejected.
+ */
+export const CreateShareBody = z.object({
+  videoIds: z.array(IdSchema).min(1).max(20),
+  recipients: z.array(EmailSchema).max(50),
+  expiry: ShareExpiry,
+  message: z.string().max(2000).optional(),
+  title: z.string().max(200).optional(),
+  watermark: z.boolean().default(true),
+  acknowledgeNamedCustomers: z.boolean().optional(),
+});
+export type CreateShareBody = z.infer<typeof CreateShareBody>;
+
+/** CreateShareBody plus "custom expiry must be after `now`" (epoch ms). Core never reads the clock itself. */
+export function createShareBodySchema(now: number) {
+  return CreateShareBody.superRefine((body, ctx) => {
+    if (body.expiry.kind === 'date' && body.expiry.at <= now) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expiry', 'at'],
+        message: 'Expiry date must be in the future',
+      });
+    }
+  });
+}
+
+/** Change the expiry of an existing share (also lifts it again after it ran out). Validate the date with `resolveExpiry`. */
+export const PatchShareBody = z.object({ expiry: ShareExpiry });
+export type PatchShareBody = z.infer<typeof PatchShareBody>;
+
+export const ShareListQuery = z.object({
+  scope: z.enum(['mine', 'all']).default('mine'),
+  status: z.enum(['active', 'expired', 'revoked']).optional(),
+  /** Only with `scope=all`: one creator's screenings. */
+  createdBy: IdSchema.optional(),
+  cursor: CursorSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type ShareListQuery = z.infer<typeof ShareListQuery>;
+
+export const NotificationListQuery = z.object({
+  unread: z.enum(['0', '1']).optional(),
+  cursor: CursorSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type NotificationListQuery = z.infer<typeof NotificationListQuery>;

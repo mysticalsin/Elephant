@@ -1,0 +1,37 @@
+import type { ProcessVideoParams, VisionMedia } from '@vision/cf';
+
+/** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
+export interface Env {
+  DB: D1Database;
+  BUCKET: R2Bucket;
+  ASSETS: Fetcher;
+  /** The video processing workflow (class ProcessVideoWorkflow). */
+  PROCESS_VIDEO: Workflow<ProcessVideoParams>;
+  /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
+  VECTORS?: VectorizeIndex;
+  AI?: Ai;
+  /** The media container's Durable Object namespace; absent in the `dev` and `e2e` environments (MEDIA_PROVIDER=fake). */
+  MEDIA?: DurableObjectNamespace<VisionMedia>;
+
+  ENVIRONMENT: string;
+  APP_ORIGIN: string;
+  AI_PROVIDER: string;
+  MAILER: string;
+  MEDIA_PROVIDER: string;
+  PLAYBACK_GRANT_TTL_SECONDS?: string;
+  /** 'otp' (default) or 'cloudflare-access'; the ACCESS_* vars are required for the latter. */
+  AUTH_PROVIDER?: string;
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD_STAFF?: string;
+  ACCESS_AUD_VIEWER?: string;
+
+  OTP_PEPPER: string;
+  SESSION_PEPPER: string;
+  PLAYBACK_SECRET: string;
+  MEDIA_SECRET: string;
+  /** Worker-only; never passed to the container. */
+  MEDIA_TOKEN_SECRET: string;
+  /** Seals share tokens at rest (AES-GCM) so a screening's creator can copy its link later. */
+  SHARE_LINK_KEY: string;
+  BOOTSTRAP_ADMIN_EMAIL: string;
+}

@@ -170,7 +170,7 @@ How it fits together:
 
 - Two small Access applications cover only the sign-in paths: `auth/staff` (staff) and `auth/s/*` (screening viewers). The rest of the site is not behind Access.
 - After the PIN, Access sends the browser back to `GET /auth/staff` or `GET /auth/s/:token` with a signed token (`Cf-Access-Jwt-Assertion`). Vision verifies it: RS256 signature against `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, the application's AUD tag, expiry. Then it applies the same rules as the email-code route and starts its own session.
-- While `AUTH_PROVIDER=cloudflare-access`, Vision's own code endpoints (`/api/auth/otp/*` for staff, `/api/public/s/:token/otp/*` for viewers) answer 404, and the sign-in pages follow the provider reported by `GET /api/auth/config`.
+- While `AUTH_PROVIDER=cloudflare-access`, Vision's own code endpoints (`/api/auth/otp/*` for staff, `/api/public/s/:token/otp/*` for viewers) answer 404, and the sign-in pages follow the provider reported in `authProvider` by `GET /api/public/meta`.
 - It fails closed. If an application, AUD tag or team domain is wrong, the sign-in routes refuse and redirect to `/sign-in?error=not_allowed` (or `?error=verify` on a screening). The admin sign-in link keeps working.
 
 ### Dashboard steps

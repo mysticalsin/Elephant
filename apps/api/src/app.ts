@@ -18,7 +18,9 @@ import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
 import { libraryRoutes } from './routes/library.js';
+import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
+import { shareRoutes } from './routes/shares.js';
 import type { AppEnv } from './types.js';
 
 export interface AppOptions {
@@ -48,6 +50,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
   app.route('/', libraryRoutes(deps));
+  app.route('/', shareRoutes(deps));
+  app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {

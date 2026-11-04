@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CursorSchema } from './admin.js';
 import { EmailSchema, IdSchema } from './common.js';
 
 export const ShareExpiry = z.discriminatedUnion('kind', [
@@ -39,3 +40,22 @@ export function createShareBodySchema(now: number) {
     }
   });
 }
+
+/** Change the expiry of an existing share (also lifts it again after it ran out). Validate the date with `resolveExpiry`. */
+export const PatchShareBody = z.object({ expiry: ShareExpiry });
+export type PatchShareBody = z.infer<typeof PatchShareBody>;
+
+export const ShareListQuery = z.object({
+  scope: z.enum(['mine', 'all']).default('mine'),
+  status: z.enum(['active', 'expired', 'revoked']).optional(),
+  cursor: CursorSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type ShareListQuery = z.infer<typeof ShareListQuery>;
+
+export const NotificationListQuery = z.object({
+  unread: z.enum(['0', '1']).optional(),
+  cursor: CursorSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type NotificationListQuery = z.infer<typeof NotificationListQuery>;

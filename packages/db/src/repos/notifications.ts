@@ -1,5 +1,5 @@
 import { stableId } from '@vision/core';
-import { sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { notifications } from '../schema.js';
 
@@ -60,4 +60,51 @@ export async function insertOnce(db: Db, items: readonly NewNotification[], guar
     );
   }
   return statements;
+}
+
+/** One page of a user's notifications, newest first. */
+export async function listFor(
+  db: Db,
+  userId: string,
+  f: { limit: number; unreadOnly?: boolean; cursor?: { at: number; id: string } | undefined },
+) {
+  const rows = await db
+    .select()
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        f.unreadOnly ? isNull(notifications.readAt) : undefined,
+        f.cursor
+          ? or(
+              lt(notifications.createdAt, f.cursor.at),
+              and(eq(notifications.createdAt, f.cursor.at), lt(notifications.id, f.cursor.id)),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(f.limit + 1);
+  const items = rows.slice(0, f.limit);
+  const last = items[items.length - 1];
+  return {
+    items,
+    nextCursor: rows.length > f.limit && last ? { at: last.createdAt, id: last.id } : null,
+  };
+}
+
+/** Marks the user's own notification read (the first read time is kept). Null when it is not theirs or does not exist. */
+export async function markRead(db: Db, userId: string, id: string, at: number) {
+  await db
+    .update(notifications)
+    .set({ readAt: at })
+    .where(
+      and(eq(notifications.id, id), eq(notifications.userId, userId), isNull(notifications.readAt)),
+    );
+  const [row] = await db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.id, id), eq(notifications.userId, userId)))
+    .limit(1);
+  return row ?? null;
 }

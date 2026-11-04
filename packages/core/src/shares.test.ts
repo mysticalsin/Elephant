@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AppError,
+  createShareBodySchema,
+  defaultShareTitle,
+  newShareToken,
+  normalizeShareBodyInput,
+  resolveExpiry,
+  sha256Hex,
+  shareState,
+} from './index.js';
+
+const NOW = 1_800_000_000_000;
+const DAY = 86_400_000;
+const ID = '01ARYZ6S41TSV4RRFFQ69G5FAV';
+const ID2 = '01ARYZ6S41TSV4RRFFQ69G5FAW';
+
+describe('shareState', () => {
+  it('is active before expiry, expired exactly at expiry, revoked beats expired', () => {
+    expect(shareState({ expiresAt: NOW + 1, revokedAt: null }, NOW)).toBe('active');
+    expect(shareState({ expiresAt: NOW, revokedAt: null }, NOW)).toBe('expired');
+    expect(shareState({ expiresAt: NOW - 1, revokedAt: null }, NOW)).toBe('expired');
+    expect(shareState({ expiresAt: null, revokedAt: null }, NOW)).toBe('active');
+    expect(shareState({ expiresAt: NOW - DAY, revokedAt: NOW - 2 * DAY }, NOW)).toBe('revoked');
+    expect(shareState({ expiresAt: null, revokedAt: NOW }, NOW)).toBe('revoked');
+  });
+});
+
+describe('resolveExpiry', () => {
+  it('maps days exactly and never to null', () => {
+    expect(resolveExpiry({ kind: 'days', days: 30 }, NOW)).toBe(NOW + 30 * DAY);
+    expect(resolveExpiry({ kind: 'days', days: 7 }, NOW)).toBe(NOW + 7 * DAY);
+    expect(resolveExpiry({ kind: 'never' }, NOW)).toBeNull();
+  });
+
+  it('accepts a future date up to five years and rejects beyond or past', () => {
+    expect(resolveExpiry({ kind: 'date', at: NOW + DAY }, NOW)).toBe(NOW + DAY);
+    const cap = new Date(NOW);
+    cap.setUTCFullYear(cap.getUTCFullYear() + 5);
+    expect(resolveExpiry({ kind: 'date', at: cap.getTime() }, NOW)).toBe(cap.getTime());
+    for (const at of [cap.getTime() + 1, NOW, NOW - 1]) {
+      expect(() => resolveExpiry({ kind: 'date', at }, NOW)).toThrow(AppError);
+    }
+  });
+});
+
+describe('defaultShareTitle', () => {
+  it('uses the first title, plus a count of the rest, within 200 characters', () => {
+    expect(defaultShareTitle(['Invoice matching'])).toBe('Invoice matching');
+    expect(defaultShareTitle(['A', 'B', 'C'])).toBe('A + 2 more');
+    const long = defaultShareTitle(['x'.repeat(300), 'B']);
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(long.endsWith(' + 1 more')).toBe(true);
+    expect(defaultShareTitle(['y'.repeat(300)])).toHaveLength(200);
+  });
+});
+
+describe('normalizeShareBodyInput', () => {
+  it('dedupes video ids and normalised recipients, keeping first-occurrence order', () => {
+    const out = normalizeShareBodyInput({
+      videoIds: [ID2, ID, ID2],
+      recipients: ['Jane@Client.com', ' jane@client.com', 'bob@client.com'],
+    }) as { videoIds: string[]; recipients: string[] };
+    expect(out.videoIds).toEqual([ID2, ID]);
+    expect(out.recipients).toEqual(['jane@client.com', 'bob@client.com']);
+  });
+
+  it('applies the limits after deduping', () => {
+    const schema = createShareBodySchema(NOW);
+    const body = normalizeShareBodyInput({
+      videoIds: Array.from({ length: 30 }, () => ID),
+      recipients: Array.from({ length: 60 }, () => 'a@client.com'),
+      expiry: { kind: 'never' },
+    });
+    expect(schema.safeParse(body).success).toBe(true);
+  });
+
+  it('leaves anything it does not understand for the schema to reject', () => {
+    expect(normalizeShareBodyInput(null)).toBeNull();
+    expect(normalizeShareBodyInput({ videoIds: 'x', recipients: [1] })).toEqual({
+      videoIds: 'x',
+      recipients: [1],
+    });
+  });
+});
+
+describe('newShareToken', () => {
+  it('is 128-bit base64url and the hash is its SHA-256 hex', async () => {
+    const { token, tokenHash } = await newShareToken();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(tokenHash).toBe(await sha256Hex(token));
+    expect((await newShareToken()).token).not.toBe(token);
+  });
+});

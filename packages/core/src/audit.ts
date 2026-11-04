@@ -24,6 +24,10 @@ export const AUDIT_ACTIONS = [
   'allowed_domain.create',
   'allowed_domain.delete',
   'settings.update',
+  'share.create',
+  'share.named_ack',
+  'share.extend',
+  'share.revoke',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

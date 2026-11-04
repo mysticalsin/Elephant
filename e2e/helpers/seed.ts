@@ -57,13 +57,7 @@ export async function seedPublishedVideo(
   expect(completed.ok(), await completed.text()).toBe(true);
   const { videoId } = (await completed.json()) as { videoId: string };
 
-  let review!: ReviewResponse;
-  await expect(async () => {
-    const res = await admin.get(`/api/admin/videos/${videoId}/review`);
-    expect(res.ok()).toBe(true);
-    review = (await res.json()) as ReviewResponse;
-    expect(review.version.status).toBe('needs_review');
-  }).toPass({ timeout: 60_000 });
+  const review = await waitForReview(admin, videoId, title);
 
   if (!publish) {
     await rename(admin, videoId, { title });
@@ -99,6 +93,41 @@ export async function seedPublishedVideo(
   });
   return videoId;
 }
+
+const PIPELINE_TIMEOUT_MS = 90_000;
+
+/**
+ * Polls until the fake pipeline has analysed the video. Stops early with the video id and the last state when the
+ * pipeline reports `failed` or answers with an error, so a slow machine and a broken pipeline read differently.
+ */
+async function waitForReview(
+  admin: APIRequestContext,
+  videoId: string,
+  title: string,
+): Promise<ReviewResponse> {
+  const deadline = Date.now() + PIPELINE_TIMEOUT_MS;
+  let last = 'no response yet';
+  for (let delay = 250; Date.now() < deadline; delay = Math.min(delay * 1.5, 2000)) {
+    const res = await admin.get(`/api/admin/videos/${videoId}/review`);
+    if (res.ok()) {
+      const review = (await res.json()) as ReviewResponse;
+      last = `status ${review.version.status}`;
+      if (review.version.status === 'needs_review') return review;
+      if (review.version.status === 'failed') {
+        throw new Error(`Seeding "${title}" (video ${videoId}): the pipeline failed`);
+      }
+    } else {
+      last = `HTTP ${res.status()}`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  throw new Error(
+    `Seeding "${title}" (video ${videoId}): not in review after ${PIPELINE_TIMEOUT_MS / 1000} s (last: ${last})`,
+  );
+}
+
+/** A title no other test (or earlier run of the same test) uses. */
+export const uniqueTitle = (prefix: string) => `${prefix} ${randomBytes(3).toString('hex')}`;
 
 async function rename(admin: APIRequestContext, videoId: string, data: Record<string, string>) {
   const res = await admin.patch(`/api/admin/videos/${videoId}`, { data });

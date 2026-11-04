@@ -1,18 +1,32 @@
 // Starts the app for Playwright: build the SPA, apply the D1 migrations to a fresh local database,
-// then run `wrangler dev --env e2e` on port 8788 over HTTPS (fake AI and media, dev-outbox mailer).
+// then run `wrangler dev --env e2e` over HTTPS (fake AI and media, dev-outbox mailer).
 // HTTPS because the session cookie is `Secure`: WebKit refuses to store it from a plain-http origin.
+// Each browser project gets a server and a database of its own, so what one browser's tests create or change
+// (the retention setting, the library, the search index) never reaches the other's:
+//   E2E_PORT        port to listen on (default 8788)
+//   E2E_HOST        host name the browser uses (default localhost); also the origin in the emailed links.
+//                   A different host per server keeps the two session cookies apart in one saved storage state.
+//   E2E_SKIP_BUILD  1 = the SPA was built already (by the server started first): do not build it again
 // Secrets live in apps/api/.dev.vars.e2e (git-ignored). Random values are written when it is missing.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const api = join(root, 'apps/api');
 const cache = join(root, '.cache');
-const persist = join(api, '.wrangler/e2e-state');
-const PORT = '8788';
+const PORT = process.env.E2E_PORT ?? '8788';
+const HOST = process.env.E2E_HOST ?? 'localhost';
+const persist = join(api, `.wrangler/e2e-state-${PORT}`);
 export const ADMIN_EMAIL = 'admin@mantu.com';
 
 const env = {
@@ -54,7 +68,7 @@ if (!/^SHARE_LINK_KEY=/m.test(readFileSync(varsFile, 'utf8'))) {
   appendFileSync(varsFile, `SHARE_LINK_KEY=${randomBytes(32).toString('base64url')}\n`);
 }
 
-run('npm', ['run', 'build', '-w', '@vision/web'], root);
+if (process.env.E2E_SKIP_BUILD !== '1') run('npm', ['run', 'build', '-w', '@vision/web'], root);
 
 // A fresh database every run: rate limits and sign-ins from earlier runs never leak in.
 rmSync(persist, { recursive: true, force: true });
@@ -78,6 +92,8 @@ const server = spawn(
     'https',
     '--persist-to',
     persist,
+    '--var',
+    `APP_ORIGIN:https://${HOST}:${PORT}`,
   ],
   { cwd: api, env, stdio: 'inherit' },
 );

@@ -79,9 +79,10 @@ test.afterAll(async () => {
 
 async function verify(page: Page, email: string) {
   await page.getByLabel('Email address').fill(email);
+  const since = Date.now();
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
-  const code = await readCode(page.request, email);
+  const code = await readCode(page.request, email, since);
   await page.getByLabel('Digit 1 of 6').click();
   await page.keyboard.type(code);
 }

@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm';
+import { and, desc, eq, gte, type SQL } from 'drizzle-orm';
 import { newId } from '@vision/core';
 import type { Db } from '../client.js';
 import { devOutbox } from '../schema.js';
@@ -20,11 +20,26 @@ export async function create(db: Db, input: NewDevOutboxMessage): Promise<string
   return id;
 }
 
-/** Newest messages first. */
-export async function listLatest(db: Db, limit: number): Promise<DevOutboxMessage[]> {
+export interface OutboxFilter {
+  /** Only messages sent to exactly this address. */
+  to?: string;
+  /** Only messages created at or after this epoch-millisecond time. */
+  since?: number;
+}
+
+/** Newest messages first, optionally narrowed to one recipient and/or to messages created since a time. */
+export async function listLatest(
+  db: Db,
+  limit: number,
+  filter: OutboxFilter = {},
+): Promise<DevOutboxMessage[]> {
+  const conditions: SQL[] = [];
+  if (filter.to !== undefined) conditions.push(eq(devOutbox.toEmail, filter.to));
+  if (filter.since !== undefined) conditions.push(gte(devOutbox.createdAt, filter.since));
   return db
     .select()
     .from(devOutbox)
+    .where(and(...conditions))
     .orderBy(desc(devOutbox.createdAt), desc(devOutbox.id))
     .limit(limit);
 }

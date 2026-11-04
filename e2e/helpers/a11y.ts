@@ -1,0 +1,45 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+
+/** axe-core with every WCAG 2.0, 2.1 and 2.2 A and AA rule axe knows. */
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+/** How long to let a page settle before looking again at a violation that may be a half-painted frame. */
+const SETTLE_MS = [250, 1_000];
+
+/** Waits for the page's finite animations and transitions to end (a spinner never does, so it is not awaited). */
+const settle = (page: Page) =>
+  page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  await settle(page);
+  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map(
+      (v) =>
+        `${v.id} (${v.impact}): ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
+    );
+}
+
+/**
+ * Zero serious or critical violations; the failure message names each rule, the nodes and what to change.
+ * On a machine busy with other browsers a colour is sometimes read from a frame that is not painted yet (light text
+ * on the default white), which axe reports as a contrast failure. A real violation is there every time, so a
+ * failure is looked at again after the page has settled and only counts when it persists.
+ */
+export async function expectNoSeriousViolations(page: Page): Promise<void> {
+  let found = await seriousViolations(page);
+  for (const wait of SETTLE_MS) {
+    if (found.length === 0) break;
+    await page.waitForTimeout(wait);
+    found = await seriousViolations(page);
+  }
+  expect(found).toEqual([]);
+}

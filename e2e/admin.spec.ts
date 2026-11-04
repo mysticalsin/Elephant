@@ -1,9 +1,9 @@
-import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
+import { ADMIN_STATE, expect, readCode, test, toastText, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
+import { expectNoSeriousViolations } from './helpers/a11y';
 
 // The fake AI gives every video the same on-screen text: the fixture OCR contains "ACME Logistics", which the
 // pipeline turns into one pending detection with an evidence frame.
@@ -73,19 +73,6 @@ async function dismissRemaining(page: Page, reason: string) {
   }
 }
 
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
-    ),
-  ).toEqual([]);
-}
-
 test.describe('upload, review, publish', () => {
   test('an uploaded video is reviewed, its customer confirmed, and published to Customers', async ({
     page,
@@ -146,7 +133,7 @@ test.describe('upload, review, publish', () => {
     await page.getByRole('radio', { name: /^Customers/ }).check();
     await expect(page.getByText('Ready to publish')).toBeVisible();
     await page.getByRole('button', { name: 'Publish to Customers' }).click();
-    await expect(page.getByText('Published to Customers').first()).toBeVisible();
+    await expect(toastText(page, 'Published to Customers')).toBeVisible();
     await expect(page.getByRole('link', { name: 'View the video' })).toHaveAttribute(
       'href',
       /^\/videos\//,
@@ -167,9 +154,10 @@ test.describe('upload, review, publish', () => {
     });
     try {
       const email = uniqueEmail();
+      const since = Date.now();
       expect((await member.post('/api/auth/otp/request', { data: { email } })).status()).toBe(202);
       const verified = await member.post('/api/auth/otp/verify', {
-        data: { email, code: await readCode(member, email) },
+        data: { email, code: await readCode(member, email, since) },
       });
       expect(verified.ok()).toBe(true);
       const me = (await (await member.get('/api/me')).json()) as { user: { role: string } };
@@ -236,7 +224,7 @@ test.describe('upload, review, publish', () => {
     await expect(page.getByRole('button', { name: 'Publish to Anonymised' })).toBeDisabled();
     await ack.check();
     await page.getByRole('button', { name: 'Publish to Anonymised' }).click();
-    await expect(page.getByText('Published to Anonymised').first()).toBeVisible();
+    await expect(toastText(page, 'Published to Anonymised')).toBeVisible();
     const live = (await (await admin.get(`/api/admin/videos/${ids.blocked}`)).json()) as {
       video: { status: string; section: string };
     };
@@ -267,6 +255,10 @@ test.describe('upload, review, publish', () => {
       });
     }
     await page.goto(`/admin/review/${ids.scan}`);
+    // The page renders its form before the review data arrives and resets it then: wait for the data first.
+    await expect(
+      page.locator('[data-testid=detection][data-status=dismissed]').first(),
+    ).toBeVisible();
     await page.getByRole('radio', { name: /^Anonymised/ }).check();
     await page.getByRole('checkbox', { name: 'I confirm this video names no customer' }).check();
     await page.getByRole('button', { name: 'Publish to Anonymised' }).click();
@@ -291,7 +283,7 @@ test.describe('video management', () => {
     const title = page.getByLabel('Title', { exact: true });
     await title.fill(`${TITLES.published} (edited)`);
     await page.getByRole('button', { name: 'Save details' }).click();
-    await expect(page.getByText('Details saved').first()).toBeVisible();
+    await expect(toastText(page, 'Details saved')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toContainText('(edited)');
     await title.fill(TITLES.published);
     await page.getByRole('button', { name: 'Save details' }).click();

@@ -1,10 +1,18 @@
-import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_STATE, expect, signInThroughUi, test, uniqueEmail } from './fixtures';
+import {
+  ADMIN_EMAIL,
+  ADMIN_STATE,
+  expect,
+  signInThroughUi,
+  test,
+  toastText,
+  uniqueEmail,
+} from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
+import { expectNoSeriousViolations } from './helpers/a11y';
 
 // The admin portal's second half: settings, users, all screenings, analytics, audit and privacy, plus the
 // notifications panel. One screening with real viewers (one invited, one forwarded) drives the screening,
@@ -253,11 +261,11 @@ test.describe('settings', () => {
       expect(settings.retentionMonths).toBe(25);
     }).toPass();
     // The toast comes after the form has been refreshed with the saved value.
-    await expect(page.getByText('Retention set to 25 months')).toBeVisible();
+    await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
     await expect(months).toHaveValue('25');
     await months.fill('24');
     await save.click();
-    await expect(page.getByText('Retention set to 24 months')).toBeVisible();
+    await expect(toastText(page, 'Retention set to 24 months')).toBeVisible();
   });
 
   test('the demo-AI banner shows on the upload and review pages, and on the AI provider tab', async ({
@@ -394,7 +402,8 @@ test.describe('audit', () => {
     await page.goto('/admin/audit');
     await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
     const entries = page.getByRole('region', { name: 'Audit entries' });
-    await expect(entries).toContainText('created a screening');
+    // The unfiltered list is one page of everything every spec has done, so the entries below are found by filtering.
+    await expect(entries.locator('summary').first()).toBeVisible();
 
     await page.getByLabel('Action').click();
     await page.getByRole('option', { name: 'Users' }).click();
@@ -482,19 +491,6 @@ test.describe('privacy', () => {
   });
 });
 
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
-    ),
-  ).toEqual([]);
-}
-
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`accessibility (${scheme} theme)`, () => {
     test.use({ colorScheme: scheme });
@@ -511,7 +507,7 @@ for (const scheme of ['light', 'dark'] as const) {
       ['users', () => '/admin/users', ADMIN_EMAIL],
       ['all screenings', () => '/admin/screenings?status=revoked', TITLES.screening],
       ['analytics', () => '/admin/analytics', 'Most played videos'],
-      ['audit', () => '/admin/audit', 'created a screening'],
+      ['audit', () => '/admin/audit', 'Audit log'],
       ['privacy', () => '/admin/privacy', 'Email address'],
     ];
     for (const [name, path, ready] of pages) {

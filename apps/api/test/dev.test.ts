@@ -42,6 +42,27 @@ describe('GET /api/dev/outbox', () => {
     },
   );
 
+  it('filters by recipient and since before the limit applies', async () => {
+    await seed(55);
+    const app = testApp();
+    const one = await app.request(`${ORIGIN}/api/dev/outbox?to=user0@mantu.com`);
+    expect(((await one.json()) as { to: string }[]).map((m) => m.to)).toEqual(['user0@mantu.com']);
+    const since = await app.request(`${ORIGIN}/api/dev/outbox?since=1700000000053`);
+    expect(((await since.json()) as { to: string }[]).map((m) => m.to)).toEqual([
+      'user54@mantu.com',
+      'user53@mantu.com',
+    ]);
+    const none = await app.request(
+      `${ORIGIN}/api/dev/outbox?to=user0@mantu.com&since=1700000000001`,
+    );
+    expect(await none.json()).toEqual([]);
+  });
+
+  it('rejects a since that is not epoch milliseconds', async () => {
+    const res = await testApp().request(`${ORIGIN}/api/dev/outbox?since=yesterday`);
+    expect(res.status).toBe(400);
+  });
+
   it('returns an empty list for an empty outbox', async () => {
     const res = await testApp().request(`${ORIGIN}/api/dev/outbox`);
     expect(await res.json()).toEqual([]);

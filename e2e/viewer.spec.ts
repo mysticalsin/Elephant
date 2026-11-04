@@ -1,8 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
+import { expectNoSeriousViolations } from './helpers/a11y';
 
 // The customer's side of a screening, end to end: landing, email, code, room, ended page. The e2e Worker issues
 // 10 s playback grants and every video is the same 10 s clip, so a full playback also lives through a grant refresh.
@@ -73,25 +73,13 @@ test.afterAll(async () => {
   await admin.dispose();
 });
 
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
-    ),
-  ).toEqual([]);
-}
-
 /** Email, then the six code boxes typed one after the other (which also exercises auto-submit). */
 async function requestCode(page: Page, email: string): Promise<string> {
   await page.getByLabel('Email address').fill(email);
+  const since = Date.now();
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
-  return readCode(page.request, email);
+  return readCode(page.request, email, since);
 }
 async function typeCode(page: Page, code: string) {
   await page.getByLabel('Digit 1 of 6').click();

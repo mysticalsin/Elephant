@@ -1,19 +1,13 @@
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, signInThroughUi, test, uniqueEmail } from './fixtures';
-
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
-    ),
-  ).toEqual([]);
-}
+import {
+  ADMIN_STATE,
+  expect,
+  readCode,
+  signInThroughUi,
+  test,
+  toastText,
+  uniqueEmail,
+} from './fixtures';
+import { expectNoSeriousViolations } from './helpers/a11y';
 
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`sign-in (${scheme} theme)`, () => {
@@ -86,8 +80,9 @@ test.describe('sign-in flow', () => {
     const email = uniqueEmail();
     await page.goto('/sign-in');
     await page.getByLabel('Work email').fill(email);
+    const since = Date.now();
     await page.getByRole('button', { name: 'Send code' }).click();
-    const real = await readCode(page.request, email);
+    const real = await readCode(page.request, email, since);
     const wrong = real === '000000' ? '111111' : '000000';
 
     await page.getByLabel('Digit 1 of 6').click();
@@ -104,8 +99,9 @@ test.describe('sign-in flow', () => {
     const email = uniqueEmail();
     await page.goto('/sign-in');
     await page.getByLabel('Work email').fill(email);
+    const since = Date.now();
     await page.getByRole('button', { name: 'Send code' }).click();
-    const code = await readCode(page.request, email);
+    const code = await readCode(page.request, email, since);
 
     await page.getByLabel('Digit 1 of 6').click();
     await page.evaluate((text) => {
@@ -142,8 +138,9 @@ test.describe('sign-in flow', () => {
     await expect(page).toHaveURL(/\/sign-in\?next=%2Fcustomers$/);
     const email = uniqueEmail();
     await page.getByLabel('Work email').fill(email);
+    const since = Date.now();
     await page.getByRole('button', { name: 'Send code' }).click();
-    const code = await readCode(page.request, email);
+    const code = await readCode(page.request, email, since);
     await page.getByLabel('Digit 1 of 6').click();
     await page.keyboard.type(code);
     await expect(page).toHaveURL('/customers');
@@ -267,7 +264,7 @@ test.describe('theme and layout', () => {
     await page.getByRole('button', { name: /Account menu/ }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     // Radix also mirrors a toast into a hidden live region, so the text appears twice: look at the visible one.
-    await expect(page.getByText('Could not sign out').first()).toBeVisible();
+    await expect(toastText(page, 'Could not sign out')).toBeVisible();
     await expect(page).toHaveURL('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   });

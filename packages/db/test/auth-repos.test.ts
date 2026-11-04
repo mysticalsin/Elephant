@@ -116,6 +116,21 @@ describe('devOutbox.listLatest', () => {
     const latest = await devOutbox.listLatest(db, 3);
     expect(latest.map((m) => m.toEmail)).toEqual(['u4@mantu.com', 'u3@mantu.com', 'u2@mantu.com']);
   });
+
+  it('filters by exact recipient and creation time before applying the limit', async () => {
+    const mail = (toEmail: string, createdAt: number) =>
+      devOutbox.create(db, { toEmail, subject: 's', html: '<p>x</p>', text: toEmail, createdAt });
+    await mail('a@mantu.com', NOW);
+    await mail('a@mantu.com', NOW + 10);
+    await mail('ab@mantu.com', NOW + 11);
+    for (let i = 0; i < 5; i++) await mail('noise@mantu.com', NOW + 20 + i);
+
+    const forA = await devOutbox.listLatest(db, 2, { to: 'a@mantu.com' });
+    expect(forA.map((m) => m.createdAt)).toEqual([NOW + 10, NOW]);
+    const recent = await devOutbox.listLatest(db, 10, { to: 'a@mantu.com', since: NOW + 5 });
+    expect(recent.map((m) => m.createdAt)).toEqual([NOW + 10]);
+    expect(await devOutbox.listLatest(db, 10, { since: NOW + 10 })).toHaveLength(7);
+  });
 });
 
 describe('adminLinks', () => {

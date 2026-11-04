@@ -1,9 +1,9 @@
-import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, test, uniqueEmail } from './fixtures';
+import { ADMIN_STATE, expect, readMail, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
+import { expectNoSeriousViolations } from './helpers/a11y';
 
 // The fake AI gives every video the same transcript and a confirmed customer is attached at seed time, so every
 // "customers" video names a customer and sharing it must go through the acknowledgement.
@@ -41,19 +41,6 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
 test.afterAll(async () => {
   await admin.dispose();
 });
-
-async function expectNoSeriousViolations(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(
-    serious.map(
-      (v) =>
-        `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html}\n${n.failureSummary ?? ''}`).join('\n')}`,
-    ),
-  ).toEqual([]);
-}
 
 const reelIds = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('vision.reel') ?? '[]') as string[]);
@@ -140,6 +127,7 @@ test.describe('creating a screening', () => {
     await page.getByRole('radio', { name: '30 days' }).check();
 
     await expect(page.getByRole('switch', { name: 'Watermark' })).toBeChecked();
+    const since = Date.now();
     await page.getByRole('button', { name: 'Create screening' }).last().click();
 
     // 409: customers are named. Confirm stays off until the box is ticked.
@@ -168,11 +156,8 @@ test.describe('creating a screening', () => {
     // The reel is spent, and the invitation really went out.
     expect(await reelIds(page)).toEqual([]);
     await expect(page.getByRole('region', { name: 'Reel' })).toHaveCount(0);
-    const outbox = (await (await page.request.get('/api/dev/outbox')).json()) as {
-      to: string;
-      text: string;
-    }[];
-    expect(outbox.find((m) => m.to === created.invitee)?.text).toContain(`/s/${created.token}`);
+    const invitation = await readMail(page.request, created.invitee, since);
+    expect(invitation.text).toContain(`/s/${created.token}`);
   });
 
   test('Enter in the recipients or title field never creates the screening', async ({ page }) => {

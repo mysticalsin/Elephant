@@ -39,9 +39,10 @@ export async function watchThroughApi(
       'CF-Connecting-IP': `10.${octet()}.${octet()}.7`,
     },
   });
+  const since = Date.now();
   const asked = await viewer.post(`/api/public/s/${token}/otp/request`, { data: { email } });
   expect(asked.status()).toBe(202);
-  const code = await readCode(viewer, email);
+  const code = await readCode(viewer, email, since);
   const verified = await viewer.post(`/api/public/s/${token}/otp/verify`, {
     data: { email, code },
   });

@@ -89,11 +89,14 @@ Rotate `PLAYBACK_SECRET` as well.
 
 ### Disable a user
 
-**Users**, disable. The account's next request fails (the user row is read every time), and its playback grants stop working at the next manifest fetch. To drop their sessions as well:
+**Users**, disable. In one step Vision:
 
-```bash
-npx wrangler d1 execute vision --remote --command "DELETE FROM sessions WHERE user_id = '<user id>'"
-```
+- ends the person's sessions (the next request fails; the user row is read every time),
+- **revokes every live screening they created**, each with its own `share.revoke` audit row (reason `creator_disabled`), so a departed colleague's links stop working and nothing keeps showing their name to customers. Their playback grants stop at the next manifest fetch.
+
+Enabling the account again does **not** bring the screenings back: create new ones, or ask an admin to extend them (revoked screenings cannot be extended, so new ones are needed). If a colleague is only away, do not disable them; there is no hand-over of screenings between users.
+
+Nothing else is needed. To check: **All screenings**, filter on the creator, status Revoked.
 
 ### A video must go now
 
@@ -175,7 +178,9 @@ R2 has no point-in-time restore. A deleted video is gone. Source files and publi
 State these plainly to anyone who asks.
 
 - **Screen recording cannot be stopped.** Vision never exposes the file, has no download button, and shows a moving watermark with the viewer's email (on by default, switchable per screening). A phone pointed at a screen defeats all of it. The watermark makes a leak traceable, not impossible.
-- **Revocation lag.** Revoking a screening, disabling a user or archiving a video stops new manifest requests at once. A segment is checked by signature and expiry only, so playback already under way continues until the grant expires: 5 minutes by default. Safari's native HLS cannot refresh a grant, so those players get the video's length plus 30 minutes. Rotate `PLAYBACK_SECRET` to cut everything immediately.
+- **Revocation lag.** Revoking a screening, disabling a user or archiving a video stops new manifest requests at once. A segment is checked by signature and expiry only, so playback already under way continues until the grant expires: 5 minutes by default. Safari's native HLS cannot refresh a grant, so a player that asks for a native grant gets the video's length plus 30 minutes, never more than 4 hours. That is a flag the browser sends (`native: true`), not something the server can verify, so any signed-in viewer can ask for it: treat "up to 4 hours" as the worst case after a revoke for anyone who already holds a grant link. Rotate `PLAYBACK_SECRET` to cut everything immediately.
+- **Signing out under Cloudflare Access.** Sign out ends Vision's session, but Cloudflare's own Access session lasts 30 minutes, so clicking **Sign in** again within that time signs the same person straight back in without a code. On a shared or borrowed computer, also open `https://<your host>/cdn-cgi/access/logout` (it ends the Access session for that browser), or close the browser. Viewers: same, with the same address.
+- **A customer added later.** When an admin adds a customer, an alias, or renames one, Vision rereads the stored transcript and on-screen text of every published **Anonymised** video (no AI is run). For each video that mentions it: its live screenings are flagged, their creators and the admins are notified, the admins get a "video mentions a customer added later" notification, and the audit log gets a `video.customer_flag` row. The video **stays online** and its version is not changed (a published version is immutable), so the admin decides: archive it, or upload a corrected version and publish that into Customers. Speech and screen text only: a name that appears nowhere in the transcript or OCR is still missed. Archived videos are not checked.
 - **Demo AI.** Workers AI and Vectorize have no EU-only processing guarantee. Process only non-confidential demo videos until the AI port moves to Azure OpenAI in an EU Data Zone ([gdpr/processors.md](gdpr/processors.md)). The admin settings banner shows while the demo provider is on.
 - **Customer detection is a safety net, not a guarantee.** It fails closed (any doubt blocks Anonymised) and an admin decides each detection, but a name only spoken in a language or accent the transcript misses, or shown in a tiny logo, can slip through. Review matters.
 - **Tracking is client-reported.** A viewer who tampers with their browser can inflate or falsify their own numbers. Analytics are indicative, not evidence.

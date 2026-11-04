@@ -28,3 +28,5 @@ export * from './media-manifest.js';
 export * from './storage-read.js';
 export * from './shares.js';
 export * from './analytics.js';
+export * from './viewer.js';
+export * from './tracking.js';

@@ -1,12 +1,12 @@
 import {
   AppError,
   BASE64URL_256BIT,
-  MailerDisabledError,
   RequestOtpBody,
   VerifyOtpBody,
   displayNameFromEmail,
   emailDomain,
   enforceOtpRequestLimits,
+  enforceOtpVerifyLimit,
   hashAdminLinkToken,
   issueOtp,
   staffCodeEmail,
@@ -15,6 +15,7 @@ import {
 } from '@vision/core';
 import { adminLinks, allowedDomains, isUniqueViolation, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { afterResponse } from '../after-response.js';
 import type { AppDeps } from '../deps.js';
 import { requireUser } from '../middleware/auth.js';
 import { endSession, startSession } from '../middleware/session.js';
@@ -58,28 +59,6 @@ async function sendStaffCode(deps: AppDeps, email: string): Promise<void> {
   });
 }
 
-/**
- * Runs the lookup, issuance and send AFTER the 202 on Workers (`waitUntil`), so every address takes
- * the same time to answer: allowed, disallowed, disabled and unknown are indistinguishable by timing
- * as well as by body. Without an ExecutionContext (tests, Node) it runs inline. Failures are logged
- * without the address, never surfaced: an error here would reveal that a code was attempted.
- */
-async function afterResponse(c: Context<AppEnv>, work: () => Promise<void>): Promise<void> {
-  const task = work().catch((err: unknown) => {
-    if (err instanceof MailerDisabledError) return; // delivery switched off: expected, still 202
-    console.error('sign-in code delivery failed:', err instanceof Error ? err.name : 'unknown');
-  });
-  let waitUntil: ((promise: Promise<unknown>) => void) | undefined;
-  try {
-    const ctx = c.executionCtx; // throws when the request carries no ExecutionContext
-    waitUntil = (promise) => ctx.waitUntil(promise);
-  } catch {
-    waitUntil = undefined;
-  }
-  if (waitUntil) waitUntil(task);
-  else await task;
-}
-
 async function findOrCreateUser(deps: AppDeps, email: string): Promise<User> {
   const existing = await users.findByEmail(deps.db, email);
   if (existing) return existing;
@@ -117,12 +96,14 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       email,
       ip: c.req.header('CF-Connecting-IP'),
     });
-    await afterResponse(c, () => sendStaffCode(deps, email));
+    await afterResponse(c, 'sign-in code delivery', () => sendStaffCode(deps, email));
     return c.json({ ok: true }, 202);
   });
 
   app.post('/api/auth/otp/verify', async (c) => {
     const { email, code } = await parseJson(c, VerifyOtpBody);
+    // Counts every attempt, whatever the address: bounds the guesses one network can make.
+    await enforceOtpVerifyLimit(deps.rateLimiter, { ip: c.req.header('CF-Connecting-IP') });
     const result = await verifyOtp(otpDeps(deps), { purpose: 'staff', email, code });
     // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
     if (result !== 'ok' || !(await isAllowedAddress(deps, email))) throw invalidCode();

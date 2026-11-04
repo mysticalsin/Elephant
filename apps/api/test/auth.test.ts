@@ -392,6 +392,36 @@ describe('POST /api/auth/otp/request rate limits', () => {
 // ------------------------------------------------------------------ verifying a code
 
 describe('POST /api/auth/otp/verify', () => {
+  it('allows 50 checks per /24 network per 15 minutes; the 51st is 429 before the code is looked at', async () => {
+    const app = testApp({ clock });
+    const check = (ip: string) =>
+      post(
+        app,
+        '/api/auth/otp/verify',
+        { email: 'tony@mantu.com', code: '000000' },
+        {
+          'CF-Connecting-IP': ip,
+        },
+      );
+    for (let i = 0; i < 50; i++)
+      expect((await check(`198.51.100.${(i % 250) + 1}`)).status).toBe(400);
+    // Even a correct code is refused once the network is over its budget.
+    await requestCode(app, 'tony@mantu.com', { 'CF-Connecting-IP': '198.51.100.99' });
+    const real = await latestCode('tony@mantu.com');
+    const over = await post(
+      app,
+      '/api/auth/otp/verify',
+      { email: 'tony@mantu.com', code: real },
+      { 'CF-Connecting-IP': '198.51.100.99' },
+    );
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBe('900');
+    expect(await count('sessions')).toBe(0);
+    expect((await check('198.51.101.1')).status).toBe(400); // another network
+    time.now += 15 * MIN;
+    expect((await check('198.51.100.1')).status).toBe(400);
+  });
+
   it('creates a member on first sign-in, names them from the address, and sets the cookie', async () => {
     const app = testApp({ clock });
     const { res } = await signIn(app, 'tony.walteur@mantu.com');

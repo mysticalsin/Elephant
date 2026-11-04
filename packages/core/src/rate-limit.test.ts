@@ -4,7 +4,10 @@ import {
   OTP_EMAIL_LIMIT,
   OTP_IP_LIMIT,
   OTP_RATE_WINDOW_MS,
+  OTP_VERIFY_IP_LIMIT,
   enforceOtpRequestLimits,
+  enforceOtpVerifyLimit,
+  enforceViewerOtpRequestLimits,
   ipBucket,
 } from './rate-limit.js';
 import type { RateLimiter } from './ports.js';
@@ -78,6 +81,75 @@ describe('enforceOtpRequestLimits', () => {
       enforceOtpRequestLimits(limiter, { email: 'a@b.com', ip: '1.2.3.4' }),
     ).rejects.toMatchObject({
       code: 'rate_limited',
+    });
+  });
+});
+
+describe('enforceViewerOtpRequestLimits', () => {
+  function limiter(deny: (key: string) => boolean = () => false) {
+    const hits: { key: string; limit: number; windowMs: number }[] = [];
+    const l: RateLimiter = {
+      hit: (key, limit, windowMs) => {
+        hits.push({ key, limit, windowMs });
+        return Promise.resolve(
+          deny(key) ? { allowed: false, retryAfterMs: 5000 } : { allowed: true, retryAfterMs: 0 },
+        );
+      },
+    };
+    return { l, hits };
+  }
+
+  it('counts 5/15min per (screening, email) and 20/15min per network, apart from staff buckets', async () => {
+    const { l, hits } = limiter();
+    await enforceViewerOtpRequestLimits(l, {
+      shareKey: 'SHARE1',
+      email: ' Jane@Client.com ',
+      ip: '203.0.113.9',
+    });
+    expect(hits).toEqual([
+      {
+        key: 'otp:viewer:SHARE1:jane@client.com',
+        limit: OTP_EMAIL_LIMIT,
+        windowMs: OTP_RATE_WINDOW_MS,
+      },
+      { key: 'otp:viewer-ip:203.0.113.0/24', limit: OTP_IP_LIMIT, windowMs: OTP_RATE_WINDOW_MS },
+    ]);
+  });
+
+  it('throws rate_limited when either bucket is denied', async () => {
+    for (const prefix of ['otp:viewer:', 'otp:viewer-ip:']) {
+      const { l } = limiter((k) => k.startsWith(prefix));
+      await expect(
+        enforceViewerOtpRequestLimits(l, { shareKey: 'S', email: 'a@b.com', ip: '1.2.3.4' }),
+      ).rejects.toMatchObject({ code: 'rate_limited', details: { retryAfterMs: 5000 } });
+    }
+  });
+});
+
+describe('enforceOtpVerifyLimit', () => {
+  it('counts 50/15min per network on one shared bucket', async () => {
+    const seen: unknown[] = [];
+    const l: RateLimiter = {
+      hit: (key, limit, windowMs) => {
+        seen.push({ key, limit, windowMs });
+        return Promise.resolve({ allowed: true, retryAfterMs: 0 });
+      },
+    };
+    await enforceOtpVerifyLimit(l, { ip: '203.0.113.9' });
+    expect(OTP_VERIFY_IP_LIMIT).toBe(50);
+    expect(seen).toEqual([
+      { key: 'otp:verify-ip:203.0.113.0/24', limit: 50, windowMs: OTP_RATE_WINDOW_MS },
+    ]);
+  });
+
+  it('throws rate_limited with the retry delay when denied', async () => {
+    const l: RateLimiter = { hit: () => Promise.resolve({ allowed: false, retryAfterMs: 777 }) };
+    const err = await enforceOtpVerifyLimit(l, { ip: undefined }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({
+      code: 'rate_limited',
+      status: 429,
+      details: { retryAfterMs: 777 },
     });
   });
 });

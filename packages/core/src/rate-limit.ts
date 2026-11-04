@@ -59,9 +59,51 @@ export async function enforceOtpRequestLimits(
     limiter.hit(`otp:email:${normalizeEmail(req.email)}`, OTP_EMAIL_LIMIT, OTP_RATE_WINDOW_MS),
     limiter.hit(`otp:ip:${ipBucket(req.ip)}`, OTP_IP_LIMIT, OTP_RATE_WINDOW_MS),
   ]);
+  throwIfDenied(results);
+}
+
+/** OTP code checks per window per client network, across staff and viewer verification alike. */
+export const OTP_VERIFY_IP_LIMIT = 50;
+
+function throwIfDenied(results: readonly { allowed: boolean; retryAfterMs: number }[]): void {
   const denied = results.filter((r) => !r.allowed);
   if (denied.length > 0) {
     const retryAfterMs = Math.max(...denied.map((r) => r.retryAfterMs));
     throw new AppError('rate_limited', 'Too many requests', { retryAfterMs });
   }
+}
+
+/**
+ * Counts one viewer code request against the per-(screening, email) and per-network limits. `shareKey` is the
+ * share id, or for a token that names no live screening a stand-in derived from the token hash, so a dead link
+ * is rate limited exactly like a live one. Viewer and staff requests use separate network buckets: a burst of
+ * customer requests must not lock staff out of signing in.
+ */
+export async function enforceViewerOtpRequestLimits(
+  limiter: RateLimiter,
+  req: { shareKey: string; email: string; ip: string | undefined },
+): Promise<void> {
+  throwIfDenied(
+    await Promise.all([
+      limiter.hit(
+        `otp:viewer:${req.shareKey}:${normalizeEmail(req.email)}`,
+        OTP_EMAIL_LIMIT,
+        OTP_RATE_WINDOW_MS,
+      ),
+      limiter.hit(`otp:viewer-ip:${ipBucket(req.ip)}`, OTP_IP_LIMIT, OTP_RATE_WINDOW_MS),
+    ]),
+  );
+}
+
+/**
+ * Counts one code check (staff or viewer) against the per-network limit, bounding how many guesses one network
+ * can make across all emails. Callers run it before the code is looked at, so every attempt counts.
+ */
+export async function enforceOtpVerifyLimit(
+  limiter: RateLimiter,
+  req: { ip: string | undefined },
+): Promise<void> {
+  throwIfDenied([
+    await limiter.hit(`otp:verify-ip:${ipBucket(req.ip)}`, OTP_VERIFY_IP_LIMIT, OTP_RATE_WINDOW_MS),
+  ]);
 }

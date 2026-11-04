@@ -20,6 +20,7 @@ import { internalStorageRoutes } from './routes/internal-storage.js';
 import { libraryRoutes } from './routes/library.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
+import { publicShareRoutes } from './routes/public-share.js';
 import { shareRoutes } from './routes/shares.js';
 import type { AppEnv } from './types.js';
 
@@ -53,6 +54,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', shareRoutes(deps));
   app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
+  app.route('/', publicShareRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));

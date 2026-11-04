@@ -26,3 +26,4 @@ export * as uploads from './repos/uploads.js';
 export * as users from './repos/users.js';
 export * as versions from './repos/versions.js';
 export * as videos from './repos/videos.js';
+export * as viewers from './repos/viewers.js';

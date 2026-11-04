@@ -3,9 +3,10 @@ import {
   rewriteManifest,
   verifyGrant,
   readObjectBytes,
+  shareState,
   type GrantClaims,
 } from '@vision/core';
-import { library, users } from '@vision/db';
+import { library, users, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { resolveRange } from '../http-range.js';
@@ -40,15 +41,25 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   }
 
   /**
-   * Who may keep playing. User grants need a user who still exists and is not disabled. Viewer grants are refused
-   * until Screenings exist: Task 16 replaces the `viewer:` branch with the share checks (share not revoked, not
-   * expired, still listing this video, viewer session valid), so that no viewer grant can ever be honoured without them.
+   * Who may keep playing. User grants need a user who still exists and is not disabled. Viewer grants need their
+   * Screening to be live (it exists, is not revoked, has not expired) and still to list this video, and the viewer
+   * to belong to it; the published-version check is `authorizeManifest`'s. A viewer grant without a share is
+   * never honoured. Segments are not checked here: after a revoke or expiry, playback already under way ends
+   * when the grant expires (at most `PLAYBACK_GRANT_TTL_SECONDS`, 5 minutes by default; longer for native HLS).
    */
   async function authorizeSubject(claims: GrantClaims): Promise<void> {
     const [kind, subjectId] = claims.sub.split(':');
     if (kind === 'user' && subjectId) {
       const user = await users.findById(db, subjectId);
       if (user && user.disabledAt === null) return;
+    }
+    if (kind === 'viewer' && subjectId && claims.shareId) {
+      const share = await viewers.grantContext(db, {
+        shareId: claims.shareId,
+        viewerId: subjectId,
+        videoId: claims.videoId,
+      });
+      if (share && shareState(share, clock.now()) === 'active') return;
     }
     throw new AppError('forbidden', 'Playback is no longer available');
   }

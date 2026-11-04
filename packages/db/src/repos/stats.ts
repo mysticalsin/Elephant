@@ -24,22 +24,18 @@ export interface ViewStatDelta {
 }
 
 /**
- * Atomic upsert of the (share, viewer, video) aggregate in a single statement, so concurrent
- * heartbeats cannot lose updates: counters add, `max_position_ms` and `last_at` take the maximum,
- * `completed` latches.
+ * The atomic upsert of the (share, viewer, video) aggregate as a single statement (for a `db.batch`, or awaited
+ * through `upsertViewStat`), so concurrent heartbeats cannot lose updates: counters add, `max_position_ms` and
+ * `last_at` take the maximum, `completed` latches.
  */
-export async function upsertViewStat(
-  db: Db,
-  key: ViewStatKey,
-  delta: ViewStatDelta,
-): Promise<void> {
+export function viewStatUpsert(db: Db, key: ViewStatKey, delta: ViewStatDelta) {
   const opens = delta.opens ?? 0;
   const plays = delta.plays ?? 0;
   const watchedMs = delta.watchedMs ?? 0;
   const maxPositionMs = delta.positionMs ?? 0;
   const completed = delta.completed ?? false;
 
-  await db
+  return db
     .insert(viewStats)
     .values({ ...key, opens, plays, watchedMs, maxPositionMs, completed, lastAt: delta.at })
     .onConflictDoUpdate({
@@ -53,6 +49,14 @@ export async function upsertViewStat(
         lastAt: sql`max(${viewStats.lastAt}, excluded.last_at)`,
       },
     });
+}
+
+export async function upsertViewStat(
+  db: Db,
+  key: ViewStatKey,
+  delta: ViewStatDelta,
+): Promise<void> {
+  await viewStatUpsert(db, key, delta);
 }
 
 export async function get(db: Db, key: ViewStatKey): Promise<ViewStat | null> {

@@ -1,7 +1,12 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { base64url } from './crypto.js';
-import { nativeGrantTtlSeconds, signGrant, verifyGrant, type GrantClaims } from './playback-grant.js';
+import {
+  nativeGrantTtlSeconds,
+  signGrant,
+  verifyGrant,
+  type GrantClaims,
+} from './playback-grant.js';
 
 const SECRET = 'test-playback-secret-0123456789abcdef0123456789';
 const NOW = 1_700_000_000_000;

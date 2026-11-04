@@ -230,7 +230,11 @@ describe('GET /api/auth/link/:token', () => {
   });
 
   it('audits the sign-in as staff.signin with method link, by ids only', async () => {
-    const admin = await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    const admin = await users.create(db, {
+      email: 'tony@mantu.com',
+      role: 'admin',
+      createdAt: START,
+    });
     const link = await plant('tony@mantu.com');
     expect((await open(link.url)).status).toBe(302);
     const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();

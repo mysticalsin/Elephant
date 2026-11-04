@@ -968,6 +968,63 @@ describe('videos', () => {
     ).toBe(404);
   });
 
+  it('reports per-video views, plays and how many screenings include it', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx, { videoStatus: 'published', published: true });
+    const { videoId: other } = await seedVideo(ctx, { videoStatus: 'published', published: true });
+    const detail = async () =>
+      (
+        await json(
+          await call(ctx.app, 'GET', `/api/admin/videos/${videoId}`, { cookie: ctx.admin.cookie }),
+        )
+      ).engagement;
+    expect(await detail()).toEqual({ views: 0, plays: 0, shares: 0 });
+
+    const shareA = newId(START);
+    const shareB = newId(START);
+    for (const [id, vids] of [
+      [shareA, [videoId, other]],
+      [shareB, [videoId]],
+    ] as const) {
+      await env.DB.prepare(
+        'INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)',
+      )
+        .bind(id, `h-${id}`, ctx.admin.user.id, START)
+        .run();
+      for (const [i, v] of vids.entries()) {
+        await env.DB.prepare(
+          'INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, ?)',
+        )
+          .bind(id, v, i)
+          .run();
+      }
+    }
+    const viewer = async (shareId: string, email: string) => {
+      const id = newId(START);
+      await env.DB.prepare(
+        "INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, ?, 'client.com', 'invited', ?, ?)",
+      )
+        .bind(id, shareId, email, START, START)
+        .run();
+      return id;
+    };
+    const stat = (shareId: string, viewerId: string, video: string, opens: number, plays: number) =>
+      env.DB.prepare(
+        'INSERT INTO view_stats (share_id, viewer_id, video_id, opens, plays, last_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+        .bind(shareId, viewerId, video, opens, plays, START)
+        .run();
+    const a1 = await viewer(shareA, 'a@client.com');
+    const a2 = await viewer(shareA, 'b@client.com');
+    const b1 = await viewer(shareB, 'a@client.com');
+    await stat(shareA, a1, videoId, 2, 1);
+    await stat(shareA, a2, videoId, 1, 1);
+    await stat(shareB, b1, videoId, 4, 3);
+    await stat(shareA, a1, other, 9, 9);
+
+    expect(await detail()).toEqual({ views: 7, plays: 5, shares: 2 });
+  });
+
   it('patches metadata, validating taxonomy kinds and replacing use cases; audited', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);

@@ -115,11 +115,7 @@ export async function changeUser(
             .update(shares)
             .set({ revokedAt: at })
             .where(
-              and(
-                eq(shares.createdBy, target.id),
-                isNull(shares.revokedAt),
-                sql`${precondition}`,
-              ),
+              and(eq(shares.createdBy, target.id), isNull(shares.revokedAt), sql`${precondition}`),
             ),
         ]
       : []),

@@ -88,3 +88,16 @@ export async function globalAnalytics(db: Db, { since, now }: AnalyticsPeriod) {
     recentForwards: forwards,
   };
 }
+
+/**
+ * Lifetime figures for one video: views (opens) and plays from the per-viewer totals, which outlive the event log,
+ * and how many screenings include it. Counts only; no viewer is identified.
+ */
+export async function videoEngagement(db: Db, videoId: string) {
+  const [row] = await db.all<{ views: number; plays: number; shares: number }>(sql`
+    SELECT
+      (SELECT COALESCE(sum(opens), 0) FROM view_stats WHERE video_id = ${videoId}) AS views,
+      (SELECT COALESCE(sum(plays), 0) FROM view_stats WHERE video_id = ${videoId}) AS plays,
+      (SELECT count(DISTINCT share_id) FROM share_items WHERE video_id = ${videoId}) AS shares`);
+  return row ?? { views: 0, plays: 0, shares: 0 };
+}

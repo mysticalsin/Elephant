@@ -8,7 +8,7 @@ import {
   PublishVideoBody,
   type Action,
 } from '@vision/core';
-import { adminVideos, detectionsRepo, users, catalog, versions, videos } from '@vision/db';
+import { adminAnalytics, adminVideos, detectionsRepo, users, catalog, versions, videos } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -75,13 +75,14 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/admin/videos/:id', async (c) => {
     actor(c, 'video.read_unpublished');
     const video = await liveVideo(c);
-    const [versionList, customerIds, useCaseIds, sources] = await Promise.all([
+    const [versionList, customerIds, useCaseIds, sources, engagement] = await Promise.all([
       adminVideos.listVersions(db, video.id),
       adminVideos.customerIdsOf(db, video.id),
       adminVideos.useCaseIdsOf(db, video.id),
       adminVideos.sourcesOf(db, video.id),
+      adminAnalytics.videoEngagement(db, video.id),
     ]);
-    return c.json({ video, versions: versionList, customerIds, useCaseIds, sources });
+    return c.json({ video, versions: versionList, customerIds, useCaseIds, sources, engagement });
   });
 
   app.get('/api/admin/videos/:id/versions', async (c) => {

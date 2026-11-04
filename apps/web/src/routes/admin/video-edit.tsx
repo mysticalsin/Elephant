@@ -455,6 +455,11 @@ export default function VideoEditPage() {
           />
         </div>
         <h1 className="text-3xl leading-tight break-words sm:text-4xl">{video.title}</h1>
+        <p className="text-sm text-muted-foreground" data-testid="video-engagement">
+          {detail.engagement.views} {detail.engagement.views === 1 ? 'view' : 'views'} ·{' '}
+          {detail.engagement.plays} {detail.engagement.plays === 1 ? 'play' : 'plays'} · in{' '}
+          {detail.engagement.shares} {detail.engagement.shares === 1 ? 'screening' : 'screenings'}
+        </p>
         <div className="flex flex-wrap gap-3">
           {video.status === 'published' ? (
             <Button asChild variant="secondary">

@@ -81,6 +81,8 @@ export interface AdminVideoDetail {
   customerIds: string[];
   useCaseIds: string[];
   sources: SourceFileRow[];
+  /** Lifetime counts: views, plays, and the number of screenings that include the video. */
+  engagement: { views: number; plays: number; shares: number };
 }
 
 export interface Detection {

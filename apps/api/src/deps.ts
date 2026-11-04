@@ -1,4 +1,5 @@
 import type {
+  AccessVerifier,
   Ai,
   Clock,
   Mailer,
@@ -29,6 +30,8 @@ export interface AppDeps {
   media: MediaJobs;
   ai: Ai;
   search: SearchIndex;
+  /** Present when AUTH_PROVIDER=cloudflare-access. */
+  accessVerifier?: AccessVerifier;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

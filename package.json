@@ -20,7 +20,7 @@
     "build": "npm run build --workspaces --if-present",
     "dev": "npm run dev -w @vision/api",
     "e2e": "playwright test",
-    "deploy": "echo 'deploy: configured in Task 28 (provisioning and wrangler deploy)' && exit 1"
+    "deploy": "npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

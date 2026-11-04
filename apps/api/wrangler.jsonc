@@ -68,12 +68,16 @@
 
   "vars": {
     "ENVIRONMENT": "production",
-    // Placeholder (.invalid is a reserved TLD): the real origin is set in Task 28.
-    "APP_ORIGIN": "https://vision.invalid",
+    // The account workers.dev URL (no custom domain yet).
+    "APP_ORIGIN": "https://vision.tony-walteur.workers.dev",
     "AI_PROVIDER": "workers-ai",
     "MAILER": "disabled",
     "MEDIA_PROVIDER": "container",
     "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    // Sign-in codes: "otp" (our own email, needs a mail domain) until the Cloudflare Access applications exist;
+    // then set AUTH_PROVIDER to "cloudflare-access" and add ACCESS_TEAM_DOMAIN, ACCESS_AUD_STAFF and
+    // ACCESS_AUD_VIEWER here (docs/deploy-cloudflare.md). The AUD tags are identifiers, not secrets.
+    "AUTH_PROVIDER": "otp",
   },
 
   // Wrangler environments do not inherit bindings or vars, so each is complete.

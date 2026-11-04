@@ -15,6 +15,7 @@ import {
 } from '@vision/core';
 import { adminLinks, allowedDomains, isUniqueViolation, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { accessEmail, safeNext } from '../access.js';
 import { afterResponse } from '../after-response.js';
 import type { AppDeps } from '../deps.js';
 import { requireUser } from '../middleware/auth.js';
@@ -88,6 +89,7 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   };
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
+  app.use('/auth/*', noStore);
 
   app.post('/api/auth/otp/request', async (c) => {
     const { email } = await parseJson(c, RequestOtpBody);
@@ -141,6 +143,37 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     await startSession(c, deps, user.id);
     return c.redirect('/', 302);
   });
+
+  // Which sign-in the page should offer. Nothing secret: the Access team and audiences stay server-side.
+  app.get('/api/auth/config', (c) => c.json({ authProvider: deps.config.auth.provider }));
+
+  // Cloudflare Access One-time PIN: Access has already emailed the code and checked it; this route checks the
+  // signed assertion and then applies exactly the rules of the OTP verify route above. Browser navigation, so
+  // every refusal is a redirect.
+  if (deps.config.auth.provider === 'cloudflare-access') {
+    const { audStaff } = deps.config.auth;
+    app.get('/auth/staff', async (c) => {
+      const refused = () => c.redirect('/sign-in?error=not_allowed', 302);
+      try {
+        await enforceOtpVerifyLimit(deps.rateLimiter, {
+          scope: 'staff',
+          ip: c.req.header('CF-Connecting-IP'),
+        });
+      } catch (err) {
+        if (err instanceof AppError) return refused();
+        throw err;
+      }
+      const email = await accessEmail(c, deps, audStaff);
+      if (email === null || !(await isAllowedAddress(deps, email))) return refused();
+
+      const user = await findOrCreateUser(deps, email);
+      if (user.disabledAt !== null) return refused();
+
+      await users.markSignedIn(deps.db, user.id, deps.clock.now());
+      await startSession(c, deps, user.id);
+      return c.redirect(safeNext(c.req.query('next')), 302);
+    });
+  }
 
   app.post('/api/auth/signout', async (c) => {
     await endSession(c, deps);

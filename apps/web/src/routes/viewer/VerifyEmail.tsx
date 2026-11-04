@@ -11,7 +11,7 @@ import { Input, Label } from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
 import { useCountdown } from '@/lib/countdown';
-import { formatWait, retryAfterSeconds, viewerBase } from '@/lib/viewer';
+import { formatWait, retryAfterSeconds, useAuthProvider, viewerBase } from '@/lib/viewer';
 
 export const RESEND_AFTER_SECONDS = 30;
 
@@ -242,14 +242,49 @@ export interface VerifyEmailProps {
   onVerified: () => Promise<void>;
 }
 
-/** The glass card of the landing page: email, then the six-digit code. */
+/** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser to /auth/s/:token. */
+function AccessVerify({ token, sender }: { token: string; sender: string }) {
+  const failed = new URLSearchParams(window.location.search).get('error') === 'verify';
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        window.location.assign(`/auth/s/${encodeURIComponent(token)}`);
+      }}
+      className="grid grid-cols-1 gap-6"
+    >
+      <div>
+        <h2 className="text-2xl font-bold text-white">Watch the screening</h2>
+        <p className="mt-2 text-muted-foreground">
+          You&apos;ll get a 6-digit code by email (sent by Cloudflare, our security partner).
+        </p>
+      </div>
+      {failed ? <ErrorLine>We could not verify your email. Try again.</ErrorLine> : null}
+      <Button type="submit" size="lg">
+        Verify my email
+      </Button>
+      <div className="border-t border-white/10 pt-5">
+        <PrivacyNoticeShort sender={sender} fullHref={`/s/${token}/privacy`} />
+      </div>
+    </form>
+  );
+}
+
+/** The glass card of the landing page: email, then the six-digit code (or one button when Cloudflare Access sends it). */
 export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
+  const provider = useAuthProvider();
   const [email, setEmail] = useState<string | null>(null);
   // "Use a different email" brings the last address back to edit, not an empty field.
   const [last, setLast] = useState('');
   return (
     <div className="rounded-3xl border border-white/10 bg-card/90 p-6 shadow-pop backdrop-blur-xl sm:p-9">
-      {email === null ? (
+      {provider === undefined ? (
+        <p role="status" className="text-muted-foreground">
+          Loading
+        </p>
+      ) : provider === 'cloudflare-access' ? (
+        <AccessVerify token={token} sender={sender} />
+      ) : email === null ? (
         <EmailStep
           token={token}
           sender={sender}

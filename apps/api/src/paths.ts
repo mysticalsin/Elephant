@@ -11,6 +11,7 @@ export const isInternalPath = (path: string) => startsWithSegment(path, '/intern
  */
 export const isNoReferrerPath = (path: string) =>
   startsWithSegment(path, '/s') ||
+  startsWithSegment(path, '/auth/s') ||
   startsWithSegment(path, '/api/public') ||
   startsWithSegment(path, '/assets');
 

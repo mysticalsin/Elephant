@@ -18,6 +18,17 @@ const envSchema = z
     AI_PROVIDER: z.enum(['workers-ai', 'fake']),
     MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
     MEDIA_PROVIDER: z.enum(['container', 'fake']),
+    /** How staff and viewers receive their sign-in code: our own email OTP, or Cloudflare Access One-time PIN. */
+    AUTH_PROVIDER: z.enum(['otp', 'cloudflare-access']).default('otp'),
+    /** Zero Trust team domain, e.g. `acme.cloudflareaccess.com`. */
+    ACCESS_TEAM_DOMAIN: z
+      .string()
+      .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, 'must be a hostname like acme.cloudflareaccess.com')
+      .transform((v) => v.toLowerCase())
+      .optional(),
+    /** Application Audience (AUD) tags of the two Access applications. Not secrets. */
+    ACCESS_AUD_STAFF: z.string().min(16).optional(),
+    ACCESS_AUD_VIEWER: z.string().min(16).optional(),
     OTP_PEPPER: secret,
     SESSION_PEPPER: secret,
     PLAYBACK_SECRET: secret,
@@ -27,6 +38,17 @@ const envSchema = z
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
   })
   .superRefine((v, ctx) => {
+    if (v.AUTH_PROVIDER === 'cloudflare-access') {
+      for (const name of ['ACCESS_TEAM_DOMAIN', 'ACCESS_AUD_STAFF', 'ACCESS_AUD_VIEWER'] as const) {
+        if (v[name] === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'is required when AUTH_PROVIDER=cloudflare-access',
+          });
+        }
+      }
+    }
     // Only the e2e environment may run very short grants (it exercises refresh constantly).
     if (v.ENVIRONMENT !== 'e2e' && v.PLAYBACK_GRANT_TTL_SECONDS < 30) {
       ctx.addIssue({
@@ -37,6 +59,10 @@ const envSchema = z
     }
   });
 
+export type AuthConfig =
+  | { provider: 'otp' }
+  | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string };
+
 export interface AppConfig {
   environment: 'production' | 'development' | 'e2e';
   appOrigin: string;
@@ -45,6 +71,7 @@ export interface AppConfig {
   aiProvider: 'workers-ai' | 'fake';
   mailer: 'dev-outbox' | 'cloudflare' | 'disabled';
   mediaProvider: 'container' | 'fake';
+  auth: AuthConfig;
   secrets: {
     otpPepper: string;
     sessionPepper: string;
@@ -89,6 +116,16 @@ export function loadConfig(source: object): AppConfig {
     aiProvider: v.AI_PROVIDER,
     mailer: v.MAILER,
     mediaProvider: v.MEDIA_PROVIDER,
+    auth:
+      v.AUTH_PROVIDER === 'cloudflare-access'
+        ? {
+            provider: 'cloudflare-access',
+            // Present: the schema refuses the config otherwise.
+            teamDomain: v.ACCESS_TEAM_DOMAIN ?? '',
+            audStaff: v.ACCESS_AUD_STAFF ?? '',
+            audViewer: v.ACCESS_AUD_VIEWER ?? '',
+          }
+        : { provider: 'otp' },
     secrets: {
       otpPepper: v.OTP_PEPPER,
       sessionPepper: v.SESSION_PEPPER,

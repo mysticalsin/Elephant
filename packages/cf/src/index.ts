@@ -16,3 +16,5 @@ export { FakeMediaJobs } from './media/fake.js';
 export { WorkersAi } from './ai/workers-ai.js';
 export type { WorkersAiBinding } from './ai/workers-ai.js';
 export { FakeAi } from './ai/fake.js';
+export { CloudflareAccessVerifier } from './access/verifier.js';
+export type { CloudflareAccessVerifierOptions } from './access/verifier.js';

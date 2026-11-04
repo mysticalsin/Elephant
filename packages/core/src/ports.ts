@@ -305,3 +305,9 @@ export interface PipelineStore {
   /** Version `failed` with `error`; notifies every active admin (`version_failed`) once per version. */
   markFailed(versionId: string, error: string, at: number): Promise<void>;
 }
+
+/** Verifies a Cloudflare Access assertion (a signed JWT) for one application audience. */
+export interface AccessVerifier {
+  /** The normalized email of a valid token for `audience`; null for anything else (never throws). */
+  verify(token: string, audience: string): Promise<string | null>;
+}

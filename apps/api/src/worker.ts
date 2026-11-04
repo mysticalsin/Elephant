@@ -1,4 +1,5 @@
 import {
+  CloudflareAccessVerifier,
   CloudflareWorkflow,
   ContainerMediaJobs,
   createMailer,
@@ -98,6 +99,14 @@ function buildApp(env: Env): Hono<AppEnv> {
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
       search: createSearch(env, config),
+      ...(config.auth.provider === 'cloudflare-access'
+        ? {
+            accessVerifier: new CloudflareAccessVerifier({
+              teamDomain: config.auth.teamDomain,
+              clock,
+            }),
+          }
+        : {}),
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

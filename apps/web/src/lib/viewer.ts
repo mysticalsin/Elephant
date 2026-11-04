@@ -58,11 +58,25 @@ export function useScreeningReel(token: string) {
   });
 }
 
+/** How sign-in codes are delivered: by Vision itself (`otp`) or by Cloudflare Access One-time PIN. */
+export type AuthProvider = 'otp' | 'cloudflare-access';
+
+/**
+ * The sign-in method, or `undefined` while it is being asked. If the answer cannot be had the email-code form is
+ * the safe default: it works against both deployments' API, and Access ones show the server's own refusal.
+ */
+export function useAuthProvider(): AuthProvider | undefined {
+  const meta = useViewerMeta();
+  if (meta.isPending) return undefined;
+  return meta.data?.authProvider ?? 'otp';
+}
+
 /** Facts every screening page shows, whatever the link. */
 export function useViewerMeta() {
   return useQuery({
     queryKey: ['viewer', 'meta'],
-    queryFn: () => api<{ privacyContactEmail: string }>('/api/public/meta'),
+    queryFn: () =>
+      api<{ privacyContactEmail: string; authProvider?: AuthProvider }>('/api/public/meta'),
     retry: false,
     staleTime: Infinity,
   });

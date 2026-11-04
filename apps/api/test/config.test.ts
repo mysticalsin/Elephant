@@ -27,6 +27,7 @@ describe('loadConfig', () => {
       aiProvider: 'fake',
       mailer: 'dev-outbox',
       mediaProvider: 'fake',
+      auth: { provider: 'otp' },
       secrets: {
         otpPepper: 'o'.repeat(32),
         sessionPepper: 's'.repeat(32),
@@ -141,5 +142,36 @@ describe('loadConfig', () => {
     it('refuses the dev outbox mailer, which would expose sign-in codes', () => {
       expect(() => loadConfig({ ...PROD, MAILER: 'dev-outbox' })).toThrow(/MAILER/);
     });
+  });
+});
+
+describe('loadConfig: AUTH_PROVIDER', () => {
+  const ACCESS = {
+    AUTH_PROVIDER: 'cloudflare-access',
+    ACCESS_TEAM_DOMAIN: 'Acme.CloudflareAccess.com',
+    ACCESS_AUD_STAFF: 'a'.repeat(64),
+    ACCESS_AUD_VIEWER: 'b'.repeat(64),
+  };
+
+  it('reads the Access team and both audiences', () => {
+    expect(loadConfig({ ...VALID, ...ACCESS }).auth).toEqual({
+      provider: 'cloudflare-access',
+      teamDomain: 'acme.cloudflareaccess.com',
+      audStaff: 'a'.repeat(64),
+      audViewer: 'b'.repeat(64),
+    });
+  });
+
+  it('names every missing ACCESS_* variable when cloudflare-access is chosen', () => {
+    expect(() => loadConfig({ ...VALID, AUTH_PROVIDER: 'cloudflare-access' })).toThrow(
+      /ACCESS_TEAM_DOMAIN: is required.*ACCESS_AUD_STAFF: is required.*ACCESS_AUD_VIEWER: is required/,
+    );
+  });
+
+  it('rejects an unknown provider and a malformed team domain', () => {
+    expect(() => loadConfig({ ...VALID, AUTH_PROVIDER: 'magic' })).toThrow(/AUTH_PROVIDER/);
+    expect(() =>
+      loadConfig({ ...VALID, ...ACCESS, ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com/' }),
+    ).toThrow(/ACCESS_TEAM_DOMAIN/);
   });
 });

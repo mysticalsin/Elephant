@@ -1,0 +1,103 @@
+1
+00:00:00,250 --> 00:00:02,119
+Our best customer videos are scattered
+
+2
+00:00:02,119 --> 00:00:04,563
+across laptops, drives and inboxes.
+
+3
+00:00:05,600 --> 00:00:07,330
+Imagine one secure place,
+
+4
+00:00:07,330 --> 00:00:09,141
+where any Mantu video is ready
+
+5
+00:00:09,141 --> 00:00:10,448
+to share in a minute.
+
+6
+00:00:15,500 --> 00:00:17,752
+Today, sharing means huge attachments,
+
+7
+00:00:17,752 --> 00:00:19,709
+or links you can't take back.
+
+8
+00:00:21,000 --> 00:00:22,434
+You never know who watched.
+
+9
+00:00:25,500 --> 00:00:27,666
+One wrong video can name a client.
+
+10
+00:00:30,500 --> 00:00:31,481
+Meet Vision.
+
+11
+00:00:33,000 --> 00:00:34,103
+Upload a video:
+
+12
+00:00:34,103 --> 00:00:37,156
+it transcribes, reads on-screen text,
+
+13
+00:00:37,156 --> 00:00:38,143
+writes the summary
+
+14
+00:00:38,143 --> 00:00:40,344
+and flags any customer it names.
+
+15
+00:00:43,000 --> 00:00:45,084
+An admin reviews and publishes.
+
+16
+00:00:49,500 --> 00:00:52,188
+Everyone finds it by service line or search.
+
+17
+00:00:55,200 --> 00:00:56,245
+Share a Screening:
+
+18
+00:00:56,245 --> 00:00:58,277
+one branded link for a video
+
+19
+00:00:58,277 --> 00:01:00,338
+or a whole reel, with an expiry.
+
+20
+00:01:04,600 --> 00:01:06,156
+Viewers confirm their email,
+
+21
+00:01:06,156 --> 00:01:08,565
+can't download, and are watermarked.
+
+22
+00:01:10,300 --> 00:01:11,380
+You see who watched,
+
+23
+00:01:11,380 --> 00:01:12,123
+for how long,
+
+24
+00:01:12,123 --> 00:01:13,406
+and who forwarded it.
+
+25
+00:01:20,400 --> 00:01:23,802
+Start at vision.tony-walteur.workers.dev,
+
+26
+00:01:23,802 --> 00:01:26,757
+and sign in with your Mantu or Amaris email.

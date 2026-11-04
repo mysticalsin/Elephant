@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p e2e && tsc --noEmit -p scripts/security",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p e2e && tsc --noEmit -p scripts/security && tsc --noEmit -p scripts/showcase",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -23,7 +23,8 @@
     "e2e:ci": "CI=1 playwright test --retries=0 --workers=2",
     "security:attack": "node --import tsx scripts/security/attack-tests.ts",
     "security:semgrep": "scripts/security/semgrep.sh",
-    "deploy": "npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy"
+    "deploy": "npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy",
+    "showcase": "node --import tsx scripts/showcase/capture.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

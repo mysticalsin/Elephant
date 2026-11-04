@@ -58,6 +58,21 @@ describe('normalizeEvent', () => {
   });
 });
 
+describe('normalizeEvent: complete', () => {
+  it('latches completion only from 90% of the duration; earlier it counts as progress', () => {
+    expect(normalizeEvent(ev({ type: 'complete', positionMs: 80_999 }), 90_000).type).toBe(
+      'progress',
+    );
+    expect(normalizeEvent(ev({ type: 'complete', positionMs: 81_000 }), 90_000).type).toBe(
+      'complete',
+    );
+    expect(normalizeEvent(ev({ type: 'complete', positionMs: 5_000_000 }), 90_000).type).toBe(
+      'complete',
+    );
+    expect(normalizeEvent(ev({ type: 'complete', positionMs: 0 }), 90_000).watchedMs).toBe(1000);
+  });
+});
+
 describe('statDeltaOf', () => {
   const n = (type: 'open' | 'play' | 'progress' | 'complete') =>
     statDeltaOf({ type, positionMs: 7, watchedMs: 3 });

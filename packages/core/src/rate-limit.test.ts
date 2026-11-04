@@ -8,6 +8,8 @@ import {
   enforceOtpRequestLimits,
   enforceOtpVerifyLimit,
   enforceViewerOtpRequestLimits,
+  viewerSendAllowed,
+  VIEWER_SEND_CEILING,
   ipBucket,
 } from './rate-limit.js';
 import type { RateLimiter } from './ports.js';
@@ -127,7 +129,7 @@ describe('enforceViewerOtpRequestLimits', () => {
 });
 
 describe('enforceOtpVerifyLimit', () => {
-  it('counts 50/15min per network on one shared bucket', async () => {
+  it('counts 50/15min per network, in a separate bucket for staff and for viewers', async () => {
     const seen: unknown[] = [];
     const l: RateLimiter = {
       hit: (key, limit, windowMs) => {
@@ -135,21 +137,45 @@ describe('enforceOtpVerifyLimit', () => {
         return Promise.resolve({ allowed: true, retryAfterMs: 0 });
       },
     };
-    await enforceOtpVerifyLimit(l, { ip: '203.0.113.9' });
+    await enforceOtpVerifyLimit(l, { scope: 'staff', ip: '203.0.113.9' });
+    await enforceOtpVerifyLimit(l, { scope: 'viewer', ip: '203.0.113.9' });
     expect(OTP_VERIFY_IP_LIMIT).toBe(50);
     expect(seen).toEqual([
-      { key: 'otp:verify-ip:203.0.113.0/24', limit: 50, windowMs: OTP_RATE_WINDOW_MS },
+      { key: 'otp:verify-ip:staff:203.0.113.0/24', limit: 50, windowMs: OTP_RATE_WINDOW_MS },
+      { key: 'otp:verify-ip:viewer:203.0.113.0/24', limit: 50, windowMs: OTP_RATE_WINDOW_MS },
     ]);
   });
 
   it('throws rate_limited with the retry delay when denied', async () => {
     const l: RateLimiter = { hit: () => Promise.resolve({ allowed: false, retryAfterMs: 777 }) };
-    const err = await enforceOtpVerifyLimit(l, { ip: undefined }).catch((e: unknown) => e);
+    const err = await enforceOtpVerifyLimit(l, { scope: 'viewer', ip: undefined }).catch(
+      (e: unknown) => e,
+    );
     expect(err).toBeInstanceOf(AppError);
     expect(err).toMatchObject({
       code: 'rate_limited',
       status: 429,
       details: { retryAfterMs: 777 },
     });
+  });
+});
+
+describe('viewerSendAllowed', () => {
+  it('counts 200 emails per screening per hour and reports the verdict', async () => {
+    const seen: unknown[] = [];
+    const l: RateLimiter = {
+      hit: (key, limit, windowMs) => {
+        seen.push({ key, limit, windowMs });
+        return Promise.resolve({ allowed: seen.length < 2, retryAfterMs: 0 });
+      },
+    };
+    expect(await viewerSendAllowed(l, 'SHARE1')).toBe(true);
+    expect(await viewerSendAllowed(l, 'SHARE1')).toBe(false);
+    expect(seen[0]).toEqual({
+      key: 'viewer:sends:SHARE1',
+      limit: VIEWER_SEND_CEILING,
+      windowMs: 3_600_000,
+    });
+    expect(VIEWER_SEND_CEILING).toBe(200);
   });
 });

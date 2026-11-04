@@ -377,12 +377,53 @@ describe('POST /otp/verify', () => {
     expect(session?.id_hash).not.toContain(token);
   });
 
-  it('ends the session with the share when that is sooner than 7 days', async () => {
+  it('ends the session with the share when that is sooner than 7 days, but keeps the cookie for 7 days', async () => {
     const { ctx, share } = await standard({ expiresAt: START + DAY });
-    const { res } = await verifyAs(ctx, share.token, 'jane@client.com');
-    expect(res.headers.get('set-cookie')).toContain(`Max-Age=${DAY / 1000}`);
+    const { res, cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    expect(res.headers.get('set-cookie')).toContain(`Max-Age=${7 * 86400}`);
     const [s] = await rows<{ expires_at: number }>('SELECT expires_at FROM viewer_sessions');
     expect(s?.expires_at).toBe(START + DAY);
+    clock.t = START + DAY;
+    expect((await req(ctx, 'GET', share.token, '/reel', { cookie })).status).toBe(410);
+  });
+
+  it('a short-lived share does not take the cookie of the others with it', async () => {
+    const ctx = await setup();
+    const long = await seedShare(ctx, [(await seedVideo(ctx)).videoId], { expiresAt: null });
+    const short = await seedShare(ctx, [(await seedVideo(ctx)).videoId], {
+      expiresAt: START + 60 * MIN,
+    });
+    const first = await verifyAs(ctx, long.token, 'jane@client.com');
+    const second = await verifyAs(ctx, short.token, 'jane@client.com', first.cookie);
+    expect(second.res.headers.get('set-cookie')).toContain(`Max-Age=${7 * 86400}`);
+    clock.t = START + 2 * 60 * MIN;
+    expect((await req(ctx, 'GET', long.token, '/reel', { cookie: second.cookie })).status).toBe(
+      200,
+    );
+    expect((await req(ctx, 'GET', short.token, '/reel', { cookie: second.cookie })).status).toBe(
+      410,
+    );
+  });
+
+  it('prunes at verify: expired tokens and an older session of the same share free their slots', async () => {
+    const ctx = await setup();
+    const short = await seedShare(ctx, [(await seedVideo(ctx)).videoId], {
+      expiresAt: START + MIN,
+    });
+    const other = await seedShare(ctx, [(await seedVideo(ctx)).videoId], { expiresAt: null });
+    const target = await seedShare(ctx, [(await seedVideo(ctx)).videoId], { expiresAt: null });
+    const a = await verifyAs(ctx, short.token, 'jane@client.com');
+    const b = await verifyAs(ctx, other.token, 'jane@client.com', a.cookie);
+    const c = await verifyAs(ctx, target.token, 'jane@client.com', b.cookie);
+    expect((c.cookie.split('=')[1] ?? '').split('.')).toHaveLength(3);
+    clock.t = START + 5 * MIN; // `short` has expired
+    const d = await verifyAs(ctx, target.token, 'jane@client.com', c.cookie); // same share again
+    const tokens = (d.cookie.split('=')[1] ?? '').split('.');
+    // new session + the live session of the OTHER share only
+    expect(tokens).toHaveLength(2);
+    expect(tokens[1]).toBe(b.cookie.split('=')[1]?.split('.')[0]);
+    expect((await req(ctx, 'GET', other.token, '/reel', { cookie: d.cookie })).status).toBe(200);
+    expect((await req(ctx, 'GET', target.token, '/reel', { cookie: d.cookie })).status).toBe(200);
   });
 
   it('never expires a session later than 7 days, even for a share that never expires', async () => {
@@ -690,6 +731,7 @@ describe('GET /videos/:videoId/poster', () => {
     const ok = await req(ctx, 'GET', share.token, path, { cookie });
     expect(ok.status).toBe(200);
     expect(ok.headers.get('content-type')).toBe('image/jpeg');
+    expect(ok.headers.get('cache-control')).toBe('private, max-age=300');
     expect(new TextDecoder().decode(await ok.arrayBuffer())).toBe(`POSTER-${v.videoId}`);
     const foreign = await seedVideo(ctx);
     expect(
@@ -1017,5 +1059,131 @@ describe('the public routes', () => {
     });
     expect(res.status).toBe(403);
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+// ------------------------------------------------------------------ fix round 1
+
+describe('verify limit buckets', () => {
+  const staffVerify = (ctx: Ctx, ip: string) =>
+    ctx.app.request(`${ORIGIN}/api/auth/otp/verify`, {
+      method: 'POST',
+      headers: { ...csrfHeaders, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ email: 'tony@mantu.com', code: '000000' }),
+    });
+  const viewerVerify = (ctx: Ctx, token: string, ip: string) =>
+    req(ctx, 'POST', token, '/otp/verify', {
+      json: { email: 'jane@client.com', code: '000000' },
+      ip,
+    });
+
+  it('junk to a public screening from one network does not block staff sign-in there', async () => {
+    const { ctx, share } = await standard();
+    for (let i = 0; i < 50; i++) await viewerVerify(ctx, share.token, '192.0.2.5');
+    expect((await viewerVerify(ctx, share.token, '192.0.2.6')).status).toBe(429);
+    expect((await staffVerify(ctx, '192.0.2.7')).status).toBe(400);
+  });
+
+  it('junk to staff sign-in from one network does not block viewers there', async () => {
+    const { ctx, share } = await standard();
+    for (let i = 0; i < 50; i++) await staffVerify(ctx, '192.0.2.5');
+    expect((await staffVerify(ctx, '192.0.2.6')).status).toBe(429);
+    expect((await viewerVerify(ctx, share.token, '192.0.2.7')).status).toBe(400);
+  });
+});
+
+describe('per-screening send ceiling', () => {
+  it('stops mailing after 200 emails an hour for one screening, still answering 202', async () => {
+    const { ctx, share } = await standard();
+    const other = await seedShare(ctx, [(await seedVideo(ctx)).videoId]);
+    for (let i = 0; i < 200; i++) {
+      // Spread over addresses and networks so only the screening ceiling can bind.
+      const res = await requestCode(
+        ctx,
+        share.token,
+        `u${i}@c${i % 40}.com`,
+        `10.${i % 250}.${Math.floor(i / 250)}.1`,
+      );
+      expect(res.status).toBe(202);
+    }
+    expect(await outbox()).toHaveLength(200);
+    const res = await requestCode(ctx, share.token, 'late@client.com', '172.16.0.1');
+    expect(res.status).toBe(202);
+    expect(await outbox()).toHaveLength(200);
+    expect(await rows(`SELECT 1 FROM otp_challenges WHERE email = 'late@client.com'`)).toEqual([]);
+    // Another screening is unaffected, and the hour resets.
+    await requestCode(ctx, other.token, 'late@client.com', '172.16.0.2');
+    expect(await outbox()).toHaveLength(201);
+    clock.t += 61 * MIN;
+    await requestCode(ctx, share.token, 'late@client.com', '172.16.0.3');
+    expect(await outbox()).toHaveLength(202);
+  });
+
+  it('counts forward notices against it too, without losing the in-app notification', async () => {
+    const { ctx, share } = await standard();
+    const limiter: RateLimiter = {
+      hit: (key) =>
+        Promise.resolve(
+          key.startsWith('viewer:sends:') && clock.t > START
+            ? { allowed: false, retryAfterMs: 1 }
+            : { allowed: true, retryAfterMs: 0 },
+        ),
+    };
+    const limited = { ...ctx, app: testApp(testDeps({ clock, rateLimiter: limiter })) };
+    const email = 'stranger@other.com';
+    expect((await requestCode(limited, share.token, email)).status).toBe(202);
+    const code = await latestCode(email);
+    clock.t = START + 1000; // from now on the ceiling is reached
+    const res = await req(limited, 'POST', share.token, '/otp/verify', { json: { email, code } });
+    expect(res.status).toBe(200);
+    expect((await outbox()).filter((m) => m.to_email === 'sender.name@mantu.com')).toEqual([]);
+    expect(await rows('SELECT id FROM notifications')).toHaveLength(1);
+  });
+});
+
+describe('videos without a known duration', () => {
+  it('are unavailable to grants, posters and events, as in the reel', async () => {
+    const { ctx, v, share } = await standard();
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    await env.DB.prepare('UPDATE video_versions SET duration_ms = NULL WHERE id = ?')
+      .bind(v.versionId)
+      .run();
+    const reel = (await (await req(ctx, 'GET', share.token, '/reel', { cookie })).json()) as {
+      items: { available: boolean }[];
+    };
+    expect(reel.items[0]?.available).toBe(false);
+    expect(
+      (await req(ctx, 'POST', share.token, `/videos/${v.videoId}/playback-grant`, { cookie }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await req(ctx, 'GET', share.token, `/videos/${v.videoId}/poster`, { cookie })).status,
+    ).toBe(404);
+    const ev = { videoId: v.videoId, type: 'play', positionMs: 0, watchedDeltaMs: 0 };
+    expect((await req(ctx, 'POST', share.token, '/events', { json: ev, cookie })).status).toBe(404);
+  });
+});
+
+describe('complete events', () => {
+  it('latch completion only from 90% of the duration; earlier they count as progress', async () => {
+    const { ctx, v, share } = await standard(); // 90 s
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const send = (positionMs: number) =>
+      req(ctx, 'POST', share.token, '/events', {
+        json: { videoId: v.videoId, type: 'complete', positionMs, watchedDeltaMs: 1000 },
+        cookie,
+      });
+    const completed = async () =>
+      (await rows<{ completed: number }>('SELECT completed FROM view_stats'))[0]?.completed;
+    expect((await send(10_000)).status).toBe(204);
+    expect(await completed()).toBe(0);
+    expect(
+      (await rows<{ type: string }>('SELECT type FROM view_events')).map((e) => e.type),
+    ).toEqual(['progress']);
+    expect(
+      (await rows<{ watched_ms: number }>('SELECT watched_ms FROM view_stats'))[0]?.watched_ms,
+    ).toBe(1000);
+    await send(81_000);
+    expect(await completed()).toBe(1);
   });
 });

@@ -103,7 +103,10 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/auth/otp/verify', async (c) => {
     const { email, code } = await parseJson(c, VerifyOtpBody);
     // Counts every attempt, whatever the address: bounds the guesses one network can make.
-    await enforceOtpVerifyLimit(deps.rateLimiter, { ip: c.req.header('CF-Connecting-IP') });
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'staff',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
     const result = await verifyOtp(otpDeps(deps), { purpose: 'staff', email, code });
     // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
     if (result !== 'ok' || !(await isAllowedAddress(deps, email))) throw invalidCode();

@@ -16,6 +16,8 @@ import {
   signGrant,
   statDeltaOf,
   verifyOtp,
+  VIEWER_SESSION_MAX_MS,
+  viewerSendAllowed,
   ViewerEventInput,
   ViewerRequestOtpBody,
   ViewerVerifyOtpBody,
@@ -54,10 +56,10 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   const { db, clock, config, storage } = deps;
   const base = '/api/public/s/:token';
 
-  // Responses depend on a cookie and on time: never cache them (the headers also set Referrer-Policy globally).
+  // Responses depend on a cookie and on time: never cache them unless the route says otherwise (the poster) (the headers also set Referrer-Policy globally).
   app.use('/api/public/*', async (c, next) => {
     await next();
-    c.res.headers.set('Cache-Control', 'no-store');
+    if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
   });
 
   const otpDeps = (): OtpDeps => ({
@@ -118,7 +120,8 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       email,
       ip: c.req.header('CF-Connecting-IP'),
     });
-    if (isActive(share)) {
+    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
+    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
       await afterResponse(c, 'viewer code delivery', async () => {
         const { code } = await issueOtp(otpDeps(), {
           purpose: 'viewer',
@@ -136,7 +139,10 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post(`${base}/otp/verify`, async (c) => {
     const { email, code } = await parseJson(c, ViewerVerifyOtpBody);
-    await enforceOtpVerifyLimit(deps.rateLimiter, { ip: c.req.header('CF-Connecting-IP') });
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
     const { share } = await lookup(c);
     if (!isActive(share)) throw invalidCode();
     // 'invalid' | 'expired' | 'locked' are one external error: they would reveal whether a code was issued.
@@ -154,7 +160,11 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       creatorId: share.createdBy,
       at: now,
     });
-    if (viewer.created && viewer.origin === 'forward') {
+    if (
+      viewer.created &&
+      viewer.origin === 'forward' &&
+      (await viewerSendAllowed(deps.rateLimiter, share.id))
+    ) {
       await afterResponse(c, 'forward notice delivery', () =>
         deps.mailer.send({
           to: share.senderEmail,
@@ -186,13 +196,25 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       at: now,
     });
 
-    const tokens = withNewViewerToken(parseViewerCookie(getCookie(c, VIEWER_COOKIE)), token);
+    // Keep only live sessions of OTHER screenings: expired or revoked tokens and an older session of this very
+    // screening (replaced by the new one) must not occupy the five slots.
+    const presented = parseViewerCookie(getCookie(c, VIEWER_COOKIE));
+    const presentedHashes = await Promise.all(
+      presented.map((t) => sessionIdHash(config.secrets.sessionPepper, t)),
+    );
+    const live = await viewers.liveSessions(db, presentedHashes, now);
+    const kept = presented.filter((_, i) =>
+      live.some((s) => s.idHash === presentedHashes[i] && s.shareId !== share.id),
+    );
+    const tokens = withNewViewerToken(kept, token);
     setCookie(c, VIEWER_COOKIE, serializeViewerCookie(tokens), {
       httpOnly: true,
       secure: true,
       sameSite: 'Lax',
       path: '/',
-      maxAge: Math.max(1, Math.floor((expiresAt - now) / 1000)),
+      // The 7-day ceiling, not this session's own end: the cookie holds sessions of several screenings and a short
+      // one must not wipe the others. The server enforces each session's expiry.
+      maxAge: VIEWER_SESSION_MAX_MS / 1000,
     });
     return c.json({ ok: true });
   });
@@ -227,10 +249,15 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   /** The share's video with a published version, or a plain 404 (not in the share, or no longer available). */
   async function playableItem(shareId: string, videoId: string) {
     const item = await viewers.itemOf(db, shareId, videoId);
-    if (!item || item.status !== 'published' || item.versionId === null) {
+    if (
+      !item ||
+      item.status !== 'published' ||
+      item.versionId === null ||
+      item.durationMs === null
+    ) {
       throw new AppError('not_found', 'Video not available');
     }
-    return { ...item, versionId: item.versionId };
+    return { ...item, versionId: item.versionId, durationMs: item.durationMs };
   }
 
   app.get(`${base}/videos/:videoId/poster`, async (c) => {

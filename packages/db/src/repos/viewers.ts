@@ -255,3 +255,14 @@ export async function recordEvent(
       .where(eq(viewers.id, viewerId)),
   ]);
 }
+
+/** Which of `idHashes` are live sessions (any share), with the share each belongs to. */
+export async function liveSessions(db: Db, idHashes: readonly string[], now: number) {
+  if (idHashes.length === 0) return [];
+  return db
+    .select({ idHash: viewerSessions.idHash, shareId: viewerSessions.shareId })
+    .from(viewerSessions)
+    .where(
+      and(inArray(viewerSessions.idHash, [...idHashes]), sql`${viewerSessions.expiresAt} > ${now}`),
+    );
+}

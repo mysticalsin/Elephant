@@ -96,14 +96,32 @@ export async function enforceViewerOtpRequestLimits(
 }
 
 /**
- * Counts one code check (staff or viewer) against the per-network limit, bounding how many guesses one network
- * can make across all emails. Callers run it before the code is looked at, so every attempt counts.
+ * Counts one code check against the per-network limit, bounding how many guesses one network can make across all
+ * emails. Staff and viewer checks have separate buckets: junk sent to a public screening endpoint from a shared
+ * office network must never block staff sign-in (nor the reverse). Callers run it before the code is looked at,
+ * so every attempt counts.
  */
 export async function enforceOtpVerifyLimit(
   limiter: RateLimiter,
-  req: { ip: string | undefined },
+  req: { scope: 'staff' | 'viewer'; ip: string | undefined },
 ): Promise<void> {
   throwIfDenied([
-    await limiter.hit(`otp:verify-ip:${ipBucket(req.ip)}`, OTP_VERIFY_IP_LIMIT, OTP_RATE_WINDOW_MS),
+    await limiter.hit(
+      `otp:verify-ip:${req.scope}:${ipBucket(req.ip)}`,
+      OTP_VERIFY_IP_LIMIT,
+      OTP_RATE_WINDOW_MS,
+    ),
   ]);
+}
+
+/** Emails (codes and forward notices) one screening may cause per hour, however many addresses are used. */
+export const VIEWER_SEND_CEILING = 200;
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Whether one more email for this screening may go out. A false answer means skip the send silently (the HTTP
+ * answer stays the same); it bounds mail volume and cost an attacker can cause through one public link.
+ */
+export async function viewerSendAllowed(limiter: RateLimiter, shareId: string): Promise<boolean> {
+  return (await limiter.hit(`viewer:sends:${shareId}`, VIEWER_SEND_CEILING, HOUR_MS)).allowed;
 }

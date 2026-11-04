@@ -18,6 +18,15 @@ export const ViewerEventInput = ViewerEventBody.extend({
   watchedDeltaMs: z.number().int().min(0),
 });
 
+/** `complete` latches completion only from this fraction of the duration on. */
+export const COMPLETE_FRACTION = 0.9;
+
+/*
+ * Tracking is CLIENT-REPORTED: the player sends these events, so a viewer who tampers with their own browser can
+ * inflate or falsify their own numbers. The server bounds each event (delta, position, rate, 90% for completion)
+ * but cannot prove playback. Analytics are indicative, not evidence.
+ */
+
 export interface NormalizedEvent {
   type: ViewerEventType;
   /** Playback position, within [0, duration] when the duration is known. */
@@ -32,9 +41,14 @@ export function normalizeEvent(
 ): NormalizedEvent {
   const positionMs =
     durationMs === null ? event.positionMs : Math.min(Math.max(event.positionMs, 0), durationMs);
-  const counts = event.type === 'progress' || event.type === 'complete';
+  // A `complete` that is not near the end is not completion (a stray or scripted event): it counts as progress.
+  const type =
+    event.type === 'complete' && durationMs !== null && positionMs < durationMs * COMPLETE_FRACTION
+      ? 'progress'
+      : event.type;
+  const counts = type === 'progress' || type === 'complete';
   return {
-    type: event.type,
+    type,
     positionMs,
     watchedMs: counts ? Math.min(Math.max(event.watchedDeltaMs, 0), MAX_WATCHED_DELTA_MS) : 0,
   };

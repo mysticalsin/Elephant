@@ -1826,6 +1826,138 @@ describe('customers', () => {
   });
 });
 
+describe('a customer or alias added after videos were processed', () => {
+  const post = (ctx: Ctx, json: unknown) =>
+    call(ctx.app, 'POST', '/api/admin/customers', { cookie: ctx.admin.cookie, json });
+
+  async function chunk(videoId: string, versionId: string, kind: string, text: string, ms: number) {
+    await env.DB.prepare(
+      'INSERT INTO search_chunks (id, video_id, version_id, kind, start_ms, end_ms, text) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+      .bind(newId(START), videoId, versionId, kind, ms, ms + 1000, text)
+      .run();
+  }
+  const published = (ctx: Ctx, section: 'anonymised' | 'customers' = 'anonymised') =>
+    seedVideo(ctx, { videoStatus: 'published', section, published: true, versionStatus: 'ready' });
+
+  async function liveShare(ctx: Ctx, videoId: string) {
+    const id = newId(START);
+    await env.DB.prepare(
+      'INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(id, `h-${id}`, ctx.member.user.id, START)
+      .run();
+    await env.DB.prepare('INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)')
+      .bind(id, videoId)
+      .run();
+    return id;
+  }
+  const namesCustomer = (userId: string) =>
+    rows<{ video_id: string }>(
+      "SELECT json_extract(payload, '$.videoId') AS video_id FROM notifications WHERE kind = 'video_names_customer' AND user_id = ? ORDER BY 1",
+      userId,
+    );
+
+  it('flags published Anonymised videos whose stored transcript or OCR mentions it, and nothing else', async () => {
+    const ctx = await setup();
+    const hit = await published(ctx);
+    await chunk(hit.videoId, hit.versionId, 'transcript', 'now the Globex dashboard loads', 61_000);
+    const ocrHit = await published(ctx);
+    await chunk(ocrHit.videoId, ocrHit.versionId, 'ocr', 'GLOBEX quarterly numbers', 4_000);
+    const clean = await published(ctx);
+    await chunk(clean.videoId, clean.versionId, 'transcript', 'generic walkthrough', 0);
+    const summaryOnly = await published(ctx);
+    await chunk(summaryOnly.videoId, summaryOnly.versionId, 'summary', 'A demo for Globex', 0);
+    const named = await published(ctx, 'customers');
+    await chunk(named.videoId, named.versionId, 'transcript', 'Globex again', 0);
+    const shareId = await liveShare(ctx, hit.videoId);
+    const cleanShare = await liveShare(ctx, clean.videoId);
+
+    const res = await post(ctx, { name: 'Globex' });
+    expect(res.status).toBe(201);
+    const customerId = (await json(res)).customer.id as string;
+
+    // Admins are told which videos; the member (not an admin) is not.
+    expect((await namesCustomer(ctx.admin.user.id)).map((n) => n.video_id).sort()).toEqual(
+      [hit.videoId, ocrHit.videoId].sort(),
+    );
+    expect(await namesCustomer(ctx.member.user.id)).toEqual([]);
+
+    // The live screening of a flagged video is flagged; its creator and the admins are told. Others are not.
+    expect(
+      (await one<{ flagged_at: number }>('SELECT flagged_at FROM shares WHERE id = ?', shareId))
+        ?.flagged_at,
+    ).toBe(START);
+    expect(
+      (
+        await one<{ flagged_at: number | null }>(
+          'SELECT flagged_at FROM shares WHERE id = ?',
+          cleanShare,
+        )
+      )?.flagged_at,
+    ).toBeNull();
+    const flagged = await rows<{ user_id: string }>(
+      "SELECT user_id FROM notifications WHERE kind = 'share_flagged' AND json_extract(payload, '$.shareId') = ?",
+      shareId,
+    );
+    expect(flagged.map((n) => n.user_id).sort()).toEqual(
+      [ctx.member.user.id, ctx.admin.user.id].sort(),
+    );
+
+    // The published version is untouched (immutable) and the video stays online until an admin acts.
+    for (const v of [hit, ocrHit]) {
+      expect(
+        (
+          await one<{ status: string }>(
+            'SELECT status FROM video_versions WHERE id = ?',
+            v.versionId,
+          )
+        )?.status,
+      ).toBe('ready');
+      expect(
+        (await one<{ status: string }>('SELECT status FROM videos WHERE id = ?', v.videoId))
+          ?.status,
+      ).toBe('published');
+    }
+    expect(await rows('SELECT 1 FROM detections')).toHaveLength(0);
+
+    const log = await audits('video.customer_flag');
+    expect(log.map((r) => r.target_id).sort()).toEqual([hit.videoId, ocrHit.videoId].sort());
+    expect(JSON.parse(log[0]!.metadata as string)).toEqual({ customerId });
+  });
+
+  it('flags on a new alias or a rename, not on a change that adds no new name, and never twice', async () => {
+    const ctx = await setup();
+    const id = await seedCustomer('Acme', []);
+    const v = await published(ctx);
+    await chunk(v.videoId, v.versionId, 'transcript', 'we built this for initech last year', 0);
+    const patch = (json: unknown) =>
+      call(ctx.app, 'PATCH', `/api/admin/customers/${id}`, { cookie: ctx.admin.cookie, json });
+
+    expect((await patch({ name: 'Acme' })).status).toBe(200);
+    expect(await namesCustomer(ctx.admin.user.id)).toHaveLength(0);
+
+    expect((await patch({ aliases: ['Initech'] })).status).toBe(200);
+    expect(await namesCustomer(ctx.admin.user.id)).toHaveLength(1);
+    expect((await patch({ aliases: ['Initech', 'Initech Inc'] })).status).toBe(200);
+    expect(await namesCustomer(ctx.admin.user.id)).toHaveLength(1);
+    expect(await audits('video.customer_flag')).toHaveLength(1);
+  });
+
+  it('ignores archived videos', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, {
+      videoStatus: 'archived',
+      section: 'anonymised',
+      published: true,
+      versionStatus: 'ready',
+    });
+    await chunk(v.videoId, v.versionId, 'transcript', 'Globex again', 0);
+    expect((await post(ctx, { name: 'Globex' })).status).toBe(201);
+    expect(await namesCustomer(ctx.admin.user.id)).toHaveLength(0);
+  });
+});
+
 describe('ignored organisations', () => {
   const path = '/api/admin/ignored-orgs';
 

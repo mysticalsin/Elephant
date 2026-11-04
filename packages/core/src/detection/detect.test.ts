@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectCustomers } from './detect.js';
+import { detectCustomers, findCustomerMention } from './detect.js';
 import type { Detection } from './detect.js';
 import { normalizeOrg } from './normalize.js';
 import { jaroWinkler } from './match.js';
@@ -488,5 +488,26 @@ describe('detectCustomers', () => {
       expect(out).toHaveLength(1);
       expect(out[0]).toMatchObject({ matchedCustomerId: 'and', text: 'and', normalized: 'and' });
     });
+  });
+});
+
+describe('findCustomerMention', () => {
+  const globex = { id: 'c-gx', name: 'Globex', aliases: ['Globex Corp'] };
+
+  it('finds the earliest mention in transcript or OCR and says which', () => {
+    const m = findCustomerMention(globex, [
+      { kind: 'transcript', startMs: 20_000, text: 'then we show the Globex dashboard' },
+      { kind: 'ocr', startMs: 5000, text: 'GLOBEX CORP quarterly report' },
+    ]);
+    expect(m).toMatchObject({ source: 'screen', startMs: 5000, confidence: 1 });
+  });
+
+  it('ignores summary chunks and unrelated text, and returns null without a mention', () => {
+    expect(
+      findCustomerMention(globex, [
+        { kind: 'summary', startMs: null, text: 'A walkthrough for Globex' },
+        { kind: 'transcript', startMs: 0, text: 'nothing about any client here' },
+      ]),
+    ).toBeNull();
   });
 });

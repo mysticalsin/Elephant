@@ -125,3 +125,41 @@ function dedupe(found: readonly Detection[], customers: readonly Customer[]): De
     }))
     .sort((a, b) => a.ms - b.ms);
 }
+
+export interface Mention {
+  /** The chunk it was seen in: spoken (transcript) or on screen (OCR). */
+  source: 'speech' | 'screen';
+  startMs: number;
+  text: string;
+  normalized: string;
+  confidence: number;
+}
+
+/**
+ * Where already-processed text names `customer`, for a customer or alias added after the video was processed.
+ * Reads stored transcript and OCR chunks only (no AI is run) and applies the same matching as `detectCustomers`.
+ * Returns the earliest mention, or null.
+ */
+export function findCustomerMention(
+  customer: Customer,
+  chunks: readonly { kind: string; startMs: number | null; text: string }[],
+): Mention | null {
+  const index = buildNameIndex([customer]);
+  let first: Mention | null = null;
+  for (const chunk of chunks) {
+    if (chunk.kind !== 'transcript' && chunk.kind !== 'ocr') continue;
+    const [hit] = findMatches(chunk.text, index);
+    if (!hit) continue;
+    const startMs = chunk.startMs ?? 0;
+    if (first === null || startMs < first.startMs) {
+      first = {
+        source: chunk.kind === 'ocr' ? 'screen' : 'speech',
+        startMs,
+        text: hit.text,
+        normalized: hit.normalized,
+        confidence: hit.confidence,
+      };
+    }
+  }
+  return first;
+}

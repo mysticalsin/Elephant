@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = [
   'version.analysis_update',
   'detection.confirm',
   'detection.dismiss',
+  'video.customer_flag',
   'taxonomy.create',
   'taxonomy.update',
   'taxonomy.deactivate',

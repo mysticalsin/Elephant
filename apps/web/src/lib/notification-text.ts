@@ -22,6 +22,11 @@ export function describeNotification(
         text: 'A video could not be processed.',
         to: p['videoId'] ? `/admin/videos/${p['videoId']}` : null,
       };
+    case 'video_names_customer':
+      return {
+        text: 'A published Anonymised video mentions a customer that was added later. Review it.',
+        to: p['videoId'] ? `/admin/videos/${p['videoId']}` : null,
+      };
     case 'share_flagged':
       return {
         text: 'A screening now includes a video that names a customer.',

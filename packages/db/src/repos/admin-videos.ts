@@ -1,5 +1,23 @@
-import { PUBLISHABLE_VERSION_STATUSES, type PublishSection } from '@vision/core';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  findCustomerMention,
+  PUBLISHABLE_VERSION_STATUSES,
+  type Customer,
+  type PublishSection,
+} from '@vision/core';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   auditLog,
@@ -633,4 +651,109 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
+}
+
+// ---------------------------------------------------------------- customer added after processing
+
+/**
+ * A customer (or alias) was added: re-reads the stored transcript and OCR text of every published Anonymised video
+ * and flags those that mention it. No AI runs. A published version is immutable and its detections are locked, so
+ * nothing about the version changes; instead, per flagged video, in ONE batch and only while it is still published
+ * and Anonymised: its live screenings are flagged and their creators and the admins notified (`share_flagged`, as
+ * when a reviewer moves a video to Customers), the admins get a `video_names_customer` notification (the reviewer
+ * then archives the video or uploads a corrected version), and an audit row is written. The video stays online until
+ * an admin acts. Flagging the same video for the same customer twice does nothing. Resolves to the ids flagged.
+ */
+export async function flagAnonymisedMentions(
+  db: Db,
+  customer: Customer,
+  at: number,
+  audit: (videoId: string) => AuditEntry,
+): Promise<string[]> {
+  const candidates = await db
+    .select({ id: videos.id, versionId: videos.publishedVersionId })
+    .from(videos)
+    .where(
+      and(
+        eq(videos.status, 'published'),
+        eq(videos.section, 'anonymised'),
+        isNotNull(videos.publishedVersionId),
+      ),
+    );
+
+  const flagged: string[] = [];
+  for (const { id: videoId, versionId } of candidates) {
+    if (!versionId) continue;
+    const chunks = await db
+      .select({ kind: searchChunks.kind, startMs: searchChunks.startMs, text: searchChunks.text })
+      .from(searchChunks)
+      .where(
+        and(
+          eq(searchChunks.versionId, versionId),
+          inArray(searchChunks.kind, ['transcript', 'ocr']),
+        ),
+      );
+    const mention = findCustomerMention(customer, chunks);
+    if (!mention) continue;
+
+    const todo = sql`EXISTS (SELECT 1 FROM videos WHERE id = ${videoId} AND status = 'published'
+        AND section = 'anonymised' AND published_version_id = ${versionId})
+      AND NOT EXISTS (SELECT 1 FROM notifications WHERE kind = 'video_names_customer'
+        AND json_extract(payload, '$.videoId') = ${videoId}
+        AND json_extract(payload, '$.customerId') = ${customer.id})`;
+    const liveShare = sql`s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ${at})
+      AND s.id IN (SELECT share_id FROM share_items WHERE video_id = ${videoId})`;
+    const [already] = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.kind, 'video_names_customer'),
+          sql`json_extract(${notifications.payload}, '$.videoId') = ${videoId}`,
+          sql`json_extract(${notifications.payload}, '$.customerId') = ${customer.id}`,
+        ),
+      )
+      .limit(1);
+    if (already) continue;
+    await db.batch([
+      auditInsertIf(db, audit(videoId), todo),
+      db.insert(notifications).select(
+        sql`SELECT upper(hex(randomblob(13))), r.user_id, 'share_flagged',
+            json_object('shareId', r.share_id, 'videoId', ${videoId}), ${at}, NULL
+          FROM (
+            SELECT s.created_by AS user_id, s.id AS share_id FROM shares s WHERE ${liveShare}
+            UNION
+            SELECT u.id, s.id FROM shares s CROSS JOIN users u
+              WHERE u.role = 'admin' AND u.disabled_at IS NULL AND ${liveShare}
+          ) r
+          WHERE ${todo}
+          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = r.user_id AND n.kind = 'share_flagged'
+            AND json_extract(n.payload, '$.shareId') = r.share_id AND json_extract(n.payload, '$.videoId') = ${videoId})`,
+      ),
+      db
+        .update(shares)
+        .set({ flaggedAt: at })
+        .where(
+          and(
+            sql`${shares.revokedAt} IS NULL AND (${shares.expiresAt} IS NULL OR ${shares.expiresAt} > ${at})`,
+            inArray(
+              shares.id,
+              db
+                .select({ id: shareItems.shareId })
+                .from(shareItems)
+                .where(eq(shareItems.videoId, videoId)),
+            ),
+            todo,
+          ),
+        ),
+      // Last: once an admin has a row, `todo` is false.
+      db.insert(notifications).select(
+        sql`SELECT upper(hex(randomblob(13))), u.id, 'video_names_customer',
+            json_object('videoId', ${videoId}, 'customerId', ${customer.id}), ${at}, NULL
+          FROM users u WHERE u.role = 'admin' AND u.disabled_at IS NULL AND ${todo}`,
+      ),
+    ]);
+    flagged.push(videoId);
+  }
+  return flagged;
 }

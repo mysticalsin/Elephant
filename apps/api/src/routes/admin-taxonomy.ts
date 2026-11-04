@@ -14,7 +14,7 @@ import {
   TaxonomyKind,
   type Action,
 } from '@vision/core';
-import { catalog, detectionsRepo, isUniqueViolation } from '@vision/db';
+import { adminVideos, catalog, detectionsRepo, isUniqueViolation } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -149,6 +149,26 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ id: term.id, deactivated: false });
   });
 
+  /**
+   * A name or alias that did not exist before: published Anonymised videos whose stored text mentions it are
+   * flagged for review (no AI is run). See `adminVideos.flagAnonymisedMentions`.
+   */
+  async function flagMentions(
+    c: Context<AppEnv>,
+    customer: { id: string; name: string; aliases: string[] },
+    at: number,
+  ) {
+    await adminVideos.flagAnonymisedMentions(db, customer, at, (videoId) =>
+      auditFor(deps, c, {
+        action: 'video.customer_flag',
+        targetType: 'video',
+        targetId: videoId,
+        metadata: { customerId: customer.id },
+        at,
+      }),
+    );
+  }
+
   // ------------------------------------------------------------ customers
 
   app.get('/api/admin/customers', async (c) => {
@@ -179,6 +199,7 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
           at,
         }),
     );
+    await flagMentions(c, customer, at);
     return c.json({ customer }, 201);
   });
 
@@ -219,6 +240,15 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
         },
       }),
     );
+    // Only names this customer did not answer to before can reveal a customer in an old video.
+    const known = new Set([customer.name, ...customer.aliases].map(normalizeOrg));
+    const added = [body.name, ...(body.aliases ?? [])].filter(
+      (n): n is string => n !== undefined && !known.has(normalizeOrg(n)),
+    );
+    const [first, ...rest] = added;
+    if (first !== undefined) {
+      await flagMentions(c, { id: customer.id, name: first, aliases: rest }, clock.now());
+    }
     return c.json({ customer: await catalog.findCustomer(db, customer.id) });
   });
 

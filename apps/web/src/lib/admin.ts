@@ -292,6 +292,7 @@ const ACTION_LABEL: Record<string, string> = {
   'version.analysis_update': 'edited an AI summary',
   'detection.confirm': 'confirmed a customer name',
   'detection.dismiss': 'dismissed a detection',
+  'video.customer_flag': 'flagged a video for a newly added customer name',
   'upload.complete': 'uploaded a file',
   'upload.abort': 'cancelled an upload',
   'source.download': 'downloaded a source file',

@@ -12,7 +12,6 @@
     "predev": "npm run build -w @vision/web",
     "dev": "wrangler dev --env dev",
     "typecheck": "tsc --noEmit -p .",
-    "pretest": "npm run build -w @vision/web",
     "test": "vitest run --passWithNoTests",
     "admin:signin-link": "node --import tsx scripts/admin-signin-link.ts"
   },

@@ -13,3 +13,5 @@ playwright-report/
 .superpowers/
 .vitest/
 .pytest_cache/
+
+e2e/.auth/

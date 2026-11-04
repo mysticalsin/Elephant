@@ -1,0 +1,79 @@
+// Starts the app for Playwright: build the SPA, apply the D1 migrations to a fresh local database,
+// then run `wrangler dev --env e2e` on port 8788 over HTTPS (fake AI and media, dev-outbox mailer).
+// HTTPS because the session cookie is `Secure`: WebKit refuses to store it from a plain-http origin.
+// Secrets live in apps/api/.dev.vars.e2e (git-ignored). Random values are written when it is missing.
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const api = join(root, 'apps/api');
+const cache = join(root, '.cache');
+const persist = join(api, '.wrangler/e2e-state');
+const PORT = '8788';
+export const ADMIN_EMAIL = 'admin@mantu.com';
+
+const env = {
+  ...process.env,
+  npm_config_cache: join(cache, 'npm'),
+  WRANGLER_LOG_PATH: join(cache, 'wrangler'),
+  XDG_CONFIG_HOME: join(cache, 'xdg'),
+  WRANGLER_SEND_METRICS: 'false',
+};
+mkdirSync(env.WRANGLER_LOG_PATH, { recursive: true });
+mkdirSync(env.XDG_CONFIG_HOME, { recursive: true });
+
+function run(command, args, cwd) {
+  const res = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
+  if (res.status !== 0) process.exit(res.status ?? 1);
+}
+
+const varsFile = join(api, '.dev.vars.e2e');
+if (!existsSync(varsFile)) {
+  const secret = () => randomBytes(32).toString('base64url');
+  writeFileSync(
+    varsFile,
+    [
+      `OTP_PEPPER=${secret()}`,
+      `SESSION_PEPPER=${secret()}`,
+      `PLAYBACK_SECRET=${secret()}`,
+      `MEDIA_SECRET=${secret()}`,
+      `MEDIA_TOKEN_SECRET=${secret()}`,
+      `BOOTSTRAP_ADMIN_EMAIL=${ADMIN_EMAIL}`,
+      '',
+    ].join('\n'),
+    { mode: 0o600 },
+  );
+}
+
+run('npm', ['run', 'build', '-w', '@vision/web'], root);
+
+// A fresh database every run: rate limits and sign-ins from earlier runs never leak in.
+rmSync(persist, { recursive: true, force: true });
+run(
+  join(root, 'node_modules/.bin/wrangler'),
+  ['d1', 'migrations', 'apply', 'DB', '--local', '--env', 'e2e', '--persist-to', persist],
+  api,
+);
+
+const server = spawn(
+  join(root, 'node_modules/.bin/wrangler'),
+  [
+    'dev',
+    '--env',
+    'e2e',
+    '--port',
+    PORT,
+    '--ip',
+    '127.0.0.1',
+    '--local-protocol',
+    'https',
+    '--persist-to',
+    persist,
+  ],
+  { cwd: api, env, stdio: 'inherit' },
+);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
+server.on('exit', (code) => process.exit(code ?? 0));

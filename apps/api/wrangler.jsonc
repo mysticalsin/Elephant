@@ -32,6 +32,7 @@
     // Placeholder database_id: replaced in Task 28.
     {
       "binding": "DB",
+      "migrations_dir": "../../packages/db/migrations",
       "database_name": "vision",
       "database_id": "00000000-0000-0000-0000-000000000000",
     },
@@ -87,6 +88,7 @@
         // Local simulation only; the id is a placeholder.
         {
           "binding": "DB",
+          "migrations_dir": "../../packages/db/migrations",
           "database_name": "vision-dev",
           "database_id": "00000000-0000-0000-0000-000000000001",
         },
@@ -120,6 +122,7 @@
         // Local simulation only; the id is a placeholder.
         {
           "binding": "DB",
+          "migrations_dir": "../../packages/db/migrations",
           "database_name": "vision-e2e",
           "database_id": "00000000-0000-0000-0000-000000000002",
         },
@@ -135,7 +138,7 @@
       "triggers": { "crons": [] },
       "vars": {
         "ENVIRONMENT": "e2e",
-        "APP_ORIGIN": "http://localhost:8788",
+        "APP_ORIGIN": "https://localhost:8788",
         "AI_PROVIDER": "fake",
         "MAILER": "dev-outbox",
         "MEDIA_PROVIDER": "fake",

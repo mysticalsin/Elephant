@@ -1,0 +1,51 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { RouterProvider, createMemoryRouter, type RouteObject } from 'react-router';
+import { vi } from 'vitest';
+import { createQueryClient } from '@/lib/query';
+import { ThemeProvider } from '@/lib/theme';
+
+export const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+export const MEMBER = { id: '01A', email: 'mia@mantu.com', name: 'Mia', role: 'member' as const };
+export const ADMIN = { id: '01B', email: 'ada@mantu.com', name: 'Ada', role: 'admin' as const };
+
+/** Stubs `fetch` with per-path handlers; anything unlisted is a 404 JSON error. */
+export function stubApi(handlers: Record<string, () => Response | Promise<Response>>) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input).split('?')[0] ?? '';
+    const handler = handlers[path];
+    return handler ? handler() : json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+export const signedInAs = (user: typeof MEMBER | typeof ADMIN) => ({
+  '/api/me': () => json({ user }),
+  '/api/notifications': () => json({ items: [], nextCursor: null }),
+});
+
+export function renderRoutes(routes: RouteObject[], initialEntries: string[]) {
+  const router = createMemoryRouter(routes, { initialEntries });
+  const client = createQueryClient();
+  const utils = render(
+    <ThemeProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ThemeProvider>,
+  );
+  return { router, client, ...utils };
+}
+
+export function renderWithProviders(ui: ReactElement) {
+  const client = createQueryClient();
+  return render(
+    <ThemeProvider>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </ThemeProvider>,
+  );
+}

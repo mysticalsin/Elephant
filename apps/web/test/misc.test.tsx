@@ -1,0 +1,87 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { unreadLabel } from '@/components/shell/NotificationsBell';
+import { formatBytes, formatDuration, formatRelative, initialsOf } from '@/lib/format';
+import { createQueryClient, ME_KEY } from '@/lib/query';
+import { ApiError } from '@/lib/api';
+import { createTestRouter } from '@/router';
+import { json, renderRoutes, signedInAs, stubApi } from './helpers';
+
+describe('formatters', () => {
+  it('formats durations', () => {
+    expect(formatDuration(75)).toBe('1:15');
+    expect(formatDuration(3725)).toBe('1:02:05');
+    expect(formatDuration(-4)).toBe('0:00');
+  });
+  it('formats sizes', () => {
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(10 * 1024 ** 3)).toBe('10.0 GB');
+  });
+  it('formats relative times', () => {
+    const now = Date.UTC(2026, 10, 4, 12);
+    expect(formatRelative(now - 3 * 3_600_000, now)).toBe('3 hours ago');
+    expect(formatRelative(now + 2 * 86_400_000, now)).toBe('in 2 days');
+    expect(formatRelative(now - 5_000, now)).toBe('just now');
+  });
+  it('derives initials from the name, else the email', () => {
+    expect(initialsOf('Ada Lovelace King', 'a@x.com')).toBe('AL');
+    expect(initialsOf('', 'ada@mantu.com')).toBe('A');
+  });
+});
+
+describe('unreadLabel()', () => {
+  it('is empty with nothing unread, exact below a page and capped beyond', () => {
+    expect(unreadLabel(undefined)).toBeNull();
+    expect(unreadLabel({ items: [], nextCursor: null })).toBeNull();
+    expect(unreadLabel({ items: [{ id: 'a' }, { id: 'b' }], nextCursor: null })).toBe('2');
+    expect(unreadLabel({ items: [{ id: 'a' }], nextCursor: 'x' })).toBe('99+');
+  });
+});
+
+describe('query client', () => {
+  it('forgets the user when another query gets a 401, but not when the me query does', async () => {
+    const client = createQueryClient();
+    client.setQueryData(ME_KEY, { id: '1' });
+    await client
+      .fetchQuery({
+        queryKey: ['x'],
+        queryFn: () => Promise.reject(new ApiError(500, 'internal', 'x')),
+      })
+      .catch(() => {});
+    expect(client.getQueryData(ME_KEY)).toEqual({ id: '1' });
+    await client
+      .fetchQuery({
+        queryKey: ['y'],
+        queryFn: () => Promise.reject(new ApiError(401, 'unauthenticated', 'x')),
+      })
+      .catch(() => {});
+    expect(client.getQueryData(ME_KEY)).toBeNull();
+  });
+});
+
+describe('route table', () => {
+  it('opens a screening only at lowercase /s/:token', async () => {
+    stubApi({ '/api/me': () => json({ error: { code: 'unauthenticated' } }, 401) });
+    const lower = renderRoutes(createTestRouter(['/']).routes, ['/s/abc123']);
+    expect(await screen.findByRole('heading', { name: 'Screening' })).toBeInTheDocument();
+    lower.unmount();
+
+    renderRoutes(createTestRouter(['/']).routes, ['/S/abc123']);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
+  it('hides the Admin navigation from members and shows it to admins', async () => {
+    stubApi(signedInAs({ id: '1', email: 'm@mantu.com', name: 'M', role: 'member' }));
+    const member = renderRoutes(createTestRouter(['/']).routes, ['/']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
+    expect(screen.queryByText('Admin', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
+    member.unmount();
+
+    stubApi(signedInAs({ id: '2', email: 'a@mantu.com', name: 'A', role: 'admin' }));
+    renderRoutes(createTestRouter(['/']).routes, ['/']);
+    expect(await screen.findByRole('link', { name: 'Upload' })).toBeInTheDocument();
+    expect(screen.getByText('Admin', { exact: true })).toBeInTheDocument();
+  });
+});

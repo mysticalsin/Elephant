@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -15,6 +16,9 @@ export default tseslint.config(
     ],
   },
   js.configs.recommended,
+  // Plain scripts: Node tooling, and the one classic script the browser loads (apps/web/public).
+  { files: ['scripts/**/*.mjs'], languageOptions: { globals: globals.node } },
+  { files: ['apps/web/public/**/*.js'], languageOptions: { globals: globals.browser } },
   ...tseslint.configs.recommended,
   // packages/core is runtime-agnostic: no platform imports (adapters only).
   {

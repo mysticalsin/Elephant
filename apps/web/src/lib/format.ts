@@ -1,0 +1,65 @@
+const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const DATE_TIME = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const NUMBER = new Intl.NumberFormat('en-GB');
+
+/** `1 Nov 2026` from epoch milliseconds. */
+export const formatDate = (ms: number): string => DATE.format(new Date(ms));
+
+/** `1 Nov 2026, 14:05` from epoch milliseconds. */
+export const formatDateTime = (ms: number): string => DATE_TIME.format(new Date(ms));
+
+export const formatNumber = (n: number): string => NUMBER.format(n);
+
+/** `75` -> `1:15`; `3725` -> `1:02:05`. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** `1536` -> `1.5 KB`. Binary units, one decimal from MB up. */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = Math.max(0, bytes);
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i += 1;
+  }
+  return `${i === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
+}
+
+const RELATIVE = new Intl.RelativeTimeFormat('en-GB', { numeric: 'auto' });
+const STEPS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31_536_000_000],
+  ['month', 2_592_000_000],
+  ['week', 604_800_000],
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+];
+
+/** `3 hours ago`, `yesterday`, `in 2 days`; `now` is injectable for tests. */
+export function formatRelative(ms: number, now: number = Date.now()): string {
+  const diff = ms - now;
+  for (const [unit, size] of STEPS) {
+    if (Math.abs(diff) >= size) return RELATIVE.format(Math.round(diff / size), unit);
+  }
+  return 'just now';
+}
+
+/** Initials for an avatar: first letters of the first two words of the name, else of the email. */
+export function initialsOf(name: string, email: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = (words.length > 0 ? words : [email.split('@')[0] ?? '']).slice(0, 2);
+  return letters.map((w) => w.charAt(0).toUpperCase()).join('') || '?';
+}

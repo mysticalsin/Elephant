@@ -1,12 +1,13 @@
 {
   // Test-only config for @cloudflare/vitest-plugin. Keep in sync with `env.dev` in wrangler.jsonc.
+  // Assets come from a tiny stub directory, so the API tests never need the Vite build of apps/web.
   // Secrets are supplied by vitest.config.ts.
   "name": "vision-test",
   "main": "src/worker.ts",
   "compatibility_date": "2026-10-23",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
-    "directory": "../web/dist",
+    "directory": "./test/fixtures/assets",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": true,

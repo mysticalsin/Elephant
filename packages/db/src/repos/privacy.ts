@@ -13,26 +13,26 @@ import {
 } from '../schema.js';
 import { auditInsert, type AuditEntry } from './audit.js';
 
-/** What the erase writes in place of a person's address (and, for viewers and notifications, their domain). */
+/** What the erase writes in place of a person's address (and, for viewers, their domain). */
 export const ERASED = 'erased';
 
 /** The viewer rows of one address. Subqueries (not id lists) keep every statement inside D1's 100-parameter limit. */
 const viewerIds = (email: string) => sql`(SELECT id FROM viewers WHERE email = ${email})`;
 
 /**
- * Address matching that does not over-match other people (`ann@x.com` must not hit `joann@x.com` or
- * `ann@x.com.au`): a hit needs no address character on either side. `email` is already normalised (lower case).
+ * Address matching that does not over-match other people (`ann@x.com` must not hit `joann@x.com`, `x.ann@x.com`
+ * or `ann@x.com.au`): a hit needs no address character directly either side, and a dot only extends the address
+ * when an address character follows it (so "ann@x.com." at the end of a sentence still matches).
+ * `email` is already normalised (lower case).
  */
-const ADDRESS_CHAR = 'a-z0-9._%+@-';
+const ADDRESS_CHAR = 'a-z0-9_%+@-';
 const addressPattern = (email: string) =>
   new RegExp(
-    `(?<![${ADDRESS_CHAR}])${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![${ADDRESS_CHAR}])`,
+    `(?<![${ADDRESS_CHAR}]|[${ADDRESS_CHAR}]\\.)${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![${ADDRESS_CHAR}]|\\.[${ADDRESS_CHAR}])`,
     'gi',
   );
-const mentionsEmail = (text: string | null, email: string) =>
-  text !== null && addressPattern(email).test(text);
 
-/** SQL prefilter for free text and JSON columns: a superset of the true matches, narrowed in code by `mentionsEmail`. */
+/** SQL prefilter for free text and JSON columns: a superset of the true matches, narrowed in code by `redactStored`. */
 const maybeMentions = (column: SQL | AnyColumn, email: string) =>
   sql`instr(lower(${column}), ${email}) > 0`;
 
@@ -40,18 +40,19 @@ const maybeMentions = (column: SQL | AnyColumn, email: string) =>
 const rateKeyMatches = (email: string) =>
   sql`(lower(${rateLimits.key}) = ${email} OR substr(lower(${rateLimits.key}), -(length(${email}) + 1)) = ':' || ${email})`;
 
-/** The JSON value with every mention of the address replaced; null when nothing changed. */
+/** The JSON value with every mention of the address replaced, in strings and in object keys; null when none. */
 function redactJson(value: unknown, email: string): unknown {
   let changed = false;
+  const sub = (text: string) => {
+    const next = text.replace(addressPattern(email), ERASED);
+    if (next !== text) changed = true;
+    return next;
+  };
   const walk = (v: unknown): unknown => {
-    if (typeof v === 'string') {
-      const next = v.replace(addressPattern(email), ERASED);
-      if (next !== v) changed = true;
-      return next;
-    }
+    if (typeof v === 'string') return sub(v);
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') {
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [sub(k), walk(x)]));
     }
     return v;
   };
@@ -59,27 +60,64 @@ function redactJson(value: unknown, email: string): unknown {
   return changed ? result : null;
 }
 
-const parse = (text: string | null): unknown => {
+/**
+ * The stored text of a JSON column with the address replaced, or null when it holds no whole-address mention.
+ * Decided on the parsed value (so an address after "\n" or inside a key counts); text that is not valid JSON is
+ * treated as one plain string.
+ */
+function redactStored(text: string | null, email: string): string | null {
+  if (text === null) return null;
+  let value: unknown = text;
+  let isJson = true;
   try {
-    return text === null ? null : JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
-    return null;
+    isJson = false;
   }
-};
+  const out = redactJson(value, email);
+  if (out === null) return null;
+  return isJson ? JSON.stringify(out) : String(out);
+}
 
-/** Notifications and audit rows that really mention the address (id, kind/action, raw JSON). */
-const notificationHits = async (db: Db, email: string) =>
-  (
-    await db.all<{ id: string; kind: string; json: string | null }>(
-      sql`SELECT id, kind, payload AS json FROM notifications WHERE ${maybeMentions(sql.raw('payload'), email)} ORDER BY created_at, id`,
-    )
-  ).filter((r) => mentionsEmail(r.json, email));
-const auditHits = async (db: Db, email: string) =>
-  (
-    await db.all<{ id: string; action: string; json: string | null }>(
-      sql`SELECT id, action, metadata AS json FROM audit_log WHERE ${maybeMentions(sql.raw('metadata'), email)} ORDER BY created_at, id`,
-    )
-  ).filter((r) => mentionsEmail(r.json, email));
+/** Rows read per round trip, and rows rewritten per batch. */
+const PAGE = 200;
+
+/** Notifications and audit rows that really mention the address, keyset-paged by id. */
+async function* hits<T extends { id: string; json: string | null }>(
+  page: (after: string) => Promise<T[]>,
+  email: string,
+): AsyncGenerator<T[]> {
+  let after = '';
+  for (;;) {
+    const rows = await page(after);
+    const found = rows.filter((r) => redactStored(r.json, email) !== null);
+    if (found.length > 0) yield found;
+    const last = rows[rows.length - 1];
+    if (rows.length < PAGE || !last) return;
+    after = last.id;
+  }
+}
+const notificationHits = (db: Db, email: string) =>
+  hits(
+    (after) =>
+      db.all<{ id: string; kind: string; json: string | null }>(
+        sql`SELECT id, kind, payload AS json FROM notifications WHERE id > ${after} AND ${maybeMentions(sql.raw('payload'), email)} ORDER BY id LIMIT ${PAGE}`,
+      ),
+    email,
+  );
+const auditHits = (db: Db, email: string) =>
+  hits(
+    (after) =>
+      db.all<{ id: string; action: string; json: string | null }>(
+        sql`SELECT id, action, metadata AS json FROM audit_log WHERE id > ${after} AND ${maybeMentions(sql.raw('metadata'), email)} ORDER BY id LIMIT ${PAGE}`,
+      ),
+    email,
+  );
+async function collect<T>(gen: AsyncGenerator<T[]>): Promise<T[]> {
+  const all: T[] = [];
+  for await (const rows of gen) all.push(...rows);
+  return all;
+}
 
 /** Everything held about one external email address. Never includes OTP code hashes or other people's data. */
 export async function exportFor(db: Db, email: string) {
@@ -145,8 +183,8 @@ export async function exportFor(db: Db, email: string) {
     db.all<{ n: number }>(
       sql`SELECT COUNT(*) AS n FROM rate_limits WHERE ${rateKeyMatches(email)}`,
     ),
-    notificationHits(db, email),
-    auditHits(db, email),
+    collect(notificationHits(db, email)),
+    collect(auditHits(db, email)),
   ]);
   return {
     viewers,
@@ -166,24 +204,39 @@ export async function exportFor(db: Db, email: string) {
  *
  * Viewer rows stay (same ids) with the address and domain replaced, so `view_stats` and every share total are
  * unchanged. Their `view_events` are deleted: the timeline of who watched what and when is personal data, the
- * totals are not. Notification payloads and audit metadata that quote the address have it replaced in place.
+ * totals are not. Notifications that quote the address are deleted; audit metadata that quotes it is rewritten in place.
  * Idempotent: a second run finds nothing to change.
  */
 export async function erase(db: Db, email: string, audit: AuditEntry): Promise<number> {
   const [row] = await db.all<{ n: number }>(
     sql`SELECT COUNT(*) AS n FROM viewers WHERE email = ${email}`,
   );
-  // Rows that quote the address are rewritten value by value (case-insensitively, whole addresses only).
-  const noteRewrites = (await notificationHits(db, email)).flatMap(({ id, json }) => {
-    const payload = redactJson(parse(json), email) as Record<string, unknown> | null;
-    if (!payload) return [];
-    if (typeof payload['domain'] === 'string') payload['domain'] = ERASED;
-    return [db.update(notifications).set({ payload }).where(eq(notifications.id, id))];
-  });
-  const auditRewrites = (await auditHits(db, email)).flatMap(({ id, json }) => {
-    const metadata = redactJson(parse(json), email) as Record<string, unknown> | null;
-    return metadata ? [db.update(auditLog).set({ metadata }).where(eq(auditLog.id, id))] : [];
-  });
+  // Audit rows are kept (the log is a record) and rewritten in pages: one statement per row, at most PAGE rows
+  // per batch, so a run costs about one query per matching row (such rows are rare: nothing writes addresses
+  // into audit metadata today). Idempotent, so it runs ahead of the atomic batch below.
+  for await (const rows of auditHits(db, email)) {
+    const updates = rows.flatMap(({ id, json }) => {
+      const metadata = redactStored(json, email);
+      return metadata === null
+        ? []
+        : [
+            db
+              .update(auditLog)
+              .set({ metadata: sql`${metadata}` })
+              .where(eq(auditLog.id, id)),
+          ];
+    });
+    const [first, ...rest] = updates;
+    if (first) await db.batch([first, ...rest]);
+  }
+  // Notifications that quote the address (a forward alert names the viewer) are deleted, in set-sized statements.
+  const noteIds = (await collect(notificationHits(db, email))).map((n) => n.id);
+  const noteDeletes = [];
+  for (let i = 0; i < noteIds.length; i += 90) {
+    noteDeletes.push(
+      db.delete(notifications).where(inArray(notifications.id, noteIds.slice(i, i + 90))),
+    );
+  }
   // Outbox rows addressed to the person, or quoting the address in subject or body (development only).
   const outbox = await db
     .select()
@@ -200,7 +253,8 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
   const outboxIds = outbox
     .filter(
       (m) =>
-        m.toEmail === email || [m.subject, m.text, m.html].some((t) => mentionsEmail(t, email)),
+        m.toEmail === email ||
+        [m.subject, m.text, m.html].some((t) => addressPattern(email).test(t)),
     )
     .map((m) => m.id);
   const outboxDeletes = [];
@@ -226,8 +280,7 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
     db.delete(shareRecipients).where(eq(shareRecipients.email, email)),
     db.delete(otpChallenges).where(eq(otpChallenges.email, email)),
     db.delete(rateLimits).where(rateKeyMatches(email)),
-    ...noteRewrites,
-    ...auditRewrites,
+    ...noteDeletes,
     ...outboxDeletes,
     auditInsert(db, audit),
   ]);

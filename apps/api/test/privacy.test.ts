@@ -495,14 +495,8 @@ describe('POST /api/admin/privacy/erase', () => {
     const notes = await all<{ id: string; payload: string }>(
       'SELECT id, payload FROM notifications ORDER BY id',
     );
-    expect(notes.map((n) => n.id)).toEqual(['N1', 'N2', 'N3', 'N4']);
-    expect(JSON.parse(notes[0]!.payload)).toEqual({
-      shareId: 'S2',
-      viewerId: 'VW2',
-      email: 'erased',
-      domain: 'erased',
-    });
-    expect(JSON.parse(notes[1]!.payload).email).toBe(OTHER);
+    expect(notes.map((n) => n.id)).toEqual(['N2', 'N3']);
+    expect(JSON.parse(notes[0]!.payload).email).toBe(OTHER);
   });
 
   it('audits privacy.erase with a hash of the address only', async () => {
@@ -636,9 +630,7 @@ describe('look-alike addresses are other people', () => {
     expect(after.notes.filter((r) => r['id'] !== 'NN0')).toEqual(keep(before.notes, 'id'));
     expect(after.audit.filter((r) => r['id'] !== 'AA0')).toEqual(keep(before.audit, 'id'));
     // The target's own rows are gone or redacted (a substring grep would also hit the look-alikes).
-    expect(after.notes.find((r) => r['id'] === 'NN0')?.['payload']).toBe(
-      '{"email":"erased","domain":"erased"}',
-    );
+    expect(after.notes.find((r) => r['id'] === 'NN0')).toBeUndefined();
     expect(after.audit.find((r) => r['id'] === 'AA0')?.['metadata']).toBe('{"note":"to erased"}');
   });
 
@@ -650,5 +642,90 @@ describe('look-alike addresses are other people', () => {
     expect(body.rateLimitKeys).toBe(2);
     expect((body.notifications as { id: string }[]).map((n) => n.id)).toEqual(['NN0']);
     expect((body.auditMentions as { id: string }[]).map((n) => n.id)).toEqual(['AA0']);
+  });
+});
+
+describe('forms an address can take in stored text', () => {
+  beforeEach(seed);
+  const ANN = 'ann@x.com';
+  const audit = (id: string, metadata: string) =>
+    run(
+      `INSERT INTO audit_log (id, actor_type, action, metadata, created_at) VALUES (?, 'user', 'share.create', ?, ?)`,
+      id,
+      metadata,
+      NOW,
+    );
+  const rows = () =>
+    all<{ id: string; metadata: string }>(
+      `SELECT id, metadata FROM audit_log WHERE id LIKE 'F%' ORDER BY id`,
+    );
+
+  async function seedForms() {
+    await audit('F1', JSON.stringify({ note: `Hi\n${ANN}` })); // literal backslash-n before the address in the stored text
+    await audit('F2', JSON.stringify({ note: `see ${ANN}.` })); // sentence-final dot
+    await audit('F3', JSON.stringify({ note: `(${ANN}), thanks` }));
+    await audit('F4', JSON.stringify({ note: 'x.ann@x.com' })); // someone else
+    await audit('F5', JSON.stringify({ [ANN]: 1 })); // only in a key
+    await audit('F6', `plain text for ${ANN} (not JSON)`);
+    await audit('F7', JSON.stringify({ note: 'ann@x.com.au' })); // someone else
+  }
+
+  it('exports and erases every real mention and nothing else', async () => {
+    await seedForms();
+    const body = (await (
+      await call(app, 'GET', `/api/admin/privacy/export?email=${ANN}`, { cookie: admin.cookie })
+    ).json()) as Export;
+    expect((body.auditMentions as { id: string }[]).map((a) => a.id)).toEqual([
+      'F1',
+      'F2',
+      'F3',
+      'F5',
+      'F6',
+    ]);
+
+    const before = await rows();
+    const res = await call(app, 'POST', '/api/admin/privacy/erase', {
+      cookie: admin.cookie,
+      json: { email: ANN, confirm: ANN },
+    });
+    expect(res.status).toBe(200);
+    const after = Object.fromEntries((await rows()).map((r) => [r.id, r.metadata]));
+    expect(after['F1']).toBe(JSON.stringify({ note: 'Hi\nerased' }));
+    expect(after['F2']).toBe(JSON.stringify({ note: 'see erased.' }));
+    expect(after['F3']).toBe(JSON.stringify({ note: '(erased), thanks' }));
+    expect(after['F5']).toBe(JSON.stringify({ erased: 1 }));
+    expect(after['F6']).toBe('plain text for erased (not JSON)');
+    for (const id of ['F4', 'F7'])
+      expect(after[id]).toBe(before.find((r) => r.id === id)!.metadata);
+  });
+
+  it('erases 500 notifications that name the address, and only those', async () => {
+    const insert = env.DB.prepare(
+      `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES (?, ?, 'share_forwarded', ?, 1)`,
+    );
+    const stmts = Array.from({ length: 500 }, (_, i) =>
+      insert.bind(
+        `BULK${String(i).padStart(4, '0')}`,
+        admin.user.id,
+        JSON.stringify({ email: ANN, i }),
+      ),
+    );
+    for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+    await run(
+      `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES ('KEEP', ?, 'k', ?, 1)`,
+      admin.user.id,
+      JSON.stringify({ email: 'joann@x.com' }),
+    );
+    const res = await call(app, 'POST', '/api/admin/privacy/erase', {
+      cookie: admin.cookie,
+      json: { email: ANN, confirm: ANN },
+    });
+    expect(res.status).toBe(200);
+    expect(await all<{ id: string }>(`SELECT id FROM notifications WHERE id LIKE 'BULK%'`)).toEqual(
+      [],
+    );
+    expect(
+      await all<{ id: string }>(`SELECT id FROM notifications WHERE id = 'KEEP'`),
+    ).toHaveLength(1);
   });
 });

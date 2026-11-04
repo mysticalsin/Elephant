@@ -13,9 +13,12 @@ export const READ_NOTIFICATION_RETENTION_MS = 90 * DAY_MS;
 /** A calendar month is approximated as 30.44 days (365.25 / 12); exact month arithmetic is not worth a date library. */
 export const MONTH_MS = 30.44 * DAY_MS;
 
-/** Rows per DELETE statement, and statements per table per run: one run removes at most 100,000 rows per table. */
+/**
+ * Rows per DELETE statement, and statements per table per run. 8 tables x 112 statements = 896 (plus one settings
+ * read) stays under 900 D1 statements per run; a bigger backlog drains over the following days.
+ */
 export const RETENTION_BATCH = 500;
-export const MAX_BATCHES_PER_TABLE = 200;
+export const MAX_BATCHES_PER_TABLE = 112;
 
 /** The stored `retentionMonths` setting when it is a whole number in range, else the default. */
 export function resolveRetentionMonths(stored: unknown): number {
@@ -118,9 +121,10 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
   for (const [table, deleteBatch] of jobs) {
     try {
       result[table] = await drain(deleteBatch);
-    } catch {
+    } catch (err) {
       failed.push(table);
-      log?.('retention.failed', { table });
+      // The class name only: messages from the database can quote row content.
+      log?.('retention.failed', { table, error: err instanceof Error ? err.name : typeof err });
     }
   }
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);

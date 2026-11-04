@@ -176,12 +176,45 @@ async function seed() {
     NOW,
     NOW,
   );
+  // Mixed case: stored as typed by someone, still the same person.
+  await run(
+    `INSERT INTO audit_log (id, actor_type, action, target_type, target_id, metadata, created_at) VALUES ('A3', 'user', 'share.create', 'share', 'S1', ?, ?)`,
+    JSON.stringify({ note: 'Sent to Jane.Doe@Client.com today' }),
+    NOW,
+  );
+  await run(
+    `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES ('N4', ?, 'share_forwarded', ?, 1)`,
+    by,
+    JSON.stringify({ email: 'Jane.Doe@Client.com', domain: 'Client.com' }),
+  );
 }
 
 beforeAll(async () => {
   const sql = await all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`);
   expect(sql.length).toBeGreaterThan(10);
 });
+
+/** Every text column of every table, searched for `needle` (case-insensitively). */
+async function tablesMentioning(needle: string) {
+  const tables = await all<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE 'search_fts%'`,
+  );
+  const hits: string[] = [];
+  for (const { name } of tables) {
+    const cols = await all<{ name: string; type: string }>(
+      `SELECT name, type FROM pragma_table_info('${name}')`,
+    );
+    for (const col of cols.filter((c) => /text|char|clob|json/i.test(c.type))) {
+      const found = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM ${name} WHERE instr(lower("${col.name}"), ?) > 0`,
+      )
+        .bind(needle.toLowerCase())
+        .first<{ n: number }>();
+      if (found!.n > 0) hits.push(`${name}.${col.name}`);
+    }
+  }
+  return hits;
+}
 
 describe('retention job (D1)', () => {
   beforeEach(async () => {
@@ -382,8 +415,14 @@ describe('GET /api/admin/privacy/export', () => {
       },
     ]);
     expect(body.rateLimitKeys).toBe(2);
-    expect(body.notifications).toEqual([{ id: 'N1', kind: 'share_forwarded' }]);
-    expect(body.auditMentions).toEqual([{ id: 'A1', action: 'share.create' }]);
+    expect(body.notifications).toEqual([
+      { id: 'N1', kind: 'share_forwarded' },
+      { id: 'N4', kind: 'share_forwarded' },
+    ]);
+    expect(body.auditMentions).toEqual([
+      { id: 'A1', action: 'share.create' },
+      { id: 'A3', action: 'share.create' },
+    ]);
     expect(JSON.stringify(body)).not.toContain('SECRETHASH');
     expect(JSON.stringify(body)).not.toContain(OTHER);
   });
@@ -415,28 +454,6 @@ describe('POST /api/admin/privacy/erase', () => {
   beforeEach(seed);
   const erase = (json: unknown, cookie = admin.cookie) =>
     call(app, 'POST', '/api/admin/privacy/erase', { cookie, json });
-
-  /** Every text column of every table, searched for `needle` (case-insensitively). */
-  async function tablesMentioning(needle: string) {
-    const tables = await all<{ name: string }>(
-      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE 'search_fts%'`,
-    );
-    const hits: string[] = [];
-    for (const { name } of tables) {
-      const cols = await all<{ name: string; type: string }>(
-        `SELECT name, type FROM pragma_table_info('${name}')`,
-      );
-      for (const col of cols.filter((c) => /text|char|clob|json/i.test(c.type))) {
-        const found = await env.DB.prepare(
-          `SELECT COUNT(*) AS n FROM ${name} WHERE instr(lower("${col.name}"), ?) > 0`,
-        )
-          .bind(needle.toLowerCase())
-          .first<{ n: number }>();
-        if (found!.n > 0) hits.push(`${name}.${col.name}`);
-      }
-    }
-    return hits;
-  }
 
   it('leaves the address in no table, keeps the other person intact and the totals equal', async () => {
     expect(await tablesMentioning(VICTIM)).not.toEqual([]);
@@ -478,7 +495,7 @@ describe('POST /api/admin/privacy/erase', () => {
     const notes = await all<{ id: string; payload: string }>(
       'SELECT id, payload FROM notifications ORDER BY id',
     );
-    expect(notes.map((n) => n.id)).toEqual(['N1', 'N2', 'N3']);
+    expect(notes.map((n) => n.id)).toEqual(['N1', 'N2', 'N3', 'N4']);
     expect(JSON.parse(notes[0]!.payload)).toEqual({
       shareId: 'S2',
       viewerId: 'VW2',
@@ -542,5 +559,96 @@ describe('POST /api/admin/privacy/erase', () => {
       ).status,
     ).toBe(401);
     expect(await tablesMentioning(VICTIM)).not.toEqual([]);
+  });
+});
+
+describe('look-alike addresses are other people', () => {
+  beforeEach(seed);
+  const ANN = 'ann@x.com';
+  const ALIKES = ['joann@x.com', 'ann@x.com.au', 'xann@x.com'];
+  const WILD = 'a_b+c@x.com';
+  const WILD_LIKE = ['aXb+c@x.com', 'a_b+cd@x.com', 'a_bXc@x.com'];
+
+  async function seedLookAlikes(people: string[]) {
+    for (const [i, e] of people.entries()) {
+      await run(
+        'INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)',
+        `otp:email:${e}`,
+        NOW,
+      );
+      await run(
+        'INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)',
+        `otp:viewer:S1:${e}`,
+        NOW,
+      );
+      await run(
+        `INSERT INTO dev_outbox (id, to_email, subject, html, text, created_at) VALUES (?, ?, 's', ?, ?, ?)`,
+        `DO${i}`,
+        e,
+        `<p>${e}</p>`,
+        `hello ${e}`,
+        NOW,
+      );
+      await run(
+        `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES (?, ?, 'share_forwarded', ?, 1)`,
+        `NN${i}`,
+        admin.user.id,
+        JSON.stringify({ email: e, domain: e.split('@')[1] }),
+      );
+      await run(
+        `INSERT INTO audit_log (id, actor_type, action, metadata, created_at) VALUES (?, 'user', 'share.create', ?, ?)`,
+        `AA${i}`,
+        JSON.stringify({ note: `to ${e}` }),
+        NOW,
+      );
+    }
+  }
+  const snapshot = async () => ({
+    rate: await all('SELECT key FROM rate_limits ORDER BY key'),
+    outbox: await all('SELECT id, to_email FROM dev_outbox ORDER BY id'),
+    notes: await all(`SELECT id, payload FROM notifications WHERE id LIKE 'NN%' ORDER BY id`),
+    audit: await all(`SELECT id, metadata FROM audit_log WHERE id LIKE 'AA%' ORDER BY id`),
+  });
+
+  it.each([
+    [ANN, ALIKES],
+    [WILD, WILD_LIKE],
+  ])('erasing %s leaves the look-alikes untouched', async (target, others) => {
+    await seedLookAlikes([target, ...others]);
+    const before = await snapshot();
+    const res = await call(app, 'POST', '/api/admin/privacy/erase', {
+      cookie: admin.cookie,
+      json: { email: target, confirm: target },
+    });
+    expect(res.status).toBe(200);
+    const after = await snapshot();
+    const keep = <T extends Record<string, unknown>>(rows: T[], idKey: string) =>
+      rows.filter(
+        (r) =>
+          !String(r[idKey]).endsWith(`:${target}`) &&
+          r[idKey] !== 'DO0' &&
+          r[idKey] !== 'NN0' &&
+          r[idKey] !== 'AA0',
+      );
+    // Everything except the target's own rows is byte-for-byte unchanged.
+    expect(after.rate).toEqual(before.rate.filter((r) => !String(r['key']).endsWith(`:${target}`)));
+    expect(after.outbox).toEqual(before.outbox.filter((r) => r['id'] !== 'DO0'));
+    expect(after.notes.filter((r) => r['id'] !== 'NN0')).toEqual(keep(before.notes, 'id'));
+    expect(after.audit.filter((r) => r['id'] !== 'AA0')).toEqual(keep(before.audit, 'id'));
+    // The target's own rows are gone or redacted (a substring grep would also hit the look-alikes).
+    expect(after.notes.find((r) => r['id'] === 'NN0')?.['payload']).toBe(
+      '{"email":"erased","domain":"erased"}',
+    );
+    expect(after.audit.find((r) => r['id'] === 'AA0')?.['metadata']).toBe('{"note":"to erased"}');
+  });
+
+  it('exports only the exact address', async () => {
+    await seedLookAlikes([ANN, ...ALIKES]);
+    const body = (await (
+      await call(app, 'GET', `/api/admin/privacy/export?email=${ANN}`, { cookie: admin.cookie })
+    ).json()) as Export;
+    expect(body.rateLimitKeys).toBe(2);
+    expect((body.notifications as { id: string }[]).map((n) => n.id)).toEqual(['NN0']);
+    expect((body.auditMentions as { id: string }[]).map((n) => n.id)).toEqual(['AA0']);
   });
 });

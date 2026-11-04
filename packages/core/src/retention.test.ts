@@ -99,7 +99,7 @@ describe('runRetention', () => {
     const { store, calls } = fakeStore({ deleteRateLimits: Number.MAX_SAFE_INTEGER });
     const result = await runRetention({ store }, NOW);
     const rounds = calls.filter((c) => c.method === 'deleteRateLimits').length;
-    expect(rounds).toBeLessThanOrEqual(200);
+    expect(rounds).toBeLessThanOrEqual(112);
     expect(result.rateLimits).toBe(rounds * RETENTION_BATCH);
   });
 
@@ -110,8 +110,24 @@ describe('runRetention', () => {
     await expect(runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW)).rejects.toThrow(
       'retention failed for: sessions',
     );
-    expect(logs).toEqual([['retention.failed', { table: 'sessions' }]]);
+    expect(logs).toEqual([['retention.failed', { table: 'sessions', error: 'Error' }]]);
     expect(calls.some((c) => c.method === 'deleteReadNotifications')).toBe(true);
+  });
+
+  it('uses at most 900 delete statements in one run, however large the backlog', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+    });
+    await runRetention({ store }, NOW);
+    expect(calls.length).toBeLessThanOrEqual(900);
   });
 
   it('logs one summary line of counts on success', async () => {

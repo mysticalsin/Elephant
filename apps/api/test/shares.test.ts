@@ -357,6 +357,49 @@ describe('POST /api/shares', () => {
     }
   });
 
+  it('reports a partial failure with the count invited and the recipients that failed', async () => {
+    const ctx = await setup({
+      mailer: {
+        async send(msg) {
+          if (msg.to === 'bad@client.com') throw new Error('mailbox unavailable');
+        },
+      },
+    });
+    const v = await seedVideo(ctx);
+    const res = await create(ctx, ctx.member, {
+      ...base,
+      videoIds: [v],
+      recipients: ['ok@client.com', 'bad@client.com', 'fine@client.com'],
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      emailDelivery: 'partial',
+      invitedCount: 2,
+      failedRecipients: ['bad@client.com'],
+    });
+
+    const all = await create(ctx, ctx.member, {
+      ...base,
+      videoIds: [v],
+      recipients: ['bad@client.com'],
+    });
+    expect(await all.json()).toMatchObject({
+      emailDelivery: 'failed',
+      invitedCount: 0,
+      failedRecipients: ['bad@client.com'],
+    });
+    const ok = await create(ctx, ctx.member, {
+      ...base,
+      videoIds: [v],
+      recipients: ['ok@client.com'],
+    });
+    expect(await ok.json()).toMatchObject({
+      emailDelivery: 'dev-outbox',
+      invitedCount: 1,
+      failedRecipients: [],
+    });
+  });
+
   it('does not log the link when delivery fails', async () => {
     const logged: unknown[][] = [];
     const original = console.error;
@@ -561,11 +604,64 @@ describe('GET /api/shares/:id', () => {
         lastSeen: START + 30,
       },
     ]);
+    expect(body.viewersTruncated).toBe(false);
     expect(body.totals).toEqual({ opens: 3, plays: 2, watchedMs: 45_000, viewers: 2, forwards: 1 });
     expect(body.timeline).toEqual([
       { email: 'jane@client.com', type: 'play', videoId: v, at: START + 200 },
       { email: 'jane@client.com', type: 'open', videoId: v, at: START + 100 },
     ]);
+  });
+
+  it('caps the viewers at 500 (most recently seen first) while totals still cover everyone', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx);
+    const { id } = (await (await create(ctx, ctx.member, { ...base, videoIds: [v] })).json()) as {
+      id: string;
+    };
+    const N = 520;
+    const rows = Array.from({ length: N }, (_, i) => ({
+      id: newId(START + i),
+      shareId: id,
+      email: `viewer${i}@client.com`,
+      domain: 'client.com',
+      origin: (i % 2 === 0 ? 'invited' : 'forward') as 'invited' | 'forward',
+      firstVerifiedAt: START + i,
+      lastSeenAt: START + i,
+    }));
+    for (let i = 0; i < N; i += 10) {
+      await db.insert(schema.viewers).values(rows.slice(i, i + 10));
+      await db.insert(schema.viewStats).values(
+        rows.slice(i, i + 10).map((r) => ({
+          shareId: id,
+          viewerId: r.id,
+          videoId: v,
+          opens: 1,
+          plays: 2,
+          watchedMs: 1000,
+          maxPositionMs: 45_000,
+          completed: false,
+          lastAt: START,
+        })),
+      );
+    }
+    const res = await call(ctx.app, 'GET', `/api/shares/${id}`, { cookie: ctx.member.cookie });
+    const body = (await res.json()) as {
+      viewers: { email: string; opens: number; completionByVideo: Record<string, number> }[];
+      viewersTruncated: boolean;
+      totals: Record<string, number>;
+    };
+    expect(body.viewers).toHaveLength(500);
+    expect(body.viewersTruncated).toBe(true);
+    expect(body.viewers[0]?.email).toBe(`viewer${N - 1}@client.com`);
+    expect(body.viewers[499]?.email).toBe('viewer20@client.com');
+    expect(body.viewers[0]).toMatchObject({ opens: 1, completionByVideo: { [v]: 0.5 } });
+    expect(body.totals).toEqual({
+      opens: N,
+      plays: 2 * N,
+      watchedMs: 1000 * N,
+      viewers: N,
+      forwards: N / 2,
+    });
   });
 
   it('is 404 for another member and for an unknown id, but open to an admin', async () => {

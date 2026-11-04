@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completionRatio, summarizeViewing } from './index.js';
+import { completionRatio, summarizeViewers } from './index.js';
 
 describe('completionRatio', () => {
   it('is max position over duration, clamped to 0..1', () => {
@@ -16,7 +16,7 @@ describe('completionRatio', () => {
   });
 });
 
-describe('summarizeViewing', () => {
+describe('summarizeViewers', () => {
   const viewers = [
     { id: 'v1', email: 'a@c.com', origin: 'invited' as const, firstVerifiedAt: 10, lastSeenAt: 50 },
     {
@@ -49,8 +49,8 @@ describe('summarizeViewing', () => {
     ...o,
   });
 
-  it('sums per viewer, maps completion per video and totals everything', () => {
-    const out = summarizeViewing(
+  it('sums per viewer and maps completion per video', () => {
+    const out = summarizeViewers(
       viewers,
       [
         stat('v1', 'x', { opens: 2, plays: 1, watchedMs: 40_000, maxPositionMs: 45_000 }),
@@ -62,7 +62,7 @@ describe('summarizeViewing', () => {
         ['y', null],
       ]),
     );
-    expect(out.viewers[0]).toEqual({
+    expect(out[0]).toEqual({
       email: 'a@c.com',
       origin: 'invited',
       opens: 3,
@@ -72,7 +72,6 @@ describe('summarizeViewing', () => {
       firstSeen: 10,
       lastSeen: 50,
     });
-    expect(out.viewers[2]).toMatchObject({ email: 'c@c.com', opens: 0, completionByVideo: {} });
-    expect(out.totals).toEqual({ opens: 4, plays: 3, watchedMs: 45_000, viewers: 3, forwards: 2 });
+    expect(out[2]).toMatchObject({ email: 'c@c.com', opens: 0, completionByVideo: {} });
   });
 });

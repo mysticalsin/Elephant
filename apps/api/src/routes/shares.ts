@@ -12,7 +12,7 @@ import {
   ShareListQuery,
   shareInviteEmail,
   shareState,
-  summarizeViewing,
+  summarizeViewers,
 } from '@vision/core';
 import { library, shares } from '@vision/db';
 import { Hono, type Context } from 'hono';
@@ -24,8 +24,17 @@ import type { AppEnv } from '../types.js';
 import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
 
 const TIMELINE_LIMIT = 200;
+/** Viewers shown on the detail page, most recently seen first; totals always cover all of them. */
+const VIEWER_LIMIT = 500;
 
-type EmailDelivery = 'sent' | 'dev-outbox' | 'disabled' | 'none' | 'failed';
+type EmailDelivery = 'sent' | 'dev-outbox' | 'disabled' | 'none' | 'failed' | 'partial';
+
+interface InviteOutcome {
+  emailDelivery: EmailDelivery;
+  /** Recipients whose invitation was handed to the mailer. */
+  invitedCount: number;
+  failedRecipients: string[];
+}
 
 /** Screenings (staff side): create, list, analytics, change expiry, revoke. */
 export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -137,7 +146,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
 
     const url = `${config.appOrigin}/s/${token}`;
-    const emailDelivery = await sendInvites(id, user.name ?? user.email, {
+    const invites = await sendInvites(id, user.name ?? user.email, {
       recipients: body.recipients,
       videoCount: body.videoIds.length,
       message,
@@ -145,7 +154,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       expiresAt,
     });
     c.header('Cache-Control', 'no-store');
-    return c.json({ id, url, emailDelivery }, 201);
+    return c.json({ id, url, ...invites }, 201);
   });
 
   /** After commit: the share exists whatever happens here. Logs never carry the link or an address. */
@@ -159,8 +168,10 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       link: string;
       expiresAt: number | null;
     },
-  ): Promise<EmailDelivery> {
-    if (o.recipients.length === 0) return 'none';
+  ): Promise<InviteOutcome> {
+    if (o.recipients.length === 0) {
+      return { emailDelivery: 'none', invitedCount: 0, failedRecipients: [] };
+    }
     const mail = shareInviteEmail({
       appOrigin: config.appOrigin,
       senderName,
@@ -172,8 +183,14 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const results = await Promise.allSettled(
       o.recipients.map((to) => mailer.send({ to, ...mail })),
     );
-    const failures = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
-    if (failures.some((f) => f instanceof MailerDisabledError)) return 'disabled';
+    const failures = results.flatMap((r, i) =>
+      r.status === 'rejected' ? [{ to: o.recipients[i] ?? '', reason: r.reason as unknown }] : [],
+    );
+    const failedRecipients = failures.map((f) => f.to);
+    const invitedCount = o.recipients.length - failures.length;
+    if (failures.some((f) => f.reason instanceof MailerDisabledError)) {
+      return { emailDelivery: 'disabled', invitedCount: 0, failedRecipients: [] };
+    }
     if (failures.length > 0) {
       console.error(
         'shares: invite delivery failed',
@@ -181,12 +198,20 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
           shareId,
           failed: failures.length,
           of: o.recipients.length,
-          error: failures[0] instanceof Error ? failures[0].name : 'unknown',
+          error: failures[0]?.reason instanceof Error ? failures[0].reason.name : 'unknown',
         }),
       );
-      return 'failed';
+      return {
+        emailDelivery: invitedCount === 0 ? 'failed' : 'partial',
+        invitedCount,
+        failedRecipients,
+      };
     }
-    return config.mailer === 'dev-outbox' ? 'dev-outbox' : 'sent';
+    return {
+      emailDelivery: config.mailer === 'dev-outbox' ? 'dev-outbox' : 'sent',
+      invitedCount,
+      failedRecipients: [],
+    };
   }
 
   // ------------------------------------------------------------ list
@@ -227,14 +252,21 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/shares/:id', async (c) => {
     const share = await visibleShare(c);
-    const [items, viewerRows, stats, timeline] = await Promise.all([
+    const [items, viewerRows, totals, timeline] = await Promise.all([
       shares.itemsOf(db, share.id),
-      shares.viewersOf(db, share.id),
-      shares.viewStatsOf(db, share.id),
+      shares.viewersOf(db, share.id, VIEWER_LIMIT + 1),
+      shares.totalsOf(db, share.id),
       shares.timelineOf(db, share.id, TIMELINE_LIMIT),
     ]);
-    const summary = summarizeViewing(
-      viewerRows,
+    const viewersTruncated = viewerRows.length > VIEWER_LIMIT;
+    const shown = viewerRows.slice(0, VIEWER_LIMIT);
+    const stats = await shares.viewStatsFor(
+      db,
+      share.id,
+      shown.map((v) => v.id),
+    );
+    const viewers = summarizeViewers(
+      shown,
       stats,
       new Map(items.map((i) => [i.videoId, i.durationMs])),
     );
@@ -249,8 +281,9 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
           status: available ? 'available' : 'unavailable',
         };
       }),
-      viewers: summary.viewers,
-      totals: summary.totals,
+      viewers,
+      viewersTruncated,
+      totals,
       timeline: timeline.map((t) => ({
         email: t.email,
         type: t.type,

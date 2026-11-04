@@ -246,7 +246,8 @@ export async function itemsOf(db: Db, shareId: string) {
     .orderBy(shareItems.position);
 }
 
-export async function viewersOf(db: Db, shareId: string) {
+/** The `limit` most recently seen viewers of a share (callers ask for one more than they show to detect truncation). */
+export async function viewersOf(db: Db, shareId: string, limit: number) {
   return db
     .select({
       id: viewers.id,
@@ -257,22 +258,63 @@ export async function viewersOf(db: Db, shareId: string) {
     })
     .from(viewers)
     .where(eq(viewers.shareId, shareId))
-    .orderBy(viewers.firstVerifiedAt, viewers.id);
+    .orderBy(desc(viewers.lastSeenAt), desc(viewers.id))
+    .limit(limit);
 }
 
-export async function viewStatsOf(db: Db, shareId: string) {
-  return db
-    .select({
-      viewerId: viewStats.viewerId,
-      videoId: viewStats.videoId,
-      opens: viewStats.opens,
-      plays: viewStats.plays,
-      watchedMs: viewStats.watchedMs,
-      maxPositionMs: viewStats.maxPositionMs,
-      completed: viewStats.completed,
-    })
-    .from(viewStats)
-    .where(eq(viewStats.shareId, shareId));
+/** View stats of the given viewers only (D1 caps bound parameters, so the id list goes in slices). */
+export async function viewStatsFor(db: Db, shareId: string, viewerIds: readonly string[]) {
+  const out = [];
+  for (let i = 0; i < viewerIds.length; i += 50) {
+    out.push(
+      ...(await db
+        .select({
+          viewerId: viewStats.viewerId,
+          videoId: viewStats.videoId,
+          opens: viewStats.opens,
+          plays: viewStats.plays,
+          watchedMs: viewStats.watchedMs,
+          maxPositionMs: viewStats.maxPositionMs,
+          completed: viewStats.completed,
+        })
+        .from(viewStats)
+        .where(
+          and(
+            eq(viewStats.shareId, shareId),
+            inArray(viewStats.viewerId, viewerIds.slice(i, i + 50)),
+          ),
+        )),
+    );
+  }
+  return out;
+}
+
+/** Totals over every viewer of the share, computed in SQL so they stay right beyond any display cap. */
+export async function totalsOf(db: Db, shareId: string) {
+  const [stats, people] = await Promise.all([
+    db
+      .select({
+        opens: sql<number>`COALESCE(sum(${viewStats.opens}), 0)`,
+        plays: sql<number>`COALESCE(sum(${viewStats.plays}), 0)`,
+        watchedMs: sql<number>`COALESCE(sum(${viewStats.watchedMs}), 0)`,
+      })
+      .from(viewStats)
+      .where(eq(viewStats.shareId, shareId)),
+    db
+      .select({
+        viewers: sql<number>`count(*)`,
+        forwards: sql<number>`COALESCE(sum(${viewers.origin} = 'forward'), 0)`,
+      })
+      .from(viewers)
+      .where(eq(viewers.shareId, shareId)),
+  ]);
+  return {
+    opens: Number(stats[0]?.opens ?? 0),
+    plays: Number(stats[0]?.plays ?? 0),
+    watchedMs: Number(stats[0]?.watchedMs ?? 0),
+    viewers: Number(people[0]?.viewers ?? 0),
+    forwards: Number(people[0]?.forwards ?? 0),
+  };
 }
 
 /** The latest `limit` view events, newest first, with the viewer's email. */

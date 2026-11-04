@@ -40,28 +40,22 @@ export interface ViewerSummary {
   lastSeen: number;
 }
 
-export interface ViewTotals {
-  opens: number;
-  plays: number;
-  watchedMs: number;
-  viewers: number;
-  forwards: number;
-}
-
-/** Per-viewer sums, completion per video, and totals. `durations`: video id to duration of its published version. */
-export function summarizeViewing(
+/**
+ * Per-viewer sums and completion per video. `durations`: video id to duration of its published version.
+ * Stats are grouped once by viewer, so the cost is O(viewers + stats).
+ */
+export function summarizeViewers(
   viewers: readonly ViewerRow[],
   stats: readonly ViewStatRow[],
   durations: ReadonlyMap<string, number | null>,
-): { viewers: ViewerSummary[]; totals: ViewTotals } {
-  const totals: ViewTotals = {
-    opens: 0,
-    plays: 0,
-    watchedMs: 0,
-    viewers: viewers.length,
-    forwards: viewers.filter((v) => v.origin === 'forward').length,
-  };
-  const summaries = viewers.map((v): ViewerSummary => {
+): ViewerSummary[] {
+  const byViewer = new Map<string, ViewStatRow[]>();
+  for (const s of stats) {
+    const rows = byViewer.get(s.viewerId);
+    if (rows) rows.push(s);
+    else byViewer.set(s.viewerId, [s]);
+  }
+  return viewers.map((v): ViewerSummary => {
     const summary: ViewerSummary = {
       email: v.email,
       origin: v.origin,
@@ -72,8 +66,7 @@ export function summarizeViewing(
       firstSeen: v.firstVerifiedAt,
       lastSeen: v.lastSeenAt,
     };
-    for (const s of stats) {
-      if (s.viewerId !== v.id) continue;
+    for (const s of byViewer.get(v.id) ?? []) {
       summary.opens += s.opens;
       summary.plays += s.plays;
       summary.watchedMs += s.watchedMs;
@@ -83,10 +76,6 @@ export function summarizeViewing(
         s.completed,
       );
     }
-    totals.opens += summary.opens;
-    totals.plays += summary.plays;
-    totals.watchedMs += summary.watchedMs;
     return summary;
   });
-  return { viewers: summaries, totals };
 }

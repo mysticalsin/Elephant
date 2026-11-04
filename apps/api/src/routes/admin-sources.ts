@@ -25,7 +25,7 @@ export function adminSourceRoutes(deps: AppDeps): Hono<AppEnv> {
       action: 'source.download',
       targetType: 'source_file',
       targetId: source.id,
-      metadata: { videoId: source.videoId, name: source.name, size: object.size },
+      metadata: { videoId: source.videoId, size: object.size, contentType: object.contentType },
       ipPrefix: c.var.ipPrefix,
       at: deps.clock.now(),
     });

@@ -6,6 +6,7 @@ export { createPipelineStore } from './pipeline-store.js';
 export { createOtpStore } from './otp-store.js';
 export { createRateLimiter } from './rate-limiter.js';
 export { createSessionStore } from './session-store.js';
+export { createRetentionStore } from './retention-store.js';
 export { recordAudit, type AuditEntry } from './repos/audit.js';
 
 export * as adminVideos from './repos/admin-videos.js';
@@ -17,6 +18,7 @@ export * as adminLinks from './repos/admin-links.js';
 export * as allowedDomains from './repos/allowed-domains.js';
 export * as library from './repos/library.js';
 export * as devOutbox from './repos/dev-outbox.js';
+export * as privacy from './repos/privacy.js';
 export * as notifications from './repos/notifications.js';
 export * as sessions from './repos/sessions.js';
 export * as sourceFiles from './repos/source-files.js';

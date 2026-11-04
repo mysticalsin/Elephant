@@ -1,10 +1,4 @@
-import {
-  assertCan,
-  DEFAULT_RETENTION_MONTHS,
-  MAX_RETENTION_MONTHS,
-  MIN_RETENTION_MONTHS,
-  PutSettingsBody,
-} from '@vision/core';
+import { assertCan, PutSettingsBody, resolveRetentionMonths } from '@vision/core';
 import { settingsRepo } from '@vision/db';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
@@ -23,13 +17,7 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
   async function view() {
     const stored = await settingsRepo.get(db, RETENTION_KEY);
     // A stored value outside the allowed range (edited by hand) falls back to the default rather than being served.
-    const retentionMonths =
-      typeof stored === 'number' &&
-      Number.isInteger(stored) &&
-      stored >= MIN_RETENTION_MONTHS &&
-      stored <= MAX_RETENTION_MONTHS
-        ? stored
-        : DEFAULT_RETENTION_MONTHS;
+    const retentionMonths = resolveRetentionMonths(stored);
     return {
       retentionMonths,
       aiProvider: config.aiProvider,

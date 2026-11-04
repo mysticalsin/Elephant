@@ -7,6 +7,7 @@ import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
 import { isApiPath, isInternalPath, isPlayPath } from './paths.js';
+import { adminPrivacyRoutes } from './routes/admin-privacy.js';
 import { adminReviewRoutes } from './routes/admin-review.js';
 import { adminSettingsRoutes } from './routes/admin-settings.js';
 import { adminSourceRoutes } from './routes/admin-sources.js';
@@ -50,6 +51,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
+  app.route('/', adminPrivacyRoutes(deps));
   app.route('/', libraryRoutes(deps));
   app.route('/', shareRoutes(deps));
   app.route('/', notificationRoutes(deps));

@@ -15,6 +15,7 @@ import {
   createDb,
   createOtpStore,
   createPipelineStore,
+  createRetentionStore,
   createRateLimiter,
   createSessionStore,
 } from '@vision/db';
@@ -23,6 +24,7 @@ import { createApp } from './app.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { systemClock } from './deps.js';
 import type { Env } from './env.js';
+import { runScheduled } from './scheduled.js';
 import type { AppEnv } from './types.js';
 
 export { VisionMedia } from '@vision/cf';
@@ -111,8 +113,17 @@ function appFor(env: Env): Hono<AppEnv> {
 export default {
   fetch: (request, env, ctx) => appFor(env).fetch(request, env, ctx),
 
-  // Retention and cleanup are implemented in Task 17; until then the cron trigger only logs.
-  scheduled: (controller) => {
-    console.log(`scheduled run ${controller.cron}: no jobs registered yet`);
+  // Daily cron (wrangler.jsonc): purges data past retention. The run outlives the handler via waitUntil.
+  scheduled: (_controller, env, ctx) => {
+    const { db, clock } = createPlatform(env);
+    ctx.waitUntil(
+      runScheduled(
+        {
+          store: createRetentionStore(db),
+          log: (event, data) => console.log(event, JSON.stringify(data)),
+        },
+        clock,
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;

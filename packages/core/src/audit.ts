@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = [
   'share.extend',
   'share.revoke',
   'viewer.verify',
+  'privacy.export',
+  'privacy.erase',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

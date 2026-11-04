@@ -1,4 +1,9 @@
-import { createExecutionContext, createScheduledController, env } from 'cloudflare:test';
+import {
+  createExecutionContext,
+  createScheduledController,
+  env,
+  waitOnExecutionContext,
+} from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
 import worker, { VisionMedia } from '../src/worker.js';
 import { ORIGIN } from './helpers.js';
@@ -75,10 +80,30 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     expect(res.status).toBe(404);
   });
 
-  it('runs the scheduled handler without throwing', async () => {
+  it('runs the retention job from the scheduled handler', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const controller = createScheduledController({ cron: '0 3 * * *', scheduledTime: 0 });
-    worker.scheduled(controller);
-    expect(log).toHaveBeenCalledTimes(1);
+    const now = Date.now();
+    await env.DB.prepare('DELETE FROM otp_challenges').run();
+    const insert = env.DB.prepare(
+      `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES (?, 'staff', 'a@mantu.com', 'h', ?, ?)`,
+    );
+    await env.DB.batch([
+      insert.bind('OLD', now, now - 25 * 3_600_000),
+      insert.bind('NEW', now + 600_000, now - 3_600_000),
+    ]);
+    const ctx = createExecutionContext();
+    worker.scheduled(
+      createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
+      env,
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
+    expect(left.results.map((r) => r.id)).toEqual(['NEW']);
+    expect(log).toHaveBeenCalledWith(
+      'retention.done',
+      expect.stringContaining('"otpChallenges":1'),
+    );
+    log.mockRestore();
   });
 });

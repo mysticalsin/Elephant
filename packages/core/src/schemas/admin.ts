@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from '../audit.js';
-import { IdSchema } from './common.js';
+import { EmailSchema, IdSchema } from './common.js';
 
 export const MAX_ALIASES = 20;
 const customerName = z.string().trim().min(1).max(120);
@@ -72,3 +72,11 @@ export const AuditListQuery = PageQuery.extend({
 export type AuditListQuery = z.infer<typeof AuditListQuery>;
 
 export const ReviewQuery = z.object({ versionId: IdSchema.optional() });
+
+export const PrivacyExportQuery = z.object({ email: EmailSchema });
+
+/** `confirm` must repeat the address, so an erase cannot be sent by accident. */
+export const PrivacyEraseBody = z
+  .object({ email: EmailSchema, confirm: EmailSchema })
+  .refine((b) => b.email === b.confirm, { message: 'confirm must match email', path: ['confirm'] });
+export type PrivacyEraseBody = z.infer<typeof PrivacyEraseBody>;

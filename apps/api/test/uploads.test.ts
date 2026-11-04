@@ -479,7 +479,10 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
       videoId,
       versionId,
       size: 11,
+      contentType: 'video/mp4',
     });
+    // Filenames can carry personal data: the audit row keeps size and type only.
+    expect(audit?.['metadata']).not.toMatch(/filename|Talk/);
   });
 
   it('trims a long filename into a title of at most 200 characters', async () => {
@@ -704,6 +707,7 @@ describe('POST /api/admin/uploads/:id/complete (source file)', () => {
       videoId,
       sourceId,
     });
+    expect(audit?.['metadata']).not.toMatch(/filename|Prise/);
 
     const dl = await call(ctx.app, 'GET', `/api/admin/sources/${sourceId}/download`, {
       cookie: ctx.admin.cookie,
@@ -723,6 +727,11 @@ describe('POST /api/admin/uploads/:id/complete (source file)', () => {
       actor_id: ctx.admin.user.id,
       target_type: 'source_file',
       target_id: sourceId,
+    });
+    expect(JSON.parse(download?.['metadata'] as string)).toEqual({
+      videoId,
+      size: 9,
+      contentType: 'application/x-raw',
     });
     expect(
       (
@@ -777,6 +786,8 @@ describe('DELETE /api/admin/uploads/:id', () => {
       target_type: 'upload',
       target_id: uploadId,
     });
+    const abortMeta = JSON.parse(audit?.['metadata'] as string) as Record<string, unknown>;
+    expect(Object.keys(abortMeta).sort()).toEqual(['contentType', 'kind', 'size']);
 
     // gone: later requests find nothing
     expect(

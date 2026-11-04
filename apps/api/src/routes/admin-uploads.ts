@@ -230,7 +230,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
       action: 'upload.complete',
       targetType: 'upload',
       targetId: upload.id,
-      metadata: { size: upload.size, filename: upload.filename, ...ids },
+      metadata: { size: upload.size, contentType: upload.contentType, ...ids },
       ipPrefix: c.var.ipPrefix,
       at: now,
     };
@@ -316,7 +316,11 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
       action: 'upload.abort',
       targetType: 'upload',
       targetId: upload.id,
-      metadata: { kind: upload.kind === 'source' ? 'source' : 'final', filename: upload.filename },
+      metadata: {
+        kind: upload.kind === 'source' ? 'source' : 'final',
+        size: upload.size,
+        contentType: upload.contentType,
+      },
       ipPrefix: c.var.ipPrefix,
       at: clock.now(),
     });

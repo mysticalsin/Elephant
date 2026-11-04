@@ -1,0 +1,546 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { runRetention, sha256Hex } from '@vision/core';
+import { createDb, createRetentionStore } from '@vision/db';
+import { call, signedIn, testApp, testDeps } from './helpers.js';
+
+type Export = Record<string, unknown> & {
+  viewers: unknown[];
+  viewEvents: { id: string }[];
+  rateLimitKeys: number;
+  [k: string]: unknown;
+};
+const NOW = 1_800_000_000_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const MONTH = 30.44 * DAY;
+const clock = { now: () => NOW };
+const deps = testDeps({ clock });
+const app = testApp({ ...deps });
+const db = createDb(env.DB);
+
+const VICTIM = 'jane.doe@client.com';
+const OTHER = 'sam.other@client.com';
+
+const run = (sql: string, ...binds: unknown[]) =>
+  env.DB.prepare(sql)
+    .bind(...binds)
+    .run();
+const all = async <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) =>
+  (
+    await env.DB.prepare(sql)
+      .bind(...binds)
+      .all<T>()
+  ).results;
+const count = async (table: string) =>
+  (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+
+let admin: { cookie: string; user: { id: string } };
+let member: { cookie: string; user: { email: string } };
+
+const TABLES = [
+  'notifications',
+  'audit_log',
+  'dev_outbox',
+  'rate_limits',
+  'otp_challenges',
+  'view_events',
+  'view_stats',
+  'viewer_sessions',
+  'viewers',
+  'share_recipients',
+  'share_items',
+  'shares',
+  'video_versions',
+  'videos',
+  'sessions',
+  'users',
+];
+
+/** Two screenings; VICTIM is a viewer of both (invited on s1, a forward on s2), OTHER only of s1. */
+async function seed() {
+  await run('UPDATE videos SET current_version_id = NULL, published_version_id = NULL');
+  await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  admin = await signedIn(deps, 'admin');
+  member = await signedIn(deps, 'member');
+  const by = admin.user.id;
+  await run(
+    `INSERT INTO videos (id, title, status, created_at, updated_at) VALUES ('V1', 'Demo', 'published', 1, 1)`,
+  );
+  for (const s of ['S1', 'S2']) {
+    await run(
+      `INSERT INTO shares (id, token_hash, created_by, title, created_at) VALUES (?, ?, ?, ?, 1)`,
+      s,
+      `hash-${s}`,
+      by,
+      `Screening ${s}`,
+    );
+  }
+  const viewer = (id: string, share: string, email: string, origin: string) =>
+    run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, ?, ?, ?, 10, 20)`,
+      id,
+      share,
+      email,
+      email.split('@')[1],
+      origin,
+    );
+  await viewer('VW1', 'S1', VICTIM, 'invited');
+  await viewer('VW2', 'S2', VICTIM, 'forward');
+  await viewer('VW3', 'S1', OTHER, 'invited');
+  for (const [i, v, s] of [
+    [1, 'VW1', 'S1'],
+    [2, 'VW1', 'S1'],
+    [3, 'VW2', 'S2'],
+    [4, 'VW3', 'S1'],
+  ] as const) {
+    await run(
+      `INSERT INTO view_events (id, share_id, viewer_id, video_id, type, position_ms, watched_ms, created_at) VALUES (?, ?, ?, 'V1', 'play', 0, 0, ?)`,
+      `E${i}`,
+      s,
+      v,
+      NOW - DAY,
+    );
+  }
+  for (const [v, s, opens] of [
+    ['VW1', 'S1', 3],
+    ['VW2', 'S2', 1],
+    ['VW3', 'S1', 2],
+  ] as const) {
+    await run(
+      `INSERT INTO view_stats (share_id, viewer_id, video_id, opens, plays, watched_ms, max_position_ms, completed, last_at) VALUES (?, ?, 'V1', ?, 1, 5000, 4000, 0, 20)`,
+      s,
+      v,
+      opens,
+    );
+  }
+  for (const [h, v, s] of [
+    ['sess-a', 'VW1', 'S1'],
+    ['sess-b', 'VW3', 'S1'],
+  ] as const) {
+    await run(
+      `INSERT INTO viewer_sessions (id_hash, viewer_id, share_id, expires_at, created_at) VALUES (?, ?, ?, ?, 1)`,
+      h,
+      v,
+      s,
+      NOW + DAY,
+    );
+  }
+  await run(
+    `INSERT INTO share_recipients (share_id, email, invited_at) VALUES ('S1', ?, 5), ('S1', ?, 5)`,
+    VICTIM,
+    OTHER,
+  );
+  await run(
+    `INSERT INTO otp_challenges (id, purpose, email, share_id, code_hash, attempts, expires_at, consumed_at, created_at) VALUES
+     ('O1', 'viewer', ?, 'S1', 'SECRETHASH', 1, ?, NULL, ?), ('O2', 'viewer', ?, 'S1', 'x', 0, ?, NULL, ?)`,
+    VICTIM,
+    NOW + HOUR,
+    NOW - HOUR,
+    OTHER,
+    NOW + HOUR,
+    NOW - HOUR,
+  );
+  await run(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 2), (?, ?, 1), ('otp:ip:1.2.3.0/24', ?, 4)`,
+    `otp:viewer:S1:${VICTIM}`,
+    NOW,
+    `otp:email:${VICTIM}`,
+    NOW,
+    NOW,
+  );
+  await run(
+    `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES
+     ('N1', ?, 'share_forwarded', ?, 1), ('N2', ?, 'share_forwarded', ?, 1), ('N3', ?, 'video_ready', '{"videoId":"V1"}', 1)`,
+    by,
+    JSON.stringify({ shareId: 'S2', viewerId: 'VW2', email: VICTIM, domain: 'client.com' }),
+    by,
+    JSON.stringify({ shareId: 'S1', viewerId: 'VW3', email: OTHER, domain: 'client.com' }),
+    by,
+  );
+  await run(
+    `INSERT INTO dev_outbox (id, to_email, subject, html, text, created_at) VALUES
+     ('M1', ?, 'Your code', '<p>123456</p>', '123456', ?), ('M2', ?, 'Code', '<p>1</p>', '1', ?), ('M3', ?, 'Forward', '<p>x</p>', ?, ?)`,
+    VICTIM,
+    NOW,
+    OTHER,
+    NOW,
+    'sender.name@mantu.com',
+    `${VICTIM} opened your screening`,
+    NOW,
+  );
+  await run(
+    `INSERT INTO audit_log (id, actor_type, action, target_type, target_id, metadata, created_at) VALUES
+     ('A1', 'user', 'share.create', 'share', 'S1', ?, ?), ('A2', 'user', 'share.create', 'share', 'S2', '{"n":1}', ?)`,
+    JSON.stringify({ note: `sent to ${VICTIM}` }),
+    NOW,
+    NOW,
+  );
+}
+
+beforeAll(async () => {
+  const sql = await all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`);
+  expect(sql.length).toBeGreaterThan(10);
+});
+
+describe('retention job (D1)', () => {
+  beforeEach(async () => {
+    await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  });
+
+  it('deletes OTP codes 25 h old and keeps those 23 h old', async () => {
+    const ins = (id: string, age: number) =>
+      run(
+        `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES (?, 'staff', 'a@mantu.com', 'h', ?, ?)`,
+        id,
+        NOW - age + 600_000,
+        NOW - age,
+      );
+    await ins('OLD', 25 * HOUR);
+    await ins('NEW', 23 * HOUR);
+    const result = await runRetention({ store: createRetentionStore(db) }, NOW);
+    expect(result.otpChallenges).toBe(1);
+    expect((await all<{ id: string }>('SELECT id FROM otp_challenges')).map((r) => r.id)).toEqual([
+      'NEW',
+    ]);
+  });
+
+  it('deletes view events and audit rows past retention while view_stats totals stay', async () => {
+    const admin = await signedIn(deps, 'admin');
+    await run(
+      `INSERT INTO videos (id, title, status, created_at, updated_at) VALUES ('V1', 'D', 'published', 1, 1)`,
+    );
+    await run(
+      `INSERT INTO shares (id, token_hash, created_by, created_at) VALUES ('S1', 'h', ?, 1)`,
+      admin.user.id,
+    );
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES ('VW1', 'S1', 'a@b.com', 'b.com', 'invited', 1, 1)`,
+    );
+    await run(
+      `INSERT INTO view_stats (share_id, viewer_id, video_id, opens, plays, watched_ms, max_position_ms, completed, last_at) VALUES ('S1', 'VW1', 'V1', 7, 3, 9000, 8000, 1, 1)`,
+    );
+    const ev = (id: string, at: number) =>
+      run(
+        `INSERT INTO view_events (id, share_id, viewer_id, video_id, type, created_at) VALUES (?, 'S1', 'VW1', 'V1', 'open', ?)`,
+        id,
+        at,
+      );
+    await ev('OLD', NOW - 25 * MONTH);
+    await ev('NEW', NOW - 23 * MONTH);
+    const aud = (id: string, at: number) =>
+      run(
+        `INSERT INTO audit_log (id, actor_type, action, created_at) VALUES (?, 'system', 'x', ?)`,
+        id,
+        at,
+      );
+    await aud('AOLD', NOW - 25 * MONTH);
+    await aud('ANEW', NOW - 23 * MONTH);
+
+    const result = await runRetention({ store: createRetentionStore(db) }, NOW);
+    expect(result.viewEvents).toBe(1);
+    expect(result.auditLog).toBe(1);
+    expect((await all<{ id: string }>('SELECT id FROM view_events')).map((r) => r.id)).toEqual([
+      'NEW',
+    ]);
+    expect((await all<{ id: string }>('SELECT id FROM audit_log')).map((r) => r.id)).toEqual([
+      'ANEW',
+    ]);
+    expect(await all('SELECT opens, plays, watched_ms FROM view_stats')).toEqual([
+      { opens: 7, plays: 3, watched_ms: 9000 },
+    ]);
+  });
+
+  it('honours a shorter retentionMonths setting', async () => {
+    await run(
+      `INSERT INTO settings (key, value) VALUES ('retentionMonths', '6') ON CONFLICT (key) DO UPDATE SET value = '6'`,
+    );
+    await run(
+      `INSERT INTO audit_log (id, actor_type, action, created_at) VALUES ('A7', 'system', 'x', ?), ('A5', 'system', 'x', ?)`,
+      NOW - 7 * MONTH,
+      NOW - 5 * MONTH,
+    );
+    await runRetention({ store: createRetentionStore(db) }, NOW);
+    await run(`DELETE FROM settings WHERE key = 'retentionMonths'`);
+    expect((await all<{ id: string }>('SELECT id FROM audit_log')).map((r) => r.id)).toEqual([
+      'A5',
+    ]);
+  });
+
+  it('purges expired and idle sessions, expired viewer sessions, old rate limits, dev outbox and read notifications', async () => {
+    const live = await signedIn(deps, 'admin');
+    await run('DELETE FROM sessions');
+    const sess = (h: string, expires: number, seen: number) =>
+      run(
+        `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, 1, ?, ?)`,
+        h,
+        live.user.id,
+        seen,
+        expires,
+      );
+    await sess('live', NOW + DAY, NOW - HOUR);
+    await sess('expired', NOW, NOW - HOUR);
+    await sess('idle', NOW + DAY, NOW - 9 * HOUR);
+    await run(
+      `INSERT INTO videos (id, title, status, created_at, updated_at) VALUES ('V1', 'D', 'published', 1, 1)`,
+    );
+    await run(
+      `INSERT INTO shares (id, token_hash, created_by, created_at) VALUES ('S1', 'h', ?, 1)`,
+      live.user.id,
+    );
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES ('VW1', 'S1', 'a@b.com', 'b.com', 'invited', 1, 1)`,
+    );
+    await run(
+      `INSERT INTO viewer_sessions (id_hash, viewer_id, share_id, expires_at, created_at) VALUES ('vs-live', 'VW1', 'S1', ?, 1), ('vs-old', 'VW1', 'S1', ?, 1)`,
+      NOW + DAY,
+      NOW,
+    );
+    await run(
+      `INSERT INTO rate_limits (key, window_start, count) VALUES ('new', ?, 1), ('old:a@b.com', ?, 1)`,
+      NOW - 23 * HOUR,
+      NOW - 25 * HOUR,
+    );
+    await run(
+      `INSERT INTO dev_outbox (id, to_email, subject, html, text, created_at) VALUES ('new', 'a@b.com', 's', 'h', 't', ?), ('old', 'a@b.com', 's', 'h', 't', ?)`,
+      NOW - 6 * DAY,
+      NOW - 8 * DAY,
+    );
+    await run(
+      `INSERT INTO notifications (id, user_id, kind, created_at, read_at) VALUES ('unread', ?, 'k', 1, NULL), ('read-new', ?, 'k', 1, ?), ('read-old', ?, 'k', 1, ?)`,
+      live.user.id,
+      live.user.id,
+      NOW - 89 * DAY,
+      live.user.id,
+      NOW - 91 * DAY,
+    );
+    const r = await runRetention({ store: createRetentionStore(db) }, NOW);
+    expect(r).toMatchObject({
+      sessions: 2,
+      viewerSessions: 1,
+      rateLimits: 1,
+      devOutbox: 1,
+      readNotifications: 1,
+    });
+    const ids = async (sql: string) => (await all<{ k: string }>(sql)).map((x) => x.k).sort();
+    expect(await ids('SELECT id_hash AS k FROM sessions')).toEqual(['live']);
+    expect(await ids('SELECT id_hash AS k FROM viewer_sessions')).toEqual(['vs-live']);
+    expect(await ids('SELECT key AS k FROM rate_limits')).toEqual(['new']);
+    expect(await ids('SELECT id AS k FROM dev_outbox')).toEqual(['new']);
+    expect(await ids('SELECT id AS k FROM notifications')).toEqual(['read-new', 'unread']);
+  });
+
+  it('removes more rows than one batch in a single run', async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) =>
+      env.DB.prepare(`INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)`).bind(
+        `k${i}`,
+        NOW - 2 * DAY,
+      ),
+    );
+    for (let i = 0; i < rows.length; i += 100) await env.DB.batch(rows.slice(i, i + 100));
+    const r = await runRetention({ store: createRetentionStore(db) }, NOW);
+    expect(r.rateLimits).toBe(1200);
+    expect(await count('rate_limits')).toBe(0);
+  });
+});
+
+describe('GET /api/admin/privacy/export', () => {
+  beforeEach(seed);
+  const exportFor = (email: string, cookie = admin.cookie) =>
+    call(app, 'GET', `/api/admin/privacy/export?email=${encodeURIComponent(email)}`, { cookie });
+
+  it('returns everything held for the address as a no-store attachment', async () => {
+    const res = await exportFor(' Jane.Doe@Client.com ');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-disposition')).toBe(
+      'attachment; filename="vision-export.json"',
+    );
+    const body = (await res.json()) as Export;
+    expect(body.email).toBe(VICTIM);
+    expect(body.viewers).toHaveLength(2);
+    expect(body.viewers).toContainEqual({
+      id: 'VW1',
+      shareId: 'S1',
+      shareTitle: 'Screening S1',
+      origin: 'invited',
+      firstVerifiedAt: 10,
+      lastSeenAt: 20,
+    });
+    expect(body.viewEvents.map((e: { id: string }) => e.id).sort()).toEqual(['E1', 'E2', 'E3']);
+    expect(body.viewStats).toHaveLength(2);
+    expect(body.shareRecipients).toEqual([
+      { shareId: 'S1', shareTitle: 'Screening S1', invitedAt: 5 },
+    ]);
+    expect(body.otpChallenges).toEqual([
+      {
+        id: 'O1',
+        purpose: 'viewer',
+        createdAt: NOW - HOUR,
+        expiresAt: NOW + HOUR,
+        consumedAt: null,
+      },
+    ]);
+    expect(body.rateLimitKeys).toBe(2);
+    expect(body.notifications).toEqual([{ id: 'N1', kind: 'share_forwarded' }]);
+    expect(body.auditMentions).toEqual([{ id: 'A1', action: 'share.create' }]);
+    expect(JSON.stringify(body)).not.toContain('SECRETHASH');
+    expect(JSON.stringify(body)).not.toContain(OTHER);
+  });
+
+  it('audits privacy.export with a hash of the address, never the address', async () => {
+    await exportFor(VICTIM);
+    const [row] = await all<{ metadata: string; actor_id: string }>(
+      `SELECT metadata, actor_id FROM audit_log WHERE action = 'privacy.export'`,
+    );
+    expect(row?.actor_id).toBe(admin.user.id);
+    expect(JSON.parse(row!.metadata)).toEqual({ emailSha256: await sha256Hex(VICTIM) });
+    expect(row!.metadata).not.toContain('jane');
+  });
+
+  it('is empty (not an error) for an unknown address and 400 for an invalid one', async () => {
+    const empty = (await (await exportFor('nobody@client.com')).json()) as Export;
+    expect(empty.viewers).toEqual([]);
+    expect(empty.rateLimitKeys).toBe(0);
+    expect((await exportFor('not-an-email')).status).toBe(400);
+  });
+
+  it('is admin-only', async () => {
+    expect((await exportFor(VICTIM, member.cookie)).status).toBe(403);
+    expect((await call(app, 'GET', `/api/admin/privacy/export?email=${VICTIM}`)).status).toBe(401);
+  });
+});
+
+describe('POST /api/admin/privacy/erase', () => {
+  beforeEach(seed);
+  const erase = (json: unknown, cookie = admin.cookie) =>
+    call(app, 'POST', '/api/admin/privacy/erase', { cookie, json });
+
+  /** Every text column of every table, searched for `needle` (case-insensitively). */
+  async function tablesMentioning(needle: string) {
+    const tables = await all<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE 'search_fts%'`,
+    );
+    const hits: string[] = [];
+    for (const { name } of tables) {
+      const cols = await all<{ name: string; type: string }>(
+        `SELECT name, type FROM pragma_table_info('${name}')`,
+      );
+      for (const col of cols.filter((c) => /text|char|clob|json/i.test(c.type))) {
+        const found = await env.DB.prepare(
+          `SELECT COUNT(*) AS n FROM ${name} WHERE instr(lower("${col.name}"), ?) > 0`,
+        )
+          .bind(needle.toLowerCase())
+          .first<{ n: number }>();
+        if (found!.n > 0) hits.push(`${name}.${col.name}`);
+      }
+    }
+    return hits;
+  }
+
+  it('leaves the address in no table, keeps the other person intact and the totals equal', async () => {
+    expect(await tablesMentioning(VICTIM)).not.toEqual([]);
+    const totals = () =>
+      all(
+        `SELECT share_id, SUM(opens) AS opens, SUM(plays) AS plays, SUM(watched_ms) AS watched, COUNT(*) AS rows FROM view_stats GROUP BY share_id ORDER BY share_id`,
+      );
+    const before = await totals();
+
+    const res = await erase({ email: VICTIM, confirm: VICTIM });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ erased: true, viewers: 2 });
+
+    expect(await tablesMentioning(VICTIM)).toEqual([]);
+    expect(await totals()).toEqual(before);
+    expect(await all(`SELECT id, email, domain, origin FROM viewers ORDER BY id`)).toEqual([
+      { id: 'VW1', email: 'erased', domain: 'erased', origin: 'invited' },
+      { id: 'VW2', email: 'erased', domain: 'erased', origin: 'forward' },
+      { id: 'VW3', email: OTHER, domain: 'client.com', origin: 'invited' },
+    ]);
+    expect((await all<{ id: string }>('SELECT id FROM view_events')).map((r) => r.id)).toEqual([
+      'E4',
+    ]);
+    expect(
+      (await all<{ id_hash: string }>('SELECT id_hash FROM viewer_sessions')).map((r) => r.id_hash),
+    ).toEqual(['sess-b']);
+    expect(
+      (await all<{ email: string }>('SELECT email FROM share_recipients')).map((r) => r.email),
+    ).toEqual([OTHER]);
+    expect((await all<{ id: string }>('SELECT id FROM otp_challenges')).map((r) => r.id)).toEqual([
+      'O2',
+    ]);
+    expect(
+      (await all<{ key: string }>('SELECT key FROM rate_limits ORDER BY key')).map((r) => r.key),
+    ).toEqual(['otp:ip:1.2.3.0/24']);
+    expect(
+      (await all<{ id: string }>('SELECT id FROM dev_outbox ORDER BY id')).map((r) => r.id),
+    ).toEqual(['M2']);
+    const notes = await all<{ id: string; payload: string }>(
+      'SELECT id, payload FROM notifications ORDER BY id',
+    );
+    expect(notes.map((n) => n.id)).toEqual(['N1', 'N2', 'N3']);
+    expect(JSON.parse(notes[0]!.payload)).toEqual({
+      shareId: 'S2',
+      viewerId: 'VW2',
+      email: 'erased',
+      domain: 'erased',
+    });
+    expect(JSON.parse(notes[1]!.payload).email).toBe(OTHER);
+  });
+
+  it('audits privacy.erase with a hash of the address only', async () => {
+    await erase({ email: VICTIM, confirm: VICTIM });
+    const rows = await all<{ metadata: string }>(
+      `SELECT metadata FROM audit_log WHERE action = 'privacy.erase'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.metadata)).toEqual({ emailSha256: await sha256Hex(VICTIM) });
+  });
+
+  it('is idempotent', async () => {
+    await erase({ email: VICTIM, confirm: VICTIM });
+    const second = await erase({ email: VICTIM.toUpperCase(), confirm: VICTIM });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ erased: true, viewers: 0 });
+    expect(await tablesMentioning(VICTIM)).toEqual([]);
+  });
+
+  it('can erase two people who viewed the same screening', async () => {
+    expect((await erase({ email: VICTIM, confirm: VICTIM })).status).toBe(200);
+    expect((await erase({ email: OTHER, confirm: OTHER })).status).toBe(200);
+    const emails = (
+      await all<{ email: string }>('SELECT email FROM viewers WHERE share_id = ?', 'S1')
+    ).map((r) => r.email);
+    expect(emails.every((e) => e.startsWith('erased'))).toBe(true);
+    expect(new Set(emails).size).toBe(emails.length);
+    expect(await tablesMentioning(OTHER)).toEqual([]);
+  });
+
+  it('refuses a staff address with 409 and changes nothing', async () => {
+    const res = await erase({ email: member.user.email, confirm: member.user.email });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe(
+      'Staff accounts are managed in Users',
+    );
+    expect(await count('users')).toBe(2);
+    expect(await all(`SELECT id FROM audit_log WHERE action = 'privacy.erase'`)).toEqual([]);
+  });
+
+  it('needs confirm to repeat the address', async () => {
+    expect((await erase({ email: VICTIM, confirm: OTHER })).status).toBe(400);
+    expect((await erase({ email: VICTIM })).status).toBe(400);
+    expect(await tablesMentioning(VICTIM)).not.toEqual([]);
+  });
+
+  it('is admin-only', async () => {
+    expect((await erase({ email: VICTIM, confirm: VICTIM }, member.cookie)).status).toBe(403);
+    expect(
+      (
+        await call(app, 'POST', '/api/admin/privacy/erase', {
+          json: { email: VICTIM, confirm: VICTIM },
+        })
+      ).status,
+    ).toBe(401);
+    expect(await tablesMentioning(VICTIM)).not.toEqual([]);
+  });
+});

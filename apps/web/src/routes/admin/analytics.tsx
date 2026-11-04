@@ -103,6 +103,15 @@ export default function AnalyticsPage() {
         }
       />
 
+      <p
+        data-testid="analytics-note"
+        className="-mt-4 mb-6 max-w-3xl text-sm text-muted-foreground"
+      >
+        Opens, plays and watch time come from viewing events, which are kept for 24 months by
+        default (see Retention in Settings). When a viewer is erased, their viewing activity is
+        removed, so these figures fall by what that person watched.
+      </p>
+
       {query.isError && !data ? (
         <EmptyState
           icon={ChartColumn}

@@ -351,6 +351,10 @@ test.describe('screenings, analytics, notifications', () => {
   test('analytics: totals, rankings and forwards by domain only', async ({ page }) => {
     await page.goto('/admin/analytics');
     await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+    const note = page.getByTestId('analytics-note');
+    await expect(note).toContainText('viewing events');
+    await expect(note).toContainText('24 months');
+    await expect(note).toContainText('erased');
     const totals = page.getByRole('region', { name: /^Totals/ });
     await expect(totals).toContainText('Screenings created');
     await expect(totals.getByText('Plays')).toBeVisible();

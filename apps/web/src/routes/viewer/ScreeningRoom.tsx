@@ -9,7 +9,7 @@ import {
 } from '@/components/player/VisionPlayer';
 import { Playlist } from '@/components/viewer/Playlist';
 import { SenderCard } from '@/components/viewer/SenderCard';
-import { UpNext } from '@/components/viewer/UpNext';
+import { UP_NEXT_SECONDS, UpNext } from '@/components/viewer/UpNext';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -83,6 +83,7 @@ function Stage({
   position,
   total,
   watermarkText,
+  autoPlay,
   onEvent,
   onGrantError,
   overlay,
@@ -92,13 +93,16 @@ function Stage({
   position: number;
   total: number;
   watermarkText: string | undefined;
-  onEvent: (event: PlayerEvent) => void;
+  autoPlay: boolean;
+  onEvent: (event: PlayerEvent, videoId: string) => void;
   onGrantError: (error: unknown) => void;
   overlay: ReactNode;
 }) {
   const player = useRef<PlayerHandle>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [positionMs, setPositionMs] = useState(0);
+  // The player is the same one for every video (so fullscreen survives a change): the playhead starts again.
+  useEffect(() => setPositionMs(0), [item.videoId]);
 
   const source = useMemo<GrantSource>(
     () => ({
@@ -132,6 +136,9 @@ function Stage({
         <VisionPlayer
           ref={player}
           source={source}
+          sourceKey={item.videoId}
+          autoPlay={autoPlay}
+          overlay={overlay}
           chapters={item.chapters}
           title={item.title}
           onTime={setPositionMs}
@@ -140,7 +147,6 @@ function Stage({
           {...(item.posterUrl ? { poster: item.posterUrl } : {})}
           {...(watermarkText ? { watermarkText } : {})}
         />
-        {overlay}
       </div>
       <header className="grid gap-2">
         <h1 className="text-balance text-3xl font-bold tracking-tight text-white sm:text-4xl">
@@ -166,7 +172,8 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
   const [upNext, setUpNext] = useState<ReelItem | null>(null);
   const { watched, record } = useWatched();
   const room = useRef<HTMLDivElement>(null);
-  const autoplay = useRef(false);
+  // The video picked by the viewer or by Up next starts playing by itself; the first one waits for a press.
+  const [autoplayId, setAutoplayId] = useState<string | null>(null);
 
   const current = items.find((i) => i.videoId === currentId && i.available);
   const index = current ? items.indexOf(current) : -1;
@@ -197,32 +204,21 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
   }, [current, report]);
 
   const select = useCallback((videoId: string) => {
-    autoplay.current = true;
+    setAutoplayId(videoId);
     setUpNext(null);
     setCurrentId(videoId);
   }, []);
 
-  // After advancing, keep playing: start the new video as soon as it can. The browser may still refuse (a phone
-  // that wants a tap); the player then shows its play button.
-  useEffect(() => {
-    if (!autoplay.current || !current) return;
-    autoplay.current = false;
-    const video = room.current?.querySelector('video');
-    if (!video) return;
-    const start = () => void video.play().catch(() => undefined);
-    if (video.readyState >= 2) start();
-    else video.addEventListener('canplay', start, { once: true });
-    return () => video.removeEventListener('canplay', start);
-  }, [current]);
-
+  // The video named by the player: a report made while swapping videos still belongs to the one that was playing.
   const onEvent = useCallback(
-    (event: PlayerEvent) => {
-      if (!current) return;
-      report(current.videoId, event);
-      record(current.videoId, event.positionMs, current.durationMs, event.type === 'complete');
-      if (event.type === 'complete') setUpNext(nextAvailable(items, current.videoId) ?? null);
+    (event: PlayerEvent, videoId: string) => {
+      const item = items.find((i) => i.videoId === videoId);
+      if (!item) return;
+      report(videoId, event);
+      record(videoId, event.positionMs, item.durationMs, event.type === 'complete');
+      if (event.type === 'complete') setUpNext(nextAvailable(items, videoId) ?? null);
     },
-    [current, items, record, report],
+    [items, record, report],
   );
 
   const grantError = useCallback(
@@ -248,23 +244,32 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
       >
         {current ? (
           <Stage
-            key={current.videoId}
             token={token}
             item={current}
             position={index + 1}
             total={total}
             watermarkText={reel.watermark ? reel.viewerEmail : undefined}
+            autoPlay={autoplayId === current.videoId}
             onEvent={onEvent}
             onGrantError={grantError}
             overlay={
-              upNext ? (
-                <UpNext
-                  key={upNext.videoId}
-                  next={upNext}
-                  onPlay={() => select(upNext.videoId)}
-                  onCancel={() => setUpNext(null)}
-                />
-              ) : null
+              <>
+                {/* Always present and empty until needed, so a screen reader hears the change once. Inside the
+                    player, which is all that is on screen (and in the accessibility tree) in fullscreen. */}
+                <p role="status" aria-live="polite" className="sr-only">
+                  {upNext
+                    ? `Up next: ${upNext.title}. It plays in ${UP_NEXT_SECONDS} seconds. Cancel is focused.`
+                    : ''}
+                </p>
+                {upNext ? (
+                  <UpNext
+                    key={upNext.videoId}
+                    next={upNext}
+                    onPlay={() => select(upNext.videoId)}
+                    onCancel={() => setUpNext(null)}
+                  />
+                ) : null}
+              </>
             }
           />
         ) : (

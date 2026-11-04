@@ -56,7 +56,12 @@ export default function ViewerPage() {
 
   const { refetch } = reel;
   const onVerified = useCallback(async () => {
-    await refetch();
+    const result = await refetch();
+    if (result.isError && isStatus(result.error, 401)) {
+      // The code was accepted but the browser kept no session (cookies blocked): say so on the code step.
+      throw result.error;
+    }
+    // Any other failure leaves the reel in error, which shows the retry card instead of a silent landing page.
     setLost(null);
   }, [refetch]);
 

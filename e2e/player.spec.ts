@@ -268,12 +268,81 @@ test('the watermark carries the viewer email, faint and unclickable', async ({ p
   });
   expect(style.pointerEvents).toBe('none');
   expect(style.position).toBe('absolute');
-  // White at 12% opacity, in whichever colour syntax the browser reports.
-  expect(style.color).toMatch(/0\.12\)$/);
+  // White with a dark halo, faint through the element's opacity rather than its colour.
+  expect(style.color).toMatch(/^rgb\(255, 255, 255\)$/);
+  expect(await mark.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.4');
   // A click on the mark reaches the video underneath.
   const box = (await mark.boundingBox())!;
   await page.mouse.click(box.x + 4, box.y + box.height / 2);
   await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
+});
+
+/** Resolves after the browser has painted what was just changed (WebKit screenshots can lag a style change). */
+const painted = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
+
+/** The largest luminance difference (0 to 255) between two screenshots of the same area, decoded in the page. */
+async function maxLuminanceDelta(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  const pngs = [a.toString('base64'), b.toString('base64')];
+  return page.evaluate(async (images) => {
+    // <img> elements, not fetch: the page's CSP allows data: images but not data: requests.
+    const pixels = await Promise.all(
+      images.map(async (b64) => {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('screenshot did not decode'));
+          img.src = `data:image/png;base64,${b64}`;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no 2d context');
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      }),
+    );
+    const [x, y] = pixels;
+    if (!x || !y || x.length !== y.length) throw new Error('screenshots differ in size');
+    const luma = (d: Uint8ClampedArray, i: number) =>
+      0.2126 * (d[i] ?? 0) + 0.7152 * (d[i + 1] ?? 0) + 0.0722 * (d[i + 2] ?? 0);
+    let max = 0;
+    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(luma(x, i) - luma(y, i)));
+    return max;
+  }, pngs);
+}
+
+test('the watermark can be read over a white frame and over a dark one', async ({ page }) => {
+  await openVideo(page);
+  const mark = page.getByTestId('watermark');
+  const box = (await mark.boundingBox())!;
+  const clip = {
+    x: Math.max(0, box.x - 4),
+    y: Math.max(0, box.y - 4),
+    width: box.width + 8,
+    height: box.height + 8,
+  };
+  // The same area with and without the mark: how far the mark moves the pixels, whatever is underneath.
+  const contrast = async () => {
+    const withMark = await page.screenshot({ clip, type: 'png' });
+    await mark.evaluate((el) => (el.style.visibility = 'hidden'));
+    await painted(page);
+    const without = await page.screenshot({ clip, type: 'png' });
+    await mark.evaluate((el) => (el.style.visibility = ''));
+    await painted(page);
+    return maxLuminanceDelta(page, withMark, without);
+  };
+
+  // Poster frame (white in the fixture): white text alone would vanish here, the halo makes it show.
+  expect(await contrast()).toBeGreaterThan(60);
+
+  // Hide the picture: the dark player background is what is left.
+  await video(page).evaluate((v) => (v.style.visibility = 'hidden'));
+  await painted(page);
+  expect(await contrast()).toBeGreaterThan(60);
 });
 
 test('fullscreen takes the container, so the watermark stays on screen', async ({ page }) => {

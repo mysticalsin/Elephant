@@ -41,12 +41,14 @@ function classifyGrantError(err: unknown): PlayerErrorKind {
  * Connects a <video> to a grant-backed HLS stream: hls.js (MSE, including Safari's ManagedMediaSource) when it
  * is supported, otherwise the browser's own HLS with a grant that lasts the whole video. Returns the quality
  * levels, the loading and error state, and `retry`, which rebuilds the pipeline from the current position
- * with a fresh grant. `startAtMs` is where the first load starts. To play a different video, mount the player again with a new `key`.
+ * with a fresh grant. `startAtMs` is where the first load starts. Changing `sourceKey` swaps in the stream of the `source`
+ * passed with it, in place (a fullscreen player stays fullscreen).
  */
 export function usePlayerEngine(
   video: RefObject<HTMLVideoElement | null>,
   source: GrantSource,
   startAtMs = 0,
+  sourceKey = '',
 ) {
   const [state, setState] = useState<EngineState>(INITIAL);
   const [attempt, setAttempt] = useState(0);
@@ -54,6 +56,12 @@ export function usePlayerEngine(
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const resumeAt = useRef(Math.max(0, startAtMs) / 1000);
+  // A different `sourceKey` is a different video: it starts from the beginning, not from where the last one was.
+  const loadedKey = useRef(sourceKey);
+  if (loadedKey.current !== sourceKey) {
+    loadedKey.current = sourceKey;
+    resumeAt.current = 0;
+  }
 
   useEffect(() => {
     const el = video.current;
@@ -156,7 +164,7 @@ export function usePlayerEngine(
       el.removeAttribute('src');
       el.load();
     };
-  }, [video, attempt]);
+  }, [video, attempt, sourceKey]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 

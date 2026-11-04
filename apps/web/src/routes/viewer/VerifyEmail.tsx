@@ -38,6 +38,8 @@ function verifyErrorMessage(err: unknown): string {
     if (err.code === 'network') return err.message;
     if (err.status === 400)
       return 'That code is not valid or has expired. Check it, or request a new one.';
+    if (err.status === 401)
+      return 'Your browser did not keep the sign-in. Allow cookies for this site, then try again.';
   }
   return 'We could not check that code. Try again.';
 }
@@ -236,7 +238,7 @@ function CodeStep({
 export interface VerifyEmailProps {
   token: string;
   sender: string;
-  /** Resolves once the playlist has loaded after a correct code. Must not reject. */
+  /** Resolves once the playlist has been asked for after a correct code; rejects when the browser kept no session. */
   onVerified: () => Promise<void>;
 }
 

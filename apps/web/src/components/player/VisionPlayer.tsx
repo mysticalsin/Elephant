@@ -8,6 +8,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 import { Button } from '@/components/ui/button';
@@ -33,8 +34,14 @@ export interface PlayerHandle {
 
 export interface VisionPlayerProps {
   ref?: Ref<PlayerHandle>;
-  /** Where playback grants come from. Called again before each one expires. Mount with a new `key` to change video. */
+  /** Where playback grants come from. Called again before each one expires. */
   source: GrantSource;
+  /** Names the video `source` serves. When it changes the player swaps to the new video in place: same element, same fullscreen. */
+  sourceKey?: string;
+  /** Start playing as soon as a newly loaded video is ready (read when loading finishes). The browser may still refuse. */
+  autoPlay?: boolean;
+  /** Drawn over the picture inside the player's own container, so it stays on screen in fullscreen. */
+  overlay?: ReactNode;
   chapters?: readonly Chapter[];
   /** Shown faintly over the picture, moving; the viewer's email in a screening. */
   watermarkText?: string;
@@ -46,7 +53,8 @@ export interface VisionPlayerProps {
   /** Names the player for screen readers. */
   title?: string;
   className?: string;
-  onEvent?: (event: PlayerEvent) => void;
+  /** `sourceKey` is the video the event belongs to, even when the report is made while the video is being swapped out. */
+  onEvent?: (event: PlayerEvent, sourceKey: string) => void;
 }
 
 /** Fired on the player's container for every analytics event, with the event as `detail`. */
@@ -96,6 +104,9 @@ type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 export function VisionPlayer({
   ref,
   source,
+  sourceKey = '',
+  autoPlay = false,
+  overlay,
   chapters = [],
   watermarkText,
   poster,
@@ -107,7 +118,7 @@ export function VisionPlayer({
 }: VisionPlayerProps) {
   const container = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const engine = usePlayerEngine(video, source, startAtMs);
+  const engine = usePlayerEngine(video, source, startAtMs, sourceKey);
   const state = useVideoState(video);
   usePlayheadWatchdog(video);
 
@@ -125,9 +136,10 @@ export function VisionPlayer({
   useEffect(() => {
     const el = video.current;
     if (!el) return;
+    // One tracker per video: swapping videos flushes the old one under the old key and starts a fresh count.
     const tracker = new PlaybackTracker(
       (e) => {
-        onEventRef.current?.(e);
+        onEventRef.current?.(e, sourceKey);
         // Also a DOM event, so a page can listen without wiring a prop (and tests can observe the stream).
         container.current?.dispatchEvent(
           new CustomEvent(PLAYER_DOM_EVENT, { detail: e, bubbles: true }),
@@ -136,19 +148,32 @@ export function VisionPlayer({
       () => el.currentTime * 1000,
     );
     const stop = () => tracker.stopped();
+    const onPlaying = () => tracker.playing();
     const onEnded = () => tracker.ended(el.currentTime * 1000);
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') tracker.flush();
     };
-    el.addEventListener('playing', () => tracker.playing());
-    for (const name of ['pause', 'waiting', 'error', 'emptied']) el.addEventListener(name, stop);
+    const stoppers = ['pause', 'waiting', 'error', 'emptied'];
+    el.addEventListener('playing', onPlaying);
+    for (const name of stoppers) el.addEventListener(name, stop);
     el.addEventListener('ended', onEnded);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      el.removeEventListener('playing', onPlaying);
+      for (const name of stoppers) el.removeEventListener(name, stop);
+      el.removeEventListener('ended', onEnded);
       document.removeEventListener('visibilitychange', onVisibility);
       tracker.destroy();
     };
-  }, []);
+  }, [sourceKey]);
+
+  // Autoplay once per loaded video: only when the engine turns ready, never on a stale "ready" of the last video.
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
+  useEffect(() => {
+    if (engine.phase === 'ready' && autoPlayRef.current)
+      video.current?.play().catch(() => undefined);
+  }, [engine.phase]);
 
   // --- Controls visibility ---------------------------------------------------------------------------------------
   const [recent, setRecent] = useState(true);
@@ -340,6 +365,7 @@ export function VisionPlayer({
       />
 
       {watermarkText ? <Watermark text={watermarkText} /> : null}
+      {overlay}
 
       {state.paused && !state.ended && engine.phase === 'ready' && !error ? (
         <button

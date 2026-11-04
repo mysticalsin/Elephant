@@ -303,6 +303,54 @@ test.describe('the room', () => {
     ]);
   });
 
+  test('fullscreen survives auto-advance, with Up next still on screen', async ({
+    page,
+    browserName,
+  }) => {
+    test.setTimeout(120_000);
+    test.skip(browserName === 'webkit', 'headless WebKit has no element fullscreen to keep');
+    const reports: { videoId: string; type: string }[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith('/events')) {
+        reports.push(r.postDataJSON() as { videoId: string; type: string });
+      }
+    });
+    await enterRoom(page, main.token, uniqueEmail('customer'));
+    const player = page.getByRole('group', { name: /video player/i });
+    await page.getByRole('button', { name: 'Fullscreen' }).click();
+    await expect(player).toHaveAttribute('data-fullscreen', 'true');
+    await play(page);
+
+    // Up next lives inside the fullscreen container, so it is on screen, and Cancel has focus.
+    const upNext = page.getByTestId('up-next');
+    await expect(upNext).toBeVisible({ timeout: 25_000 });
+    expect(await upNext.evaluate((el) => document.fullscreenElement?.contains(el))).toBe(true);
+    await expect(upNext.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(page.getByRole('status').filter({ hasText: 'Up next:' })).toContainText(
+      TITLES.two,
+    );
+
+    // It moves on by itself, in the same fullscreen player, and starts playing.
+    await expect(page.getByRole('heading', { level: 1, name: TITLES.two })).toBeVisible({
+      timeout: 12_000,
+    });
+    await expect(player).toHaveAttribute('data-fullscreen', 'true');
+    expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+    await expect(upNext).toHaveCount(0);
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(0.5);
+
+    // Bookkeeping stays per video: one open each, and the first video's complete is its own.
+    expect(reports.filter((e) => e.type === 'open').map((e) => e.videoId)).toEqual([
+      ids.one,
+      ids.two,
+    ]);
+    expect(reports.filter((e) => e.type === 'complete').map((e) => e.videoId)).toEqual([ids.one]);
+    expect(reports.filter((e) => e.type === 'play').map((e) => e.videoId)).toEqual([
+      ids.one,
+      ids.two,
+    ]);
+  });
+
   test('picking another video in the playlist opens it', async ({ page }) => {
     await enterRoom(page, main.token, uniqueEmail('customer'));
     await page

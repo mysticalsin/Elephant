@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Playlist } from '@/components/viewer/Playlist';
 import { UpNext } from '@/components/viewer/UpNext';
@@ -21,11 +22,31 @@ describe('UpNext', () => {
     vi.useFakeTimers();
     const onPlay = vi.fn();
     render(<UpNext next={item('b', 'Second')} onPlay={onPlay} onCancel={() => {}} />);
-    expect(screen.getByText(/Up next: Second/)).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(4_000));
     expect(onPlay).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(3_000));
     expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to Cancel and gives it back to where it was when it goes away', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button onClick={() => setOpen(true)}>Replay</button>
+          {open ? (
+            <UpNext next={item('b', 'Second')} onPlay={() => {}} onCancel={() => setOpen(false)} />
+          ) : null}
+        </div>
+      );
+    }
+    render(<Host />);
+    const replay = screen.getByRole('button', { name: 'Replay' });
+    await user.click(replay);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(replay).toHaveFocus();
   });
 
   it('Cancel and Play now are buttons that do what they say', async () => {

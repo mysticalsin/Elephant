@@ -12,7 +12,10 @@ describe('Watermark', () => {
     expect(mark).toHaveTextContent('viewer@client.com');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
     expect(mark.className).toContain('pointer-events-none');
-    expect(mark.className).toContain('text-white/[0.12]');
+    // White text with a dark halo at 40% overall: readable on any frame (see the e2e pixel check).
+    expect(mark.className).toContain('text-white');
+    expect(mark.className).toContain('opacity-40');
+    expect(mark.style.textShadow).toContain('rgb(0 0 0');
   });
 
   it('moves to the next of six positions every 20 s and wraps around', () => {

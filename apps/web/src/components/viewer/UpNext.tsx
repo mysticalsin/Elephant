@@ -12,12 +12,30 @@ export interface UpNextProps {
 }
 
 /**
- * Shown over the player when a video ends and another follows: counts down from five, then plays it. Screen
- * readers are told once (not every second); Cancel stops the advance and leaves the viewer where they are.
+ * Shown over the player when a video ends and another follows: counts down from five, then plays it. The room
+ * announces it once through its own live region; Cancel stops the advance and leaves the viewer where they are.
  */
 export function UpNext({ next, onPlay, onCancel }: UpNextProps) {
   const { remaining } = useCountdown(UP_NEXT_SECONDS);
   const fired = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Focus moves to Cancel when the countdown starts, and comes back when it ends (cancelled or advanced): to
+  // where it was, else to the player, never left on a button that is gone.
+  useEffect(() => {
+    const before = document.activeElement;
+    const player = root.current?.closest<HTMLElement>('[aria-roledescription="video player"]');
+    cancel.current?.focus();
+    return () => {
+      const now = document.activeElement;
+      if (now && now !== document.body && now.isConnected) return;
+      const back =
+        before instanceof HTMLElement && before.isConnected && before !== document.body
+          ? before
+          : player;
+      back?.focus();
+    };
+  }, []);
   useEffect(() => {
     if (remaining > 0 || fired.current) return;
     fired.current = true;
@@ -26,12 +44,10 @@ export function UpNext({ next, onPlay, onCancel }: UpNextProps) {
 
   return (
     <div
+      ref={root}
       data-testid="up-next"
       className="absolute inset-x-3 top-3 z-30 grid gap-3 rounded-2xl border border-white/15 bg-[#17121a]/90 p-4 shadow-pop backdrop-blur-xl sm:inset-x-auto sm:right-4 sm:top-4 sm:w-80"
     >
-      <p className="sr-only" role="status">
-        Up next: {next.title}. It plays in {UP_NEXT_SECONDS} seconds.
-      </p>
       <div className="flex items-center gap-3" aria-hidden="true">
         {next.posterUrl ? (
           <img
@@ -58,7 +74,7 @@ export function UpNext({ next, onPlay, onCancel }: UpNextProps) {
         <Button size="sm" onClick={onPlay} className="flex-1">
           Play now
         </Button>
-        <Button size="sm" variant="secondary" onClick={onCancel} className="flex-1">
+        <Button ref={cancel} size="sm" variant="secondary" onClick={onCancel} className="flex-1">
           Cancel
         </Button>
       </div>

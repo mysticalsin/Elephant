@@ -30,11 +30,13 @@ export function Watermark({ text }: { text: string }) {
       aria-hidden="true"
       data-testid="watermark"
       data-position={at}
-      className="pointer-events-none absolute z-10 select-none truncate text-sm font-medium tracking-wide text-white/[0.12] sm:text-base"
+      className="pointer-events-none absolute z-10 select-none truncate text-sm font-medium tracking-wide text-white opacity-40 sm:text-base"
       style={{
         top: `${pos.top}%`,
         left: `${pos.left}%`,
         maxWidth: `calc(${100 - pos.left}% - 0.5rem)`,
+        // White with a dark halo: legible over a white frame and a black one, faint overall (opacity 0.4).
+        textShadow: '0 0 2px rgb(0 0 0 / 0.9), 0 0 6px rgb(0 0 0 / 0.7)',
       }}
     >
       {text}

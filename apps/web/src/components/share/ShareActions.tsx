@@ -5,7 +5,7 @@ import {
   Ban,
   ChevronDown,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -25,8 +25,8 @@ import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { formatDate } from '@/lib/format';
 import {
-  customDateBounds,
   endOfDay,
+  extendOptions,
   isDateWithin,
   useExtendShare,
   useRevokeShare,
@@ -35,10 +35,15 @@ import {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Try again.');
 
-/** "Extend" menu: 7 or 30 days from now, a chosen date, or never. Also lifts an expired screening. */
-export function ExtendMenu({ shareId }: { shareId: string }) {
+/**
+ * "Extend" menu: 7 or 30 days from now, a chosen date, or never. Only choices later than the current expiry are
+ * offered, so extending never shortens a screening. Also lifts an expired screening. Nothing to offer, no menu.
+ */
+export function ExtendMenu({ shareId, expiresAt }: { shareId: string; expiresAt: number | null }) {
   const extend = useExtendShare(shareId);
   const [picking, setPicking] = useState(false);
+  const options = extendOptions(expiresAt);
+  if (!options.any) return null;
 
   const apply = (expiry: ExpiryInput, done?: () => void) =>
     extend.mutate(expiry, {
@@ -61,25 +66,35 @@ export function ExtendMenu({ shareId }: { shareId: string }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent>
-          <DropdownMenuItem onSelect={() => apply({ kind: 'days', days: 7 })}>
-            <CalendarDays aria-hidden="true" />7 days from now
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => apply({ kind: 'days', days: 30 })}>
-            <CalendarDays aria-hidden="true" />
-            30 days from now
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setPicking(true)}>
-            <CalendarClock aria-hidden="true" />
-            Pick a date…
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => apply({ kind: 'never' })}>
-            <InfinityIcon aria-hidden="true" />
-            Never expires
-          </DropdownMenuItem>
+          {options.days7 ? (
+            <DropdownMenuItem onSelect={() => apply({ kind: 'days', days: 7 })}>
+              <CalendarDays aria-hidden="true" />7 days from now
+            </DropdownMenuItem>
+          ) : null}
+          {options.days30 ? (
+            <DropdownMenuItem onSelect={() => apply({ kind: 'days', days: 30 })}>
+              <CalendarDays aria-hidden="true" />
+              30 days from now
+            </DropdownMenuItem>
+          ) : null}
+          {options.minDate <= options.maxDate ? (
+            <DropdownMenuItem onSelect={() => setPicking(true)}>
+              <CalendarClock aria-hidden="true" />
+              Pick a date…
+            </DropdownMenuItem>
+          ) : null}
+          {options.never ? (
+            <DropdownMenuItem onSelect={() => apply({ kind: 'never' })}>
+              <InfinityIcon aria-hidden="true" />
+              Never expires
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <DatePickDialog
         open={picking}
+        min={options.minDate}
+        max={options.maxDate}
         pending={extend.isPending}
         onCancel={() => setPicking(false)}
         onPick={(at) => apply({ kind: 'date', at }, () => setPicking(false))}
@@ -90,17 +105,21 @@ export function ExtendMenu({ shareId }: { shareId: string }) {
 
 function DatePickDialog({
   open,
+  min,
+  max,
   pending,
   onCancel,
   onPick,
 }: {
   open: boolean;
+  /** `YYYY-MM-DD`, recomputed by the caller at each render. */
+  min: string;
+  max: string;
   pending: boolean;
   onCancel: () => void;
   onPick: (at: number) => void;
 }) {
   const [value, setValue] = useState('');
-  const { min, max } = customDateBounds();
   const valid = isDateWithin(value, min, max);
   const at = endOfDay(value);
   return (
@@ -151,6 +170,7 @@ function DatePickDialog({
 /** "Revoke screening" with a confirmation: the link stops working at once and this cannot be undone. */
 export function RevokeButton({ shareId, onRevoked }: { shareId: string; onRevoked?: () => void }) {
   const [open, setOpen] = useState(false);
+  const revoked = useRef(false);
   const revoke = useRevokeShare(shareId);
   return (
     <>
@@ -163,7 +183,14 @@ export function RevokeButton({ shareId, onRevoked }: { shareId: string; onRevoke
         Revoke screening
       </Button>
       <Dialog open={open} onOpenChange={(next) => !revoke.isPending && setOpen(next)}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            // The button that opened this is gone once the screening is revoked: focus goes to the page instead.
+            if (!revoked.current) return;
+            event.preventDefault();
+            onRevoked?.();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Revoke this screening?</DialogTitle>
             <DialogDescription>
@@ -181,6 +208,7 @@ export function RevokeButton({ shareId, onRevoked }: { shareId: string; onRevoke
               onClick={() =>
                 revoke.mutate(undefined, {
                   onSuccess: () => {
+                    revoked.current = true;
                     setOpen(false);
                     toast.success({ title: 'Screening revoked' });
                     onRevoked?.();

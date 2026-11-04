@@ -12,7 +12,7 @@
   //
   // Secrets are never listed here. Production: `wrangler secret put <NAME>`.
   // Local dev: `.dev.vars.dev` (see `.dev.vars.example`). Required secrets:
-  // OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, BOOTSTRAP_ADMIN_EMAIL.
+  // OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, SHARE_LINK_KEY, BOOTSTRAP_ADMIN_EMAIL.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "vision",
   "main": "src/worker.ts",

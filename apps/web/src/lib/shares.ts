@@ -188,29 +188,11 @@ export function unavailableVideosOf(error: unknown): string[] | null {
   return Array.isArray(ids) ? ids.filter((i): i is string => typeof i === 'string') : null;
 }
 
-// ------------------------------------------------------------------ the link kept for this tab
+// ------------------------------------------------------------------ the link
 
-const LINK_PREFIX = 'vision.share-link.';
-
-/**
- * The link is only ever shown once by the server (it keeps a hash). So the creator can copy it again from the
- * screening page, it is remembered for this browser tab only.
- */
-export function rememberLink(id: string, url: string): void {
-  try {
-    sessionStorage.setItem(LINK_PREFIX + id, url);
-  } catch {
-    /* storage blocked: the link is still on the success screen */
-  }
-}
-
-export function rememberedLink(id: string): string | null {
-  try {
-    return sessionStorage.getItem(LINK_PREFIX + id);
-  } catch {
-    return null;
-  }
-}
+/** The screening's link, fetched when asked for (creator or admin). Never cached by the client. */
+export const fetchShareLink = (id: string) =>
+  api<{ url: string }>(`/api/shares/${encodeURIComponent(id)}/link`).then((r) => r.url);
 
 // ------------------------------------------------------------------ recipients
 
@@ -221,11 +203,18 @@ export interface ParsedRecipients {
   invalid: string[];
 }
 
-/** Splits pasted text on commas, semicolons, whitespace and angle brackets; normalises and validates each address. */
+/** `Jane Doe <jane@x.com>` (an address mail clients paste): the display name is dropped, the address kept. */
+// Starts at a word boundary (not inside the domain of the address before it).
+const NAMED_ADDRESS = /(?<![^\s;,>])(?:"[^"]*"|[^<>;,@"]*)\s*<([^<>\s]+)>/g;
+
+/**
+ * Splits pasted text on commas, semicolons and whitespace, normalises and validates each address. Entries written
+ * as `Name <address>` (Outlook, Gmail) give the address; the name is dropped.
+ */
 export function parseRecipients(text: string): ParsedRecipients {
   const valid: string[] = [];
   const invalid: string[] = [];
-  for (const raw of text.split(/[\s,;<>]+/)) {
+  for (const raw of text.replace(NAMED_ADDRESS, ' $1 ').split(/[\s,;<>]+/)) {
     const token = raw.trim().replace(/^["']|["']$/g, '');
     if (!token) continue;
     const parsed = EmailSchema.safeParse(token);
@@ -298,6 +287,35 @@ export function averageCompletion(viewers: readonly ShareViewer[]): number | nul
   const values = viewers.flatMap((v) => Object.values(v.completionByVideo));
   if (values.length === 0) return null;
   return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+/** How a screening can be extended: only to a later moment than its current expiry. */
+export interface ExtendOptions {
+  days7: boolean;
+  days30: boolean;
+  never: boolean;
+  /** Earliest day (`YYYY-MM-DD`) a picked date may be: tomorrow, and after the current expiry day. */
+  minDate: string;
+  maxDate: string;
+  /** False when there is nothing longer to offer (it never expires). */
+  any: boolean;
+}
+
+export function extendOptions(expiresAt: number | null, now: number = Date.now()): ExtendOptions {
+  const { min, max } = customDateBounds(now);
+  const after = expiresAt === null ? Infinity : expiresAt;
+  const dayAfterExpiry = expiresAt === null ? null : toDateInput(new Date(expiresAt + 86_400_000));
+  const minDate = dayAfterExpiry && dayAfterExpiry > min ? dayAfterExpiry : min;
+  const o = {
+    days7: now + 7 * 86_400_000 > after,
+    days30: now + 30 * 86_400_000 > after,
+    never: expiresAt !== null,
+    minDate,
+    maxDate: max,
+    any: false,
+  };
+  o.any = o.days7 || o.days30 || o.never || minDate <= max;
+  return expiresAt === null ? { ...o, any: false } : o;
 }
 
 export const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1);

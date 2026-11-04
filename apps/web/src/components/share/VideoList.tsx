@@ -22,6 +22,7 @@ import { Poster } from '@/components/library/Poster';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { formatDuration } from '@/lib/format';
+import { ApiError } from '@/lib/api';
 import { useVideos, type VideoDetail } from '@/lib/library';
 
 export interface VideoListProps {
@@ -58,6 +59,15 @@ export function VideoList({
     ids.map((id, i) => [id, results[i]?.data ?? null]),
   );
   const loading = new Set(ids.filter((_, i) => results[i]?.isPending));
+  // Only a 4xx (unpublished, deleted) means "no longer available"; anything else is a failed load worth retrying.
+  const failed = new Map(
+    ids.flatMap((id, i) => {
+      const r = results[i];
+      const temporary =
+        r?.isError && !r.data && !(r.error instanceof ApiError && r.error.status < 500);
+      return temporary && r ? [[id, () => void r.refetch()] as const] : [];
+    }),
+  );
   const titleOf = (id: string) => videos.get(id)?.title ?? 'Unavailable video';
 
   const sensors = useSensors(
@@ -125,6 +135,7 @@ export function VideoList({
               id={id}
               video={videos.get(id) ?? null}
               loading={loading.has(id)}
+              onRetry={failed.get(id) ?? null}
               first={index === 0}
               last={index === ids.length - 1}
               compact={compact}
@@ -146,6 +157,7 @@ function Row({
   id,
   video,
   loading,
+  onRetry,
   first,
   last,
   compact,
@@ -157,6 +169,8 @@ function Row({
   id: string;
   video: VideoDetail | null;
   loading: boolean;
+  /** Set when loading the video failed for a reason other than it being gone: tries again. */
+  onRetry: (() => void) | null;
   first: boolean;
   last: boolean;
   compact: boolean;
@@ -175,8 +189,8 @@ function Row({
     isDragging,
   } = useSortable({ id });
   const style: CSSProperties = { transform: CSS.Transform.toString(transform), transition };
-  const title = video?.title ?? 'Unavailable video';
-  const unavailable = !loading && !video;
+  const title = video?.title ?? (onRetry ? 'Video' : 'Unavailable video');
+  const unavailable = !loading && !video && !onRetry;
 
   const iconButton =
     'inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-ring';
@@ -235,14 +249,27 @@ function Row({
               {title}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {unavailable
-                ? 'No longer available. Remove it to continue.'
-                : [
-                    video?.durationMs ? formatDuration(video.durationMs / 1000) : null,
-                    video?.customers.map((c) => c.name).join(', ') || null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+              {onRetry ? (
+                <>
+                  Could not load this video.{' '}
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="font-medium text-link underline focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : unavailable ? (
+                'No longer available. Remove it to continue.'
+              ) : (
+                [
+                  video?.durationMs ? formatDuration(video.durationMs / 1000) : null,
+                  video?.customers.map((c) => c.name).join(', ') || null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              )}
             </p>
           </>
         )}

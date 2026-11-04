@@ -18,6 +18,7 @@ const envSchema = z
     PLAYBACK_SECRET: secret,
     MEDIA_SECRET: secret,
     MEDIA_TOKEN_SECRET: secret,
+    SHARE_LINK_KEY: secret,
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
   })
   .superRefine((v, ctx) => {
@@ -46,6 +47,8 @@ export interface AppConfig {
     mediaSecret: string;
     /** Worker-only: signs and verifies the storage tokens handed to the container. */
     mediaTokenSecret: string;
+    /** Seals share tokens at rest so their creators can copy a link again. Losing it makes old links unrecoverable. */
+    shareLinkKey: string;
     bootstrapAdminEmail: string;
   };
 }
@@ -85,6 +88,7 @@ export function loadConfig(source: object): AppConfig {
       playbackSecret: v.PLAYBACK_SECRET,
       mediaSecret: v.MEDIA_SECRET,
       mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
+      shareLinkKey: v.SHARE_LINK_KEY,
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

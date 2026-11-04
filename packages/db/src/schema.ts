@@ -336,6 +336,8 @@ export const shares = sqliteTable(
   {
     id: id(),
     tokenHash: text('token_hash').notNull().unique(),
+    /** The token sealed with AES-GCM (see core `encryptShareToken`) so its creator can copy the link again. Null on older rows. */
+    tokenEnc: text('token_enc'),
     createdBy: text('created_by')
       .notNull()
       .references(() => users.id),

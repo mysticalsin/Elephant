@@ -36,6 +36,34 @@ describe('RecipientInput', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('“nope” is not an email address');
   });
 
+  it('never submits the form around it: Enter only confirms a chip', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Recipients />
+        <button type="submit">Create</button>
+      </form>,
+    );
+    await user.type(field(), 'a@x.com{Enter}');
+    await user.keyboard('{Enter}{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('adds the addresses of an Outlook-style paste and drops the display names', async () => {
+    const user = userEvent.setup();
+    render(<Recipients />);
+    await user.click(field());
+    await user.paste('Jane Doe <jane@x.com>; Bob Ray <bob@x.com>');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'jane@x.com',
+      'bob@x.com',
+    ]);
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+  });
+
   it('stops at the maximum with a message', async () => {
     const user = userEvent.setup();
     render(<Recipients max={2} />);

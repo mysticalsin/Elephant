@@ -6,6 +6,7 @@ import {
   completionPerVideo,
   customDateBounds,
   domainOf,
+  extendOptions,
   endOfDay,
   isDateWithin,
   namedCustomersOf,
@@ -34,10 +35,22 @@ describe('parseRecipients', () => {
     ]);
   });
 
-  it('understands "Name <address>" and reports what is not an address', () => {
+  it('drops the display names of Outlook-style entries and keeps their addresses', () => {
+    expect(
+      parseRecipients('Jane Doe <jane@client.com>; "Doe, Bob" <bob@client.com>; eve@client.com'),
+    ).toEqual({ valid: ['jane@client.com', 'bob@client.com', 'eve@client.com'], invalid: [] });
+    // A bare address before a named one is not swallowed as a display name.
+    expect(parseRecipients('a@x.com b@x.com Jane <j@x.com>').valid).toEqual([
+      'a@x.com',
+      'b@x.com',
+      'j@x.com',
+    ]);
+  });
+
+  it('reports what is not an address', () => {
     const { valid, invalid } = parseRecipients('Jane <jane@client.com> nobody, @x');
     expect(valid).toEqual(['jane@client.com']);
-    expect(invalid).toEqual(['Jane', 'nobody', '@x']);
+    expect(invalid).toEqual(['nobody', '@x']);
   });
 
   it('is empty for blank text', () => {
@@ -108,5 +121,30 @@ describe('409 details', () => {
     expect(namedCustomersOf(gone)).toBeNull();
     expect(namedCustomersOf(new ApiError(400, 'x', 'x', { namedCustomers: [] }))).toBeNull();
     expect(namedCustomersOf(new Error('x'))).toBeNull();
+  });
+});
+
+describe('extendOptions', () => {
+  const now = new Date(2026, 10, 4, 12).getTime();
+  const DAY = 86_400_000;
+  it('offers only what lies beyond the current expiry', () => {
+    const in3 = extendOptions(now + 3 * DAY, now);
+    expect(in3).toMatchObject({ days7: true, days30: true, never: true, any: true });
+    const in20 = extendOptions(now + 20 * DAY, now);
+    expect(in20).toMatchObject({ days7: false, days30: true, never: true });
+    expect(in20.minDate > '2026-11-24').toBe(true);
+    const in60 = extendOptions(now + 60 * DAY, now);
+    expect(in60).toMatchObject({ days7: false, days30: false, never: true, any: true });
+  });
+
+  it('offers everything for an expired screening and nothing for a lifetime link', () => {
+    const expired = extendOptions(now - DAY, now);
+    expect(expired).toMatchObject({
+      days7: true,
+      days30: true,
+      never: true,
+      minDate: '2026-11-05',
+    });
+    expect(extendOptions(null, now).any).toBe(false);
   });
 });

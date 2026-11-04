@@ -4,6 +4,8 @@ import {
   createShareBodySchema,
   defaultShareTitle,
   newShareToken,
+  decryptShareToken,
+  encryptShareToken,
   normalizeShareBodyInput,
   resolveExpiry,
   sha256Hex,
@@ -90,5 +92,28 @@ describe('newShareToken', () => {
     expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(tokenHash).toBe(await sha256Hex(token));
     expect((await newShareToken()).token).not.toBe(token);
+  });
+});
+
+describe('stored share link', () => {
+  const KEY = 'k'.repeat(40);
+  it('round-trips the token, with a fresh IV each time, and never contains it in clear', async () => {
+    const token = 'AbCdEfGhIjKlMnOpQrStUv';
+    const a = await encryptShareToken(KEY, token);
+    const b = await encryptShareToken(KEY, token);
+    expect(a).not.toBe(b);
+    expect(a).toMatch(/^[\w-]{16}\.[\w-]+$/);
+    expect(a).not.toContain(token);
+    expect(await decryptShareToken(KEY, a)).toBe(token);
+  });
+
+  it('refuses another key, tampering and garbage', async () => {
+    const sealed = await encryptShareToken(KEY, 'token-value');
+    expect(await decryptShareToken('z'.repeat(40), sealed)).toBeNull();
+    const [iv, cipher] = sealed.split('.') as [string, string];
+    expect(await decryptShareToken(KEY, `${iv}.${cipher.slice(0, -2)}AA`)).toBeNull();
+    for (const bad of ['', 'x', 'a.b.c', `${iv}.`, '.abc']) {
+      expect(await decryptShareToken(KEY, bad)).toBeNull();
+    }
   });
 });

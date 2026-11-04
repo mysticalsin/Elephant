@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSession, MailerDisabledError, newId, sha256Hex, type Mailer } from '@vision/core';
 import { createDb, notifications, schema, videos } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
@@ -923,5 +923,90 @@ describe('notifications', () => {
       ).status,
     ).toBe(404);
     expect((await call(ctx.app, 'GET', '/api/notifications')).status).toBe(401);
+  });
+});
+
+describe('GET /api/shares/:id/link', () => {
+  async function made(ctx: Ctx, as = ctx.member) {
+    const v = await seedVideo(ctx);
+    const res = await create(ctx, as, { ...base, videoIds: [v] });
+    return (await res.json()) as { id: string; url: string };
+  }
+  const link = (ctx: Ctx, id: string, as: { cookie: string }) =>
+    call(ctx.app, 'GET', `/api/shares/${id}/link`, { cookie: as.cookie });
+
+  it('gives the creator the same link, uncached, and audits the view by share id', async () => {
+    const ctx = await setup();
+    const { id, url } = await made(ctx);
+    const res = await link(ctx, id, ctx.member);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await res.json()).toEqual({ url });
+    const rows = await env.DB.prepare(
+      `SELECT actor_id, target_type, target_id, metadata FROM audit_log WHERE action = 'share.link_view'`,
+    ).all();
+    expect(rows.results).toEqual([
+      { actor_id: ctx.member.user.id, target_type: 'share', target_id: id, metadata: null },
+    ]);
+  });
+
+  it('lets an admin see any link, and other members get a plain 404 with no audit row', async () => {
+    const ctx = await setup();
+    const { id, url } = await made(ctx);
+    expect(await (await link(ctx, id, ctx.admin)).json()).toEqual({ url });
+    const refused = await link(ctx, id, ctx.other);
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).not.toContain('/s/');
+    expect(
+      (
+        await env.DB.prepare(
+          `SELECT count(*) AS n FROM audit_log WHERE action = 'share.link_view'`,
+        ).first()
+      )?.n,
+    ).toBe(1);
+    expect((await call(ctx.app, 'GET', `/api/shares/${id}/link`)).status).toBe(401);
+  });
+
+  it('answers 410 for a revoked screening, still 200 for an expired one', async () => {
+    const ctx = await setup();
+    const { id } = await made(ctx);
+    clock.t = START + 8 * DAY;
+    const member = await reSignIn(ctx, ctx.member);
+    expect((await link(ctx, id, member)).status).toBe(200);
+    await call(ctx.app, 'POST', `/api/shares/${id}/revoke`, { cookie: member.cookie });
+    expect((await link(ctx, id, member)).status).toBe(410);
+  });
+
+  it('answers 404 link_unavailable for a screening created before links were kept', async () => {
+    const ctx = await setup();
+    const { id } = await made(ctx);
+    await env.DB.prepare('UPDATE shares SET token_enc = NULL WHERE id = ?').bind(id).run();
+    const res = await link(ctx, id, ctx.member);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'link_unavailable' } });
+  });
+
+  it('stores only ciphertext: the token is nowhere in the row, the audit log or the console', async () => {
+    const ctx = await setup();
+    const logs: string[] = [];
+    const spies = (['log', 'info', 'warn', 'error'] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void logs.push(a.join(' '))),
+    );
+    try {
+      const { id, url } = await made(ctx);
+      const token = url.split('/s/')[1] ?? '';
+      await link(ctx, id, ctx.member);
+      const row = await env.DB.prepare('SELECT token_hash, token_enc FROM shares WHERE id = ?')
+        .bind(id)
+        .first<{ token_hash: string; token_enc: string }>();
+      expect(row?.token_enc).toMatch(/^[\w-]{16}\.[\w-]+$/);
+      expect(row?.token_enc).not.toContain(token);
+      expect(row?.token_hash).toBe(await sha256Hex(token));
+      const audit = await env.DB.prepare('SELECT * FROM audit_log').all();
+      expect(JSON.stringify(audit.results)).not.toContain(token);
+      expect(logs.join('\n')).not.toContain(token);
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
   });
 });

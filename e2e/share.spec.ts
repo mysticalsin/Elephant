@@ -175,6 +175,23 @@ test.describe('creating a screening', () => {
     expect(outbox.find((m) => m.to === created.invitee)?.text).toContain(`/s/${created.token}`);
   });
 
+  test('Enter in the recipients or title field never creates the screening', async ({ page }) => {
+    const posted: string[] = [];
+    page.on('request', (r) => r.method() === 'POST' && posted.push(r.url()));
+    await page.goto(`/screenings/new?videos=${ids.anon}`);
+    const recipients = page.getByLabel('Add recipients');
+    await recipients.fill(uniqueEmail('customer'));
+    await recipients.press('Enter');
+    await recipients.press('Enter');
+    await page.getByLabel('Title (optional)').fill('Not yet');
+    await page.getByLabel('Title (optional)').press('Enter');
+    await page.getByLabel('Message (optional)').press('Enter');
+    await page.waitForTimeout(500);
+    expect(posted.filter((u) => u.includes('/api/shares'))).toEqual([]);
+    await expect(page.getByRole('heading', { level: 1, name: 'New screening' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create screening' })).toBeEnabled();
+  });
+
   test('an unnamed (anonymised) screening needs no acknowledgement and no recipients', async ({
     page,
   }) => {
@@ -219,12 +236,12 @@ test.describe('my screenings and analytics', () => {
     await watchThroughApi(playwright, baseURL, created.token, created.forwarded, []);
 
     await page.goto(`/screenings/${created.id}`);
-    const kpi = (label: string) => page.getByTestId(`kpi-${label}`);
-    await expect(kpi('Opens')).toContainText('1');
-    await expect(kpi('Plays')).toContainText('1');
-    await expect(kpi('Viewers')).toContainText('2');
-    await expect(kpi('Forwards')).toContainText('1');
-    await expect(kpi('Watch time')).toContainText('5 s');
+    const kpi = (label: string) => page.getByTestId(`kpi-${label}`).locator('dd');
+    await expect(kpi('Opens')).toHaveText('1');
+    await expect(kpi('Plays')).toHaveText('1');
+    await expect(kpi('Viewers')).toHaveText('2');
+    await expect(kpi('Forwards')).toHaveText('1');
+    await expect(kpi('Watch time')).toHaveText('5 s');
 
     const table = page.getByRole('table', { name: 'Viewers' });
     const invited = table.getByRole('row').filter({ hasText: created.invitee });
@@ -247,9 +264,33 @@ test.describe('my screenings and analytics', () => {
     await expect(row.getByRole('cell').filter({ hasText: /^2$/ })).toHaveCount(1);
   });
 
+  test('Copy link works from a fresh browser session, and is fetched on click only', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL,
+      storageState: ADMIN_STATE,
+      ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    const asked: string[] = [];
+    page.on('request', (r) => r.url().includes('/link') && asked.push(r.url()));
+    await page.goto(`/screenings/${created.id}`);
+    await expect(page.getByRole('heading', { level: 1, name: TITLES.named })).toBeVisible();
+    expect(asked, 'nothing is fetched on load').toEqual([]);
+
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    const field = page.getByLabel('Screening link');
+    await expect(field).toHaveValue(new RegExp(`/s/${created.token}$`));
+    expect(asked).toHaveLength(1);
+    await context.close();
+  });
+
   test('extend changes the expiry, and revoke ends the screening', async ({ page }) => {
     await page.goto(`/screenings/${created.id}`);
     await page.getByRole('button', { name: 'Extend' }).click();
+    // Extending never shortens: 7 days from now is earlier than the 30 days chosen at creation.
+    await expect(page.getByRole('menuitem', { name: '7 days from now' })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Never expires' }).click();
     await expect(page.getByText('Never expires').first()).toBeVisible();
     await expect(page.getByText('Lifetime link')).toBeVisible();
@@ -259,6 +300,8 @@ test.describe('my screenings and analytics', () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Revoke screening' }).click();
     await expect(page.getByTestId('share-status')).toHaveText('Revoked');
+    // Focus moves to the page heading, not to the button that is gone.
+    await expect(page.getByRole('heading', { level: 1, name: TITLES.named })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Revoke screening' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Extend' })).toHaveCount(0);
 

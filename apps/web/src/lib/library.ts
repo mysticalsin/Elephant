@@ -146,17 +146,26 @@ export const useVideos = (ids: readonly string[]) =>
     })),
   });
 
-/** Titles and availability for a list of video ids: a 4xx (unpublished, deleted) makes a video `unavailable`. */
+/**
+ * Titles and availability for a list of video ids. A 4xx (unpublished, deleted) makes a video `unavailable`; any other
+ * failure (network, 5xx) makes it `failed`, which `retry` tries again: a hiccup is not "no longer available".
+ */
 export function useVideoTitles(ids: readonly string[]) {
   const results = useVideos(ids);
   const byId = new Map(ids.map((id, i) => [id, results[i]] as const));
+  const gone = (id: string) => {
+    const r = byId.get(id);
+    return !!r && !r.data && r.error instanceof ApiError && r.error.status < 500;
+  };
   return {
     titleOf: (id: string) => byId.get(id)?.data?.title ?? 'A video',
     loading: results.some((r) => r.isPending),
-    unavailable: ids.filter((id) => {
+    unavailable: ids.filter(gone),
+    failed: ids.filter((id) => {
       const r = byId.get(id);
-      return !!r && !r.isPending && !r.data;
+      return !!r && !r.data && r.isError && !gone(id);
     }),
+    retry: () => results.forEach((r) => r.isError && void r.refetch()),
   };
 }
 

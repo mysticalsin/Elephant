@@ -7,11 +7,21 @@ declare const crypto: {
   readonly subtle: {
     importKey(
       format: 'raw',
-      keyData: Uint8Array,
-      algorithm: { name: string; hash: string },
+      keyData: Uint8Array | ArrayBuffer,
+      algorithm: { name: string; hash?: string },
       extractable: boolean,
       usages: string[],
     ): Promise<unknown>;
+    encrypt(
+      algorithm: { name: string; iv: Uint8Array },
+      key: unknown,
+      data: Uint8Array,
+    ): Promise<ArrayBuffer>;
+    decrypt(
+      algorithm: { name: string; iv: Uint8Array },
+      key: unknown,
+      data: Uint8Array,
+    ): Promise<ArrayBuffer>;
     sign(algorithm: string, key: unknown, data: Uint8Array): Promise<ArrayBuffer>;
     digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>;
   };

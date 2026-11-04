@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react';
-import { useId, useMemo } from 'react';
+import { useId } from 'react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
@@ -64,7 +64,8 @@ export function ExpiryPicker({
   onChange: (next: ExpiryChoice) => void;
 }) {
   const name = useId();
-  const bounds = useMemo(() => customDateBounds(), []);
+  // Recomputed every render: a page left open past midnight must not offer yesterday as "tomorrow".
+  const bounds = customDateBounds();
   const problem = value.kind === 'date' && value.value ? expiryProblem(value) : null;
   const errorId = useId();
 

@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS = [
   'share.named_ack',
   'share.extend',
   'share.revoke',
+  'share.link_view',
   'viewer.verify',
   'privacy.export',
   'privacy.erase',

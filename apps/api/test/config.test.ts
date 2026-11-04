@@ -12,6 +12,7 @@ const VALID = {
   PLAYBACK_SECRET: 'p'.repeat(32),
   MEDIA_SECRET: 'm'.repeat(32),
   MEDIA_TOKEN_SECRET: 't'.repeat(32),
+  SHARE_LINK_KEY: 'l'.repeat(32),
   BOOTSTRAP_ADMIN_EMAIL: 'Admin@Mantu.com',
 };
 
@@ -31,6 +32,7 @@ describe('loadConfig', () => {
         playbackSecret: 'p'.repeat(32),
         mediaSecret: 'm'.repeat(32),
         mediaTokenSecret: 't'.repeat(32),
+        shareLinkKey: 'l'.repeat(32),
         bootstrapAdminEmail: 'admin@mantu.com',
       },
     });

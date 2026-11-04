@@ -3,7 +3,9 @@ import {
   assertCan,
   can,
   createShareBodySchema,
+  decryptShareToken,
   defaultShareTitle,
+  encryptShareToken,
   MailerDisabledError,
   newShareToken,
   normalizeShareBodyInput,
@@ -14,7 +16,7 @@ import {
   shareState,
   summarizeViewers,
 } from '@vision/core';
-import { library, shares } from '@vision/db';
+import { library, recordAudit, shares } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
@@ -119,6 +121,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       auditFor(deps, c, { action, targetType: 'share', targetId: '', metadata, at: now });
     const id = await shares.createScreening(db, {
       tokenHash,
+      tokenEnc: await encryptShareToken(config.secrets.shareLinkKey, token),
       createdBy: user.id,
       title,
       message,
@@ -291,6 +294,26 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         at: t.at,
       })),
     });
+  });
+
+  // ------------------------------------------------------------ link
+
+  /**
+   * The screening's link again, for its creator or an admin (anyone else: 404, like the detail). The token is kept
+   * sealed (AES-GCM); every view is audited by share id only, and the link is never logged or cached.
+   */
+  app.get('/api/shares/:id/link', async (c) => {
+    const share = await visibleShare(c);
+    if (share.revokedAt !== null) throw new AppError('gone', 'This screening has been revoked');
+    const sealed = await shares.tokenEncOf(db, share.id);
+    const token = sealed ? await decryptShareToken(config.secrets.shareLinkKey, sealed) : null;
+    if (!token) throw new AppError('not_found', 'link_unavailable');
+    await recordAudit(
+      db,
+      auditFor(deps, c, { action: 'share.link_view', targetType: 'share', targetId: share.id }),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ url: `${config.appOrigin}/s/${token}` });
   });
 
   // ------------------------------------------------------------ change

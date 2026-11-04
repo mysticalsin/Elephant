@@ -4,7 +4,7 @@
 // Secrets live in apps/api/.dev.vars.e2e (git-ignored). Random values are written when it is missing.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,11 +41,17 @@ if (!existsSync(varsFile)) {
       `PLAYBACK_SECRET=${secret()}`,
       `MEDIA_SECRET=${secret()}`,
       `MEDIA_TOKEN_SECRET=${secret()}`,
+      `SHARE_LINK_KEY=${secret()}`,
       `BOOTSTRAP_ADMIN_EMAIL=${ADMIN_EMAIL}`,
       '',
     ].join('\n'),
     { mode: 0o600 },
   );
+}
+
+// A secrets file written before a variable existed gets the new one appended (existing values stay valid).
+if (!/^SHARE_LINK_KEY=/m.test(readFileSync(varsFile, 'utf8'))) {
+  appendFileSync(varsFile, `SHARE_LINK_KEY=${randomBytes(32).toString('base64url')}\n`);
 }
 
 run('npm', ['run', 'build', '-w', '@vision/web'], root);

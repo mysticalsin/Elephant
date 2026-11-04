@@ -1,5 +1,5 @@
 import { Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CreatedScreening } from '@/components/share/CreatedScreening';
 import {
@@ -21,7 +21,6 @@ import { useVideoTitles } from '@/lib/library';
 import { MAX_REEL, reel } from '@/lib/reel';
 import {
   namedCustomersOf,
-  rememberLink,
   unavailableVideosOf,
   useCreateShare,
   type CreatedShare,
@@ -99,7 +98,7 @@ export default function NewScreeningPage() {
   const watermarkId = useId();
   const watermarkHelp = useId();
   const dateProblem = expiryProblem(expiry);
-  const expiryText = useMemo(() => describeExpiry(expiry), [expiry]);
+  const expiryText = describeExpiry(expiry);
 
   if (created) return <CreatedScreening result={created} />;
 
@@ -108,9 +107,11 @@ export default function NewScreeningPage() {
       ? 'Add at least one video.'
       : videos.unavailable.length > 0
         ? 'Remove the unavailable videos to continue.'
-        : dateProblem
-          ? 'Choose a valid expiry date.'
-          : null;
+        : videos.failed.length > 0
+          ? 'Some videos could not be loaded. Try again to continue.'
+          : dateProblem
+            ? 'Choose a valid expiry date.'
+            : null;
 
   const submit = (acknowledged: boolean) => {
     const expiryInput = toExpiryInput(expiry);
@@ -127,7 +128,6 @@ export default function NewScreeningPage() {
     setProblem(null);
     create.mutate(input, {
       onSuccess: (result) => {
-        rememberLink(result.id, result.url);
         reel.clear();
         setNamed(null);
         setCreated(result);
@@ -157,6 +157,11 @@ export default function NewScreeningPage() {
       />
 
       <form
+        // A screening is created, and external people emailed, only by the button: Enter in a field must never
+        // submit (it confirms a chip, or does nothing). Enter in the message box still starts a new line.
+        onKeyDown={(e: KeyboardEvent<HTMLFormElement>) => {
+          if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           submit(false);
@@ -303,6 +308,16 @@ export default function NewScreeningPage() {
             </p>
           ) : null}
           {blocker ? <p className="mt-5 text-sm text-white/80">{blocker}</p> : null}
+          {videos.failed.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={videos.retry}
+              className="mt-2 text-white hover:bg-white/10 hover:text-white"
+            >
+              Try again
+            </Button>
+          ) : null}
 
           <Button
             type="submit"

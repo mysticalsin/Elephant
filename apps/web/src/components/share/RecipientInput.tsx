@@ -50,7 +50,11 @@ export function RecipientInput({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (['Enter', ',', ';', ' '].includes(e.key) && draft.trim()) {
+    if (e.key === 'Enter') {
+      // Never submits the form around this field, even with nothing typed.
+      e.preventDefault();
+      if (draft.trim()) setDraft(commit(draft));
+    } else if ([',', ';', ' '].includes(e.key) && draft.trim()) {
       e.preventDefault();
       setDraft(commit(draft));
     } else if (e.key === 'Backspace' && draft === '' && value.length > 0) {

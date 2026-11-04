@@ -1,4 +1,4 @@
-import { randomToken, sha256Hex } from './crypto.js';
+import { base64url, fromBase64url, randomToken, sha256Hex } from './crypto.js';
 import { AppError } from './errors.js';
 import { normalizeEmail } from './ids.js';
 import type { ShareExpiry } from './schemas/share.js';
@@ -78,4 +78,41 @@ export function normalizeShareBodyInput(raw: unknown): unknown {
 export async function newShareToken(): Promise<{ token: string; tokenHash: string }> {
   const token = randomToken(16);
   return { token, tokenHash: await sha256Hex(token) };
+}
+
+// ---------------------------------------------------------------- the stored link
+
+const enc = new TextEncoder();
+
+async function linkKey(secret: string) {
+  // The secret is a string of at least 32 characters: hash it to the 256 bits AES-GCM wants.
+  const bytes = await crypto.subtle.digest('SHA-256', enc.encode(secret));
+  return crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+/** AES-GCM of a share token for storage: `base64url(iv).base64url(ciphertext)`, a fresh random 12-byte IV each time. */
+export async function encryptShareToken(secret: string, token: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await linkKey(secret), enc.encode(token)),
+  );
+  return `${base64url(iv)}.${base64url(cipher)}`;
+}
+
+/** The token behind `encryptShareToken`, or null when the value is malformed or was sealed with another key. */
+export async function decryptShareToken(secret: string, sealed: string): Promise<string | null> {
+  const [ivText, cipherText, extra] = sealed.split('.');
+  const iv = ivText ? fromBase64url(ivText) : null;
+  const cipher = cipherText ? fromBase64url(cipherText) : null;
+  if (extra !== undefined || !iv || iv.length !== 12 || !cipher) return null;
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv) },
+      await linkKey(secret),
+      new Uint8Array(cipher),
+    );
+    return new TextDecoder().decode(new Uint8Array(plain));
+  } catch {
+    return null;
+  }
 }

@@ -70,9 +70,13 @@ describe('reel reorder', () => {
     reel.add('a');
     reel.add('b');
     const listener = vi.fn();
+    const unsubscribe = reel.subscribe(listener);
     const before = reel.get();
     reel.reorder(['a', 'b']);
     expect(reel.get()).toBe(before);
     expect(listener).not.toHaveBeenCalled();
+    reel.reorder(['b', 'a']);
+    expect(listener).toHaveBeenCalledOnce();
+    unsubscribe();
   });
 });

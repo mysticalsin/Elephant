@@ -26,5 +26,7 @@ export interface Env {
   MEDIA_SECRET: string;
   /** Worker-only; never passed to the container. */
   MEDIA_TOKEN_SECRET: string;
+  /** Seals share tokens at rest (AES-GCM) so a screening's creator can copy its link later. */
+  SHARE_LINK_KEY: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
 }

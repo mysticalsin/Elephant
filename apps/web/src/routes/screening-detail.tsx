@@ -1,6 +1,7 @@
 import { ArrowLeft, Flag, MonitorPlay } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { CopyButton } from '@/components/share/CopyLink';
+import { CopyShareLink } from '@/components/share/CopyLink';
 import { ExtendMenu, RevokeButton } from '@/components/share/ShareActions';
 import { ShareStats } from '@/components/share/ShareStats';
 import { FlaggedBadge, StatusBadge } from '@/components/share/StatusBadge';
@@ -13,8 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import { averageCompletion, rememberedLink, useShare, type ShareDetail } from '@/lib/shares';
-import type { ReactNode } from 'react';
+import { averageCompletion, useShare, type ShareDetail } from '@/lib/shares';
 
 function DetailSkeleton() {
   return (
@@ -59,7 +59,7 @@ function ExpiryLine({ share }: { share: ShareDetail['share'] }) {
 
 function DetailView({ data }: { data: ShareDetail }) {
   const { share, items, viewers, totals, timeline } = data;
-  const link = rememberedLink(share.id);
+  const heading = useRef<HTMLHeadingElement>(null);
   const live = share.status !== 'revoked';
   const unseen = totals.viewers === 0 && timeline.length === 0;
   const flagged = share.flaggedAt !== null;
@@ -77,7 +77,11 @@ function DetailView({ data }: { data: ShareDetail }) {
       <header className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="min-w-0 break-words text-3xl leading-tight sm:text-4xl">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="min-w-0 break-words text-3xl leading-tight outline-none sm:text-4xl"
+            >
               {share.title}
             </h1>
           </div>
@@ -103,9 +107,9 @@ function DetailView({ data }: { data: ShareDetail }) {
 
         {live ? (
           <div className="flex shrink-0 flex-wrap items-center gap-3">
-            {link ? <CopyButton text={link} /> : null}
-            <ExtendMenu shareId={share.id} />
-            <RevokeButton shareId={share.id} />
+            <CopyShareLink shareId={share.id} />
+            <ExtendMenu shareId={share.id} expiresAt={share.expiresAt} />
+            <RevokeButton shareId={share.id} onRevoked={() => heading.current?.focus()} />
           </div>
         ) : null}
       </header>

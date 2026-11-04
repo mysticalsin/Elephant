@@ -65,6 +65,8 @@ export const reel = {
   clear(): void {
     if (get().length > 0) set(EMPTY);
   },
+  /** Calls `listener` after every change; returns the unsubscribe. */
+  subscribe,
   /** Forgets the in-memory copy so the next read comes from storage (tests). */
   reload(): void {
     current = null;

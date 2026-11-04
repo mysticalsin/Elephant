@@ -21,6 +21,8 @@ export type Share = typeof shares.$inferSelect;
 export interface NewShare {
   /** SHA-256 of the share token; the token itself is never stored. */
   tokenHash: string;
+  /** The token sealed for later retrieval; omitted when there is none. */
+  tokenEnc?: string | null;
   createdBy: string;
   title?: string | null;
   message?: string | null;
@@ -93,6 +95,7 @@ export async function createScreening(db: Db, input: NewScreening): Promise<stri
     db.insert(shares).values({
       id,
       tokenHash: input.tokenHash,
+      tokenEnc: input.tokenEnc ?? null,
       createdBy: input.createdBy,
       title: input.title,
       message: input.message ?? null,
@@ -227,6 +230,16 @@ export async function findPublicById(db: Db, id: string) {
     .where(eq(shares.id, id))
     .limit(1);
   return row ?? null;
+}
+
+/** The sealed token of a share (null when it has none). Callers authorise first and never log the result. */
+export async function tokenEncOf(db: Db, id: string): Promise<string | null> {
+  const [row] = await db
+    .select({ tokenEnc: shares.tokenEnc })
+    .from(shares)
+    .where(eq(shares.id, id))
+    .limit(1);
+  return row?.tokenEnc ?? null;
 }
 
 /** The share's videos in order, with what the published version says about them (null columns when there is none). */

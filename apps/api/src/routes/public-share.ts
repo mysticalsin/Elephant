@@ -188,6 +188,13 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   }
 
+  // With Cloudflare Access the code is Cloudflare's: no Vision code is issued, so do not answer as if one was sent.
+  if (config.auth.provider === 'cloudflare-access') {
+    app.post(`${base}/otp/:step{request|verify}`, () => {
+      throw new AppError('not_found', 'Not found');
+    });
+  }
+
   app.post(`${base}/otp/request`, async (c) => {
     const { email } = await parseJson(c, ViewerRequestOtpBody);
     const { tokenHash, share } = await lookup(c);

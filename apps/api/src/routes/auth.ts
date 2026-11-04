@@ -90,6 +90,14 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
 
+  // With Cloudflare Access the code is Cloudflare's: Vision never issues one, so these endpoints must not
+  // answer as if it did (the mailer may be disabled and nothing would arrive).
+  if (deps.config.auth.provider === 'cloudflare-access') {
+    app.post('/api/auth/otp/:step{request|verify}', () => {
+      throw new AppError('not_found', 'Not found');
+    });
+  }
+
   app.post('/api/auth/otp/request', async (c) => {
     const { email } = await parseJson(c, RequestOtpBody);
     // Rate limits come first and count every address, so they cannot be used to probe accounts.

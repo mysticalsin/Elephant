@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newId, newShareToken, OTP_VERIFY_IP_LIMIT, type AccessVerifier } from '@vision/core';
 import { createDb, shares, users, videos } from '@vision/db';
-import { ORIGIN, testApp, testConfig } from './helpers.js';
+import { csrfHeaders, ORIGIN, testApp, testConfig } from './helpers.js';
 
 const START = 1_700_000_000_000;
 const DAY = 86_400_000;
@@ -313,6 +313,32 @@ describe('GET /auth/s/:token', () => {
       'Cf-Access-Jwt-Assertion': viewerToken('jane@client.com'),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('Vision codes under cloudflare-access', () => {
+  it.each(['/api/auth/otp/request', '/api/auth/otp/verify'])(
+    'staff %s answers 404 and sends nothing',
+    async (path) => {
+      const res = await accessApp().request(`${ORIGIN}${path}`, {
+        method: 'POST',
+        headers: { ...csrfHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'jane@mantu.com', code: '123456' }),
+      });
+      expect(res.status).toBe(404);
+      expect(await count('otp_challenges')).toBe(0);
+    },
+  );
+
+  it.each(['request', 'verify'])('viewer otp/%s answers 404 and sends nothing', async (step) => {
+    const { token } = await seedShare();
+    const res = await accessApp().request(`${ORIGIN}/api/public/s/${token}/otp/${step}`, {
+      method: 'POST',
+      headers: { ...csrfHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'jane@client.com', code: '123456' }),
+    });
+    expect(res.status).toBe(404);
+    expect(await count('otp_challenges')).toBe(0);
   });
 });
 

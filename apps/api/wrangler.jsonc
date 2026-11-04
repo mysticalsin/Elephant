@@ -74,10 +74,12 @@
     "MAILER": "disabled",
     "MEDIA_PROVIDER": "container",
     "PLAYBACK_GRANT_TTL_SECONDS": "300",
-    // Sign-in codes: "otp" (our own email, needs a mail domain) until the Cloudflare Access applications exist;
-    // then set AUTH_PROVIDER to "cloudflare-access" and add ACCESS_TEAM_DOMAIN, ACCESS_AUD_STAFF and
-    // ACCESS_AUD_VIEWER here (docs/deploy-cloudflare.md). The AUD tags are identifiers, not secrets.
-    "AUTH_PROVIDER": "otp",
+    // Sign-in codes are emailed by Cloudflare Access One-time PIN (no mail domain yet; MAILER is disabled).
+    // The AUD tags are identifiers, not secrets (docs/deploy-cloudflare.md).
+    "AUTH_PROVIDER": "cloudflare-access",
+    "ACCESS_TEAM_DOMAIN": "tony-walteur.cloudflareaccess.com",
+    "ACCESS_AUD_STAFF": "5522c857b940d651e48ad84ce15d7ccff50cfba0f8585a208fc8cdfb85612fb9",
+    "ACCESS_AUD_VIEWER": "6ee590178aad6ba39370b6ddde1079c6f401763ba7c1dbac85a6f730b472431f",
   },
 
   // Wrangler environments do not inherit bindings or vars, so each is complete.

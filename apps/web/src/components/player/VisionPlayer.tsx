@@ -114,8 +114,10 @@ export function VisionPlayer({
   const onTimeRef = useRef(onTime);
   onTimeRef.current = onTime;
   useEffect(() => {
+    // Until the first real position arrives, 0 would be a wrong line flashing when playback starts at `?t=`.
+    if (state.time === 0 && (startAtMs ?? 0) > 0) return;
     onTimeRef.current?.(state.time * 1000);
-  }, [state.time]);
+  }, [state.time, startAtMs]);
 
   // --- Analytics -------------------------------------------------------------------------------------------------
   const onEventRef = useRef(onEvent);

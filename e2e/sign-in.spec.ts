@@ -266,7 +266,8 @@ test.describe('theme and layout', () => {
     await page.route('**/api/auth/signout', (route) => route.abort());
     await page.getByRole('button', { name: /Account menu/ }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page.getByText('Could not sign out')).toBeVisible();
+    // Radix also mirrors a toast into a hidden live region, so the text appears twice: look at the visible one.
+    await expect(page.getByText('Could not sign out').first()).toBeVisible();
     await expect(page).toHaveURL('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   });

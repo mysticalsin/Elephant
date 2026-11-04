@@ -57,7 +57,7 @@ export function VideoCard({ video, className }: { video: VideoCardData; classNam
         ) : (
           <Plus className="size-4" aria-hidden="true" />
         )}
-        <span aria-hidden="true">{inReel ? 'In reel' : 'Add to reel'}</span>
+        <span aria-hidden="true">{inReel ? 'Remove from reel' : 'Add to reel'}</span>
       </button>
     </article>
   );

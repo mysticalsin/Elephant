@@ -31,11 +31,13 @@ export function FilteredLibrary({
   const { filters, setFilter, clear } = useUrlFilters();
   const taxonomy = useTaxonomy();
   const customers = useCustomers();
-  const grid = useVideoGrid({ ...(section ? { section } : {}), filters: { ...filters, ...fixed } });
+  // A filter this page does not offer (/anonymised?customer=X) must not narrow the grid invisibly.
+  const offered = Object.fromEntries(
+    Object.entries(filters).filter(([key]) => !hide.includes(key as FilterKey)),
+  ) as LibraryFilters;
+  const grid = useVideoGrid({ ...(section ? { section } : {}), filters: { ...offered, ...fixed } });
 
-  const filtered = activeFilterCount(
-    Object.fromEntries(Object.entries(filters).filter(([k]) => !hide.includes(k as FilterKey))),
-  );
+  const filtered = activeFilterCount(offered);
 
   let body;
   if (grid.isPending) {

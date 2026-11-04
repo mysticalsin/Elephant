@@ -55,7 +55,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     if (Date.now() - lastManualScroll.current < MANUAL_SCROLL_GRACE_MS) return;
     const row = el.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
     if (!row) return;
-    const top = row.offsetTop - el.offsetTop;
+    // The list is `relative`, so the row's offsetTop is already measured from the list's own top.
+    const top = row.offsetTop;
     const above = top < el.scrollTop;
     const below = top + row.offsetHeight > el.scrollTop + el.clientHeight;
     if (above || below) {

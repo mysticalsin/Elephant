@@ -199,6 +199,15 @@ test.describe('sections', () => {
     await expect(grid.filter({ hasText: TITLES.englishAnon })).toBeVisible();
   });
 
+  test('a filter the page does not offer is ignored, not applied invisibly', async ({ page }) => {
+    const { customers } = await card(ids.dataAi);
+    await page.goto(`/anonymised?customer=${customers[0]?.id}`);
+    for (const title of [TITLES.frenchAnon, TITLES.englishAnon]) {
+      await expect(page.getByRole('article').filter({ hasText: title })).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: 'Clear all filters' })).toHaveCount(0);
+  });
+
   test('a filter with no match says so and offers a way out', async ({ page }) => {
     await page.goto('/anonymised?language=de');
     await expect(
@@ -354,6 +363,45 @@ test.describe('video page', () => {
     await transcript.getByRole('button', { name: 'Clear transcript search' }).click();
     await expect(transcript.getByRole('listitem')).toHaveCount(3);
   });
+
+  for (const [label, size] of [
+    ['desktop', { width: 1280, height: 720 }],
+    ['a 390 px phone', { width: 390, height: 844 }],
+  ] as const) {
+    test(`the playing transcript line stays in view in a long transcript on ${label}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(size);
+      await page.route(`**/api/videos/${ids.customer}`, async (route) => {
+        const res = await route.fetch();
+        const body = (await res.json()) as object;
+        // 100 lines across the 10 s clip: far taller than the panel, so the list has to follow the playhead.
+        const transcript = Array.from({ length: 100 }, (_, i) => ({
+          startMs: i * 100,
+          endMs: i * 100 + 100,
+          text: `Line ${i}: a sentence long enough to wrap onto a second line in the narrow transcript panel.`,
+        }));
+        await route.fulfill({ response: res, json: { ...body, transcript } });
+      });
+      await openVideo(page, `/videos/${ids.customer}?t=9000`);
+
+      const transcript = page.getByRole('region', { name: 'Transcript' });
+      const list = transcript.getByRole('list');
+      const active = transcript.locator('button[aria-current="true"]');
+      await expect(active).toContainText(/Line 9\d:/);
+      // Wait for the follow-scroll, then the playing line must lie inside the list's visible area.
+      await expect
+        .poll(() => list.evaluate((el) => el.scrollTop), { timeout: 5_000 })
+        .toBeGreaterThan(0);
+      await expect
+        .poll(async () => {
+          const [row, box] = await Promise.all([active.boundingBox(), list.boundingBox()]);
+          if (!row || !box) return false;
+          return row.y >= box.y - 1 && row.y + row.height <= box.y + box.height + 1;
+        })
+        .toBe(true);
+    });
+  }
 
   test('an unknown video is a not-found page', async ({ page }) => {
     await page.goto('/videos/01JSEED00000000000000AAAA0');

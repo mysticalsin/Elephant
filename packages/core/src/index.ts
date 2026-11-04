@@ -14,3 +14,5 @@ export * from './admin-link.js';
 export * from './media-token.js';
 export * from './rate-limit.js';
 export * from './emails/index.js';
+export * from './detection/detect.js';
+export * from './detection/normalize.js';

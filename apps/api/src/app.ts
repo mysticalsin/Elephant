@@ -6,7 +6,7 @@ import { requireAdmin } from './middleware/auth.js';
 import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
-import { isApiPath, isInternalPath } from './paths.js';
+import { isApiPath, isInternalPath, isPlayPath } from './paths.js';
 import { adminReviewRoutes } from './routes/admin-review.js';
 import { adminSettingsRoutes } from './routes/admin-settings.js';
 import { adminSourceRoutes } from './routes/admin-sources.js';
@@ -17,6 +17,8 @@ import { adminVideoRoutes } from './routes/admin-videos.js';
 import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
+import { libraryRoutes } from './routes/library.js';
+import { playbackRoutes } from './routes/playback.js';
 import type { AppEnv } from './types.js';
 
 export interface AppOptions {
@@ -31,7 +33,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', securityHeaders);
   app.use('*', requestContext);
   app.use('*', csrf);
-  app.use('/api/*', loadSession(deps));
+  const session = loadSession(deps);
+  app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.
   app.use('/api/admin/*', requireAdmin);
   app.onError(onError);
@@ -44,6 +47,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
+  app.route('/', libraryRoutes(deps));
+  app.route('/', playbackRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));

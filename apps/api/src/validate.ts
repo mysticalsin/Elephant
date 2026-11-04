@@ -47,3 +47,23 @@ export function idParam(c: Context<AppEnv>, name: string): string {
   if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(value)) throw new AppError('not_found', 'Not found');
   return value;
 }
+
+/** Like `parseJson`, but a request without a body is the empty object (for bodies whose fields are all optional). */
+export async function parseOptionalJson<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
+  let raw: unknown = {};
+  const text = await c.req.text();
+  if (text.trim() !== '') {
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      throw new AppError('validation', 'Request body must be valid JSON');
+    }
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AppError('validation', 'Invalid request body', {
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  return parsed.data;
+}

@@ -1,0 +1,180 @@
+import {
+  AppError,
+  ftsMatchQuery,
+  LibraryQuery,
+  PlaybackGrantBody,
+  rrfMerge,
+  SearchQuery,
+  signGrant,
+  snippetAround,
+  tokenizeQuery,
+} from '@vision/core';
+import { library, videos } from '@vision/db';
+import { Hono } from 'hono';
+import type { AppDeps } from '../deps.js';
+import { currentUser, requireUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { idParam, parseCursor, parseOptionalJson, parseQuery } from '../validate.js';
+
+/** Candidates each side of the hybrid search contributes before fusion. */
+const CANDIDATES = 50;
+/** A native HLS player cannot refresh its grant: it gets the video's length plus this much slack. */
+const NATIVE_GRANT_SLACK_SECONDS = 30 * 60;
+
+/**
+ * Member-facing read API: library, customers, video detail, poster, search and playback grants.
+ * Everything here shows published videos only; anything else is a plain 404 (no existence leak).
+ */
+export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock, config, storage, ai, search } = deps;
+
+  app.use('/api/library', requireUser);
+  app.use('/api/library/*', requireUser);
+  app.use('/api/search', requireUser);
+  app.use('/api/videos/*', requireUser);
+
+  app.get('/api/library', async (c) => {
+    const q = parseQuery(c, LibraryQuery);
+    const cursor = parseCursor(q.cursor);
+    const page = await videos.listPublished(
+      db,
+      {
+        scope: { kind: 'library' },
+        limit: q.limit,
+        ...(q.section ? { section: q.section } : {}),
+        ...(q.serviceLine ? { serviceLineId: q.serviceLine } : {}),
+        ...(q.offer ? { offerId: q.offer } : {}),
+        ...(q.useCase ? { useCaseId: q.useCase } : {}),
+        ...(q.customer ? { customerId: q.customer } : {}),
+        ...(q.owner ? { ownerUserId: q.owner } : {}),
+        ...(q.language ? { language: q.language } : {}),
+      },
+      cursor ? { publishedAt: cursor.at, id: cursor.id } : undefined,
+    );
+    return c.json({
+      items: await library.cardsFor(db, page.items),
+      nextCursor: page.nextCursor ? `${page.nextCursor.publishedAt}:${page.nextCursor.id}` : null,
+    });
+  });
+
+  app.get('/api/library/customers', async (c) => {
+    return c.json({ items: await library.customersWithCounts(db) });
+  });
+
+  app.get('/api/videos/:id', async (c) => {
+    const found = await library.findPublished(db, idParam(c, 'id'));
+    if (!found) throw new AppError('not_found', 'Video not found');
+    const [[card], detail] = await Promise.all([
+      library.cardsFor(db, [found.video]),
+      library.publishedDetail(db, found.video),
+    ]);
+    return c.json({
+      ...card,
+      description: found.video.description,
+      summary: detail.analysis?.summary ?? null,
+      chapters: detail.analysis?.chapters ?? [],
+      transcript: detail.analysis?.transcript ?? [],
+      useCases: detail.useCases,
+    });
+  });
+
+  app.get('/api/videos/:id/poster', async (c) => {
+    const found = await library.findPublished(db, idParam(c, 'id'));
+    const key = found?.version.posterKey;
+    const poster = key ? await storage.get(key) : null;
+    if (!poster) throw new AppError('not_found', 'Poster not found');
+    return new Response(poster.body, {
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': String(poster.size),
+        'Cache-Control': 'private, max-age=300',
+      },
+    });
+  });
+
+  app.post('/api/videos/:id/playback-grant', async (c) => {
+    const user = currentUser(c);
+    const found = await library.findPublished(db, idParam(c, 'id'));
+    if (!found?.version.hlsPrefix) throw new AppError('not_found', 'Video not found');
+    const body = await parseOptionalJson(c, PlaybackGrantBody);
+
+    const ttlSeconds = body.native
+      ? Math.ceil((found.version.durationMs ?? 0) / 1000) + NATIVE_GRANT_SLACK_SECONDS
+      : config.playbackGrantTtlSeconds;
+    const exp = clock.now() + ttlSeconds * 1000;
+    const grant = await signGrant(
+      {
+        sub: `user:${user.id}`,
+        videoId: found.video.id,
+        versionId: found.version.id,
+        exp,
+      },
+      config.secrets.playbackSecret,
+    );
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ grant, exp, base: `/api/play/${grant}/` });
+  });
+
+  app.get('/api/search', async (c) => {
+    const { q, limit } = parseQuery(c, SearchQuery);
+    const match = ftsMatchQuery(q);
+
+    const lexical = match ? library.ftsChunkIds(db, match, CANDIDATES) : Promise.resolve([]);
+    const semantic = (async () => {
+      try {
+        const [vector] = await ai.embed([q]);
+        if (!vector) return [];
+        return (await search.query(vector, CANDIDATES)).map((hit) => hit.id);
+      } catch (err) {
+        // Search stays useful on the full-text side alone if embedding or the vector index is down.
+        console.error('search: semantic side failed', err instanceof Error ? err.message : 'error');
+        return [];
+      }
+    })();
+    const [ftsIds, vectorIds] = await Promise.all([lexical, semantic]);
+
+    // Fuse first, then keep only what is visible: vectors outlive their chunks (Vectorize applies deletes late),
+    // and a published video may have a replacement version in review whose chunks must stay hidden.
+    const merged = rrfMerge([ftsIds, vectorIds]);
+    const live = new Map(
+      (
+        await library.liveChunks(
+          db,
+          merged.map((m) => m.id),
+        )
+      ).map((chunk) => [chunk.id, chunk]),
+    );
+
+    const fromFts = new Set(ftsIds);
+    const terms = tokenizeQuery(q);
+    const best: { chunk: library.LiveChunk; score: number; snippet: string }[] = [];
+    const seen = new Set<string>();
+    for (const { id, score } of merged) {
+      const chunk = live.get(id);
+      if (!chunk || seen.has(chunk.videoId)) continue;
+      seen.add(chunk.videoId);
+      best.push({
+        chunk,
+        score,
+        snippet: snippetAround(chunk.text, fromFts.has(id) ? terms : []),
+      });
+      if (best.length === limit) break;
+    }
+
+    const cards = new Map(
+      (await library.cardsFor(db, await library.publishedByIds(db, [...seen]))).map((card) => [
+        card.id,
+        card,
+      ]),
+    );
+    return c.json({
+      items: best.flatMap(({ chunk, score, snippet }) => {
+        const video = cards.get(chunk.videoId);
+        return video ? [{ video, snippet, ms: chunk.startMs, kind: chunk.kind, score }] : [];
+      }),
+    });
+  });
+
+  return app;
+}

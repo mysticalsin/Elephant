@@ -219,6 +219,10 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
       if (body.confirm !== video.title) {
         throw new AppError('validation', 'Type the exact video title to confirm deletion');
       }
+      // Vectorize deletes by id only and the tombstone purges the chunk rows that hold the ids: remove the vectors
+      // first. If this fails the video is untouched and the delete can simply be repeated.
+      const chunkIds = await adminVideos.chunkIdsOf(db, video.id);
+      if (chunkIds.length > 0) await search.deleteByIds(chunkIds);
       const at = clock.now();
       await adminVideos.tombstone(
         db,
@@ -229,7 +233,6 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     await storage.deletePrefix(`videos/${video.id}/`);
     await storage.deletePrefix(`sources/${video.id}/`);
-    await search.deleteByVideo(video.id);
     return c.json({ id: video.id, status: 'deleted' });
   });
 

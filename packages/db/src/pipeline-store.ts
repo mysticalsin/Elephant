@@ -187,6 +187,14 @@ export function createPipelineStore(db: Db): PipelineStore {
       ]);
     },
 
+    async chunkIds(versionId) {
+      const rows = await db
+        .select({ id: searchChunks.id })
+        .from(searchChunks)
+        .where(eq(searchChunks.versionId, versionId));
+      return rows.map((r) => r.id);
+    },
+
     async replaceChunks(version, chunks: NewChunk[]) {
       // Delete, then insert (never INSERT OR REPLACE): the FTS triggers must see each removed row.
       await db.batch([

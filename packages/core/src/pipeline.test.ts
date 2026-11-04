@@ -176,8 +176,8 @@ class MemorySearch implements SearchIndex {
   async query(): Promise<{ id: string; score: number }[]> {
     return [];
   }
-  async deleteByVideo(videoId: string) {
-    for (const [id, v] of this.vectors) if (v.videoId === videoId) this.vectors.delete(id);
+  async deleteByIds(ids: string[]) {
+    for (const id of ids) this.vectors.delete(id);
   }
 }
 
@@ -226,6 +226,9 @@ class FakeStore implements PipelineStore {
   async replaceDetections(_: unknown, detections: NewDetection[]) {
     this.writes.detections += 1;
     this.detections = detections;
+  }
+  async chunkIds() {
+    return this.chunks.map((c) => c.id);
   }
   async replaceChunks(_: unknown, chunks: NewChunk[]) {
     this.writes.chunks += 1;
@@ -474,6 +477,24 @@ describe('runPipeline', () => {
     expect([...w.search.vectors.keys()].sort()).toEqual(first.vectors);
     expect(w.store.notifications).toHaveLength(2);
     expect(w.store.writes).toEqual({ detections: 2, chunks: 2 });
+  });
+
+  it('prunes the vectors of chunks that no longer exist, and only those of this version', async () => {
+    const w = world();
+    // A previous run left a transcript window the new transcript no longer has; another version has its own vector.
+    w.store.chunks = [
+      { id: `${VERSION}:t0`, kind: 'transcript', startMs: 0, endMs: 1, text: 'old' },
+      { id: `${VERSION}:t7`, kind: 'transcript', startMs: 7, endMs: 8, text: 'stale' },
+    ];
+    await w.search.upsert([
+      { id: `${VERSION}:t7`, videoId: VIDEO, vector: [1, 1] },
+      { id: 'OTHER-VERSION:t0', videoId: VIDEO, vector: [1, 1] },
+    ]);
+    await runPipeline(w.deps, VERSION, new MemoryRunner());
+
+    const kept = [...w.search.vectors.keys()].sort();
+    expect(kept).toEqual([...w.store.chunks.map((c) => c.id), 'OTHER-VERSION:t0'].sort());
+    expect(kept).not.toContain(`${VERSION}:t7`);
   });
 
   it('keeps a published video published while the new version goes to review', async () => {

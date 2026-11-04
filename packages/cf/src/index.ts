@@ -8,6 +8,8 @@ export {
 } from './workflow/process-video.js';
 export type { ProcessVideoParams } from './workflow/process-video.js';
 export { MemorySearchIndex } from './search/memory.js';
+export { VectorizeSearchIndex } from './search/vectorize.js';
+export type { VectorizeBinding } from './search/vectorize.js';
 export { ContainerMediaJobs, VisionMedia } from './media/container.js';
 export type { ContainerMediaJobsOptions, VisionMediaEnv } from './media/container.js';
 export { FakeMediaJobs } from './media/fake.js';

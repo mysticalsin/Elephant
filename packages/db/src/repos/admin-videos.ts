@@ -132,6 +132,15 @@ export async function useCaseIdsOf(db: Db, videoId: string): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Ids of every search chunk of the video (all versions): the vector ids to remove when it is deleted. */
+export async function chunkIdsOf(db: Db, videoId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: searchChunks.id })
+    .from(searchChunks)
+    .where(eq(searchChunks.videoId, videoId));
+  return rows.map((r) => r.id);
+}
+
 export async function sourcesOf(db: Db, videoId: string) {
   return db
     .select({

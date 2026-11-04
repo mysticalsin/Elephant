@@ -1104,8 +1104,9 @@ describe('deleting a video', () => {
     await db
       .insert(schema.videoAnalysis)
       .values({ versionId: v.versionId, summary: 'secret summary', createdAt: START });
+    const chunkId = `${v.versionId}:s`;
     await db.insert(schema.searchChunks).values({
-      id: newId(START),
+      id: chunkId,
       videoId: v.videoId,
       versionId: v.versionId,
       kind: 'summary',
@@ -1123,7 +1124,10 @@ describe('deleting a video', () => {
     await env.BUCKET.put(`videos/${v.videoId}/versions/${v.versionId}/hls/720p/index.m3u8`, 'x');
     await env.BUCKET.put(`sources/${v.videoId}/s1/raw.mov`, 'x');
     await env.BUCKET.put(`videos/${v.videoId}x/keep.txt`, 'other video with a similar id prefix');
-    await ctxSearch(ctx).upsert([{ id: 'c1', videoId: v.videoId, vector: [1, 0] }]);
+    await ctxSearch(ctx).upsert([
+      { id: chunkId, videoId: v.videoId, vector: [1, 0] },
+      { id: 'other-video:s', videoId: 'other-video', vector: [1, 0] },
+    ]);
     const share = newId(START);
     await db
       .insert(schema.shares)
@@ -1192,7 +1196,8 @@ describe('deleting a video', () => {
     ]);
     const left = (await env.BUCKET.list()).objects.map((o) => o.key);
     expect(left).toEqual([`videos/${videoId}x/keep.txt`]);
-    expect(ctx.search.size).toBe(0);
+    // Only this video's vectors go (by chunk id); another video's stay.
+    expect((await ctx.search.query([1, 0], 10)).map((h) => h.id)).toEqual(['other-video:s']);
     const [log] = await audits('video.delete');
     expect(log).toMatchObject({ target_id: videoId, actor_id: ctx.admin.user.id });
     expect(String(log!.metadata)).not.toContain('Confidential');

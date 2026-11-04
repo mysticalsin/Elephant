@@ -201,8 +201,8 @@ export interface SearchIndex {
   upsert(chunks: { id: string; videoId: string; vector: number[] }[]): Promise<void>;
   /** The `topK` most similar chunks, best first; `score` is cosine similarity. */
   query(vector: number[], topK: number): Promise<{ id: string; score: number }[]>;
-  /** Removes every vector of a video (all its versions). */
-  deleteByVideo(videoId: string): Promise<void>;
+  /** Removes the vectors with these ids; unknown ids are ignored. (Vectorize deletes by id only.) */
+  deleteByIds(ids: string[]): Promise<void>;
 }
 
 /** What the pipeline needs to know about the version it processes. */
@@ -293,6 +293,8 @@ export interface PipelineStore {
     version: { id: string; videoId: string },
     detections: NewDetection[],
   ): Promise<void>;
+  /** Ids of the version's current search chunks (so the index step can prune vectors that stop existing). */
+  chunkIds(versionId: string): Promise<string[]>;
   /** Replaces the version's search chunks (and so its full-text rows) in one atomic write. */
   replaceChunks(version: { id: string; videoId: string }, chunks: NewChunk[]): Promise<void>;
   /**

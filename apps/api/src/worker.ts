@@ -7,9 +7,10 @@ import {
   MemorySearchIndex,
   ProcessVideoWorkflowBase,
   R2Storage,
+  VectorizeSearchIndex,
   WorkersAi,
 } from '@vision/cf';
-import type { Ai, Clock, MediaJobs, PipelineDeps, Storage } from '@vision/core';
+import type { Ai, Clock, MediaJobs, PipelineDeps, SearchIndex, Storage } from '@vision/core';
 import {
   createDb,
   createOtpStore,
@@ -52,8 +53,16 @@ function createPlatform(env: Env) {
   return { config, db, clock, storage };
 }
 
-// Task 14 replaces this in-memory index with Vectorize. Until then vectors live as long as the isolate.
-const searchIndex = new MemorySearchIndex();
+// Without a VECTORS binding (dev, e2e) vectors live in memory for as long as the isolate does.
+const memorySearchIndex = new MemorySearchIndex();
+
+function createSearch(env: Env, config: AppConfig): SearchIndex {
+  if (env.VECTORS) return new VectorizeSearchIndex(env.VECTORS);
+  if (config.environment === 'production') {
+    throw new Error('ENVIRONMENT=production needs the VECTORS (Vectorize) binding');
+  }
+  return memorySearchIndex;
+}
 
 /** The video processing workflow: core's pipeline, wired to this Worker's bindings. */
 export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
@@ -64,7 +73,7 @@ export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
       storage,
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
-      search: searchIndex,
+      search: createSearch(env, config),
       store: createPipelineStore(db),
       log: (event, data) => console.error(event, JSON.stringify(data)),
     };
@@ -86,7 +95,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       workflow: new CloudflareWorkflow(env.PROCESS_VIDEO),
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
-      search: searchIndex,
+      search: createSearch(env, config),
     },
     { assets: (request) => env.ASSETS.fetch(request) },
   );

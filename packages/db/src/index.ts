@@ -15,6 +15,7 @@ export * as detectionsRepo from './repos/detections.js';
 export * as settingsRepo from './repos/settings.js';
 export * as adminLinks from './repos/admin-links.js';
 export * as allowedDomains from './repos/allowed-domains.js';
+export * as library from './repos/library.js';
 export * as devOutbox from './repos/dev-outbox.js';
 export * as notifications from './repos/notifications.js';
 export * as sessions from './repos/sessions.js';

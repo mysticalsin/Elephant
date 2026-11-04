@@ -2,7 +2,7 @@ import type { SearchIndex } from '@vision/core';
 
 /**
  * In-memory SearchIndex (cosine similarity, brute force) for tests, local dev and e2e. Lives as long as its
- * isolate: nothing is persisted. Production uses Vectorize (Task 14).
+ * isolate: nothing is persisted. Production uses `VectorizeSearchIndex`.
  */
 export class MemorySearchIndex implements SearchIndex {
   private readonly vectors = new Map<string, { videoId: string; vector: number[]; norm: number }>();
@@ -28,8 +28,8 @@ export class MemorySearchIndex implements SearchIndex {
       .slice(0, Math.max(topK, 0));
   }
 
-  async deleteByVideo(videoId: string): Promise<void> {
-    for (const [id, entry] of this.vectors) if (entry.videoId === videoId) this.vectors.delete(id);
+  async deleteByIds(ids: string[]): Promise<void> {
+    for (const id of ids) this.vectors.delete(id);
   }
 
   get size(): number {

@@ -1,0 +1,156 @@
+import {
+  AppError,
+  rewriteManifest,
+  verifyGrant,
+  readObjectBytes,
+  type GrantClaims,
+} from '@vision/core';
+import { library, users } from '@vision/db';
+import { Hono, type Context } from 'hono';
+import type { AppDeps } from '../deps.js';
+import { resolveRange } from '../http-range.js';
+import type { AppEnv } from '../types.js';
+
+const RENDITION = /^\d{3,4}p$/;
+const SEGMENT = /^seg_\d{5}\.ts$/;
+const RENDITION_PLAYLIST_URI = /^\d{3,4}p\/index\.m3u8$/;
+
+/** Where a grant's video version keeps its HLS files; derived from signed claims, never from the URL. */
+const hlsBase = (claims: GrantClaims) =>
+  `videos/${claims.videoId}/versions/${claims.versionId}/hls/`;
+
+/**
+ * HLS playback through the Worker. Authentication is the grant in the URL alone (no cookie), so staff and the
+ * external viewers of Screenings use the same routes. Manifests re-check the database on every fetch (they are
+ * fetched once per grant refresh, so revoking access takes effect within one grant lifetime); segments, the hot
+ * path, check only the signature and expiry.
+ */
+export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock, config, storage } = deps;
+
+  async function grantOf(c: Context<AppEnv>): Promise<GrantClaims> {
+    const claims = await verifyGrant(
+      c.req.param('grant') ?? '',
+      config.secrets.playbackSecret,
+      clock.now(),
+    );
+    if (!claims) throw new AppError('forbidden', 'Invalid or expired playback grant');
+    return claims;
+  }
+
+  /**
+   * Who may keep playing. User grants need a user who still exists and is not disabled. Viewer grants are refused
+   * until Screenings exist: Task 16 replaces the `viewer:` branch with the share checks (share not revoked, not
+   * expired, still listing this video, viewer session valid), so that no viewer grant can ever be honoured without them.
+   */
+  async function authorizeSubject(claims: GrantClaims): Promise<void> {
+    const [kind, subjectId] = claims.sub.split(':');
+    if (kind === 'user' && subjectId) {
+      const user = await users.findById(db, subjectId);
+      if (user && user.disabledAt === null) return;
+    }
+    throw new AppError('forbidden', 'Playback is no longer available');
+  }
+
+  /** The grant is honoured only for the video's current published version while the video is published. */
+  async function authorizeManifest(claims: GrantClaims): Promise<void> {
+    const found = await library.findPublished(db, claims.videoId);
+    if (!found || found.version.id !== claims.versionId) {
+      throw new AppError('forbidden', 'Playback is no longer available');
+    }
+    await authorizeSubject(claims);
+    if (found.version.hlsPrefix !== hlsBase(claims)) throw new AppError('not_found', 'Not found');
+  }
+
+  async function serveManifest(
+    c: Context<AppEnv>,
+    claims: GrantClaims,
+    path: string,
+    makeUrl: (uri: string) => string,
+  ): Promise<Response> {
+    const bytes = await readObjectBytes(storage, `${hlsBase(claims)}${path}`);
+    if (!bytes) throw new AppError('not_found', 'Not found');
+    const text = rewriteManifest(new TextDecoder().decode(bytes), makeUrl);
+    return c.body(text, 200, {
+      'Content-Type': 'application/vnd.apple.mpegurl',
+      'Cache-Control': 'private, no-store',
+    });
+  }
+
+  app.get('/api/play/:grant/master.m3u8', async (c) => {
+    const claims = await grantOf(c);
+    await authorizeManifest(claims);
+    const grant = c.req.param('grant');
+    return serveManifest(c, claims, 'master.m3u8', (uri) => {
+      // Only the ladder's own playlists may appear; anything else (an absolute URL, a path out of the video) is a
+      // broken manifest and is never passed on to the player.
+      if (!RENDITION_PLAYLIST_URI.test(uri))
+        throw new Error('master manifest holds an unexpected URI');
+      return `/api/play/${grant}/${uri}`;
+    });
+  });
+
+  app.get('/api/play/:grant/:rendition/index.m3u8', async (c) => {
+    const claims = await grantOf(c);
+    const rendition = c.req.param('rendition');
+    if (!RENDITION.test(rendition)) throw new AppError('validation', 'Invalid rendition');
+    await authorizeManifest(claims);
+    const grant = c.req.param('grant');
+    return serveManifest(c, claims, `${rendition}/index.m3u8`, (uri) => {
+      if (!SEGMENT.test(uri)) throw new Error('rendition manifest holds an unexpected URI');
+      return `/api/play/${grant}/${rendition}/${uri}`;
+    });
+  });
+
+  app.get('/api/play/:grant/:rendition/:segment', async (c) => {
+    const claims = await grantOf(c);
+    const rendition = c.req.param('rendition');
+    const segment = c.req.param('segment');
+    // Exact shapes only: whatever the router decoded, nothing but digits, `p`, `seg_`, `.ts` reaches the key.
+    if (!RENDITION.test(rendition) || !SEGMENT.test(segment)) {
+      throw new AppError('validation', 'Invalid segment path');
+    }
+    const key = `${hlsBase(claims)}${rendition}/${segment}`;
+    const headers = {
+      'Content-Type': 'video/mp2t',
+      'Cache-Control': 'private, max-age=60',
+      'Accept-Ranges': 'bytes',
+    };
+
+    const rangeHeader = c.req.header('Range');
+    if (rangeHeader) {
+      const info = await storage.head(key);
+      if (!info) throw new AppError('not_found', 'Not found');
+      const range = resolveRange(rangeHeader, info.size);
+      if (range.kind === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          headers: { ...headers, 'Content-Range': `bytes */${info.size}` },
+        });
+      }
+      if (range.kind === 'partial') {
+        const part = await storage.get(key, {
+          range: { offset: range.offset, length: range.length },
+        });
+        if (!part) throw new AppError('not_found', 'Not found');
+        return new Response(part.body, {
+          status: 206,
+          headers: {
+            ...headers,
+            'Content-Length': String(range.length),
+            'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${info.size}`,
+          },
+        });
+      }
+    }
+
+    const object = await storage.get(key);
+    if (!object) throw new AppError('not_found', 'Not found');
+    return new Response(object.body, {
+      headers: { ...headers, 'Content-Length': String(object.size) },
+    });
+  });
+
+  return app;
+}

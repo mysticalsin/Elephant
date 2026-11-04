@@ -1,4 +1,4 @@
-import { base64url, constantTimeEqual, fromBase64url, hmacSha256Hex } from './crypto.js';
+import { base64url, constantTimeEqual, fromBase64url, hmacSha256Base64url } from './crypto.js';
 
 /**
  * Scoped bearer tokens for the Worker's internal storage endpoints. The Worker mints one per media job
@@ -46,12 +46,7 @@ function isSafePrefix(prefix: string): boolean {
   return prefix.endsWith('/') && isSafeMediaKey(prefix);
 }
 
-async function signature(payload: string, secret: string): Promise<string> {
-  const hex = await hmacSha256Hex(secret, payload);
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return base64url(bytes);
-}
+const signature = (payload: string, secret: string) => hmacSha256Base64url(secret, payload);
 
 export async function signMediaToken(claims: MediaTokenClaims, secret: string): Promise<string> {
   if (!isSafePrefix(claims.prefix))

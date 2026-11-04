@@ -27,9 +27,9 @@ describe('MemorySearchIndex', () => {
     expect((await index.query([0, 1], 1))[0]?.id).toBe('a');
   });
 
-  it('deleteByVideo removes only that video', async () => {
+  it('deleteByIds removes only those ids and ignores unknown ones', async () => {
     const index = await seed();
-    await index.deleteByVideo('v1');
+    await index.deleteByIds(['a', 'b', 'nope']);
     expect((await index.query([1, 1], 10)).map((h) => h.id)).toEqual(['c']);
   });
 

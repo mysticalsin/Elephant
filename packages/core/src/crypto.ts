@@ -49,7 +49,7 @@ export async function sha256Hex(message: string): Promise<string> {
   return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(message))));
 }
 
-export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+async function hmacSha256(secret: string, message: string): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
@@ -57,7 +57,16 @@ export async function hmacSha256Hex(secret: string, message: string): Promise<st
     false,
     ['sign'],
   );
-  return toHex(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message))));
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
+}
+
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  return toHex(await hmacSha256(secret, message));
+}
+
+/** HMAC-SHA256 as unpadded base64url (the signature part of compact tokens). */
+export async function hmacSha256Base64url(secret: string, message: string): Promise<string> {
+  return base64url(await hmacSha256(secret, message));
 }
 
 /**

@@ -261,9 +261,10 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
     const stored = await store.getAnalysis(versionId);
     if (!stored) throw new Error('Analysis was not saved');
     const chunks = buildChunks(versionId, stored);
+    // Read before replacing: the rows are the only record of which vectors this version already has.
+    const previousIds = await store.chunkIds(versionId);
     await store.replaceChunks({ id: versionId, videoId }, chunks);
-    // Vector ids are the chunk ids, so a re-run overwrites its own vectors. They are not deleted by video: that
-    // would also drop the vectors of the published version while a new one is processed.
+    // Vector ids are the chunk ids, so a re-run overwrites its own vectors.
     for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
       const batch = chunks.slice(i, i + EMBED_BATCH);
       const vectors = await deps.ai.embed(batch.map((c) => c.text));
@@ -273,6 +274,11 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
         batch.map((c, j) => ({ id: c.id, videoId, vector: vectors[j] ?? [] })),
       );
     }
+    // Chunks that stopped existing (a shorter transcript on re-run) must not keep answering searches. Only ids of
+    // this version are removed, never the published version's vectors.
+    const current = new Set(chunks.map((c) => c.id));
+    const stale = previousIds.filter((id) => !current.has(id));
+    if (stale.length > 0) await deps.search.deleteByIds(stale);
     return { chunks: chunks.length };
   });
 

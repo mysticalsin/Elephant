@@ -74,7 +74,9 @@ export interface SendOptions {
 }
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
-// wrangler serves a self-signed certificate locally.
+// wrangler serves a self-signed certificate locally, so the local server's certificate cannot be verified. `send` refuses
+// to use this agent for any host but loopback.
+// nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 8, rejectUnauthorized: false });
 
 export class Actor {
@@ -114,6 +116,10 @@ export class Actor {
     const started = performance.now();
     return new Promise<Res>((resolve, reject) => {
       const secure = url.protocol === 'https:';
+      if (secure && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+        reject(new Error('refusing to skip TLS verification for a host that is not loopback'));
+        return;
+      }
       const req = (secure ? https : http).request(
         {
           host: url.hostname,

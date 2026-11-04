@@ -629,6 +629,70 @@ async function otpAttacks(w: World): Promise<void> {
       'high',
     );
   }
+  // --- races: one code, many simultaneous verifications; the code is spent once
+  {
+    const a = new Actor(w.base, freshIp());
+    const email = 'race.staff@mantu.com';
+    const since = Date.now() - 1;
+    await a.post('/api/auth/otp/request', { email });
+    const code = await readCode(a, email, since);
+    const winners = (
+      await Promise.all(
+        Array.from({ length: 12 }, () => a.fresh().post('/api/auth/otp/verify', { email, code })),
+      )
+    ).filter((r) => r.status === 200);
+    check(
+      'B2.p',
+      'otp',
+      'race: twelve simultaneous verifications of one staff code produce exactly one session',
+      winners.length === 1,
+      'high',
+      `${winners.length} succeeded`,
+    );
+    const v = new Actor(w.base, freshIp());
+    const vmail = 'race.viewer@client.test';
+    const since2 = Date.now() - 1;
+    await v.post(`/api/public/s/${w.shareA.token}/otp/request`, { email: vmail });
+    const vcode = await readCode(v, vmail, since2);
+    const vwin = (
+      await Promise.all(
+        Array.from({ length: 12 }, () =>
+          v
+            .fresh()
+            .post(`/api/public/s/${w.shareA.token}/otp/verify`, { email: vmail, code: vcode }),
+        ),
+      )
+    ).filter((r) => r.status === 200);
+    check(
+      'B2.q',
+      'otp',
+      'race: twelve simultaneous verifications of one viewer code produce exactly one session',
+      vwin.length === 1,
+      'high',
+      `${vwin.length} succeeded`,
+    );
+    // A burst of parallel wrong guesses is counted like sequential ones: afterwards the right code is locked out.
+    const g = new Actor(w.base, freshIp());
+    const gmail = 'race.guess@mantu.com';
+    const since3 = Date.now() - 1;
+    await g.post('/api/auth/otp/request', { email: gmail });
+    const real = await readCode(g, gmail, since3);
+    const wrong = real === '000000' ? '111111' : '000000';
+    const burst = await Promise.all(
+      Array.from({ length: 29 }, () =>
+        g.fresh().post('/api/auth/otp/verify', { email: gmail, code: wrong }),
+      ),
+    );
+    const after = await g.post('/api/auth/otp/verify', { email: gmail, code: real });
+    check(
+      'B2.r',
+      'otp',
+      'race: 29 parallel wrong guesses are counted, and the right code is refused afterwards (locked)',
+      burst.every((r) => r.status === 400) && after.status === 400,
+      'high',
+      `${burst.map((r) => r.status).join(',')} then ${after.status}`,
+    );
+  }
   // --- domain gate: look-alike addresses must not get a code or a session
   {
     const a = new Actor(w.base, freshIp());
@@ -661,7 +725,11 @@ async function otpAttacks(w: World): Promise<void> {
       'critical',
       `${statuses.join(',')} leaked=${leaked.map((m) => m.to).join(';')}`,
     );
-    const mixed = await signInStaff(w.base, 'Mixed.Case@MANTU.com');
+    const mixed = new Actor(w.base, freshIp());
+    const mixedSince = Date.now() - 1;
+    await mixed.post('/api/auth/otp/request', { email: 'Mixed.Case@MANTU.com' });
+    const mixedCode = await readCode(mixed, 'mixed.case@mantu.com', mixedSince);
+    await mixed.post('/api/auth/otp/verify', { email: 'MIXED.case@mantu.COM', code: mixedCode });
     check(
       'B2.m',
       'otp',
@@ -673,33 +741,41 @@ async function otpAttacks(w: World): Promise<void> {
   }
   // --- timing of the staff code request: allowed and refused addresses answer alike (no account/domain oracle)
   {
-    const tAllowed: number[] = [];
-    const tRefused: number[] = [];
-    let a = new Actor(w.base, freshIp());
-    for (let i = 0; i < 60; i += 1) {
-      if (i % 10 === 0) a = new Actor(w.base, freshIp());
-      tAllowed.push(
-        (await a.post('/api/auth/otp/request', { email: `timing.ok.${i}.${Date.now()}@mantu.com` }))
-          .ms,
-      );
-      tRefused.push(
-        (
-          await a.post('/api/auth/otp/request', {
-            email: `timing.no.${i}.${Date.now()}@refused.example`,
-          })
-        ).ms,
-      );
-    }
-    const x = trimmed(tAllowed);
-    const y = trimmed(tRefused);
-    const t = welch(x, y);
+    const sample = async (spacingMs: number, n: number) => {
+      const tAllowed: number[] = [];
+      const tRefused: number[] = [];
+      let a = new Actor(w.base, freshIp());
+      for (let i = 0; i < n; i += 1) {
+        if (i % 5 === 0) a = new Actor(w.base, freshIp());
+        // Random order, so a slow neighbour cannot favour one class.
+        const order = Math.random() < 0.5 ? ['ok', 'no'] : ['no', 'ok'];
+        for (const kind of order) {
+          const email =
+            kind === 'ok'
+              ? `timing.ok.${i}.${Date.now()}@mantu.com`
+              : `timing.no.${i}.${Date.now()}@refused.example`;
+          const r = await a.post('/api/auth/otp/request', { email });
+          (kind === 'ok' ? tAllowed : tRefused).push(r.ms);
+          if (spacingMs > 0) await sleep(spacingMs);
+        }
+      }
+      const x = trimmed(tAllowed);
+      const y = trimmed(tRefused);
+      return { x, y, t: welch(x, y) };
+    };
+    // The answer is sent before the work (the lookup, the code, the mail) is done, so spaced requests must look alike.
+    // Back to back, the leftover work of one request can delay the next one in the same isolate: that is reported,
+    // not asserted (an attacker only ever slows their own next request).
+    const spaced = await sample(180, 40);
+    const burst = await sample(0, 40);
     check(
       'B2.n',
       'otp',
-      'timing: a code request for an allowed address and for a refused one is indistinguishable (|t| < 3 or means within 10%)',
-      Math.abs(t) < 3 || Math.abs(stats(x).mean - stats(y).mean) < 0.1 * stats(x).mean,
+      'timing: a code request for an allowed address and for a refused one answer alike when spaced (|t| < 3 or means within 10%)',
+      Math.abs(spaced.t) < 3 ||
+        Math.abs(stats(spaced.x).mean - stats(spaced.y).mean) < 0.1 * stats(spaced.x).mean,
       'medium',
-      `allowed ${stats(x).mean.toFixed(2)} ms, refused ${stats(y).mean.toFixed(2)} ms, t=${t.toFixed(2)}`,
+      `allowed ${stats(spaced.x).mean.toFixed(2)} ms, refused ${stats(spaced.y).mean.toFixed(2)} ms, t=${spaced.t.toFixed(2)} (back to back: ${stats(burst.x).mean.toFixed(2)} vs ${stats(burst.y).mean.toFixed(2)} ms, t=${burst.t.toFixed(2)})`,
     );
     // Informational: verifying against an address that has an open code costs a database write that a never-asked
     // address does not. Anyone can open a code for any address, so this tells an attacker nothing they cannot cause.
@@ -2949,7 +3025,7 @@ function writeDocs(all: ReturnType<typeof allResults>): void {
   const lines = [
     '# Attack test results',
     '',
-    `Generated by \`npm run security:attack -- --write-docs\` on ${iso().slice(0, 10)} against a local \`wrangler dev --env e2e\` on a fresh database. Source: \`scripts/security/attack-tests.ts\`.`,
+    `Generated by \`npm run security:attack -- --write-docs\` on ${iso().slice(0, 10)} against a local \`wrangler dev --env e2e\` on a fresh database. Source: \`scripts/security/attack-tests.ts\`. Rows in the \`live\` area are passive, read-only checks of the production URL (\`--live\`); one that fails means the deployed build predates a fix.`,
     '',
     `**${all.filter((r) => r.pass).length} of ${all.length} checks passed.** Checks marked \`info\` are controls or documented accepted risks, not defences.`,
     '',

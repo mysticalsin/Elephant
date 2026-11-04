@@ -427,14 +427,16 @@ describe('retention job (D1)', () => {
         expect(byShare[id]).toMatchObject({ email: 'jane@client.com', domain: 'client.com' });
       }
       expect(
-        (await all<{ share_id: string }>('SELECT DISTINCT share_id FROM share_recipients ORDER BY share_id')).map(
-          (x) => x.share_id,
-        ),
+        (
+          await all<{ share_id: string }>(
+            'SELECT DISTINCT share_id FROM share_recipients ORDER BY share_id',
+          )
+        ).map((x) => x.share_id),
       ).toEqual(['S-OPEN', 'S-RECENT']);
       expect(
-        (await all<{ share_id: string }>('SELECT share_id FROM viewer_sessions ORDER BY share_id')).map(
-          (x) => x.share_id,
-        ),
+        (
+          await all<{ share_id: string }>('SELECT share_id FROM viewer_sessions ORDER BY share_id')
+        ).map((x) => x.share_id),
       ).toEqual(['S-OPEN', 'S-RECENT']);
       // Aggregate totals are kept for every viewer, anonymised or not.
       expect(await count('view_stats')).toBe(5);
@@ -442,16 +444,18 @@ describe('retention job (D1)', () => {
 
     it('is idempotent and never touches an already erased viewer', async () => {
       await setup();
-      await run(
-        `UPDATE viewers SET email = 'erased', domain = 'erased' WHERE id = 'VW-S-OLD'`,
-      );
+      await run(`UPDATE viewers SET email = 'erased', domain = 'erased' WHERE id = 'VW-S-OLD'`);
       const first = await runRetention({ store: createRetentionStore(db) }, NOW);
       expect(first.viewersAnonymised).toBe(2);
       expect(
         (await all<{ email: string }>(`SELECT email FROM viewers WHERE id = 'VW-S-OLD'`))[0]?.email,
       ).toBe('erased');
       const second = await runRetention({ store: createRetentionStore(db) }, NOW);
-      expect(second).toMatchObject({ viewersAnonymised: 0, shareRecipients: 0, endedShareSessions: 0 });
+      expect(second).toMatchObject({
+        viewersAnonymised: 0,
+        shareRecipients: 0,
+        endedShareSessions: 0,
+      });
     });
 
     it('follows the retention setting', async () => {

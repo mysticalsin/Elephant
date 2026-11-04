@@ -87,15 +87,25 @@ describe('runRetention', () => {
   });
 
   it('purges viewers, invite lists and sessions of ended screenings on the retention clock', async () => {
-    const { store, calls } = fakeStore({ anonymiseEndedViewers: 4, deleteEndedShareRecipients: 2 }, 6);
+    const { store, calls } = fakeStore(
+      { anonymiseEndedViewers: 4, deleteEndedShareRecipients: 2 },
+      6,
+    );
     const result = await runRetention({ store }, NOW);
-    expect(result).toMatchObject({ viewersAnonymised: 4, shareRecipients: 2, endedShareSessions: 0 });
+    expect(result).toMatchObject({
+      viewersAnonymised: 4,
+      shareRecipients: 2,
+      endedShareSessions: 0,
+    });
     for (const m of [
       'anonymiseEndedViewers',
       'deleteEndedShareRecipients',
       'deleteEndedShareViewerSessions',
     ]) {
-      expect(calls.find((c) => c.method === m)?.args).toEqual([retentionCutoff(NOW, 6), RETENTION_BATCH]);
+      expect(calls.find((c) => c.method === m)?.args).toEqual([
+        retentionCutoff(NOW, 6),
+        RETENTION_BATCH,
+      ]);
     }
   });
 

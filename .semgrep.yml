@@ -100,7 +100,7 @@ rules:
     patterns:
       - pattern: jwtVerify($T, $K, {...})
       - pattern-not: |-
-            jwtVerify($T, $K, {..., requiredClaims: [...], ...})
+          jwtVerify($T, $K, {..., requiredClaims: [...], ...})
     paths:
       include: ['/packages/cf/src/**', '/apps/api/src/**']
       exclude: ['**/*.test.ts']

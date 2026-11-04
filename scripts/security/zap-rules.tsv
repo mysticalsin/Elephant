@@ -1,0 +1,5 @@
+# ZAP baseline rule policy: rule id, IGNORE|WARN|FAIL, note. Anything not listed is WARN by default.
+# Task 26 run: 19 URLs, 0 FAIL, 3 WARN, 65 PASS. All three are Low or Informational (see docs/security/pentest-report.md).
+10049	WARN	(Storable but non-cacheable: Workers static assets answer must-revalidate on purpose; a performance note, not a leak)
+10109	IGNORE	(Modern Web Application: informational, Vision is a single-page app)
+90004	WARN	(Cross-Origin-Embedder-Policy missing, Low: COOP same-origin is set; COEP require-corp is a planned hardening that needs a player regression pass first)

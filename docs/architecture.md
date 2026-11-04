@@ -187,7 +187,7 @@ The cron trigger (`0 3 * * *`, UTC) runs `runRetention` from `packages/core/src/
 
 ## Security model
 
-Summary only. The full penetration test report is `docs/security/pentest-report.md` (written in Task 26).
+Summary only. The penetration test report is [security/pentest-report.md](security/pentest-report.md); the ASVS L2 walk-through is [security/asvs-checklist.md](security/asvs-checklist.md). Re-run the checks with `npm run security:attack`, `npm run security:semgrep` and `scripts/security/zap-baseline.sh`.
 
 | Control | How it works | Code |
 |---|---|---|
@@ -198,6 +198,7 @@ Summary only. The full penetration test report is `docs/security/pentest-report.
 | Viewer sessions | Cookie `__Host-vision_viewer` holds up to 5 session tokens (one per screening). Each lasts until the screening expires or 7 days, whichever is first. A session only works for its own share. | `core/src/viewer.ts` |
 | Authorisation | Deny by default. `/api/admin/*` requires the admin role before any handler runs. Queries are scoped to what the caller may see. | `middleware/auth.ts`, `core/src/authz.ts` |
 | CSRF | Every non-safe `/api/*` request needs `X-Vision-Request: 1` and an `Origin` equal to the request's own origin, on top of `SameSite=Lax`. The check runs before routing. | `middleware/csrf.ts` |
+| Request size and TLS | JSON bodies over 64 KiB are refused with 413 before parsing (`/api/*`; upload parts and internal storage have their own limits). In production the Worker redirects plain-http reads to https and refuses plain-http writes. API answers default to `Cache-Control: no-store`. | `app.ts`, `https.ts`, `middleware/security-headers.ts` |
 | CSP and headers | `default-src 'self'`, `script-src 'self'` (no inline script), `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`. Also HSTS (2 years), `X-Content-Type-Options`, `X-Frame-Options: DENY`, COOP, Permissions-Policy. Two relaxations the UI stack needs: `style-src-attr 'unsafe-inline'` and `worker-src 'self' blob:`. | `middleware/security-headers.ts` |
 | Referrer | `no-referrer` on `/s/*`, `/api/public/*` and `/assets/*`, so share tokens never leak. | `paths.ts` |
 | Share tokens | 128-bit random. Only the SHA-256 is used for lookup. A second copy is sealed with AES-GCM under a key derived from `SHARE_LINK_KEY`, so the creator can copy the link again (`GET /api/shares/:id/link`, audited as `share.link_view`). | `core/src/shares.ts` |

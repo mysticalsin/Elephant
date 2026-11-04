@@ -70,6 +70,16 @@ npm run e2e
 
 The suite also regenerates the screenshots.
 
+### Security tests
+
+```bash
+npm run security:attack            # attack tests against a throwaway local server (about 10 minutes)
+npm run security:semgrep           # Semgrep registry packs and project rules (needs network)
+scripts/security/zap-baseline.sh   # OWASP ZAP baseline scan (needs Docker)
+```
+
+Results and the penetration test report are in [docs/security](docs/security/pentest-report.md).
+
 ### Media service
 
 The Python service in `services/media` has its own tests. It needs [uv](https://docs.astral.sh/uv/) and Python 3.12:

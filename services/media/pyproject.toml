@@ -25,8 +25,10 @@ dev = [
 # Not a distributable package: the container runs the source tree directly.
 [tool.uv]
 package = false
-# Supply chain: resolve only package versions that have been public for a week (malicious uploads are usually pulled fast).
-exclude-newer = "7 days"
+# Supply chain: resolve only package versions published before this date (a week before Task 26; malicious uploads are
+# usually pulled fast). An absolute date keeps lock refreshes reproducible: move it forward on purpose when updating.
+# nosemgrep: package_managers.uv.uv-missing-dependency-cooldown.uv-missing-dependency-cooldown -- an absolute cutoff is the cooldown, and keeps lock refreshes reproducible
+exclude-newer = "2026-10-28T00:00:00Z"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

@@ -263,7 +263,7 @@ export default function SignInPage() {
   const [params] = useSearchParams();
   const me = useMe();
   const [email, setEmail] = useState<string | null>(null);
-  const { provider, retry } = useAuthProvider();
+  const { provider, retry, retrying } = useAuthProvider();
 
   if (me.data) return <Navigate to={safeNext(params.get('next'))} replace />;
 
@@ -309,7 +309,7 @@ export default function SignInPage() {
                 Loading
               </p>
             ) : provider === 'unavailable' ? (
-              <SignInUnavailable onRetry={retry} />
+              <SignInUnavailable onRetry={retry} retrying={retrying} />
             ) : provider === 'cloudflare-access' ? (
               <AccessStep
                 next={safeNext(params.get('next'))}

@@ -273,7 +273,7 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
 
 /** The glass card of the landing page: email, then the six-digit code (or one button when Cloudflare Access sends it). */
 export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
-  const { provider, retry } = useAuthProvider();
+  const { provider, retry, retrying } = useAuthProvider();
   const [email, setEmail] = useState<string | null>(null);
   // "Use a different email" brings the last address back to edit, not an empty field.
   const [last, setLast] = useState('');
@@ -284,7 +284,12 @@ export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
           Loading
         </p>
       ) : provider === 'unavailable' ? (
-        <SignInUnavailable onRetry={retry} />
+        <div className="grid gap-6">
+          <SignInUnavailable onRetry={retry} retrying={retrying} />
+          <div className="border-t border-white/10 pt-5">
+            <PrivacyNoticeShort sender={sender} fullHref={`/s/${token}/privacy`} />
+          </div>
+        </div>
       ) : provider === 'cloudflare-access' ? (
         <AccessVerify token={token} sender={sender} />
       ) : email === null ? (

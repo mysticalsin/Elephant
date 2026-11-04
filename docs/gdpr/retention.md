@@ -30,6 +30,10 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 
 One setting, `retentionMonths`, drives viewing events and the audit log. Admin portal: **Settings** > **Retention**. Allowed range 1 to 60 months. A missing or out-of-range stored value falls back to 24. A month is counted as 30.44 days (365.25 / 12). Changes are audited (`settings.update`) and apply at the next daily run. A shorter setting deletes older rows at that run.
 
+### Extending a screening after the purge
+
+The purge is not undone. If a screening that ended more than the retention period ago is extended later (`share.extend` lifts a lapsed or revoked screening), its viewers stay anonymised and its invite list stays deleted. New viewers are recorded as usual.
+
 ### What stays
 
 - **Aggregate totals** (`view_stats`: opens, plays, watch time, furthest point, completion per viewer per video) are kept when events are deleted and when the viewer is anonymised. Totals carry no timeline and, after anonymisation, no address. The screening's headline numbers do not change.

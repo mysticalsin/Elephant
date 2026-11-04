@@ -22,7 +22,7 @@ Mantu Group. Contact: the address in `PRIVACY_CONTACT_EMAIL` (default `privacy@m
 | Where requests are handled | The nearest Cloudflare edge location, which can be outside the EU. Covered by the DPA and SCCs. |
 | Sub-processors | Cloudflare publishes its list. Subscribe to change notices. |
 
-**What the EU jurisdiction does and does not cover.** D1 and R2 keep data at rest in the EU. A Worker runs wherever the request lands. Cloudflare Containers: the repository's `wrangler.jsonc` does not set a container location or jurisdiction, and the design assumed an `eu` setting. Whether container placement can be pinned to the EU is **not verified**. Task 28 confirms it. Until then, treat media processing as "EU at rest, location of compute unconfirmed" and do not claim EU-only processing for it.
+**What the EU jurisdiction does and does not cover.** D1 and R2 keep data at rest in the EU. A Worker runs wherever the request lands. Cloudflare Containers: `apps/api/wrangler.jsonc` sets `constraints.jurisdiction: "eu"` on the media container, so instances run only in EU regions (confirmed in the Task 28 deployment). Workers AI and Vectorize are the exceptions, see below.
 
 ### Demo-phase exception: Workers AI and Vectorize
 

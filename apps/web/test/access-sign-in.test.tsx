@@ -139,6 +139,36 @@ describe('screening landing', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
+  it('keeps the privacy notice on the unavailable state and shows progress while Retry is in flight', async () => {
+    stubLocation();
+    let release: (r: Response) => void = () => {};
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input).split('?')[0];
+        if (path === '/api/me') return json({ error: { code: 'unauthenticated' } }, 401);
+        if (path === '/api/public/s/tok') return json(LANDING);
+        if (path === '/api/public/s/tok/reel')
+          return json({ error: { code: 'unauthenticated' } }, 401);
+        if (path === '/api/public/meta') {
+          calls += 1;
+          if (calls === 1) return json({ error: { code: 'internal' } }, 500);
+          return new Promise<Response>((resolve) => (release = resolve));
+        }
+        return json({ error: { code: 'not_found' } }, 404);
+      }),
+    );
+    renderRoutes(createRoutes, ['/s/tok']);
+    expect(await screen.findByText(/Sign-in unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Read the full privacy notice/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    const busy = await screen.findByRole('button', { name: 'Retrying' });
+    expect(busy).toBeDisabled();
+    release(json({ privacyContactEmail: 'p@mantu.com', authProvider: 'otp' }));
+    expect(await screen.findByLabelText('Email address')).toBeInTheDocument();
+  });
+
   it('keeps the email and code steps for otp', async () => {
     stubLocation();
     stubApi('otp');

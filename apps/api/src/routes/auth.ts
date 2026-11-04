@@ -80,8 +80,8 @@ async function findOrCreateUser(deps: AppDeps, email: string): Promise<User> {
 
 /**
  * Records a completed staff sign-in. Ids only (the user is both actor and target, the method says how): no address,
- * so the row survives an erase untouched. Written after the session exists; a failure here fails the sign-in
- * response, which is the safe side (a sign-in nobody can account for).
+ * so the row survives an erase untouched. Written BEFORE the session exists: if the audit write fails, the request
+ * fails and no session or cookie has been created, so there is never a sign-in nobody can account for.
  */
 async function recordSignIn(
   c: Context<AppEnv>,
@@ -147,8 +147,8 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     if (user.disabledAt !== null) throw invalidCode();
 
     await users.markSignedIn(deps.db, user.id, deps.clock.now());
-    await startSession(c, deps, user.id);
     await recordSignIn(c, deps, user, 'otp');
+    await startSession(c, deps, user.id);
     return c.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
@@ -202,8 +202,8 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
       if (user.disabledAt !== null) return refused();
 
       await users.markSignedIn(deps.db, user.id, deps.clock.now());
-      await startSession(c, deps, user.id);
       await recordSignIn(c, deps, user, 'access');
+      await startSession(c, deps, user.id);
       return c.redirect(safeNext(c.req.query('next')), 302);
     });
   }

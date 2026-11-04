@@ -772,3 +772,23 @@ describe('/api/admin/* is guarded by requireAdmin', () => {
     expect((await post(app, '/api/admin/users', {})).status).toBe(401);
   });
 });
+
+describe('staff.signin audit comes before the session', () => {
+  it('a failed audit write fails the sign-in and leaves no session and no cookie', async () => {
+    const app = testApp({ clock });
+    await requestCode(app, 'tony@mantu.com');
+    const code = await latestCode('tony@mantu.com');
+    await env.DB.exec(
+      `CREATE TRIGGER fail_signin_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'staff.signin' BEGIN SELECT RAISE(ABORT, 'audit down'); END`,
+    );
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await verify(app, 'tony@mantu.com', code);
+      expect(res.status).toBe(500);
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(await count('sessions')).toBe(0);
+    } finally {
+      await env.DB.exec('DROP TRIGGER fail_signin_audit');
+    }
+  });
+});

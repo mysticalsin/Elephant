@@ -54,7 +54,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', requestContext);
   app.use('*', csrf);
   app.use('/api/*', (c, next) =>
-    UPLOAD_PART_PATH.test(c.req.path) ? next() : jsonBodyLimit(c, next),
+    c.req.method === 'PUT' && UPLOAD_PART_PATH.test(c.req.path) ? next() : jsonBodyLimit(c, next),
   );
   const session = loadSession(deps);
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));

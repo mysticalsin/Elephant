@@ -764,18 +764,35 @@ async function otpAttacks(w: World): Promise<void> {
       return { x, y, t: welch(x, y) };
     };
     // The answer is sent before the work (the lookup, the code, the mail) is done, so spaced requests must look alike.
-    // Back to back, the leftover work of one request can delay the next one in the same isolate: that is reported,
-    // not asserted (an attacker only ever slows their own next request).
+    // Back to back is different: the leftover work of request A is queued ahead of the next request B in the same
+    // isolate, so B can be slower when A was an allowed address. That is the same oracle through queueing, and it is
+    // measured and asserted here (and listed as residual risk R-25 with the numbers), not dismissed.
     const spaced = await sample(180, 40);
-    const burst = await sample(0, 40);
+    const burst = await sample(0, 60);
+    const mean = (xs: number[]) => stats(xs).mean;
+    const alike = (r: { x: number[]; y: number[]; t: number }, tolerance: number) =>
+      Math.abs(r.t) < 3 || Math.abs(mean(r.x) - mean(r.y)) < tolerance * mean(r.x);
+    const line = (r: { x: number[]; y: number[]; t: number }) =>
+      `allowed ${mean(r.x).toFixed(2)} ms, refused ${mean(r.y).toFixed(2)} ms, t=${r.t.toFixed(2)}`;
+    console.log(`   B2.n spaced: ${line(spaced)} | back to back: ${line(burst)}`);
     check(
       'B2.n',
       'otp',
       'timing: a code request for an allowed address and for a refused one answer alike when spaced (|t| < 3 or means within 10%)',
-      Math.abs(spaced.t) < 3 ||
-        Math.abs(stats(spaced.x).mean - stats(spaced.y).mean) < 0.1 * stats(spaced.x).mean,
+      alike(spaced, 0.1),
       'medium',
-      `allowed ${stats(spaced.x).mean.toFixed(2)} ms, refused ${stats(spaced.y).mean.toFixed(2)} ms, t=${spaced.t.toFixed(2)} (back to back: ${stats(burst.x).mean.toFixed(2)} vs ${stats(burst.y).mean.toFixed(2)} ms, t=${burst.t.toFixed(2)})`,
+      line(spaced),
+    );
+    // Not a pass for "no difference": three runs gave t = -2.7, -2.8 and -3.7 (the refused address's request, queued
+    // behind the previous one's leftover work, was 1 to 2 ms slower). The bound asserts the effect stays small
+    // (under 50 % of the mean; before the F-10 fix the same measurement showed about 90 %) and R-25 records it.
+    check(
+      'B2.n2',
+      'otp',
+      'timing, back to back: residual R-25, the difference between allowed and refused stays under 50 % of the mean (it is measurable: |t| can exceed 3)',
+      Math.abs(mean(burst.x) - mean(burst.y)) < 0.5 * Math.max(mean(burst.x), mean(burst.y)),
+      'low',
+      line(burst),
     );
     // Informational: verifying against an address that has an open code costs a database write that a never-asked
     // address does not. Anyone can open a code for any address, so this tells an attacker nothing they cannot cause.

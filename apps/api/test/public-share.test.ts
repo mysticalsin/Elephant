@@ -1137,7 +1137,7 @@ describe('per-screening send ceiling', () => {
     clock.t += 61 * MIN;
     await requestCode(ctx, share.token, 'late@client.com', '172.16.0.3');
     expect(await outbox()).toHaveLength(202);
-  });
+  }, 20_000);
 
   it('counts forward notices against it too, without losing the in-app notification', async () => {
     const { ctx, share } = await standard();

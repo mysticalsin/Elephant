@@ -69,12 +69,18 @@ export type AuthProvider = 'otp' | 'cloudflare-access';
 export function useAuthProvider(): {
   provider: AuthProvider | 'unavailable' | undefined;
   retry: () => void;
+  /** A retry is in flight. */
+  retrying: boolean;
 } {
   const meta = useViewerMeta();
   const retry = () => void meta.refetch();
-  if (meta.isPending) return { provider: undefined, retry };
-  if (meta.isError) return { provider: 'unavailable', retry };
-  return { provider: meta.data?.authProvider ?? 'otp', retry };
+  const retrying = meta.isFetching;
+  // A retry after a failure goes back to `pending`: keep showing the unavailable card (with its progress) meanwhile.
+  if (meta.isPending && meta.errorUpdateCount > 0)
+    return { provider: 'unavailable', retry, retrying };
+  if (meta.isPending) return { provider: undefined, retry, retrying };
+  if (meta.isError) return { provider: 'unavailable', retry, retrying };
+  return { provider: meta.data?.authProvider ?? 'otp', retry, retrying };
 }
 
 /** Facts every screening page shows, whatever the link. */

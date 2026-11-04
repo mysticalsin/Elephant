@@ -352,9 +352,36 @@ describe('request body limit', () => {
     }
   });
 
-  it('accepts a body at the limit (a real request is a few KB)', async () => {
-    const res = await post('/api/auth/otp/request', big(60_000));
-    expect(res.status).not.toBe(413);
+  it('accepts a body of exactly 64 KiB (65,536 bytes) and refuses one byte more', async () => {
+    const exact = (bytes: number) => {
+      const base = JSON.stringify({ email: 'a@mantu.com', pad: '' });
+      return JSON.stringify({ email: 'a@mantu.com', pad: 'A'.repeat(bytes - base.length) });
+    };
+    const ok = exact(65_536);
+    expect(new TextEncoder().encode(ok).length).toBe(65_536);
+    expect((await post('/api/auth/otp/request', ok)).status).not.toBe(413);
+    const over = exact(65_537);
+    expect(new TextEncoder().encode(over).length).toBe(65_537);
+    expect((await post('/api/auth/otp/request', over)).status).toBe(413);
+  });
+
+  it('exempts only PUT on an upload part: another method on that path is limited too', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const res = await app.request(
+      `${ORIGIN}/api/admin/uploads/01JSEED00000000000000DATA0/parts/1`,
+      {
+        method: 'POST',
+        headers: {
+          ...csrfHeaders,
+          Cookie: admin.cookie,
+          'Content-Type': 'application/octet-stream',
+        },
+        body: new Uint8Array(200_000),
+      },
+    );
+    expect(res.status).toBe(413);
   });
 
   it('counts the bytes when the body is streamed without a Content-Length', async () => {

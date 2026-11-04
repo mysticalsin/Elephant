@@ -199,7 +199,7 @@ The pipeline that turns an upload into a reviewed, searchable video:
 | ✅  | Penetration test: no critical or high finding; 14 findings fixed in code, each with a regression test                 | [pentest report](docs/security/pentest-report.md), 4 Nov 2026                                         |
 | ⚠️  | Invitation emails are off until a custom domain exists (`MAILER=disabled`): the sender copies the link                | [custom domain and email](docs/custom-domain-and-email.md)                                            |
 | ⚠️  | Residual R-25: code-request timing back to back differs by 1 to 2 ms. Accepted, bounded by a test                     | [pentest report, section 7](docs/security/pentest-report.md#7-residual-risks-and-accepted-risks)      |
-| ⚠️  | One attack check fails on the live site: it ran a build from before the TLS-only fix, which needs the redeploy        | [pentest report, section 6](docs/security/pentest-report.md#6-retest)                                 |
+| ✅  | Live security checks after the final deploy: 50 of 50 pass, plain HTTP redirected to HTTPS                            | `npm run security:attack -- --only=headers --live`, 4 Nov 2026                                        |
 | ⏳  | Viewer sign-in smoke test on the live site, by Tony                                                                   | not done yet                                                                                          |
 | ⏳  | Microsoft Entra ID sign-in and the Azure adapters: designed, not built                                                | [entra-id.md](docs/entra-id.md), [deploy-azure.md](docs/deploy-azure.md)                              |
 

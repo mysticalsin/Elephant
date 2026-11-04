@@ -53,7 +53,7 @@ describe('security headers', () => {
     for (const res of responses) expectSecurityHeaders(res);
   });
 
-  it.each(['/s/abc', '/api/public/x', '/s', '/api/public'])(
+  it.each(['/s/abc', '/api/public/x', '/s', '/api/public', '/assets/index-abc.css'])(
     'sends Referrer-Policy: no-referrer on %s',
     async (path) => {
       const res = await testApp().request(`${ORIGIN}${path}`);
@@ -61,7 +61,7 @@ describe('security headers', () => {
     },
   );
 
-  it.each(['/', '/library', '/api/ok', '/sample/abc', '/api/publicity'])(
+  it.each(['/', '/library', '/api/ok', '/sample/abc', '/api/publicity', '/assetsx'])(
     'keeps the default Referrer-Policy on %s',
     async (path) => {
       const res = await appWithRoutes().request(`${ORIGIN}${path}`);

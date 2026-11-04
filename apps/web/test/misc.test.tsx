@@ -61,11 +61,30 @@ describe('query client', () => {
 });
 
 describe('route table', () => {
-  it('opens a screening only at lowercase /s/:token', async () => {
-    stubApi({ '/api/me': () => json({ error: { code: 'unauthenticated' } }, 401) });
+  it('opens a screening only at lowercase /s/:token, and its privacy notice at /s/:token/privacy', async () => {
+    stubApi({
+      '/api/me': () => json({ error: { code: 'unauthenticated' } }, 401),
+      '/api/public/s/abc123': () =>
+        json({
+          state: 'active',
+          sender: { name: 'Tony Walteur' },
+          title: 'Q4 demo',
+          message: null,
+          itemCount: 1,
+          expiresAt: null,
+        }),
+      '/api/public/s/abc123/reel': () => json({ error: { code: 'unauthenticated' } }, 401),
+      '/api/public/meta': () => json({ privacyContactEmail: 'privacy@mantu.com' }),
+    });
     const lower = renderRoutes(createRoutes, ['/s/abc123']);
-    expect(await screen.findByRole('heading', { name: 'Screening' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Tony Walteur shared 1 video with you/ }),
+    ).toBeInTheDocument();
     lower.unmount();
+
+    const privacy = renderRoutes(createRoutes, ['/s/abc123/privacy']);
+    expect(await screen.findByRole('heading', { name: 'Privacy notice' })).toBeInTheDocument();
+    privacy.unmount();
 
     renderRoutes(createRoutes, ['/S/abc123']);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();

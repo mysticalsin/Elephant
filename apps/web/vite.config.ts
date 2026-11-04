@@ -18,8 +18,13 @@ export default defineConfig({
     },
   },
   server: { port: 5173, proxy: { '/api': 'http://localhost:8787' } },
+  // Targets the browsers a customer may open a screening in (Safari 15 and up): no syntax they cannot parse.
   // The shell chunk carries React, the router, TanStack Query and Radix; pages load lazily.
-  build: { target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 650 },
+  build: {
+    target: ['safari15', 'chrome100', 'firefox100', 'edge100'],
+    sourcemap: false,
+    chunkSizeWarningLimit: 650,
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./test/setup.ts'],

@@ -9,6 +9,11 @@ const envSchema = z
       .url()
       .refine((v) => /^https?:\/\//.test(v), 'must be an http(s) URL')
       .transform((v) => new URL(v).origin),
+    /** Where viewers send privacy requests; shown on the screening pages. */
+    PRIVACY_CONTACT_EMAIL: z
+      .email()
+      .transform((v) => v.toLowerCase())
+      .default('privacy@mantu.com'),
     PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
     AI_PROVIDER: z.enum(['workers-ai', 'fake']),
     MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
@@ -36,6 +41,7 @@ export interface AppConfig {
   environment: 'production' | 'development' | 'e2e';
   appOrigin: string;
   playbackGrantTtlSeconds: number;
+  privacyContactEmail: string;
   aiProvider: 'workers-ai' | 'fake';
   mailer: 'dev-outbox' | 'cloudflare' | 'disabled';
   mediaProvider: 'container' | 'fake';
@@ -79,6 +85,7 @@ export function loadConfig(source: object): AppConfig {
     environment: v.ENVIRONMENT,
     appOrigin: v.APP_ORIGIN,
     playbackGrantTtlSeconds: v.PLAYBACK_GRANT_TTL_SECONDS,
+    privacyContactEmail: v.PRIVACY_CONTACT_EMAIL,
     aiProvider: v.AI_PROVIDER,
     mailer: v.MAILER,
     mediaProvider: v.MEDIA_PROVIDER,

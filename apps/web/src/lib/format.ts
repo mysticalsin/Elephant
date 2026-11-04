@@ -78,3 +78,12 @@ export function formatWatchTime(ms: number): string {
   const m = totalMinutes % 60;
   return h > 0 ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
 }
+
+const LONG_DATE = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+/** `4 December 2026` from epoch milliseconds. */
+export const formatLongDate = (ms: number): string => LONG_DATE.format(new Date(ms));

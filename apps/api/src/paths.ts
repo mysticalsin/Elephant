@@ -5,9 +5,14 @@ const startsWithSegment = (path: string, prefix: string) =>
 export const isApiPath = (path: string) => startsWithSegment(path, '/api');
 export const isInternalPath = (path: string) => startsWithSegment(path, '/internal');
 
-/** Pages and endpoints that carry share tokens in the URL: never leak them through Referer. */
+/**
+ * Pages and endpoints that carry share tokens in the URL: never leak them through Referer. The built assets are
+ * included because a stylesheet's own policy, not the page's, governs what its fonts and images send.
+ */
 export const isNoReferrerPath = (path: string) =>
-  startsWithSegment(path, '/s') || startsWithSegment(path, '/api/public');
+  startsWithSegment(path, '/s') ||
+  startsWithSegment(path, '/api/public') ||
+  startsWithSegment(path, '/assets');
 
 /** Playback routes authenticate by grant alone: no session is looked up for them, so a cookie never costs a database read. */
 export const isPlayPath = (path: string) => startsWithSegment(path, '/api/play');

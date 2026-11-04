@@ -199,6 +199,17 @@ async function standard(o: { recipients?: string[]; expiresAt?: number | null } 
 
 // ------------------------------------------------------------------ landing
 
+describe('GET /api/public/meta', () => {
+  it('gives the privacy contact to anyone, with no link and no session, uncached and without a referrer', async () => {
+    const ctx = await setup();
+    const res = await ctx.app.request(`${ORIGIN}/api/public/meta`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ privacyContactEmail: 'privacy@mantu.com' });
+  });
+});
+
 describe('GET /api/public/s/:token', () => {
   it('shows an active screening to anyone with the link (sender name only)', async () => {
     const { ctx, share } = await standard();

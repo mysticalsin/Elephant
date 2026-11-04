@@ -204,6 +204,13 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/s/:token/privacy',
+    caseSensitive: true,
+    lazy: async () => ({ Component: (await import('@/routes/viewer/ScreeningPrivacy')).default }),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [

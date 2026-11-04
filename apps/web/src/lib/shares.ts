@@ -204,8 +204,9 @@ export interface ParsedRecipients {
 }
 
 /** `Jane Doe <jane@x.com>` (an address mail clients paste): the display name is dropped, the address kept. */
-// Starts at a word boundary (not inside the domain of the address before it).
-const NAMED_ADDRESS = /(?<![^\s;,>])(?:"[^"]*"|[^<>;,@"]*)\s*<([^<>\s]+)>/g;
+// Starts at the beginning or after a separator (not inside the domain of the address before it). No lookbehind:
+// older Safari cannot parse one. The separator is captured and put back.
+const NAMED_ADDRESS = /(^|[\s;,>])(?:"[^"]*"|[^<>;,@"]*)\s*<([^<>\s]+)>/g;
 
 /**
  * Splits pasted text on commas, semicolons and whitespace, normalises and validates each address. Entries written
@@ -214,7 +215,7 @@ const NAMED_ADDRESS = /(?<![^\s;,>])(?:"[^"]*"|[^<>;,@"]*)\s*<([^<>\s]+)>/g;
 export function parseRecipients(text: string): ParsedRecipients {
   const valid: string[] = [];
   const invalid: string[] = [];
-  for (const raw of text.replace(NAMED_ADDRESS, ' $1 ').split(/[\s,;<>]+/)) {
+  for (const raw of text.replace(NAMED_ADDRESS, '$1 $2 ').split(/[\s,;<>]+/)) {
     const token = raw.trim().replace(/^["']|["']$/g, '');
     if (!token) continue;
     const parsed = EmailSchema.safeParse(token);

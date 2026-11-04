@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/lib/api';
+import { formatLongDate } from '@/lib/format';
+import {
+  firstAvailable,
+  formatWait,
+  nextAvailable,
+  retryAfterSeconds,
+  type ReelItem,
+} from '@/lib/viewer';
+
+const item = (videoId: string, available = true): ReelItem => ({
+  videoId,
+  title: videoId,
+  durationMs: available ? 60_000 : null,
+  posterUrl: null,
+  chapters: [],
+  available,
+});
+
+describe('playlist order', () => {
+  const items = [item('a'), item('b', false), item('c'), item('d', false)];
+
+  it('starts at the first video that can be played', () => {
+    expect(firstAvailable(items)?.videoId).toBe('a');
+    expect(firstAvailable([item('x', false), item('y')])?.videoId).toBe('y');
+    expect(firstAvailable([item('x', false)])).toBeUndefined();
+  });
+
+  it('skips videos that are no longer available and stops at the end', () => {
+    expect(nextAvailable(items, 'a')?.videoId).toBe('c');
+    expect(nextAvailable(items, 'c')).toBeUndefined();
+    expect(nextAvailable(items, 'unknown')?.videoId).toBe('a');
+  });
+});
+
+describe('formatWait', () => {
+  it.each([
+    [1, '1 second'],
+    [45, '45 seconds'],
+    [60, '1 minute'],
+    [61, '2 minutes'],
+    [720, '12 minutes'],
+    [3600, '1 hour'],
+    [7300, '3 hours'],
+  ])('%i s reads %s', (seconds, text) => {
+    expect(formatWait(seconds)).toBe(text);
+  });
+});
+
+describe('retryAfterSeconds', () => {
+  it('reads the wait from a rate-limit error, rounded up to whole seconds', () => {
+    const err = new ApiError(429, 'rate_limited', 'Slow down', { retryAfterMs: 61_200 });
+    expect(retryAfterSeconds(err)).toBe(62);
+  });
+
+  it('is undefined for other errors or a missing wait', () => {
+    expect(retryAfterSeconds(new ApiError(429, 'rate_limited', 'x'))).toBeUndefined();
+    expect(
+      retryAfterSeconds(new ApiError(400, 'validation', 'x', { retryAfterMs: 5 })),
+    ).toBeUndefined();
+    expect(retryAfterSeconds(new Error('x'))).toBeUndefined();
+  });
+});
+
+describe('formatLongDate', () => {
+  it('writes the day, the month in full and the year', () => {
+    expect(formatLongDate(Date.UTC(2026, 11, 4, 12))).toBe('4 December 2026');
+  });
+});

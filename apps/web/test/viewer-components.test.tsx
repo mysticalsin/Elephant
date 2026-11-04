@@ -1,0 +1,71 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Playlist } from '@/components/viewer/Playlist';
+import { UpNext } from '@/components/viewer/UpNext';
+import type { ReelItem } from '@/lib/viewer';
+
+const item = (videoId: string, title: string, available = true): ReelItem => ({
+  videoId,
+  title,
+  durationMs: available ? 125_000 : null,
+  posterUrl: null,
+  chapters: [],
+  available,
+});
+
+describe('UpNext', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('plays the next video after five seconds, once', () => {
+    vi.useFakeTimers();
+    const onPlay = vi.fn();
+    render(<UpNext next={item('b', 'Second')} onPlay={onPlay} onCancel={() => {}} />);
+    expect(screen.getByText(/Up next: Second/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(onPlay).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel and Play now are buttons that do what they say', async () => {
+    const user = userEvent.setup();
+    const onPlay = vi.fn();
+    const onCancel = vi.fn();
+    render(<UpNext next={item('b', 'Second')} onPlay={onPlay} onCancel={onCancel} />);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Play now' }));
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Playlist', () => {
+  const items = [item('a', 'First'), item('b', 'Second', false), item('c', 'Third')];
+
+  it('marks the current video, greys an unavailable one and only lets available ones be chosen', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <Playlist
+        title="Board screening"
+        items={items}
+        currentId="a"
+        watched={{ c: { ratio: 1, done: true } }}
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByText('3 videos')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /First/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: /First/ })).toHaveTextContent('2:05');
+    const gone = screen.getByRole('button', { name: /Second/ });
+    expect(gone).toBeDisabled();
+    expect(gone).toHaveTextContent('No longer available');
+    expect(screen.getByRole('button', { name: /Third/ })).toHaveTextContent('Watched');
+
+    await user.click(gone);
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /Third/ }));
+    expect(onSelect).toHaveBeenCalledWith('c');
+  });
+});

@@ -96,6 +96,9 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // ------------------------------------------------------------ landing
 
+  /** Facts every screening page shows, whatever the link: no token, no session, nothing about any screening. */
+  app.get('/api/public/meta', (c) => c.json({ privacyContactEmail: config.privacyContactEmail }));
+
   app.get(base, async (c) => {
     const { share } = await lookup(c);
     if (!isActive(share)) return c.json({ state: 'ended' });

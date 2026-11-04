@@ -23,6 +23,7 @@ describe('loadConfig', () => {
       environment: 'development',
       appOrigin: 'http://localhost:8787',
       playbackGrantTtlSeconds: 300,
+      privacyContactEmail: 'privacy@mantu.com',
       aiProvider: 'fake',
       mailer: 'dev-outbox',
       mediaProvider: 'fake',
@@ -42,6 +43,15 @@ describe('loadConfig', () => {
     expect(
       loadConfig({ ...VALID, PLAYBACK_GRANT_TTL_SECONDS: '120' }).playbackGrantTtlSeconds,
     ).toBe(120);
+  });
+
+  it('reads the privacy contact from PRIVACY_CONTACT_EMAIL and rejects a non-address', () => {
+    expect(
+      loadConfig({ ...VALID, PRIVACY_CONTACT_EMAIL: 'DPO@Mantu.com' }).privacyContactEmail,
+    ).toBe('dpo@mantu.com');
+    expect(() => loadConfig({ ...VALID, PRIVACY_CONTACT_EMAIL: 'nope' })).toThrow(
+      /PRIVACY_CONTACT_EMAIL/,
+    );
   });
 
   it('allows a grant TTL under 30 seconds only in the e2e environment, and never under 5', () => {

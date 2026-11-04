@@ -1,0 +1,82 @@
+import { CircleAlert, Clock, Film } from 'lucide-react';
+import { Capsule } from '@/components/ui/capsule';
+import { ViewerShell } from '@/components/viewer/ViewerShell';
+import { formatLongDate } from '@/lib/format';
+import type { Landing } from '@/lib/viewer';
+import { VerifyEmail } from './VerifyEmail';
+
+type Active = Extract<Landing, { state: 'active' }>;
+
+export interface ScreeningLandingProps {
+  token: string;
+  landing: Active;
+  /** The viewer had a session and lost it: say so before asking for a new code. */
+  sessionLost: boolean;
+  onVerified: () => Promise<void>;
+}
+
+/** What a customer sees first: who shared what, their message, how long it lasts, and the way in. */
+export function ScreeningLanding({
+  token,
+  landing,
+  sessionLost,
+  onVerified,
+}: ScreeningLandingProps) {
+  const count = landing.itemCount;
+  return (
+    <ViewerShell privacyHref={`/s/${token}/privacy`}>
+      <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 content-center gap-10 px-4 pb-12 sm:px-8 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:gap-16 xl:px-12">
+        <div className="vx-rise grid content-start gap-6">
+          <p className="inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-sm font-medium text-white">
+            <Film className="size-4 text-yellow" aria-hidden="true" /> Private screening
+          </p>
+          <h1 className="text-balance text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl xl:text-6xl">
+            {landing.sender.name} shared{' '}
+            <span className="whitespace-nowrap text-yellow">
+              {count} {count === 1 ? 'video' : 'videos'}
+            </span>{' '}
+            with you
+          </h1>
+          {landing.title ? (
+            <p className="text-xl font-medium text-white/90">{landing.title}</p>
+          ) : null}
+          {landing.message ? (
+            <figure className="max-w-xl border-l-2 border-purple-soft pl-5">
+              <blockquote className="whitespace-pre-line break-words text-lg leading-relaxed text-white/85">
+                {landing.message}
+              </blockquote>
+              <figcaption className="mt-2 text-sm text-white/70">{landing.sender.name}</figcaption>
+            </figure>
+          ) : null}
+          {landing.expiresAt !== null ? (
+            <p className="flex items-center gap-2 text-sm text-white/75">
+              <Clock className="size-4 shrink-0" aria-hidden="true" />
+              Available until {formatLongDate(landing.expiresAt)}
+            </p>
+          ) : null}
+        </div>
+
+        <div
+          className="vx-rise relative mx-auto w-full max-w-md lg:mx-0 lg:justify-self-end"
+          style={{ animationDelay: '80ms' }}
+        >
+          <Capsule
+            size="md"
+            tone="purple"
+            className="-right-10 -top-8 -z-10 -rotate-12 opacity-30"
+          />
+          {sessionLost ? (
+            <div
+              role="status"
+              className="mb-4 flex items-start gap-3 rounded-2xl border border-warning-text/40 bg-warning-soft px-4 py-3 text-sm text-warning-text"
+            >
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>Your session ended. Verify your email again to keep watching.</p>
+            </div>
+          ) : null}
+          <VerifyEmail token={token} sender={landing.sender.name} onVerified={onVerified} />
+        </div>
+      </div>
+    </ViewerShell>
+  );
+}

@@ -2,7 +2,6 @@ import { env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { csrfHeaders, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
-
 const deps = testDeps();
 const app = testApp(deps);
 

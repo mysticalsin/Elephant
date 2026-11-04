@@ -124,6 +124,9 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     actor(c, 'video.write');
     const video = await liveVideo(c);
     const body = await parseJson(c, PublishVideoBody);
+    if (video.status === 'archived') {
+      throw new AppError('conflict', 'Unarchive the video before publishing a version');
+    }
     const versionId = body.versionId ?? video.currentVersionId;
     if (!versionId) throw new AppError('conflict', 'Video has no version to publish');
     const version = await adminVideos.findVersion(db, video.id, versionId);
@@ -146,7 +149,6 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
       video,
       versionId: version.id,
       section: body.section,
-      detections,
       at,
       audit: auditFor(deps, c, {
         action: 'video.publish',
@@ -197,7 +199,10 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
       auditFor(deps, c, { action: 'video.unarchive', targetType: 'video', targetId: video.id, at }),
     );
     if (!ok) {
-      throw new AppError('conflict', 'Only an archived video with a published version can be restored');
+      throw new AppError(
+        'conflict',
+        'Only an archived video with a published version can be restored',
+      );
     }
     return c.json({ video: await videos.findById(db, video.id) });
   });

@@ -1,14 +1,14 @@
-import { confirmedCustomerIds, PUBLISHABLE_VERSION_STATUSES, type PublishSection } from '@vision/core';
+import { PUBLISHABLE_VERSION_STATUSES, type PublishSection } from '@vision/core';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   detections,
+  notifications,
   searchChunks,
   shareItems,
   shares,
   sourceFiles,
   uploads,
-  users,
   videoAnalysis,
   videoCustomers,
   videos,
@@ -17,11 +17,9 @@ import {
 } from '../schema.js';
 import type { VideoSection, VideoStatus } from '../types.js';
 import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
-import { insertOnce, type NewNotification } from './notifications.js';
 
 /** Statements per D1 batch stay modest; rows per INSERT keep bound parameters well under 100. */
 const USE_CASE_ROWS_PER_INSERT = 40;
-const CUSTOMER_ROWS_PER_INSERT = 40;
 
 // ---------------------------------------------------------------- list
 
@@ -73,7 +71,8 @@ export async function list(db: Db, f: AdminVideoFilter) {
         : null,
       pendingDetections: Number(r.pendingDetections),
     })),
-    nextCursor: rows.length > f.limit && last ? { at: last.video.createdAt, id: last.video.id } : null,
+    nextCursor:
+      rows.length > f.limit && last ? { at: last.video.createdAt, id: last.video.id } : null,
   };
 }
 
@@ -196,11 +195,9 @@ export async function update(
 // ---------------------------------------------------------------- publish
 
 export interface PublishInput {
-  video: { id: string; section: VideoSection | null; publishedVersionId: string | null };
+  video: { id: string };
   versionId: string;
   section: PublishSection;
-  /** The detections the decision was checked against: their confirmed customers become the video's customers. */
-  detections: readonly { status: 'pending' | 'confirmed' | 'dismissed'; matchedCustomerId: string | null }[];
   at: number;
   audit: AuditEntry;
 }
@@ -212,18 +209,21 @@ export interface PublishResult {
 
 /**
  * Publishes a version in ONE batch: video status/section/published version/time (always together), the version
- * becomes `ready`, `video_customers` is replaced from the confirmed detections, and the audit row is written.
- * The safety rules are re-checked inside the database (no pending detection; Anonymised has no confirmed
- * customer, Customers has one) and gate every statement of the batch, so a detection resolved concurrently can
- * never be published past, and a refused publish leaves no audit row either. Resolves null when refused.
+ * becomes `ready`, `video_customers` is replaced from the confirmed detections as the database sees them at commit,
+ * and the audit row is written. The safety rules are re-checked inside the database (video is not archived or
+ * deleted; no pending detection; Anonymised has no confirmed customer, Customers has one) and gate every
+ * statement of the batch, so a detection resolved concurrently can never be published past, and a refused publish
+ * leaves no audit row either. Resolves null when refused.
  *
- * Moving a video from Anonymised to Customers flags its live shares and notifies their creators and all admins.
+ * Moving a video from Anonymised to Customers flags its live shares and notifies their creators and all admins,
+ * all in SQL inside the same batch.
  */
 export async function publish(db: Db, input: PublishInput): Promise<PublishResult | null> {
-  const { video, versionId, section, at } = input;
-  const videoId = video.id;
+  const { versionId, section, at } = input;
+  const videoId = input.video.id;
 
-  const notDeleted = sql`EXISTS (SELECT 1 FROM videos WHERE id = ${videoId} AND status <> 'deleted')`;
+  const publishableVideo = sql`EXISTS (SELECT 1 FROM videos WHERE id = ${videoId}
+    AND status IN ('processing', 'needs_review', 'published'))`;
   const noPending = sql`NOT EXISTS (SELECT 1 FROM detections WHERE version_id = ${versionId} AND status = 'pending')`;
   const confirmed = sql`EXISTS (SELECT 1 FROM detections WHERE version_id = ${versionId}
     AND status = 'confirmed' AND matched_customer_id IS NOT NULL)`;
@@ -234,30 +234,26 @@ export async function publish(db: Db, input: PublishInput): Promise<PublishResul
     )}))`;
   // The rules, evaluated by the database. Every statement of the batch carries them, and nothing before the
   // final video UPDATE changes what they read, so the batch applies completely or not at all.
-  const allowed = sql`${notDeleted} AND ${noPending} AND ${section === 'customers' ? confirmed : sql`NOT ${confirmed}`} AND ${versionPublishable}`;
+  const allowed = sql`${publishableVideo} AND ${noPending} AND ${section === 'customers' ? confirmed : sql`NOT ${confirmed}`} AND ${versionPublishable}`;
 
-  const reclassified =
-    video.publishedVersionId !== null && video.section === 'anonymised' && section === 'customers';
-  const liveShares = reclassified ? await liveSharesOf(db, videoId, at) : [];
-  const notifications: NewNotification[] = [];
-  if (reclassified) {
-    const admins = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.role, 'admin'), isNull(users.disabledAt)));
-    for (const share of liveShares) {
-      for (const userId of new Set([share.createdBy, ...admins.map((a) => a.id)])) {
-        notifications.push({
-          userId,
-          kind: 'share_flagged',
-          payload: { shareId: share.id, videoId },
-          at,
-        });
-      }
-    }
-  }
+  // Anonymised -> Customers, judged from the row at commit time.
+  const reclassifying =
+    section === 'customers'
+      ? sql`EXISTS (SELECT 1 FROM videos WHERE id = ${videoId} AND section = 'anonymised' AND published_version_id IS NOT NULL)`
+      : sql`0`;
+  const liveShare = sql`s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ${at})
+    AND s.id IN (SELECT share_id FROM share_items WHERE video_id = ${videoId})`;
+  // For the response only; the flagging itself is the SQL below.
+  const [current] = await db
+    .select({ section: videos.section, published: videos.publishedVersionId })
+    .from(videos)
+    .where(eq(videos.id, videoId))
+    .limit(1);
+  const flaggedBefore =
+    section === 'customers' && current?.section === 'anonymised' && current.published !== null
+      ? await liveSharesOf(db, videoId, at)
+      : [];
 
-  const customerIds = confirmedCustomerIds(input.detections);
   const results = await db.batch([
     auditInsertIf(db, input.audit, allowed),
     db
@@ -265,33 +261,42 @@ export async function publish(db: Db, input: PublishInput): Promise<PublishResul
       .set({ status: 'ready', error: null })
       .where(and(eq(videoVersions.id, versionId), allowed)),
     db.delete(videoCustomers).where(and(eq(videoCustomers.videoId, videoId), allowed)),
-    ...chunks(customerIds, CUSTOMER_ROWS_PER_INSERT).map((part) =>
-      db
-        .insert(videoCustomers)
-        .select(
-          sql`SELECT ${videoId}, customers.id FROM customers WHERE customers.id IN (${sql.join(
-            part.map((id) => sql`${id}`),
-            sql`, `,
-          )}) AND ${allowed}`,
-        ),
+    db.insert(videoCustomers).select(
+      sql`SELECT DISTINCT ${videoId}, d.matched_customer_id FROM detections d
+        WHERE d.version_id = ${versionId} AND d.status = 'confirmed' AND d.matched_customer_id IS NOT NULL
+        AND ${allowed}`,
     ),
-    ...(liveShares.length === 0
-      ? []
-      : [
-          db
-            .update(shares)
-            .set({ flaggedAt: at })
-            .where(
-              and(
-                inArray(
-                  shares.id,
-                  liveShares.map((s) => s.id),
-                ),
-                allowed,
-              ),
-            ),
-        ]),
-    ...(await insertOnce(db, notifications, allowed)),
+    // One notification per (share, creator or active admin), none that already exists for that share and video.
+    db.insert(notifications).select(
+      sql`SELECT upper(hex(randomblob(13))), r.user_id, 'share_flagged',
+          json_object('shareId', r.share_id, 'videoId', ${videoId}), ${at}, NULL
+        FROM (
+          SELECT s.created_by AS user_id, s.id AS share_id FROM shares s WHERE ${liveShare}
+          UNION
+          SELECT u.id, s.id FROM shares s CROSS JOIN users u
+            WHERE u.role = 'admin' AND u.disabled_at IS NULL AND ${liveShare}
+        ) r
+        WHERE ${allowed} AND ${reclassifying}
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = r.user_id AND n.kind = 'share_flagged'
+          AND json_extract(n.payload, '$.shareId') = r.share_id AND json_extract(n.payload, '$.videoId') = ${videoId})`,
+    ),
+    db
+      .update(shares)
+      .set({ flaggedAt: at })
+      .where(
+        and(
+          sql`${shares.revokedAt} IS NULL AND (${shares.expiresAt} IS NULL OR ${shares.expiresAt} > ${at})`,
+          inArray(
+            shares.id,
+            db
+              .select({ id: shareItems.shareId })
+              .from(shareItems)
+              .where(eq(shareItems.videoId, videoId)),
+          ),
+          allowed,
+          reclassifying,
+        ),
+      ),
     db
       .update(videos)
       .set({
@@ -307,13 +312,13 @@ export async function publish(db: Db, input: PublishInput): Promise<PublishResul
   ]);
   // The video UPDATE is the last statement; it applied only if the rules held.
   const moved = results[results.length - 1] as { id: string }[];
-  return moved.length > 0 ? { flaggedShareIds: liveShares.map((s) => s.id) } : null;
+  return moved.length > 0 ? { flaggedShareIds: flaggedBefore.map((s) => s.id) } : null;
 }
 
-/** Shares that contain the video and can still be opened (not revoked, not expired). */
+/** Shares that contain the video and can still be opened (not revoked, not expired); informational. */
 async function liveSharesOf(db: Db, videoId: string, at: number) {
   return db
-    .select({ id: shares.id, createdBy: shares.createdBy })
+    .select({ id: shares.id })
     .from(shares)
     .innerJoin(shareItems, eq(shareItems.shareId, shares.id))
     .where(
@@ -329,11 +334,22 @@ async function liveSharesOf(db: Db, videoId: string, at: number) {
 
 /** published -> archived. Resolves false when the video was not published. */
 export function archive(db: Db, videoId: string, at: number, audit: AuditEntry): Promise<boolean> {
-  return transition(db, videoId, 'published', { status: 'archived', archivedAt: at, updatedAt: at }, audit);
+  return transition(
+    db,
+    videoId,
+    'published',
+    { status: 'archived', archivedAt: at, updatedAt: at },
+    audit,
+  );
 }
 
 /** archived -> published (only a video that has a published version). Resolves false otherwise. */
-export function unarchive(db: Db, videoId: string, at: number, audit: AuditEntry): Promise<boolean> {
+export function unarchive(
+  db: Db,
+  videoId: string,
+  at: number,
+  audit: AuditEntry,
+): Promise<boolean> {
   return transition(
     db,
     videoId,
@@ -402,7 +418,12 @@ export async function beginReprocess(
  * and version rows. `share_items` stay, so a Screening shows the item as no longer available.
  * Object storage and the vector index are cleaned by the caller afterwards.
  */
-export async function tombstone(db: Db, videoId: string, at: number, audit: AuditEntry): Promise<void> {
+export async function tombstone(
+  db: Db,
+  videoId: string,
+  at: number,
+  audit: AuditEntry,
+): Promise<void> {
   await db.batch([
     db.delete(videoCustomers).where(eq(videoCustomers.videoId, videoId)),
     db.delete(videoUseCases).where(eq(videoUseCases.videoId, videoId)),
@@ -414,7 +435,10 @@ export async function tombstone(db: Db, videoId: string, at: number, audit: Audi
       .where(
         inArray(
           videoAnalysis.versionId,
-          db.select({ id: videoVersions.id }).from(videoVersions).where(eq(videoVersions.videoId, videoId)),
+          db
+            .select({ id: videoVersions.id })
+            .from(videoVersions)
+            .where(eq(videoVersions.videoId, videoId)),
         ),
       ),
     db.delete(sourceFiles).where(eq(sourceFiles.videoId, videoId)),

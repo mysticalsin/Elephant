@@ -23,8 +23,10 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db, clock, storage } = deps;
 
-  const requireAdminAction = (c: Context<AppEnv>, action: 'video.read_unpublished' | 'video.write') =>
-    assertCan(currentUser(c).role, action);
+  const requireAdminAction = (
+    c: Context<AppEnv>,
+    action: 'video.read_unpublished' | 'video.write',
+  ) => assertCan(currentUser(c).role, action);
 
   app.get('/api/admin/videos/:id/review', async (c) => {
     requireAdminAction(c, 'video.read_unpublished');
@@ -37,7 +39,11 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!version) throw new AppError('not_found', 'Version not found');
 
     const [[analysis], detections, terms] = await Promise.all([
-      db.select().from(schema.videoAnalysis).where(eq(schema.videoAnalysis.versionId, version.id)).limit(1),
+      db
+        .select()
+        .from(schema.videoAnalysis)
+        .where(eq(schema.videoAnalysis.versionId, version.id))
+        .limit(1),
       detectionsRepo.listForVersion(db, version.id),
       db.select().from(schema.taxonomyTerms).where(eq(schema.taxonomyTerms.active, true)),
     ]);
@@ -128,7 +134,8 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
     const detection = await detectionsRepo.findById(db, idParam(c, 'id'));
     if (!detection) throw new AppError('not_found', 'Detection not found');
     const found = await adminVideos.findVersionWithVideo(db, detection.versionId);
-    if (!found || found.videoStatus === 'deleted') throw new AppError('not_found', 'Detection not found');
+    if (!found || found.videoStatus === 'deleted')
+      throw new AppError('not_found', 'Detection not found');
     const video = await videos.findById(db, detection.videoId);
     if (!video) throw new AppError('not_found', 'Detection not found');
 
@@ -137,26 +144,38 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     // What is live is not edited in place: a published version's review is locked.
     if (video.publishedVersionId === detection.versionId) {
-      throw new AppError('conflict', 'The published version cannot be re-reviewed; upload a new version');
+      throw new AppError(
+        'conflict',
+        'The published version cannot be re-reviewed; upload a new version',
+      );
     }
 
     const body = await parseJson(c, ResolveDetectionBody);
     const at = clock.now();
     const by = { userId: user.id, at };
-    const metadata = { versionId: detection.versionId, videoId: detection.videoId, text: detection.text };
+    // Detected organisation names stay out of the audit log: it outlives a deleted video.
+    const metadata = { versionId: detection.versionId, videoId: detection.videoId };
+    let outcome: detectionsRepo.ResolveOutcome;
 
     if (body.action === 'dismiss') {
       let ignore: { name: string; normalized: string } | null = null;
       if (body.ignoreForever) {
         const normalized = normalizeOrg(detection.text);
         // Known customers always win: an organisation that is (or matches) a customer is never ignored.
-        if (detection.matchedCustomerId || (await detectionsRepo.customerNamed(db, detection.text))) {
-          throw new AppError('conflict', 'This organisation is a known customer and cannot be ignored');
+        if (
+          detection.matchedCustomerId ||
+          (await detectionsRepo.customerNamed(db, detection.text))
+        ) {
+          throw new AppError(
+            'conflict',
+            'This organisation is a known customer and cannot be ignored',
+          );
         }
-        if (normalized === '') throw new AppError('validation', 'This text cannot be added to the ignore list');
+        if (normalized === '')
+          throw new AppError('validation', 'This text cannot be added to the ignore list');
         ignore = { name: detection.text, normalized };
       }
-      await detectionsRepo.dismiss(
+      outcome = await detectionsRepo.dismiss(
         db,
         detection,
         body.reason,
@@ -166,14 +185,14 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
           action: 'detection.dismiss',
           targetType: 'detection',
           targetId: detection.id,
-          metadata: { ...metadata, reason: body.reason, ignoreForever: ignore !== null },
+          metadata: { ...metadata, ignoreForever: ignore !== null },
           at,
         }),
       );
     } else if ('customerId' in body) {
       const customer = await catalog.findCustomer(db, body.customerId);
       if (!customer) throw new AppError('not_found', 'Customer not found');
-      await detectionsRepo.confirmExisting(
+      outcome = await detectionsRepo.confirmExisting(
         db,
         detection,
         customer,
@@ -183,7 +202,11 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
           action: 'detection.confirm',
           targetType: 'detection',
           targetId: detection.id,
-          metadata: { ...metadata, customerId: customer.id, ...(body.addAlias ? { addAlias: body.addAlias } : {}) },
+          metadata: {
+            ...metadata,
+            customerId: customer.id,
+            ...(body.addAlias ? { aliasAdded: true } : {}),
+          },
           at,
         }),
       );
@@ -195,14 +218,17 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
         });
       }
       const aliases = [detection.text, body.addAlias].filter(
-        (a): a is string => a !== undefined && a.length <= 120 && !detectionsRepo.coversName([body.newCustomerName], a),
+        (a): a is string =>
+          a !== undefined &&
+          a.length <= 120 &&
+          !detectionsRepo.coversName([body.newCustomerName], a),
       );
       const customer = {
         id: newId(at),
         name: body.newCustomerName,
         aliases: dedupeAliases(aliases),
       };
-      await detectionsRepo.confirmNew(
+      outcome = await detectionsRepo.confirmNew(
         db,
         detection,
         customer,
@@ -217,9 +243,19 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
       );
     }
 
-    const [updated] = await detectionsRepo.listForVersion(db, detection.versionId).then((rows) =>
-      rows.filter((d) => d.id === detection.id),
-    );
+    if (outcome === 'aliases_full') {
+      throw new AppError('conflict', 'This customer already has the maximum number of aliases');
+    }
+    if (outcome === 'locked') {
+      throw new AppError(
+        'conflict',
+        'The review changed (the version was published); nothing was saved',
+      );
+    }
+
+    const [updated] = await detectionsRepo
+      .listForVersion(db, detection.versionId)
+      .then((rows) => rows.filter((d) => d.id === detection.id));
     return c.json({ detection: updated });
   });
 

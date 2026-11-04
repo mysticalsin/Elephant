@@ -27,7 +27,10 @@ export async function listUsers(db: Db, f: { limit: number; cursor?: { at: numbe
     .limit(f.limit + 1);
   const items = rows.slice(0, f.limit);
   const last = items[items.length - 1];
-  return { items, nextCursor: rows.length > f.limit && last ? { at: last.createdAt, id: last.id } : null };
+  return {
+    items,
+    nextCursor: rows.length > f.limit && last ? { at: last.createdAt, id: last.id } : null,
+  };
 }
 
 export interface UserChange {
@@ -50,11 +53,13 @@ export async function changeUser(
 ): Promise<'ok' | 'last_admin'> {
   const set: Partial<typeof users.$inferInsert> = {};
   if (change.role !== undefined) set.role = change.role;
-  if (change.disabled !== undefined) set.disabledAt = change.disabled ? (target.disabledAt ?? at) : null;
+  if (change.disabled !== undefined)
+    set.disabledAt = change.disabled ? (target.disabledAt ?? at) : null;
 
   const wasActiveAdmin = target.role === 'admin' && target.disabledAt === null;
   const stillActiveAdmin =
-    (change.role ?? target.role) === 'admin' && (change.disabled === undefined ? target.disabledAt === null : !change.disabled);
+    (change.role ?? target.role) === 'admin' &&
+    (change.disabled === undefined ? target.disabledAt === null : !change.disabled);
   const needsAnotherAdmin: SQL | undefined =
     wasActiveAdmin && !stillActiveAdmin
       ? sql`EXISTS (SELECT 1 FROM users other WHERE other.role = 'admin' AND other.disabled_at IS NULL AND other.id <> ${target.id})`
@@ -69,7 +74,9 @@ export async function changeUser(
       .set(set)
       .where(and(eq(users.id, target.id), needsAnotherAdmin))
       .returning({ id: users.id }),
-    ...(change.disabled ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), precondition))] : []),
+    ...(change.disabled
+      ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), precondition))]
+      : []),
     ...audits.map((a) => auditInsertIf(db, a, precondition)),
   ]);
   return moved.length > 0 ? 'ok' : 'last_admin';
@@ -104,5 +111,8 @@ export async function listAudit(
     .limit(f.limit + 1);
   const items = rows.slice(0, f.limit);
   const last = items[items.length - 1];
-  return { items, nextCursor: rows.length > f.limit && last ? { at: last.createdAt, id: last.id } : null };
+  return {
+    items,
+    nextCursor: rows.length > f.limit && last ? { at: last.createdAt, id: last.id } : null,
+  };
 }

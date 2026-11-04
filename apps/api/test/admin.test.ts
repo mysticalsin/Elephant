@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { detectCustomers, frameKey, newId, posterKey, type Workflow } from '@vision/core';
 import {
   adminVideos,
+  detectionsRepo,
   createDb,
   createPipelineStore,
   notifications,
@@ -634,7 +635,6 @@ describe('publish', () => {
       video,
       versionId,
       section: 'anonymised',
-      detections: [{ status: 'dismissed', matchedCustomerId: null }],
       at: START,
       audit: { actorType: 'user', actorId: ctx.admin.user.id, action: 'video.publish', at: START },
     });
@@ -659,7 +659,6 @@ describe('publish', () => {
       video,
       versionId,
       section: 'anonymised',
-      detections: [{ status: 'dismissed', matchedCustomerId: null }],
       at: START,
       audit: { actorType: 'user', actorId: ctx.admin.user.id, action: 'video.publish', at: START },
     });
@@ -667,11 +666,11 @@ describe('publish', () => {
     expect(await one('SELECT status FROM videos')).toEqual({ status: 'needs_review' });
   });
 
-  it('publishing a newer version keeps the old version row (history) and unarchives the video', async () => {
+  it('publishing a newer version keeps the old version row (history)', async () => {
     const ctx = await setup();
     const acme = await seedCustomer('ACME');
     const first = await seedVideo(ctx, {
-      videoStatus: 'archived',
+      videoStatus: 'published',
       section: 'customers',
       versionStatus: 'ready',
       published: true,
@@ -707,6 +706,22 @@ describe('publish', () => {
       { number: 1, status: 'ready' },
       { number: 2, status: 'ready' },
     ]);
+  });
+
+  it('refuses to publish an archived video: unarchive explicitly first', async () => {
+    const ctx = await setup();
+    const acme = await seedCustomer('ACME');
+    const { videoId } = await seedVideo(ctx, {
+      videoStatus: 'archived',
+      section: 'customers',
+      versionStatus: 'ready',
+      published: true,
+      detections: [{ status: 'confirmed', matchedCustomerId: acme }],
+    });
+    const res = await publish(ctx, videoId, { section: 'customers' });
+    expect(res.status).toBe(409);
+    expect(await one('SELECT status FROM videos')).toEqual({ status: 'archived' });
+    expect(await audits('video.publish')).toHaveLength(0);
   });
 });
 
@@ -1089,25 +1104,21 @@ describe('deleting a video', () => {
     await db
       .insert(schema.videoAnalysis)
       .values({ versionId: v.versionId, summary: 'secret summary', createdAt: START });
-    await db
-      .insert(schema.searchChunks)
-      .values({
-        id: newId(START),
-        videoId: v.videoId,
-        versionId: v.versionId,
-        kind: 'summary',
-        text: 'secret chunk',
-      });
-    await db
-      .insert(schema.sourceFiles)
-      .values({
-        id: newId(START),
-        videoId: v.videoId,
-        key: `sources/${v.videoId}/s1/raw.mov`,
-        name: 'raw.mov',
-        size: 3,
-        createdAt: START,
-      });
+    await db.insert(schema.searchChunks).values({
+      id: newId(START),
+      videoId: v.videoId,
+      versionId: v.versionId,
+      kind: 'summary',
+      text: 'secret chunk',
+    });
+    await db.insert(schema.sourceFiles).values({
+      id: newId(START),
+      videoId: v.videoId,
+      key: `sources/${v.videoId}/s1/raw.mov`,
+      name: 'raw.mov',
+      size: 3,
+      createdAt: START,
+    });
     await env.BUCKET.put(`videos/${v.videoId}/versions/${v.versionId}/source/a.mp4`, 'x');
     await env.BUCKET.put(`videos/${v.videoId}/versions/${v.versionId}/hls/720p/index.m3u8`, 'x');
     await env.BUCKET.put(`sources/${v.videoId}/s1/raw.mov`, 'x');
@@ -1812,5 +1823,274 @@ describe('audit log', () => {
     expect((await json(await get('?targetId=t0'))).items).toHaveLength(1);
     expect((await get('', ctx.member.cookie)).status).toBe(403);
     expect((await get('?cursor=bad')).status).toBe(400);
+  });
+});
+
+// ------------------------------------------------------------------ fix round 1
+
+describe('resolving after a publish (stale read)', () => {
+  async function stale(ctx: Ctx) {
+    const acme = await seedCustomer('ACME', ['ACME']);
+    const v = await seedVideo(ctx, { detections: [{ text: 'Globex', status: 'dismissed' }] });
+    // The second admin's route read the detection while it was resolvable...
+    const detection = (await detectionsRepo.findById(db, v.detectionIds[0]!))!;
+    // ...then an Anonymised publish committed.
+    const res = await publish(ctx, v.videoId, { section: 'anonymised', noCustomerConfirmed: true });
+    expect(res.status).toBe(200);
+    return { acme, detection, ...v };
+  }
+  const by = { userId: 'u', at: START };
+  const audit = { actorType: 'user' as const, action: 'detection.confirm' as const, at: START };
+
+  it('confirm of an existing customer is refused and writes nothing', async () => {
+    const ctx = await setup();
+    const { acme, detection } = await stale(ctx);
+    const outcome = await detectionsRepo.confirmExisting(
+      db,
+      detection,
+      { id: acme, aliases: ['ACME'] },
+      'Globex',
+      by,
+      audit,
+    );
+    expect(outcome).toBe('locked');
+    expect(await one('SELECT status, matched_customer_id FROM detections')).toEqual({
+      status: 'dismissed',
+      matched_customer_id: null,
+    });
+    expect(
+      JSON.parse((await one<{ aliases: string }>('SELECT aliases FROM customers'))!.aliases),
+    ).toEqual(['ACME']);
+    expect(await audits('detection.confirm')).toHaveLength(0);
+  });
+
+  it('confirm-new creates no customer, and dismiss changes nothing', async () => {
+    const ctx = await setup();
+    const { acme, detection } = await stale(ctx);
+    const created = await detectionsRepo.confirmNew(
+      db,
+      detection,
+      { id: newId(START), name: 'Globex Corp', aliases: [] },
+      by,
+      audit,
+    );
+    expect(created).toBe('locked');
+    expect(await count('customers')).toBe(1);
+    const dismissed = await detectionsRepo.dismiss(
+      db,
+      detection,
+      'x',
+      { name: 'Globex', normalized: 'globex' },
+      by,
+      { ...audit, action: 'detection.dismiss' },
+    );
+    expect(dismissed).toBe('locked');
+    expect(await count('ignored_orgs')).toBe(0);
+    expect(await one('SELECT status FROM detections')).toEqual({ status: 'dismissed' });
+    void acme;
+  });
+
+  it('the published video stays Anonymised with no customer links', async () => {
+    const ctx = await setup();
+    const { acme, detection } = await stale(ctx);
+    await detectionsRepo.confirmExisting(
+      db,
+      detection,
+      { id: acme, aliases: [] },
+      undefined,
+      by,
+      audit,
+    );
+    expect(await one('SELECT section FROM videos')).toEqual({ section: 'anonymised' });
+    expect(await rows("SELECT id FROM detections WHERE status = 'confirmed'")).toEqual([]);
+    expect(await count('video_customers')).toBe(0);
+  });
+
+  it('the route answers 409 for a published version', async () => {
+    const ctx = await setup();
+    const { acme, detectionIds } = await stale(ctx);
+    const res = await call(ctx.app, 'POST', `/api/admin/detections/${detectionIds[0]}/resolve`, {
+      cookie: ctx.admin.cookie,
+      json: { action: 'confirm', customerId: acme },
+    });
+    expect(res.status).toBe(409);
+  });
+});
+
+describe('customer aliases (cap enforced in SQL)', () => {
+  const resolve = (ctx: Ctx, id: string, json: unknown) =>
+    call(ctx.app, 'POST', `/api/admin/detections/${id}/resolve`, {
+      cookie: ctx.admin.cookie,
+      json,
+    });
+  const aliasesOf = async (id: string) =>
+    JSON.parse(
+      (await one<{ aliases: string }>('SELECT aliases FROM customers WHERE id = ?', id))!.aliases,
+    );
+
+  it('refuses a 21st alias with 409 and saves nothing', async () => {
+    const ctx = await setup();
+    const full = await seedCustomer(
+      'Full',
+      Array.from({ length: 20 }, (_, i) => `alias ${i}`),
+    );
+    const { detectionIds } = await seedVideo(ctx, { detections: [{ text: 'Brand New' }] });
+    const res = await resolve(ctx, detectionIds[0]!, {
+      action: 'confirm',
+      customerId: full,
+      addAlias: 'Brand New',
+    });
+    expect(res.status).toBe(409);
+    expect((await aliasesOf(full)).length).toBe(20);
+    expect(await one('SELECT status FROM detections')).toEqual({ status: 'pending' });
+    expect(await audits('detection.confirm')).toHaveLength(0);
+    // Without an alias the confirmation itself is fine.
+    expect(
+      (await resolve(ctx, detectionIds[0]!, { action: 'confirm', customerId: full })).status,
+    ).toBe(200);
+  });
+
+  it('accepts the 20th alias', async () => {
+    const ctx = await setup();
+    const c = await seedCustomer(
+      'Almost',
+      Array.from({ length: 19 }, (_, i) => `alias ${i}`),
+    );
+    const { detectionIds } = await seedVideo(ctx, { detections: [{ text: 'Twentieth' }] });
+    expect(
+      (
+        await resolve(ctx, detectionIds[0]!, {
+          action: 'confirm',
+          customerId: c,
+          addAlias: 'Twentieth',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await aliasesOf(c)).length).toBe(20);
+  });
+
+  it('two stale snapshots both land (no lost update) and never exceed the cap', async () => {
+    const ctx = await setup();
+    const c = await seedCustomer(
+      'Race',
+      Array.from({ length: 18 }, (_, i) => `alias ${i}`),
+    );
+    const { detectionIds } = await seedVideo(ctx, {
+      detections: [{ text: 'One' }, { text: 'Two' }, { text: 'Three' }],
+    });
+    const stale = await db.select().from(schema.customers);
+    const snapshot = { id: c, aliases: stale[0]!.aliases };
+    const dets = await Promise.all(detectionIds.map((id) => detectionsRepo.findById(db, id)));
+    const outcomes = [];
+    for (const [i, d] of dets.entries()) {
+      outcomes.push(
+        await detectionsRepo.confirmExisting(
+          db,
+          d!,
+          snapshot,
+          `New ${i}`,
+          { userId: 'u', at: START },
+          {
+            actorType: 'user',
+            action: 'detection.confirm',
+            at: START,
+          },
+        ),
+      );
+    }
+    expect(outcomes).toEqual(['ok', 'ok', 'aliases_full']);
+    const aliases = await aliasesOf(c);
+    expect(aliases).toHaveLength(20);
+    expect(aliases.slice(-2)).toEqual(['New 0', 'New 1']);
+  });
+});
+
+describe('audit metadata', () => {
+  it('never records detected organisation text or the dismissal reason', async () => {
+    const ctx = await setup();
+    const acme = await seedCustomer('ACME');
+    const { detectionIds } = await seedVideo(ctx, {
+      detections: [
+        { text: 'Secret Client SA' },
+        { text: 'Other Secret Co' },
+        { text: 'Third Hidden Inc' },
+      ],
+    });
+    const resolve = (id: string, json: unknown) =>
+      call(ctx.app, 'POST', `/api/admin/detections/${id}/resolve`, {
+        cookie: ctx.admin.cookie,
+        json,
+      });
+    await resolve(detectionIds[0]!, {
+      action: 'confirm',
+      customerId: acme,
+      addAlias: 'Secret Client',
+    });
+    await resolve(detectionIds[1]!, {
+      action: 'dismiss',
+      reason: 'Other Secret is our supplier',
+      ignoreForever: true,
+    });
+    await resolve(detectionIds[2]!, {
+      action: 'confirm',
+      newCustomerName: 'Third Hidden Holdings',
+    });
+    const all = JSON.stringify(await rows('SELECT metadata FROM audit_log'));
+    for (const secret of ['Secret Client', 'Other Secret', 'Third Hidden', 'supplier']) {
+      expect(all).not.toContain(secret);
+    }
+    expect(await audits('detection.confirm')).toHaveLength(2);
+  });
+});
+
+describe('share flagging in SQL', () => {
+  it('flags and notifies for more shares than one statement could bind (no 100-parameter limit)', async () => {
+    const ctx = await setup();
+    const acme = await seedCustomer('ACME');
+    const live = await seedVideo(ctx, {
+      videoStatus: 'published',
+      section: 'anonymised',
+      versionStatus: 'ready',
+      published: true,
+    });
+    const v2 = newId(START + 5);
+    await env.DB.prepare(
+      `INSERT INTO video_versions (id, video_id, number, status, created_at) VALUES (?, ?, 2, 'needs_review', ?)`,
+    )
+      .bind(v2, live.videoId, START + 5)
+      .run();
+    await env.DB.prepare('UPDATE videos SET current_version_id = ? WHERE id = ?')
+      .bind(v2, live.videoId)
+      .run();
+    await db.insert(schema.detections).values({
+      id: newId(START),
+      versionId: v2,
+      videoId: live.videoId,
+      text: 'ACME',
+      normalized: 'acme',
+      matchedCustomerId: acme,
+      source: 'speech',
+      status: 'confirmed',
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 120; i++) {
+      const id = newId(START + i);
+      ids.push(id);
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)',
+        ).bind(id, `h${i}`, ctx.member.user.id, START),
+        env.DB.prepare(
+          'INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)',
+        ).bind(id, live.videoId),
+      ]);
+    }
+    const res = await publish(ctx, live.videoId, { section: 'customers' });
+    expect(res.status).toBe(200);
+    expect(await one('SELECT count(*) AS n FROM shares WHERE flagged_at = ?', START)).toEqual({
+      n: 120,
+    });
+    // member creator + the one admin, per share
+    expect(await count('notifications')).toBe(240);
   });
 });

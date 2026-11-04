@@ -37,7 +37,12 @@ const REVIEWABLE_VIDEO_STATUSES = ['processing', 'needs_review'] as const;
 /** The `PipelineStore` port over D1. D1 has no transactions: multi-row replacements go through `db.batch`. */
 export function createPipelineStore(db: Db): PipelineStore {
   /** One `kind` notification per active admin, none for an admin who already has it for this version. */
-  async function notifyAdmins(kind: string, version: { id: string; videoId: string }, at: number) {
+  async function notifyAdmins(
+    kind: string,
+    version: { id: string; videoId: string },
+    at: number,
+    extra: Record<string, string> = {},
+  ) {
     const admins = await db
       .select({ id: users.id })
       .from(users)
@@ -47,7 +52,7 @@ export function createPipelineStore(db: Db): PipelineStore {
       admins.map((a) => ({
         userId: a.id,
         kind,
-        payload: { videoId: version.videoId, versionId: version.id },
+        payload: { videoId: version.videoId, versionId: version.id, ...extra },
         at,
       })),
     );
@@ -234,13 +239,17 @@ export function createPipelineStore(db: Db): PipelineStore {
           id: videoVersions.id,
           videoId: videoVersions.videoId,
           status: videoVersions.status,
+          workflowId: videoVersions.workflowId,
         })
         .from(videoVersions)
         .where(eq(videoVersions.id, versionId))
         .limit(1);
       // A refused (duplicate) start must not turn a reviewable or published version into a failed one.
       if (!version || (version.status !== 'processing' && version.status !== 'failed')) return;
-      const inserts = await notifyAdmins('version_failed', version, at);
+      // The workflow id is part of the dedupe key: a failure after a reprocess is a new run and notifies again.
+      const inserts = await notifyAdmins('version_failed', version, at, {
+        workflowId: version.workflowId ?? '',
+      });
       await db.batch([
         db
           .update(videoVersions)

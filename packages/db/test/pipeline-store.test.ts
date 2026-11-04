@@ -341,6 +341,22 @@ describe('pipeline store: ready and failed', () => {
     },
   );
 
+  it('notifies again for a failure after a reprocess (new workflow id), not for a repeat of the same run', async () => {
+    await seedVideo();
+    const admins = await seedAdmins();
+    await store.markFailed(VERSION, 'Processing failed', NOW);
+    await env.DB.prepare("UPDATE video_versions SET workflow_id = 'wf-1' WHERE id = ?")
+      .bind(VERSION)
+      .run();
+    await store.markFailed(VERSION, 'Processing failed', NOW);
+    await store.markFailed(VERSION, 'Processing failed', NOW);
+    await env.DB.prepare("UPDATE video_versions SET workflow_id = 'wf-2' WHERE id = ?")
+      .bind(VERSION)
+      .run();
+    await store.markFailed(VERSION, 'Processing failed', NOW);
+    expect(await notified('version_failed')).toHaveLength(admins.length * 3);
+  });
+
   it('ignores an unknown version', async () => {
     await expect(store.markReady('missing', NOW)).resolves.toBeUndefined();
     await expect(store.markFailed('missing', 'x', NOW)).resolves.toBeUndefined();

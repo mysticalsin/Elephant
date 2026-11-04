@@ -60,7 +60,13 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     try {
       const term = await catalog.createTerm(
         db,
-        { kind, name: body.name, slug: slugOf(body.name), at, ...(body.position === undefined ? {} : { position: body.position }) },
+        {
+          kind,
+          name: body.name,
+          slug: slugOf(body.name),
+          at,
+          ...(body.position === undefined ? {} : { position: body.position }),
+        },
         (id) =>
           auditFor(deps, c, {
             action: 'taxonomy.create',
@@ -72,7 +78,8 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
       );
       return c.json({ term }, 201);
     } catch (err) {
-      if (isUniqueViolation(err)) throw new AppError('conflict', 'A term with this name already exists');
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'A term with this name already exists');
       throw err;
     }
   });
@@ -102,7 +109,8 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
         }),
       );
     } catch (err) {
-      if (isUniqueViolation(err)) throw new AppError('conflict', 'A term with this name already exists');
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'A term with this name already exists');
       throw err;
     }
     return c.json({ term: await catalog.findTerm(db, kind, term.id) });
@@ -154,16 +162,22 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     const body = await parseJson(c, CreateCustomerBody);
     const aliases = body.aliases ?? [];
     const clash = await detectionsRepo.customerNamed(db, body.name);
-    if (clash) throw new AppError('conflict', 'A customer with this name already exists', { customerId: clash.id });
+    if (clash)
+      throw new AppError('conflict', 'A customer with this name already exists', {
+        customerId: clash.id,
+      });
     const at = clock.now();
-    const customer = await catalog.createCustomer(db, { name: body.name, aliases, by: user.id, at }, (id) =>
-      auditFor(deps, c, {
-        action: 'customer.create',
-        targetType: 'customer',
-        targetId: id,
-        metadata: { name: body.name, aliases: aliases.length },
-        at,
-      }),
+    const customer = await catalog.createCustomer(
+      db,
+      { name: body.name, aliases, by: user.id, at },
+      (id) =>
+        auditFor(deps, c, {
+          action: 'customer.create',
+          targetType: 'customer',
+          targetId: id,
+          metadata: { name: body.name, aliases: aliases.length },
+          at,
+        }),
     );
     return c.json({ customer }, 201);
   });
@@ -181,7 +195,10 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     if (body.name !== undefined) {
       const clash = await detectionsRepo.customerNamed(db, body.name, customer.id);
-      if (clash) throw new AppError('conflict', 'A customer with this name already exists', { customerId: clash.id });
+      if (clash)
+        throw new AppError('conflict', 'A customer with this name already exists', {
+          customerId: clash.id,
+        });
     }
     await catalog.updateCustomer(
       db,
@@ -194,7 +211,12 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
         action: 'customer.update',
         targetType: 'customer',
         targetId: customer.id,
-        metadata: { fields: [body.name === undefined ? null : 'name', body.aliases === undefined ? null : 'aliases'].filter(Boolean) },
+        metadata: {
+          fields: [
+            body.name === undefined ? null : 'name',
+            body.aliases === undefined ? null : 'aliases',
+          ].filter(Boolean),
+        },
       }),
     );
     return c.json({ customer: await catalog.findCustomer(db, customer.id) });
@@ -205,7 +227,10 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     const customer = await catalog.findCustomer(db, idParam(c, 'id'));
     if (!customer) throw new AppError('not_found', 'Customer not found');
     if (await catalog.customerInUse(db, customer.id)) {
-      throw new AppError('conflict', 'This customer is linked to videos or detections and cannot be deleted');
+      throw new AppError(
+        'conflict',
+        'This customer is linked to videos or detections and cannot be deleted',
+      );
     }
     await catalog.deleteCustomer(
       db,
@@ -231,7 +256,8 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = actor(c, 'taxonomy.write');
     const body = await parseJson(c, CreateIgnoredOrgBody);
     const normalized = normalizeOrg(body.name);
-    if (normalized === '') throw new AppError('validation', 'Name needs at least one letter or digit');
+    if (normalized === '')
+      throw new AppError('validation', 'Name needs at least one letter or digit');
     // Known customers always win over the ignore list, so an entry equal to one would only mislead.
     if (await detectionsRepo.customerNamed(db, body.name)) {
       throw new AppError('conflict', 'This organisation is a known customer and cannot be ignored');
@@ -252,7 +278,8 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
       );
       return c.json({ ignoredOrg: org }, 201);
     } catch (err) {
-      if (isUniqueViolation(err)) throw new AppError('conflict', 'This organisation is already ignored');
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'This organisation is already ignored');
       throw err;
     }
   });
@@ -288,7 +315,11 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
       await catalog.createDomain(
         db,
         { domain, by: user.id, at: clock.now() },
-        auditFor(deps, c, { action: 'allowed_domain.create', targetType: 'allowed_domain', targetId: domain }),
+        auditFor(deps, c, {
+          action: 'allowed_domain.create',
+          targetType: 'allowed_domain',
+          targetId: domain,
+        }),
       );
     } catch (err) {
       if (isUniqueViolation(err)) throw new AppError('conflict', 'This domain is already allowed');
@@ -303,11 +334,16 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
     if (domain === emailDomain(user.email)) {
       throw new AppError('conflict', 'You cannot remove your own sign-in domain');
     }
-    if (!(await catalog.domainExists(db, domain))) throw new AppError('not_found', 'Domain not found');
+    if (!(await catalog.domainExists(db, domain)))
+      throw new AppError('not_found', 'Domain not found');
     await catalog.deleteDomain(
       db,
       domain,
-      auditFor(deps, c, { action: 'allowed_domain.delete', targetType: 'allowed_domain', targetId: domain }),
+      auditFor(deps, c, {
+        action: 'allowed_domain.delete',
+        targetType: 'allowed_domain',
+        targetId: domain,
+      }),
     );
     return c.body(null, 204);
   });

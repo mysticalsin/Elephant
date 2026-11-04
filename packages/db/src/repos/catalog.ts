@@ -26,7 +26,11 @@ export async function listTerms(db: Db, kind: TaxonomyKind) {
     .orderBy(asc(taxonomyTerms.position), asc(taxonomyTerms.name));
 }
 
-export async function findTerm(db: Db, kind: TaxonomyKind, id: string): Promise<TaxonomyTerm | null> {
+export async function findTerm(
+  db: Db,
+  kind: TaxonomyKind,
+  id: string,
+): Promise<TaxonomyTerm | null> {
   const [row] = await db
     .select()
     .from(taxonomyTerms)
@@ -82,7 +86,10 @@ export async function updateTerm(
   set: { name?: string; slug?: string; position?: number; active?: boolean },
   audit: AuditEntry,
 ): Promise<void> {
-  await db.batch([db.update(taxonomyTerms).set(set).where(eq(taxonomyTerms.id, id)), auditInsert(db, audit)]);
+  await db.batch([
+    db.update(taxonomyTerms).set(set).where(eq(taxonomyTerms.id, id)),
+    auditInsert(db, audit),
+  ]);
 }
 
 /** Whether any video points at the term (as service line, offer or use case). */
@@ -97,7 +104,10 @@ export async function termInUse(db: Db, id: string): Promise<boolean> {
 }
 
 export async function deleteTerm(db: Db, id: string, audit: AuditEntry): Promise<void> {
-  await db.batch([db.delete(taxonomyTerms).where(eq(taxonomyTerms.id, id)), auditInsert(db, audit)]);
+  await db.batch([
+    db.delete(taxonomyTerms).where(eq(taxonomyTerms.id, id)),
+    auditInsert(db, audit),
+  ]);
 }
 
 // ---------------------------------------------------------------- customers
@@ -150,7 +160,10 @@ export async function updateCustomer(
   set: { name?: string; aliases?: string[] },
   audit: AuditEntry,
 ): Promise<void> {
-  await db.batch([db.update(customers).set(set).where(eq(customers.id, id)), auditInsert(db, audit)]);
+  await db.batch([
+    db.update(customers).set(set).where(eq(customers.id, id)),
+    auditInsert(db, audit),
+  ]);
 }
 
 /** A customer is in use while a video lists it or a detection is linked to it. */
@@ -219,7 +232,9 @@ export async function createDomain(
   audit: AuditEntry,
 ): Promise<void> {
   await db.batch([
-    db.insert(allowedDomains).values({ domain: input.domain, createdAt: input.at, createdBy: input.by }),
+    db
+      .insert(allowedDomains)
+      .values({ domain: input.domain, createdAt: input.at, createdBy: input.by }),
     auditInsert(db, audit),
   ]);
 }
@@ -234,5 +249,8 @@ export async function domainExists(db: Db, domain: string): Promise<boolean> {
 }
 
 export async function deleteDomain(db: Db, domain: string, audit: AuditEntry): Promise<void> {
-  await db.batch([db.delete(allowedDomains).where(eq(allowedDomains.domain, domain)), auditInsert(db, audit)]);
+  await db.batch([
+    db.delete(allowedDomains).where(eq(allowedDomains.domain, domain)),
+    auditInsert(db, audit),
+  ]);
 }

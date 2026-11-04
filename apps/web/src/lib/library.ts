@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import type { LibraryFilters } from './filters';
 
@@ -134,6 +134,31 @@ export const useVideo = (id: string) =>
     queryFn: ({ signal }) => api<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`, { signal }),
     retry: retryServerErrors,
   });
+
+/** Several videos at once, in the order of `ids`; shares the cache with `useVideo`. `data` is undefined while loading or when unavailable. */
+export const useVideos = (ids: readonly string[]) =>
+  useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['video', id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`, { signal }),
+      retry: retryServerErrors,
+    })),
+  });
+
+/** Titles and availability for a list of video ids: a 4xx (unpublished, deleted) makes a video `unavailable`. */
+export function useVideoTitles(ids: readonly string[]) {
+  const results = useVideos(ids);
+  const byId = new Map(ids.map((id, i) => [id, results[i]] as const));
+  return {
+    titleOf: (id: string) => byId.get(id)?.data?.title ?? 'A video',
+    loading: results.some((r) => r.isPending),
+    unavailable: ids.filter((id) => {
+      const r = byId.get(id);
+      return !!r && !r.isPending && !r.data;
+    }),
+  };
+}
 
 export const useSearch = (q: string) =>
   useQuery<SearchHit[]>({

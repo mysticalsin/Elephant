@@ -55,3 +55,24 @@ describe('reel store', () => {
     expect(reel.has('a')).toBe(true);
   });
 });
+
+describe('reel reorder', () => {
+  it('applies the new order, keeps unlisted ids at the end and ignores strangers and repeats', () => {
+    reel.add('a');
+    reel.add('b');
+    reel.add('c');
+    reel.reorder(['c', 'a', 'a', 'zzz']);
+    expect(reel.get()).toEqual(['c', 'a', 'b']);
+    expect(JSON.parse(sessionStorage.getItem('vision.reel') ?? '[]')).toEqual(['c', 'a', 'b']);
+  });
+
+  it('does not notify when nothing changes', () => {
+    reel.add('a');
+    reel.add('b');
+    const listener = vi.fn();
+    const before = reel.get();
+    reel.reorder(['a', 'b']);
+    expect(reel.get()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});

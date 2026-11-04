@@ -2,6 +2,9 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ReelTray } from '@/components/share/ReelTray';
+import { useReel } from '@/lib/reel';
+import { cn } from '@/lib/cn';
 import { Sidebar, SidebarContent } from './Sidebar';
 import { Topbar } from './Topbar';
 
@@ -23,6 +26,8 @@ export function AppShell() {
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const leftByLink = useRef(false);
+  // Room for the floating reel tray so it never covers the end of a page.
+  const reelCount = useReel().count;
 
   // After client-side navigation, move focus to the content so keyboard and screen reader users start there.
   useEffect(() => {
@@ -69,7 +74,10 @@ export function AppShell() {
             id="main"
             ref={main}
             tabIndex={-1}
-            className="mx-auto w-full max-w-[90rem] px-4 py-8 outline-none sm:px-6 lg:px-10 lg:py-10"
+            className={cn(
+              'mx-auto w-full max-w-[90rem] px-4 py-8 outline-none sm:px-6 lg:px-10 lg:py-10',
+              reelCount > 0 && 'pb-28 lg:pb-32',
+            )}
           >
             <Suspense fallback={<PageSkeleton />}>
               <Outlet />
@@ -77,6 +85,7 @@ export function AppShell() {
           </main>
         </div>
       </Sheet>
+      <ReelTray />
     </div>
   );
 }

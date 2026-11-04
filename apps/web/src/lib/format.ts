@@ -63,3 +63,18 @@ export function initialsOf(name: string, email: string): string {
   const letters = (words.length > 0 ? words : [email.split('@')[0] ?? '']).slice(0, 2);
   return letters.map((w) => w.charAt(0).toUpperCase()).join('') || '?';
 }
+
+const PERCENT = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 0 });
+
+/** `0.734` -> `73%`. */
+export const formatPercent = (ratio: number): string => PERCENT.format(ratio);
+
+/** Watch time for people: `42 s`, `12 min`, `1 h 05 min`. */
+export function formatWatchTime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return h > 0 ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+}

@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   ListChecks,
   Lock,
-  MonitorPlay,
   ScrollText,
   Settings,
   Share2,
@@ -58,30 +57,9 @@ const staffPages = (): RouteObject[] => [
   lazyPage('search', () => import('@/routes/search')),
   lazyPage('videos/:id', () => import('@/routes/video')),
 
-  stub({
-    path: 'screenings',
-    title: 'My screenings',
-    description: 'The links you have shared, and who has watched them.',
-    icon: MonitorPlay,
-    emptyTitle: 'No screenings yet',
-    emptyDescription: 'Open a video and choose Share to create your first screening.',
-  }),
-  stub({
-    path: 'screenings/new',
-    title: 'New screening',
-    description: 'Pick videos, add recipients and set an expiry.',
-    icon: MonitorPlay,
-    emptyTitle: 'Nothing to share yet',
-    emptyDescription: 'Add videos from the library to start a screening.',
-  }),
-  stub({
-    path: 'screenings/:id',
-    title: 'Screening',
-    description: 'Recipients, views and expiry for this screening.',
-    icon: MonitorPlay,
-    emptyTitle: 'Screening not available',
-    emptyDescription: 'Open one of your screenings to see its activity here.',
-  }),
+  lazyPage('screenings', () => import('@/routes/screenings')),
+  lazyPage('screenings/new', () => import('@/routes/screening-new')),
+  lazyPage('screenings/:id', () => import('@/routes/screening-detail')),
 ];
 
 const adminPages = (): RouteObject[] => [

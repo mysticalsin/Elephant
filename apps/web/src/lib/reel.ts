@@ -55,6 +55,13 @@ export const reel = {
   remove(id: string): void {
     if (get().includes(id)) set(get().filter((x) => x !== id));
   },
+  /** Puts the reel in this order. Ids that are not in the reel are ignored and ones left out keep their place at the end. */
+  reorder(order: readonly string[]): void {
+    const ids = get();
+    const known = order.filter((id, i) => ids.includes(id) && order.indexOf(id) === i);
+    const next = [...known, ...ids.filter((id) => !known.includes(id))];
+    if (next.some((id, i) => id !== ids[i])) set(next);
+  },
   clear(): void {
     if (get().length > 0) set(EMPTY);
   },
@@ -82,6 +89,7 @@ export function useReel() {
     has: (id: string) => ids.includes(id),
     add: reel.add,
     remove: reel.remove,
+    reorder: reel.reorder,
     clear: reel.clear,
     toggle,
   };

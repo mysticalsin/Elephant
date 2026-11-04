@@ -24,8 +24,37 @@ describe('safeNext()', () => {
     '/\\evil.example',
     '/sign-in',
     '/sign-in?next=/x',
+    '/.//evil.com',
+    '/a/..//evil.com',
+    '/./\t/evil.com',
+    '/\t/evil.com',
+    '/\n/evil.com',
+    '/\r\n/evil.com',
+    '/./\\evil.com',
+    '/.\\/evil.com',
+    '/../..//evil.com',
+    '\t//evil.com',
+    ' //evil.com',
+    '\u0000//evil.com',
+    'java\tscript:alert(1)',
+    '/%2e/%2e//evil.com'.replace(/%2e/g, '.'),
   ])('falls back to the library for %s', (input) => {
     expect(safeNext(input)).toBe('/');
+  });
+});
+
+describe('safeNext() keeps harmless paths and encoded text', () => {
+  it.each(['/%2F/evil.com', '/%5Cevil.com', '/a/../customers'])(
+    '%s stays a single-slash path',
+    (input) => {
+      expect(safeNext(input)).toMatch(/^\/(?!\/)/);
+    },
+  );
+  it('normalises dot segments to the real path', () => {
+    expect(safeNext('/a/../customers')).toBe('/customers');
+  });
+  it('strips control characters before judging', () => {
+    expect(safeNext('/cust\tomers')).toBe('/customers');
   });
 });
 

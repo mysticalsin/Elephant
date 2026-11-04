@@ -242,6 +242,35 @@ test.describe('theme and layout', () => {
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });
 
+  test('closing the mobile navigation returns focus to the menu button', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInThroughUi(page, uniqueEmail());
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    const menu = page.getByRole('button', { name: 'Open navigation' });
+
+    await menu.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(menu).toBeFocused();
+
+    await menu.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(menu).toBeFocused();
+  });
+
+  test('a failed sign-out keeps the user signed in and says so', async ({ page }) => {
+    await signInThroughUi(page, uniqueEmail());
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    await page.route('**/api/auth/signout', (route) => route.abort());
+    await page.getByRole('button', { name: /Account menu/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page.getByText('Could not sign out')).toBeVisible();
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  });
+
   test('the skip link jumps to the content', async ({ page }) => {
     await signInThroughUi(page, uniqueEmail());
     await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();

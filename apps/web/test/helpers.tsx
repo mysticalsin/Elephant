@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { RouterProvider, createMemoryRouter, type RouteObject } from 'react-router';
@@ -28,9 +28,14 @@ export const signedInAs = (user: typeof MEMBER | typeof ADMIN) => ({
   '/api/notifications': () => json({ items: [], nextCursor: null }),
 });
 
-export function renderRoutes(routes: RouteObject[], initialEntries: string[]) {
-  const router = createMemoryRouter(routes, { initialEntries });
+export function renderRoutes(
+  routes: RouteObject[] | ((client: QueryClient) => RouteObject[]),
+  initialEntries: string[],
+) {
   const client = createQueryClient();
+  const router = createMemoryRouter(typeof routes === 'function' ? routes(client) : routes, {
+    initialEntries,
+  });
   const utils = render(
     <ThemeProvider>
       <QueryClientProvider client={client}>

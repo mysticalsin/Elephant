@@ -4,7 +4,7 @@ import { unreadLabel } from '@/components/shell/NotificationsBell';
 import { formatBytes, formatDuration, formatRelative, initialsOf } from '@/lib/format';
 import { createQueryClient, ME_KEY } from '@/lib/query';
 import { ApiError } from '@/lib/api';
-import { createTestRouter } from '@/router';
+import { createRoutes } from '@/router';
 import { json, renderRoutes, signedInAs, stubApi } from './helpers';
 
 describe('formatters', () => {
@@ -63,25 +63,42 @@ describe('query client', () => {
 describe('route table', () => {
   it('opens a screening only at lowercase /s/:token', async () => {
     stubApi({ '/api/me': () => json({ error: { code: 'unauthenticated' } }, 401) });
-    const lower = renderRoutes(createTestRouter(['/']).routes, ['/s/abc123']);
+    const lower = renderRoutes(createRoutes, ['/s/abc123']);
     expect(await screen.findByRole('heading', { name: 'Screening' })).toBeInTheDocument();
     lower.unmount();
 
-    renderRoutes(createTestRouter(['/']).routes, ['/S/abc123']);
+    renderRoutes(createRoutes, ['/S/abc123']);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 
   it('hides the Admin navigation from members and shows it to admins', async () => {
     stubApi(signedInAs({ id: '1', email: 'm@mantu.com', name: 'M', role: 'member' }));
-    const member = renderRoutes(createTestRouter(['/']).routes, ['/']);
+    const member = renderRoutes(createRoutes, ['/']);
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     expect(screen.queryByText('Admin', { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
     member.unmount();
 
     stubApi(signedInAs({ id: '2', email: 'a@mantu.com', name: 'A', role: 'admin' }));
-    renderRoutes(createTestRouter(['/']).routes, ['/']);
+    renderRoutes(createRoutes, ['/']);
     expect(await screen.findByRole('link', { name: 'Upload' })).toBeInTheDocument();
     expect(screen.getByText('Admin', { exact: true })).toBeInTheDocument();
+  });
+
+  it('answers a member opening an admin page with not-found and requests nothing under /api/admin', async () => {
+    const fetchMock = stubApi(
+      signedInAs({ id: '1', email: 'm@mantu.com', name: 'M', role: 'member' }),
+    );
+    renderRoutes(createRoutes, ['/admin/users']);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Users' })).not.toBeInTheDocument();
+    const paths = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(paths.filter((p) => p.startsWith('/api/admin'))).toEqual([]);
+  });
+
+  it('lets an admin through to the admin page', async () => {
+    stubApi(signedInAs({ id: '2', email: 'a@mantu.com', name: 'A', role: 'admin' }));
+    renderRoutes(createRoutes, ['/admin/users']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Users' })).toBeInTheDocument();
   });
 });

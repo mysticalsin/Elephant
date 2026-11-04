@@ -16,7 +16,10 @@ import {
   ChartColumn,
   type LucideIcon,
 } from 'lucide-react';
-import { createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router';
+import type { QueryClient } from '@tanstack/react-query';
+import { createBrowserRouter, type RouteObject } from 'react-router';
+import { fetchMe } from '@/lib/auth';
+import { ME_KEY } from '@/lib/query';
 import { RequireAdmin, RequireUser, Splash } from '@/components/guards';
 import { AppShell } from '@/components/shell/AppShell';
 import { NotFoundPage } from '@/routes/not-found';
@@ -41,7 +44,7 @@ function stub({ path, index, ...page }: Stub): RouteObject {
   return index ? { index: true, lazy: load } : { path: path ?? '', lazy: load };
 }
 
-const staffPages: RouteObject[] = [
+const staffPages = (): RouteObject[] => [
   stub({
     index: true,
     title: 'Library',
@@ -116,7 +119,7 @@ const staffPages: RouteObject[] = [
   }),
 ];
 
-const adminPages: RouteObject[] = [
+const adminPages = (): RouteObject[] => [
   stub({
     index: true,
     title: 'Dashboard',
@@ -215,7 +218,34 @@ const adminPages: RouteObject[] = [
   }),
 ];
 
-export const routes: RouteObject[] = [
+/**
+ * Admin routes answer a 404 to anyone else before any admin module or data loads: the area does not reveal
+ * itself, and nothing under /api/admin is requested for a member. (The API enforces the role regardless.)
+ */
+async function assertAdmin(client: QueryClient): Promise<null> {
+  const me = await client.ensureQueryData({
+    queryKey: ME_KEY,
+    queryFn: fetchMe,
+    staleTime: 5 * 60_000,
+  });
+  if (me?.role !== 'admin') throw new Response(null, { status: 404, statusText: 'Not Found' });
+  return null;
+}
+
+/** The loader runs in parallel with lazy modules, so each admin page checks the role before loading its code. */
+function gateLazy(route: RouteObject, client: QueryClient): RouteObject {
+  const load = route.lazy as (() => Promise<Partial<RouteObject>>) | undefined;
+  if (!load) return route;
+  return {
+    ...route,
+    lazy: async () => {
+      await assertAdmin(client);
+      return load();
+    },
+  } as RouteObject;
+}
+
+export const createRoutes = (client: QueryClient): RouteObject[] => [
   {
     path: '/sign-in',
     lazy: async () => ({ Component: (await import('@/routes/sign-in')).default }),
@@ -238,8 +268,14 @@ export const routes: RouteObject[] = [
         element: <AppShell />,
         errorElement: <RouteError />,
         children: [
-          ...staffPages,
-          { path: 'admin', element: <RequireAdmin />, children: adminPages },
+          ...staffPages(),
+          {
+            path: 'admin',
+            element: <RequireAdmin />,
+            loader: () => assertAdmin(client),
+            errorElement: <RouteError />,
+            children: adminPages().map((route) => gateLazy(route, client)),
+          },
         ],
       },
     ],
@@ -250,8 +286,4 @@ export const routes: RouteObject[] = [
   },
 ];
 
-export const createAppRouter = () => createBrowserRouter(routes);
-
-/** For tests: the same route table over an in-memory history. */
-export const createTestRouter = (initialEntries: string[]) =>
-  createMemoryRouter(routes, { initialEntries });
+export const createAppRouter = (client: QueryClient) => createBrowserRouter(createRoutes(client));

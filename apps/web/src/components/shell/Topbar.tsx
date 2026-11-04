@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { SheetTrigger } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
 import { useMe, useSignOut } from '@/lib/auth';
 import { initialsOf } from '@/lib/format';
@@ -92,18 +93,15 @@ function AccountMenu() {
   );
 }
 
-export function Topbar({ onOpenNav }: { onOpenNav: () => void }) {
+export function Topbar() {
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:px-10">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="lg:hidden"
-        aria-label="Open navigation"
-        onClick={onOpenNav}
-      >
-        <Menu aria-hidden="true" />
-      </Button>
+      {/* A real trigger, so closing the sheet returns focus to this button. */}
+      <SheetTrigger asChild>
+        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
+          <Menu aria-hidden="true" />
+        </Button>
+      </SheetTrigger>
       <SearchBox />
       <Button asChild variant="ghost" size="icon" className="ml-auto sm:hidden">
         <Link to="/search" aria-label="Search">

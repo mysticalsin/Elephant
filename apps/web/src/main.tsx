@@ -13,7 +13,7 @@ import '@/styles/globals.css';
 z.config({ jitless: true });
 
 const queryClient = createQueryClient();
-const router = createAppRouter();
+const router = createAppRouter(queryClient);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');

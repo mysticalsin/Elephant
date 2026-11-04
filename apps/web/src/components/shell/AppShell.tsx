@@ -48,20 +48,20 @@ export function AppShell() {
           <SheetDescription className="sr-only">Move between Vision sections.</SheetDescription>
           <SidebarContent onNavigate={() => setNavOpen(false)} />
         </SheetContent>
+        <div className="lg:pl-64">
+          <Topbar />
+          <main
+            id="main"
+            ref={main}
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[90rem] px-4 py-8 outline-none sm:px-6 lg:px-10 lg:py-10"
+          >
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </main>
+        </div>
       </Sheet>
-      <div className="lg:pl-64">
-        <Topbar onOpenNav={() => setNavOpen(true)} />
-        <main
-          id="main"
-          ref={main}
-          tabIndex={-1}
-          className="mx-auto w-full max-w-[90rem] px-4 py-8 outline-none sm:px-6 lg:px-10 lg:py-10"
-        >
-          <Suspense fallback={<PageSkeleton />}>
-            <Outlet />
-          </Suspense>
-        </main>
-      </div>
     </div>
   );
 }

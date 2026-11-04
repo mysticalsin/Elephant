@@ -13,6 +13,13 @@
   },
   "d1_databases": [{ "binding": "DB", "database_name": "vision-test", "database_id": "test" }],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-test" }],
+  "workflows": [
+    {
+      "name": "vision-process-video-test",
+      "binding": "PROCESS_VIDEO",
+      "class_name": "ProcessVideoWorkflow",
+    },
+  ],
   "vars": {
     "ENVIRONMENT": "development",
     "APP_ORIGIN": "http://localhost:8787",

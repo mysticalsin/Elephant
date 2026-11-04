@@ -3,6 +3,8 @@ import { buildNameIndex, findMatches } from './match.js';
 import type { Customer } from './match.js';
 import { normalizeOrg } from './normalize.js';
 
+export type { Customer } from './match.js';
+
 export interface Detection {
   /** The text as seen (transcript/screen span, or the organisation name the LLM returned). */
   text: string;

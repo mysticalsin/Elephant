@@ -1,10 +1,12 @@
-import type { VisionMedia } from '@vision/cf';
+import type { ProcessVideoParams, VisionMedia } from '@vision/cf';
 
 /** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
 export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  /** The video processing workflow (class ProcessVideoWorkflow). */
+  PROCESS_VIDEO: Workflow<ProcessVideoParams>;
   /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
   VECTORS?: VectorizeIndex;
   AI?: Ai;

@@ -1,0 +1,304 @@
+import type { TranscriptSegment } from './ai/types.js';
+import { formatMs } from './ai/prompts.js';
+import { detectCustomers } from './detection/detect.js';
+import { buildChunks, EMBED_BATCH } from './indexing.js';
+import { mediaManifestSchema, type MediaManifest } from './media-manifest.js';
+import type {
+  Ai,
+  Clock,
+  MediaJobs,
+  NewDetection,
+  OcrLine,
+  PipelineStore,
+  SearchIndex,
+  Storage,
+} from './ports.js';
+import { analysisKey } from './storage-keys.js';
+import { readObjectBytes, toArrayBuffer } from './storage-read.js';
+
+/**
+ * Runs durable steps. The Cloudflare adapter maps `do` to `step.do` (retries, backoff, timeout) and `sleep` to
+ * `step.sleep`; tests use an in-memory runner. A step's result must be JSON-serialisable and small (about 100 KB
+ * at most): persist big data (transcript, OCR) to the store inside the step and return a summary.
+ */
+export interface StepRunner {
+  do<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  sleep(name: string, ms: number): Promise<void>;
+}
+
+export interface PipelineDeps {
+  clock: Clock;
+  storage: Storage;
+  media: MediaJobs;
+  ai: Ai;
+  search: SearchIndex;
+  store: PipelineStore;
+  /** Server-side diagnostics only; never shown to users. */
+  log?: (event: string, data: Record<string, unknown>) => void;
+}
+
+/** A failure the pipeline recognises. Its message is short, non-sensitive and safe to show to admins. */
+export class PipelineError extends Error {
+  override readonly name = 'PipelineError';
+}
+
+/** Thrown inside a step when retrying cannot help (bad input, invalid media output): the runner does not retry it. */
+export class NonRetryableStepError extends Error {
+  override readonly name = 'NonRetryableStepError';
+}
+
+export const MEDIA_POLL_INTERVAL_MS = 20_000;
+export const MEDIA_MAX_WAIT_MS = 90 * 60_000;
+export const MAX_ANALYSIS_FRAMES = 4;
+
+const PHASE = /^[A-Za-z0-9_-]{1,40}$/;
+
+const outputPrefixOf = (videoId: string, versionId: string) =>
+  `videos/${videoId}/versions/${versionId}/`;
+const transcriptChunkKey = (prefix: string, n: number) => `${prefix}analysis/transcript/${n}.json`;
+
+/** `count` indexes spread evenly over `total` items, first and last included (when count > 1). */
+export function evenlySpaced(total: number, count: number): number[] {
+  const k = Math.min(total, count);
+  if (k <= 0) return [];
+  if (k === 1) return [0];
+  return Array.from({ length: k }, (_, i) => Math.round((i * (total - 1)) / (k - 1)));
+}
+
+/**
+ * The whole processing orchestration for one video version: media job, transcription, analysis, customer
+ * detection, indexing, hand-over to review. Every step is idempotent (re-running it leaves the same rows),
+ * so the runner may retry any step and a restarted workflow may repeat finished ones.
+ * Throws PipelineError (never a raw error) when the pipeline cannot finish; the caller then runs `failPipeline`.
+ */
+export async function runPipeline(
+  deps: PipelineDeps,
+  versionId: string,
+  runner: StepRunner,
+): Promise<void> {
+  let current = 'start';
+  const step: StepRunner = {
+    do: (name, fn) => {
+      current = name;
+      return runner.do(name, fn);
+    },
+    sleep: (name, ms) => {
+      current = name;
+      return runner.sleep(name, ms);
+    },
+  };
+  try {
+    await runSteps(deps, versionId, step);
+  } catch (error) {
+    if (error instanceof PipelineError) throw error;
+    deps.log?.('pipeline.step_failed', {
+      versionId,
+      step: current,
+      error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    });
+    throw new PipelineError(`Processing failed in step ${current}`, { cause: error });
+  }
+}
+
+async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner): Promise<void> {
+  const { store, media, storage } = deps;
+
+  const version = await step.do('mark-processing', async () => {
+    const found = await store.getVersion(versionId);
+    if (!found) throw new NonRetryableStepError('Video version not found');
+    if (!found.sourceKey) throw new NonRetryableStepError('Video version has no uploaded source');
+    await store.markProcessing(versionId);
+    return { videoId: found.videoId, sourceKey: found.sourceKey };
+  });
+  const { videoId } = version;
+  const outputPrefix = outputPrefixOf(videoId, versionId);
+  const job = { jobId: versionId, versionId, sourceKey: version.sourceKey, outputPrefix };
+
+  await step.do('media-start', () => media.start(job));
+
+  // Poll until the container is done. A lost container (`unknown`) is restarted once: finished phases are
+  // checkpointed in storage, so the new run resumes.
+  let restarted = false;
+  for (let n = 1; ; n++) {
+    const status = await step.do(`media-poll-${n}`, () => media.status(job.jobId));
+    if (status.state === 'done') break;
+    if (status.state === 'failed') {
+      const phase = status.phase && PHASE.test(status.phase) ? ` during ${status.phase}` : '';
+      throw new PipelineError(`Media processing failed${phase}`);
+    }
+    if (status.state === 'unknown') {
+      if (restarted) throw new PipelineError('Media processing was lost twice');
+      restarted = true;
+      await step.do('media-restart', () => media.start(job));
+    }
+    if (n * MEDIA_POLL_INTERVAL_MS >= MEDIA_MAX_WAIT_MS) {
+      throw new PipelineError('Media processing timed out');
+    }
+    await step.sleep(`media-wait-${n}`, MEDIA_POLL_INTERVAL_MS);
+  }
+
+  const loaded = await step.do('load-media', async () => {
+    const manifest = await readManifest(storage, analysisKey(videoId, versionId));
+    await store.saveMedia(versionId, {
+      durationMs: manifest.durationMs,
+      width: manifest.width,
+      height: manifest.height,
+      hlsPrefix: `${outputPrefix}hls/`,
+      posterKey: manifest.posterKey ?? null,
+    });
+    return {
+      durationMs: manifest.durationMs,
+      audioChunks: manifest.hasAudio ? manifest.audioChunks : [],
+    };
+  });
+
+  const chunkLanguages: string[] = [];
+  for (const [i, chunk] of loaded.audioChunks.entries()) {
+    const result = await step.do(`transcribe-${i}`, async () => {
+      const audio = await readObjectBytes(storage, chunk.key);
+      if (!audio) throw new Error('Audio chunk is missing from storage');
+      const transcription = await deps.ai.transcribe(toArrayBuffer(audio), chunk.startMs);
+      await storage.put(transcriptChunkKey(outputPrefix, i), JSON.stringify(transcription), {
+        contentType: 'application/json',
+      });
+      return { language: transcription.language, segments: transcription.segments.length };
+    });
+    chunkLanguages.push(result.language);
+  }
+
+  const analysis = await step.do('analyze', async () => {
+    const manifest = await readManifest(storage, analysisKey(videoId, versionId));
+    const segments: TranscriptSegment[] = [];
+    for (const i of loaded.audioChunks.keys()) {
+      const bytes = await readObjectBytes(storage, transcriptChunkKey(outputPrefix, i));
+      if (!bytes) throw new Error('Transcript chunk is missing from storage');
+      segments.push(
+        ...(JSON.parse(new TextDecoder().decode(bytes)) as { segments: TranscriptSegment[] })
+          .segments,
+      );
+    }
+    segments.sort((a, b) => a.startMs - b.startMs);
+
+    const ocr: OcrLine[] = manifest.frames.flatMap((frame) =>
+      frame.ocr
+        .filter((line) => line.text.trim() !== '')
+        .map((line) => ({
+          atMs: frame.ms,
+          text: line.text.trim(),
+          frameKey: frame.key,
+          ...(line.conf === undefined ? {} : { confidence: line.conf }),
+        })),
+    );
+
+    const frames: { ms: number; jpeg: ArrayBuffer }[] = [];
+    for (const idx of evenlySpaced(manifest.frames.length, MAX_ANALYSIS_FRAMES)) {
+      const frame = manifest.frames[idx];
+      const bytes = frame ? await readObjectBytes(storage, frame.key) : null;
+      if (frame && bytes) frames.push({ ms: frame.ms, jpeg: toArrayBuffer(bytes) });
+    }
+
+    const vocab = await store.loadVocab();
+    const result = await deps.ai.analyze({
+      transcript: segments.map((s) => `[${formatMs(s.startMs)}] ${s.text}`).join('\n'),
+      screenText: ocr.map((line) => ({ ms: line.atMs, text: line.text })),
+      frames,
+      vocab,
+      durationMs: manifest.durationMs,
+    });
+
+    await store.saveAnalysis(
+      versionId,
+      {
+        transcript: segments,
+        ocr,
+        summary: result.summary,
+        chapters: result.chapters,
+        suggestions: {
+          title: result.title,
+          description: result.summary,
+          ...(result.serviceLine ? { serviceLine: result.serviceLine } : {}),
+          ...(result.offer ? { offer: result.offer } : {}),
+          useCases: result.useCases,
+          language: result.language,
+        },
+        languageDetected: languageOf(chunkLanguages, result.language),
+      },
+      deps.clock.now(),
+    );
+    return { organizations: result.organizations };
+  });
+
+  await step.do('detect', async () => {
+    const stored = await store.getAnalysis(versionId);
+    if (!stored) throw new Error('Analysis was not saved');
+    const llmSource = new Map<string, 'speech' | 'screen'>();
+    for (const org of analysis.organizations) llmSource.set(org.name, org.source);
+    const found = detectCustomers({
+      transcript: stored.transcript,
+      screen: stored.ocr.map((o) => ({ ms: o.atMs, text: o.text, frameKey: o.frameKey })),
+      llmOrgs: analysis.organizations,
+      customers: await store.loadCustomers(),
+      ignored: await store.loadIgnored(),
+    });
+    const rows: NewDetection[] = found.map((d) => ({
+      text: d.text,
+      normalized: d.normalized,
+      matchedCustomerId: d.matchedCustomerId,
+      source: d.source === 'llm' ? (llmSource.get(d.text) ?? 'speech') : d.source,
+      startMs: d.ms,
+      frameKey: d.frameKey,
+      confidence: d.confidence,
+    }));
+    await store.replaceDetections({ id: versionId, videoId }, rows);
+    return { detections: rows.length };
+  });
+
+  await step.do('index', async () => {
+    const stored = await store.getAnalysis(versionId);
+    if (!stored) throw new Error('Analysis was not saved');
+    const chunks = buildChunks(versionId, stored);
+    await store.replaceChunks({ id: versionId, videoId }, chunks);
+    // Vector ids are the chunk ids, so a re-run overwrites its own vectors. They are not deleted by video: that
+    // would also drop the vectors of the published version while a new one is processed.
+    for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
+      const batch = chunks.slice(i, i + EMBED_BATCH);
+      const vectors = await deps.ai.embed(batch.map((c) => c.text));
+      if (vectors.length !== batch.length)
+        throw new Error('Embedding count does not match chunk count');
+      await deps.search.upsert(
+        batch.map((c, j) => ({ id: c.id, videoId, vector: vectors[j] ?? [] })),
+      );
+    }
+    return { chunks: chunks.length };
+  });
+
+  await step.do('ready', () => store.markReady(versionId, deps.clock.now()));
+}
+
+/** Marks the version failed (short, non-sensitive message) and notifies admins. Safe to run more than once. */
+export async function failPipeline(
+  deps: Pick<PipelineDeps, 'clock' | 'store'>,
+  versionId: string,
+  error: unknown,
+): Promise<void> {
+  const message = error instanceof PipelineError ? error.message : 'Processing failed';
+  await deps.store.markFailed(versionId, message, deps.clock.now());
+}
+
+function languageOf(chunkLanguages: string[], fallback: string): string {
+  return chunkLanguages.find((l) => l !== 'und') ?? fallback;
+}
+
+async function readManifest(storage: Storage, key: string): Promise<MediaManifest> {
+  const bytes = await readObjectBytes(storage, key);
+  if (!bytes) throw new Error('Media output (media.json) is missing');
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new NonRetryableStepError('Media output (media.json) is not valid JSON');
+  }
+  const parsed = mediaManifestSchema.safeParse(json);
+  if (!parsed.success) throw new NonRetryableStepError('Media output (media.json) is invalid');
+  return parsed.data;
+}

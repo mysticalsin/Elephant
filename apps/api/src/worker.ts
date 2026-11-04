@@ -1,14 +1,22 @@
 import {
+  CloudflareWorkflow,
   ContainerMediaJobs,
   createMailer,
-  DeferredWorkflow,
   FakeAi,
   FakeMediaJobs,
+  MemorySearchIndex,
+  ProcessVideoWorkflowBase,
   R2Storage,
   WorkersAi,
 } from '@vision/cf';
-import type { Ai, Clock, MediaJobs, Storage } from '@vision/core';
-import { createDb, createOtpStore, createRateLimiter, createSessionStore } from '@vision/db';
+import type { Ai, Clock, MediaJobs, PipelineDeps, Storage } from '@vision/core';
+import {
+  createDb,
+  createOtpStore,
+  createPipelineStore,
+  createRateLimiter,
+  createSessionStore,
+} from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
 import { loadConfig, type AppConfig } from './config.js';
@@ -35,12 +43,36 @@ function createAi(env: Env, config: AppConfig): Ai {
   return new WorkersAi(env.AI);
 }
 
-function buildApp(env: Env): Hono<AppEnv> {
-  // Throws on missing or invalid config, so a misconfigured deploy fails on its first request.
+/** The platform pieces the API and the processing workflow share. Throws on missing or invalid config. */
+function createPlatform(env: Env) {
   const config = loadConfig(env);
   const db = createDb(env.DB);
   const clock = systemClock;
   const storage = new R2Storage(env.BUCKET);
+  return { config, db, clock, storage };
+}
+
+// Task 14 replaces this in-memory index with Vectorize. Until then vectors live as long as the isolate.
+const searchIndex = new MemorySearchIndex();
+
+/** The video processing workflow: core's pipeline, wired to this Worker's bindings. */
+export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
+  protected createDeps(env: Env): PipelineDeps {
+    const { config, db, clock, storage } = createPlatform(env);
+    return {
+      clock,
+      storage,
+      media: createMedia(env, config, storage, clock),
+      ai: createAi(env, config),
+      search: searchIndex,
+      store: createPipelineStore(db),
+      log: (event, data) => console.error(event, JSON.stringify(data)),
+    };
+  }
+}
+
+function buildApp(env: Env): Hono<AppEnv> {
+  const { config, db, clock, storage } = createPlatform(env);
   return createApp(
     {
       db,
@@ -51,8 +83,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       otpStore: createOtpStore(db),
       sessionStore: createSessionStore(db),
       storage,
-      // Task 12 replaces this with the real Cloudflare Workflow.
-      workflow: new DeferredWorkflow(),
+      workflow: new CloudflareWorkflow(env.PROCESS_VIDEO),
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
     },

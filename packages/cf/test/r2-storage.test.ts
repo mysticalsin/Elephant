@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DeferredWorkflow, R2Storage } from '../src/index.js';
+import { R2Storage } from '../src/index.js';
 
 const storage = new R2Storage(env.BUCKET);
 const enc = new TextEncoder();
@@ -148,13 +148,5 @@ describe('R2Storage multipart', () => {
       storage.completeMultipart('m/abort.bin', id, [{ partNumber: 1, etag: part.etag }]),
     ).rejects.toThrow();
     expect(await storage.head('m/abort.bin')).toBeNull();
-  });
-});
-
-describe('DeferredWorkflow', () => {
-  it('returns a synthetic id and does nothing else', async () => {
-    const workflow = new DeferredWorkflow();
-    const a = await workflow.start('01ARYZ6S41TSV4RRFFQ69G5FAV');
-    expect(a).toBe('deferred-01ARYZ6S41TSV4RRFFQ69G5FAV');
   });
 });

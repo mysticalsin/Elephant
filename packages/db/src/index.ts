@@ -2,6 +2,7 @@ export * as schema from './schema.js';
 export * from './types.js';
 export { createDb, type Db } from './client.js';
 export { isForeignKeyViolation, isUniqueViolation } from './errors.js';
+export { createPipelineStore } from './pipeline-store.js';
 export { createOtpStore } from './otp-store.js';
 export { createRateLimiter } from './rate-limiter.js';
 export { createSessionStore } from './session-store.js';

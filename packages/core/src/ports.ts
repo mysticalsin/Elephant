@@ -1,7 +1,14 @@
 /** Ports: runtime-agnostic interfaces implemented by platform adapters (Cloudflare now, Node/Azure later). */
 
-import type { Analysis, AnalyzeInput, Transcription } from './ai/types.js';
+import type {
+  Analysis,
+  AnalysisVocab,
+  AnalyzeInput,
+  Transcription,
+  TranscriptSegment,
+} from './ai/types.js';
 import type { Role } from './authz.js';
+import type { Customer } from './detection/match.js';
 
 export interface Clock {
   /** Current time as integer epoch milliseconds. */
@@ -186,4 +193,111 @@ export interface Ai {
   analyze(input: AnalyzeInput): Promise<Analysis>;
   /** One 1024-dimensional vector per text, in order. */
   embed(texts: string[]): Promise<number[][]>;
+}
+
+/** Vector index over search chunks (Vectorize now, pgvector or similar later). Vectors are 1024-d, cosine. */
+export interface SearchIndex {
+  /** Inserts or replaces vectors by `id`; re-sending the same ids is safe. */
+  upsert(chunks: { id: string; videoId: string; vector: number[] }[]): Promise<void>;
+  /** The `topK` most similar chunks, best first; `score` is cosine similarity. */
+  query(vector: number[], topK: number): Promise<{ id: string; score: number }[]>;
+  /** Removes every vector of a video (all its versions). */
+  deleteByVideo(videoId: string): Promise<void>;
+}
+
+/** What the pipeline needs to know about the version it processes. */
+export interface PipelineVersion {
+  id: string;
+  videoId: string;
+  sourceKey: string | null;
+  /** Current `videos.status` of the owning video. */
+  videoStatus: string;
+}
+
+export interface PipelineMedia {
+  durationMs: number;
+  width: number;
+  height: number;
+  hlsPrefix: string | null;
+  posterKey: string | null;
+}
+
+/** One line of on-screen text and the keyframe it was read from. */
+export interface OcrLine {
+  atMs: number;
+  text: string;
+  frameKey: string;
+  confidence?: number;
+}
+
+/** The analysis facts the later pipeline steps read back. */
+export interface StoredAnalysis {
+  transcript: TranscriptSegment[];
+  ocr: OcrLine[];
+  summary: string | null;
+}
+
+export interface AnalysisRecord extends StoredAnalysis {
+  chapters: { startMs: number; title: string }[];
+  suggestions: {
+    title?: string;
+    description?: string;
+    serviceLine?: string;
+    offer?: string;
+    useCases?: string[];
+    language?: string;
+  };
+  languageDetected: string;
+}
+
+export interface NewDetection {
+  text: string;
+  normalized: string;
+  matchedCustomerId: string | null;
+  source: 'speech' | 'screen';
+  startMs: number;
+  frameKey: string | null;
+  confidence: number;
+}
+
+export interface NewChunk {
+  /** Deterministic (version id plus position), so a re-run replaces instead of duplicating. */
+  id: string;
+  kind: 'transcript' | 'ocr' | 'summary';
+  startMs: number | null;
+  endMs: number | null;
+  text: string;
+}
+
+/**
+ * Persistence for the processing pipeline (D1 now). Every write is idempotent: running it again for the same
+ * version leaves the same rows.
+ */
+export interface PipelineStore {
+  getVersion(versionId: string): Promise<PipelineVersion | null>;
+  /** Version status `processing`, error cleared. */
+  markProcessing(versionId: string): Promise<void>;
+  saveMedia(versionId: string, media: PipelineMedia): Promise<void>;
+  /** Creates or replaces the version's analysis row. */
+  saveAnalysis(versionId: string, analysis: AnalysisRecord, at: number): Promise<void>;
+  getAnalysis(versionId: string): Promise<StoredAnalysis | null>;
+  /** Active taxonomy term names, in display order. */
+  loadVocab(): Promise<AnalysisVocab>;
+  loadCustomers(): Promise<Customer[]>;
+  /** Normalized names of organisations that are not customers. */
+  loadIgnored(): Promise<string[]>;
+  /** Replaces the version's detections (all `pending`) in one atomic write. */
+  replaceDetections(
+    version: { id: string; videoId: string },
+    detections: NewDetection[],
+  ): Promise<void>;
+  /** Replaces the version's search chunks (and so its full-text rows) in one atomic write. */
+  replaceChunks(version: { id: string; videoId: string }, chunks: NewChunk[]): Promise<void>;
+  /**
+   * Version `needs_review`; the video too unless it is published, archived or deleted. Notifies every active
+   * admin (`version_ready`, payload {videoId, versionId}) once per version.
+   */
+  markReady(versionId: string, at: number): Promise<void>;
+  /** Version `failed` with `error`; notifies every active admin (`version_failed`) once per version. */
+  markFailed(versionId: string, error: string, at: number): Promise<void>;
 }

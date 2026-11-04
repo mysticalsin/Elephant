@@ -6,7 +6,8 @@
   // `wrangler dev --env dev` and the test runner use local simulations and never
   // need real ids. Do not run remote wrangler commands against this file before Task 28.
   //
-  // Task 12 adds the PROCESS_VIDEO workflow binding. The MEDIA container is declared once, here at the top level:
+  // PROCESS_VIDEO is the video processing workflow (class ProcessVideoWorkflow, exported by src/worker.ts); each
+  // environment has its own workflow name. The MEDIA container is declared once, here at the top level:
   // dev, e2e and the test config run MEDIA_PROVIDER=fake and have no container (no Docker needed).
   //
   // Secrets are never listed here. Production: `wrangler secret put <NAME>`.
@@ -38,6 +39,14 @@
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media", "jurisdiction": "eu" }],
   "vectorize": [{ "binding": "VECTORS", "index_name": "vision-chunks" }],
   "ai": { "binding": "AI" },
+
+  "workflows": [
+    {
+      "name": "vision-process-video",
+      "binding": "PROCESS_VIDEO",
+      "class_name": "ProcessVideoWorkflow",
+    },
+  ],
 
   "triggers": { "crons": ["0 3 * * *"] },
 
@@ -83,6 +92,13 @@
         },
       ],
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-dev" }],
+      "workflows": [
+        {
+          "name": "vision-process-video-dev",
+          "binding": "PROCESS_VIDEO",
+          "class_name": "ProcessVideoWorkflow",
+        },
+      ],
       "triggers": { "crons": [] },
       "vars": {
         "ENVIRONMENT": "development",
@@ -109,6 +125,13 @@
         },
       ],
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "vision-media-e2e" }],
+      "workflows": [
+        {
+          "name": "vision-process-video-e2e",
+          "binding": "PROCESS_VIDEO",
+          "class_name": "ProcessVideoWorkflow",
+        },
+      ],
       "triggers": { "crons": [] },
       "vars": {
         "ENVIRONMENT": "e2e",

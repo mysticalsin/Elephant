@@ -1,0 +1,642 @@
+import { describe, expect, it } from 'vitest';
+import type { Analysis, AnalyzeInput, Transcription } from './ai/types.js';
+import type { Customer } from './detection/detect.js';
+import {
+  failPipeline,
+  MEDIA_MAX_WAIT_MS,
+  MEDIA_POLL_INTERVAL_MS,
+  NonRetryableStepError,
+  PipelineError,
+  runPipeline,
+  type PipelineDeps,
+  type StepRunner,
+} from './pipeline.js';
+import type {
+  Ai,
+  AnalysisRecord,
+  MediaJobs,
+  MediaJobStatus,
+  NewChunk,
+  NewDetection,
+  PipelineMedia,
+  PipelineStore,
+  PipelineVersion,
+  SearchIndex,
+  Storage,
+  StoredAnalysis,
+  StorageBody,
+} from './ports.js';
+
+const VIDEO = 'VID1';
+const VERSION = 'VER1';
+const PREFIX = `videos/${VIDEO}/versions/${VERSION}/`;
+const NOW = 1_700_000_000_000;
+
+// ------------------------------------------------------------------ fakes
+
+class MemoryStorage implements Storage {
+  readonly objects = new Map<string, Uint8Array>();
+  async put(key: string, body: StorageBody): Promise<void> {
+    if (typeof body === 'string') this.objects.set(key, new TextEncoder().encode(body));
+    else if (body instanceof Uint8Array) this.objects.set(key, body);
+    else throw new Error('stream bodies are not used in these tests');
+  }
+  async get(key: string) {
+    const bytes = this.objects.get(key);
+    if (!bytes) return null;
+    return {
+      size: bytes.byteLength,
+      contentType: 'application/octet-stream',
+      etag: 'x',
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+    };
+  }
+  async head() {
+    return null;
+  }
+  async delete() {}
+  async deletePrefix() {}
+  async list() {
+    return [];
+  }
+  async createMultipart(): Promise<string> {
+    throw new Error('unused');
+  }
+  async uploadPart(): Promise<{ etag: string }> {
+    throw new Error('unused');
+  }
+  async completeMultipart() {}
+  async abortMultipart() {}
+}
+
+interface ManifestOptions {
+  hasAudio?: boolean;
+  audioChunks?: number;
+  frames?: number;
+}
+
+/** Writes the container's outputs (media.json, audio chunks, frames) into storage. */
+function writeMediaOutputs(storage: MemoryStorage, options: ManifestOptions = {}): void {
+  const { hasAudio = true, audioChunks = 1, frames = 3 } = options;
+  const audio = Array.from({ length: audioChunks }, (_, i) => ({
+    key: `${PREFIX}analysis/audio/${i}.mp3`,
+    startMs: i * 600_000,
+    endMs: (i + 1) * 600_000,
+  }));
+  const frameList = Array.from({ length: frames }, (_, i) => ({
+    key: `${PREFIX}frames/${i}.jpg`,
+    ms: 500 + i * 1000,
+    ocr: [{ text: i === 0 ? 'ACME Logistics' : `Slide ${i}`, conf: 0.99 }],
+  }));
+  for (const a of audio) storage.objects.set(a.key, new Uint8Array([1, 2, 3]));
+  for (const f of frameList) storage.objects.set(f.key, new Uint8Array([9, 9]));
+  storage.objects.set(
+    `${PREFIX}analysis/media.json`,
+    new TextEncoder().encode(
+      JSON.stringify({
+        durationMs: 10_000,
+        width: 854,
+        height: 480,
+        hasAudio,
+        renditions: [],
+        posterKey: `${PREFIX}poster.jpg`,
+        audioChunks: audio,
+        frames: frameList,
+      }),
+    ),
+  );
+}
+
+class ScriptedMedia implements MediaJobs {
+  readonly started: Parameters<MediaJobs['start']>[0][] = [];
+  polls = 0;
+  constructor(
+    private readonly storage: MemoryStorage,
+    private readonly script: MediaJobStatus[],
+    private readonly options: ManifestOptions = {},
+  ) {}
+  async start(job: Parameters<MediaJobs['start']>[0]): Promise<void> {
+    this.started.push(job);
+    writeMediaOutputs(this.storage, this.options);
+  }
+  async status(): Promise<MediaJobStatus> {
+    const next = this.script[Math.min(this.polls, this.script.length - 1)];
+    this.polls += 1;
+    return next ?? { state: 'done' };
+  }
+}
+
+class RecordingAi implements Ai {
+  transcribed: { bytes: number; startMs: number }[] = [];
+  analyzed: AnalyzeInput[] = [];
+  embedded: string[][] = [];
+  failAnalyze: Error | null = null;
+
+  async transcribe(audio: ArrayBuffer, startMs: number): Promise<Transcription> {
+    this.transcribed.push({ bytes: audio.byteLength, startMs });
+    return {
+      language: 'en',
+      segments: [{ startMs, endMs: startMs + 5000, text: 'Welcome to the ACME Logistics demo.' }],
+    };
+  }
+  async analyze(input: AnalyzeInput): Promise<Analysis> {
+    if (this.failAnalyze) throw this.failAnalyze;
+    this.analyzed.push(input);
+    return {
+      title: 'Invoice matching',
+      summary: 'How ACME Logistics matches invoices.',
+      chapters: [{ startMs: 0, title: 'Intro' }],
+      language: 'en',
+      serviceLine: 'Data',
+      offer: null,
+      useCases: ['Finance'],
+      newTermSuggestions: [],
+      organizations: [
+        { name: 'ACME Logistics', source: 'screen', ms: 500, isLikelyCustomer: true },
+        { name: 'Globex', source: 'speech', ms: 1200, isLikelyCustomer: true },
+      ],
+    };
+  }
+  async embed(texts: string[]): Promise<number[][]> {
+    this.embedded.push(texts);
+    return texts.map((t) => [t.length, 1]);
+  }
+}
+
+class MemorySearch implements SearchIndex {
+  readonly vectors = new Map<string, { videoId: string; vector: number[] }>();
+  async upsert(chunks: { id: string; videoId: string; vector: number[] }[]) {
+    for (const c of chunks) this.vectors.set(c.id, { videoId: c.videoId, vector: c.vector });
+  }
+  async query(): Promise<{ id: string; score: number }[]> {
+    return [];
+  }
+  async deleteByVideo(videoId: string) {
+    for (const [id, v] of this.vectors) if (v.videoId === videoId) this.vectors.delete(id);
+  }
+}
+
+class FakeStore implements PipelineStore {
+  version: (PipelineVersion & { status: string; error: string | null }) | null = {
+    id: VERSION,
+    videoId: VIDEO,
+    sourceKey: `${PREFIX}source/final.mp4`,
+    videoStatus: 'processing',
+    status: 'processing',
+    error: null,
+  };
+  media: PipelineMedia | null = null;
+  analysis: AnalysisRecord | null = null;
+  detections: NewDetection[] = [];
+  chunks: NewChunk[] = [];
+  customers: Customer[] = [{ id: 'cust-acme', name: 'ACME Logistics', aliases: ['ACME'] }];
+  admins = ['admin-1', 'admin-2'];
+  notifications: { userId: string; kind: string; versionId: string }[] = [];
+  writes = { detections: 0, chunks: 0 };
+
+  async getVersion() {
+    return this.version;
+  }
+  async markProcessing() {
+    if (this.version) Object.assign(this.version, { status: 'processing', error: null });
+  }
+  async saveMedia(_: string, media: PipelineMedia) {
+    this.media = media;
+  }
+  async saveAnalysis(_: string, analysis: AnalysisRecord) {
+    this.analysis = analysis;
+  }
+  async getAnalysis(): Promise<StoredAnalysis | null> {
+    return this.analysis;
+  }
+  async loadVocab() {
+    return { serviceLines: ['Data', 'Cloud'], offers: ['Audit'], useCases: ['Finance'] };
+  }
+  async loadCustomers() {
+    return this.customers;
+  }
+  async loadIgnored() {
+    return ['microsoft'];
+  }
+  async replaceDetections(_: unknown, detections: NewDetection[]) {
+    this.writes.detections += 1;
+    this.detections = detections;
+  }
+  async replaceChunks(_: unknown, chunks: NewChunk[]) {
+    this.writes.chunks += 1;
+    this.chunks = chunks;
+  }
+  private notify(kind: string) {
+    for (const userId of this.admins) {
+      if (!this.notifications.some((n) => n.userId === userId && n.kind === kind)) {
+        this.notifications.push({ userId, kind, versionId: VERSION });
+      }
+    }
+  }
+  async markReady() {
+    if (!this.version) return;
+    this.version.status = 'needs_review';
+    if (['processing', 'needs_review'].includes(this.version.videoStatus)) {
+      this.version.videoStatus = 'needs_review';
+    }
+    this.notify('version_ready');
+  }
+  async markFailed(_: string, error: string) {
+    if (!this.version) return;
+    this.version.status = 'failed';
+    this.version.error = error;
+    this.notify('version_failed');
+  }
+}
+
+/** Runs steps like Workflows do: up to `retries` extra attempts, none for NonRetryableStepError; optional result memo (replay). */
+class MemoryRunner implements StepRunner {
+  readonly names: string[] = [];
+  readonly sleeps: { name: string; ms: number }[] = [];
+  readonly attempts = new Map<string, number>();
+  private readonly failures = new Map<string, number>();
+  constructor(
+    private readonly memo: Map<string, unknown> | null = null,
+    private readonly crashAt: string | null = null,
+  ) {}
+  failOnce(name: string, times = 1) {
+    this.failures.set(name, times);
+    return this;
+  }
+  async do<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    if (this.memo?.has(name)) return this.memo.get(name) as T;
+    if (name === this.crashAt) throw new Error('worker evicted');
+    this.names.push(name);
+    for (let attempt = 1; ; attempt++) {
+      this.attempts.set(name, attempt);
+      try {
+        if ((this.failures.get(name) ?? 0) > 0) {
+          this.failures.set(name, (this.failures.get(name) ?? 0) - 1);
+          throw new Error('transient');
+        }
+        const result = await fn();
+        this.memo?.set(name, result);
+        return result;
+      } catch (error) {
+        if (error instanceof NonRetryableStepError || attempt > 3) throw error;
+      }
+    }
+  }
+  async sleep(name: string, ms: number): Promise<void> {
+    this.sleeps.push({ name, ms });
+  }
+}
+
+interface World {
+  storage: MemoryStorage;
+  media: ScriptedMedia;
+  ai: RecordingAi;
+  search: MemorySearch;
+  store: FakeStore;
+  deps: PipelineDeps;
+  logs: { event: string; data: Record<string, unknown> }[];
+}
+
+function world(
+  script: MediaJobStatus[] = [{ state: 'done' }],
+  options: ManifestOptions = {},
+): World {
+  const storage = new MemoryStorage();
+  const media = new ScriptedMedia(storage, script, options);
+  const ai = new RecordingAi();
+  const search = new MemorySearch();
+  const store = new FakeStore();
+  const logs: World['logs'] = [];
+  return {
+    storage,
+    media,
+    ai,
+    search,
+    store,
+    logs,
+    deps: {
+      clock: { now: () => NOW },
+      storage,
+      media,
+      ai,
+      search,
+      store,
+      log: (event, data) => logs.push({ event, data }),
+    },
+  };
+}
+
+// ------------------------------------------------------------------ tests
+
+describe('runPipeline', () => {
+  it('processes a video to needs_review with media, analysis, detections and chunks stored', async () => {
+    const w = world();
+    const runner = new MemoryRunner();
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.names).toEqual([
+      'mark-processing',
+      'media-start',
+      'media-poll-1',
+      'load-media',
+      'transcribe-0',
+      'analyze',
+      'detect',
+      'index',
+      'ready',
+    ]);
+    expect(w.store.version).toMatchObject({ status: 'needs_review', videoStatus: 'needs_review' });
+    expect(w.store.media).toEqual({
+      durationMs: 10_000,
+      width: 854,
+      height: 480,
+      hlsPrefix: `${PREFIX}hls/`,
+      posterKey: `${PREFIX}poster.jpg`,
+    });
+    expect(w.media.started).toEqual([
+      {
+        jobId: VERSION,
+        versionId: VERSION,
+        sourceKey: `${PREFIX}source/final.mp4`,
+        outputPrefix: PREFIX,
+      },
+    ]);
+
+    expect(w.store.analysis).toMatchObject({
+      summary: 'How ACME Logistics matches invoices.',
+      chapters: [{ startMs: 0, title: 'Intro' }],
+      languageDetected: 'en',
+      suggestions: {
+        title: 'Invoice matching',
+        serviceLine: 'Data',
+        useCases: ['Finance'],
+        language: 'en',
+      },
+    });
+    expect(w.store.analysis?.suggestions).not.toHaveProperty('offer');
+    expect(w.store.analysis?.transcript).toHaveLength(1);
+    expect(w.store.analysis?.ocr.map((o) => o.text)).toEqual([
+      'ACME Logistics',
+      'Slide 1',
+      'Slide 2',
+    ]);
+
+    // Customer detection: the known customer (earliest mention is speech; it keeps the keyframe where the name
+    // was also seen) and the LLM-only organisation.
+    expect(w.store.detections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          matchedCustomerId: 'cust-acme',
+          source: 'speech',
+          frameKey: `${PREFIX}frames/0.jpg`,
+        }),
+        expect.objectContaining({ text: 'Globex', matchedCustomerId: null, source: 'speech' }),
+      ]),
+    );
+
+    expect(w.store.chunks.map((c) => c.kind)).toEqual([
+      'transcript',
+      'ocr',
+      'ocr',
+      'ocr',
+      'summary',
+    ]);
+    expect([...w.search.vectors.keys()].sort()).toEqual(w.store.chunks.map((c) => c.id).sort());
+    expect(w.store.chunks.every((c) => c.id.startsWith(`${VERSION}:`))).toBe(true);
+    expect(w.store.notifications).toEqual([
+      { userId: 'admin-1', kind: 'version_ready', versionId: VERSION },
+      { userId: 'admin-2', kind: 'version_ready', versionId: VERSION },
+    ]);
+  });
+
+  it('gives analyze the duration, at most 4 evenly spaced frames, OCR lines with time and the taxonomy', async () => {
+    const w = world([{ state: 'done' }], { frames: 10 });
+    await runPipeline(w.deps, VERSION, new MemoryRunner());
+
+    const input = w.ai.analyzed[0];
+    expect(input?.durationMs).toBe(10_000);
+    expect(input?.frames.map((f) => f.ms)).toEqual([500, 3500, 6500, 9500]);
+    expect(input?.frames.every((f) => f.jpeg.byteLength === 2)).toBe(true);
+    expect(input?.screenText[0]).toEqual({ ms: 500, text: 'ACME Logistics' });
+    expect(input?.transcript).toBe('[00:00] Welcome to the ACME Logistics demo.');
+    expect(input?.vocab).toEqual({
+      serviceLines: ['Data', 'Cloud'],
+      offers: ['Audit'],
+      useCases: ['Finance'],
+    });
+  });
+
+  it('transcribes each audio chunk in its own step, at its offset', async () => {
+    const w = world([{ state: 'done' }], { audioChunks: 3 });
+    const runner = new MemoryRunner();
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.names.filter((n) => n.startsWith('transcribe-'))).toEqual([
+      'transcribe-0',
+      'transcribe-1',
+      'transcribe-2',
+    ]);
+    expect(w.ai.transcribed.map((t) => t.startMs)).toEqual([0, 600_000, 1_200_000]);
+    expect(w.store.analysis?.transcript.map((s) => s.startMs)).toEqual([0, 600_000, 1_200_000]);
+  });
+
+  it('skips transcription for a video without audio and still reaches needs_review', async () => {
+    const w = world([{ state: 'done' }], { hasAudio: false, audioChunks: 0 });
+    const runner = new MemoryRunner();
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.names.some((n) => n.startsWith('transcribe-'))).toBe(false);
+    expect(w.ai.transcribed).toEqual([]);
+    expect(w.ai.analyzed[0]?.transcript).toBe('');
+    expect(w.store.version?.status).toBe('needs_review');
+    expect(w.store.chunks.map((c) => c.kind)).toEqual(['ocr', 'ocr', 'ocr', 'summary']);
+  });
+
+  it('is idempotent: running twice leaves the same chunks, detections, vectors and notifications', async () => {
+    const w = world();
+    await runPipeline(w.deps, VERSION, new MemoryRunner());
+    const first = {
+      chunks: structuredClone(w.store.chunks),
+      detections: structuredClone(w.store.detections),
+      vectors: [...w.search.vectors.keys()].sort(),
+    };
+    await runPipeline(w.deps, VERSION, new MemoryRunner());
+
+    expect(w.store.chunks).toEqual(first.chunks);
+    expect(w.store.detections).toEqual(first.detections);
+    expect([...w.search.vectors.keys()].sort()).toEqual(first.vectors);
+    expect(w.store.notifications).toHaveLength(2);
+    expect(w.store.writes).toEqual({ detections: 2, chunks: 2 });
+  });
+
+  it('keeps a published video published while the new version goes to review', async () => {
+    const w = world();
+    if (w.store.version) w.store.version.videoStatus = 'published';
+    await runPipeline(w.deps, VERSION, new MemoryRunner());
+
+    expect(w.store.version).toMatchObject({ status: 'needs_review', videoStatus: 'published' });
+  });
+
+  it('retries a failing step and carries on', async () => {
+    const w = world();
+    const runner = new MemoryRunner().failOnce('transcribe-0', 2);
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.attempts.get('transcribe-0')).toBe(3);
+    expect(w.store.version?.status).toBe('needs_review');
+  });
+
+  it('resumes after a crash without repeating finished steps', async () => {
+    const w = world();
+    const memo = new Map<string, unknown>();
+    await expect(
+      runPipeline(w.deps, VERSION, new MemoryRunner(memo, 'detect')),
+    ).rejects.toBeInstanceOf(PipelineError);
+    expect(w.store.version?.status).toBe('processing');
+
+    const resumed = new MemoryRunner(memo);
+    await runPipeline(w.deps, VERSION, resumed);
+
+    expect(resumed.names).toEqual(['detect', 'index', 'ready']);
+    expect(w.ai.transcribed).toHaveLength(1);
+    expect(w.ai.analyzed).toHaveLength(1);
+    expect(w.media.started).toHaveLength(1);
+    expect(w.store.version?.status).toBe('needs_review');
+    expect(w.store.detections.length).toBeGreaterThan(0);
+  });
+});
+
+describe('media job handling', () => {
+  it('waits 20 s between polls while the job runs', async () => {
+    const w = world([{ state: 'running' }, { state: 'running' }, { state: 'done' }]);
+    const runner = new MemoryRunner();
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.names.filter((n) => n.startsWith('media-poll-'))).toEqual([
+      'media-poll-1',
+      'media-poll-2',
+      'media-poll-3',
+    ]);
+    expect(runner.sleeps).toEqual([
+      { name: 'media-wait-1', ms: 20_000 },
+      { name: 'media-wait-2', ms: 20_000 },
+    ]);
+  });
+
+  it('fails the version when the media job fails, without leaking the container error', async () => {
+    const w = world([
+      { state: 'running' },
+      { state: 'failed', phase: 'transcode', error: 'ffmpeg /secret/path exploded' },
+    ]);
+    const error = await runPipeline(w.deps, VERSION, new MemoryRunner()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PipelineError);
+    expect((error as Error).message).toBe('Media processing failed during transcode');
+    await failPipeline(w.deps, VERSION, error);
+
+    expect(w.store.version).toMatchObject({
+      status: 'failed',
+      error: 'Media processing failed during transcode',
+    });
+    expect(w.store.notifications.map((n) => n.kind)).toEqual(['version_failed', 'version_failed']);
+    expect(w.ai.analyzed).toEqual([]);
+  });
+
+  it('restarts a lost job once, then completes', async () => {
+    const w = world([{ state: 'unknown' }, { state: 'running' }, { state: 'done' }]);
+    const runner = new MemoryRunner();
+    await runPipeline(w.deps, VERSION, runner);
+
+    expect(runner.names.slice(0, 6)).toEqual([
+      'mark-processing',
+      'media-start',
+      'media-poll-1',
+      'media-restart',
+      'media-poll-2',
+      'media-poll-3',
+    ]);
+    expect(w.media.started).toHaveLength(2);
+    expect(w.media.started[1]).toEqual(w.media.started[0]);
+    expect(w.store.version?.status).toBe('needs_review');
+  });
+
+  it('fails when the job is lost a second time', async () => {
+    const w = world([{ state: 'unknown' }, { state: 'running' }, { state: 'unknown' }]);
+    const error = await runPipeline(w.deps, VERSION, new MemoryRunner()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PipelineError);
+    expect((error as Error).message).toBe('Media processing was lost twice');
+    expect(w.media.started).toHaveLength(2);
+  });
+
+  it('gives up after 90 minutes of polling', async () => {
+    const w = world([{ state: 'running' }]);
+    const runner = new MemoryRunner();
+    const error = await runPipeline(w.deps, VERSION, runner).catch((e: unknown) => e);
+
+    expect((error as Error).message).toBe('Media processing timed out');
+    const polls = MEDIA_MAX_WAIT_MS / MEDIA_POLL_INTERVAL_MS;
+    expect(w.media.polls).toBe(polls);
+    expect(runner.sleeps).toHaveLength(polls - 1);
+  });
+});
+
+describe('failures', () => {
+  it('reports a short message naming the step, never the underlying error', async () => {
+    const w = world();
+    w.ai.failAnalyze = new Error('model said: api-key sk-123 invalid');
+    const error = await runPipeline(w.deps, VERSION, new MemoryRunner()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PipelineError);
+    expect((error as Error).message).toBe('Processing failed in step analyze');
+    expect((error as Error).message).not.toContain('sk-123');
+    expect(w.logs).toEqual([
+      {
+        event: 'pipeline.step_failed',
+        data: {
+          versionId: VERSION,
+          step: 'analyze',
+          error: 'Error: model said: api-key sk-123 invalid',
+        },
+      },
+    ]);
+    await failPipeline(w.deps, VERSION, error);
+    expect(w.store.version).toMatchObject({
+      status: 'failed',
+      error: 'Processing failed in step analyze',
+    });
+  });
+
+  it('does not retry a missing version or invalid media output', async () => {
+    const missing = world();
+    missing.store.version = null;
+    const r1 = new MemoryRunner();
+    await expect(runPipeline(missing.deps, VERSION, r1)).rejects.toThrow('step mark-processing');
+    expect(r1.attempts.get('mark-processing')).toBe(1);
+
+    const invalid = world();
+    const r2 = new MemoryRunner();
+    invalid.media.start = async () => {
+      invalid.storage.objects.set(
+        `${PREFIX}analysis/media.json`,
+        new TextEncoder().encode('{"nope":1}'),
+      );
+    };
+    await expect(runPipeline(invalid.deps, VERSION, r2)).rejects.toThrow('step load-media');
+    expect(r2.attempts.get('load-media')).toBe(1);
+  });
+
+  it('failPipeline uses a generic message for an unexpected error and is safe to repeat', async () => {
+    const w = world();
+    await failPipeline(w.deps, VERSION, new Error('boom'));
+    await failPipeline(w.deps, VERSION, new Error('boom'));
+
+    expect(w.store.version).toMatchObject({ status: 'failed', error: 'Processing failed' });
+    expect(w.store.notifications).toHaveLength(2);
+  });
+});

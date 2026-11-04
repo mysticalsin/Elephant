@@ -5,6 +5,19 @@ from PIL import Image, ImageDraw, ImageFont
 from helpers import ffmpeg
 from vision_media.ocr import MIN_CONFIDENCE, model_paths, ocr_image
 
+# A TrueType font with accented Latin glyphs: macOS on developer machines, DejaVu on Linux (CI and the container).
+LATIN_FONTS = (
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+)
+
+
+def latin_font(size: int) -> ImageFont.FreeTypeFont:
+    for candidate in LATIN_FONTS:
+        if Path(candidate).is_file():
+            return ImageFont.truetype(candidate, size)
+    raise FileNotFoundError(f"no Latin TrueType font found; install one of {LATIN_FONTS}")
+
 
 def test_bundled_models_are_available_locally():
     for path in model_paths().values():
@@ -28,7 +41,7 @@ def test_finds_second_banner_between_twenty_and_thirty_seconds(sample_video: Pat
 
 def test_recognises_french_latin_text(tmp_path: Path):
     img = Image.new("RGB", (900, 200), "white")
-    font = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial.ttf", 44)
+    font = latin_font(44)
     ImageDraw.Draw(img).text((20, 50), "Résumé trimestriel : coût déjà élevé", fill="black", font=font)
     path = tmp_path / "fr.png"
     img.save(path)

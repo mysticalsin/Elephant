@@ -83,6 +83,10 @@ function tileCaption(kind: Tile['kind'], data: GlobalAnalytics | undefined): str
   return 'In this window';
 }
 
+function periodLabel(value: number): string {
+  return PERIODS.find((period) => period.value === value)?.label ?? `${value} days`;
+}
+
 function TileView({ tile, data }: { tile: Tile; data: GlobalAnalytics | undefined }) {
   const { label, Icon, value } = tile;
   return (
@@ -108,6 +112,10 @@ export default function AnalyticsPage() {
   const days: Period = isPeriod(raw) ? raw : 30;
   const query = useGlobalAnalytics(days);
   const data = query.data;
+  // keepPreviousData can show another window while the selected one is still in flight.
+  // Say so. The figures and their timestamps stay the response already on screen.
+  const shownDays = data?.days;
+  const switching = query.isPlaceholderData && shownDays !== undefined && shownDays !== days;
 
   return (
     <>
@@ -118,6 +126,7 @@ export default function AnalyticsPage() {
           <div
             role="group"
             aria-label="Period"
+            aria-describedby={switching ? 'analytics-pending' : undefined}
             className="inline-flex items-center gap-1 rounded-full bg-muted p-1"
           >
             {PERIODS.map((p) => (
@@ -157,7 +166,11 @@ export default function AnalyticsPage() {
       </p>
 
       {data ? (
-        <p data-testid="analytics-range" className="-mt-2 mb-6 max-w-3xl text-sm text-foreground">
+        <p
+          data-testid="analytics-range"
+          aria-live="polite"
+          className="-mt-2 mb-6 max-w-3xl text-sm text-foreground"
+        >
           Rolling window from{' '}
           <time dateTime={new Date(data.since).toISOString()}>{formatUtcDateTime(data.since)}</time>{' '}
           inclusive, requested at{' '}
@@ -166,15 +179,29 @@ export default function AnalyticsPage() {
         </p>
       ) : null}
 
+      {switching && shownDays !== undefined ? (
+        <p
+          id="analytics-pending"
+          role="status"
+          data-testid="analytics-pending"
+          className="-mt-4 mb-6 max-w-3xl text-sm text-foreground"
+        >
+          Loading {periodLabel(days)}. The figures below are still for {periodLabel(shownDays)}.
+        </p>
+      ) : null}
+
       {query.isError && !data ? (
-        <EmptyState
-          icon={ChartColumn}
-          title="Analytics could not be loaded"
-          description={query.error.message}
-          action={<Button onClick={() => void query.refetch()}>Try again</Button>}
-        />
+        <div role="alert">
+          <EmptyState
+            icon={ChartColumn}
+            title="Analytics could not be loaded"
+            description={query.error.message}
+            action={<Button onClick={() => void query.refetch()}>Try again</Button>}
+          />
+        </div>
       ) : (
         <div
+          aria-busy={query.isFetching || undefined}
           className={cn('grid gap-8', query.isFetching && data && 'opacity-70 transition-opacity')}
         >
           <section aria-label="Snapshot at request time" className="grid gap-4 sm:grid-cols-2">

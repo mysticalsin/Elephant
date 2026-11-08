@@ -57,6 +57,38 @@ function ExpiryLine({ share }: { share: ShareDetail['share'] }) {
   );
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message
+    ? error.message
+    : 'Something went wrong. Try again.';
+}
+
+/** A refresh failed after the screening was already on screen. Keep that screening; offer another try. */
+function RefreshError({
+  message,
+  busy,
+  onRetry,
+}: {
+  message: string;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-danger-soft px-5 py-4 text-danger"
+    >
+      <p className="text-sm">
+        <span className="font-medium">Could not refresh this screening. </span>
+        {message}
+      </p>
+      <Button onClick={onRetry} loading={busy}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function DetailView({ data }: { data: ShareDetail }) {
   const { share, items, viewers, totals, timeline } = data;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -178,27 +210,45 @@ export default function ScreeningDetailPage() {
   const { id = '' } = useParams();
   const query = useShare(id);
 
-  if (query.isPending) return <DetailSkeleton />;
-  if (query.isError) {
-    const missing = query.error instanceof ApiError && query.error.status === 404;
-    return (
-      <EmptyState
-        icon={MonitorPlay}
-        title={missing ? 'Screening not found' : 'Could not load this screening'}
-        description={
-          missing ? 'It may have been deleted, or it belongs to someone else.' : query.error.message
-        }
-        action={
-          missing ? (
-            <Button asChild>
-              <Link to="/screenings">Back to my screenings</Link>
-            </Button>
-          ) : (
-            <Button onClick={() => void query.refetch()}>Try again</Button>
-          )
-        }
-      />
-    );
+  // A failed refresh keeps the screening already loaded. Replacing it would hide figures the user has.
+  if (query.data === undefined) {
+    if (query.isError) {
+      const missing = query.error instanceof ApiError && query.error.status === 404;
+      const failure = (
+        <EmptyState
+          icon={MonitorPlay}
+          title={missing ? 'Screening not found' : 'Could not load this screening'}
+          description={
+            missing
+              ? 'It may have been deleted, or it belongs to someone else.'
+              : errorText(query.error)
+          }
+          action={
+            missing ? (
+              <Button asChild>
+                <Link to="/screenings">Back to my screenings</Link>
+              </Button>
+            ) : (
+              <Button onClick={() => void query.refetch()}>Try again</Button>
+            )
+          }
+        />
+      );
+      return missing ? failure : <div role="alert">{failure}</div>;
+    }
+    return <DetailSkeleton />;
   }
-  return <DetailView data={query.data} />;
+
+  return (
+    <div aria-busy={query.isFetching || undefined}>
+      {query.isError ? (
+        <RefreshError
+          message={errorText(query.error)}
+          busy={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
+      <DetailView data={query.data} />
+    </div>
+  );
 }

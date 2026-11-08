@@ -1,5 +1,6 @@
-import { screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatUtcDateTime } from '@/lib/format';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
 import AnalyticsPage from './analytics';
@@ -65,5 +66,160 @@ describe('admin analytics labels', () => {
     expect(note).toHaveTextContent('first verified');
     expect(note).toHaveTextContent('viewing events');
     expect(note).toHaveTextContent('snapshot at the request time');
+  });
+});
+
+const emptyPayload = {
+  ...payload,
+  totals: {
+    publishedVideos: 0,
+    screeningsCreated: 0,
+    activeScreenings: 0,
+    viewers: 0,
+    opens: 0,
+    plays: 0,
+    watchedMs: 0,
+    forwards: 0,
+  },
+};
+
+function installAnalytics(handler: (url: string) => Response | Promise<Response>) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => Promise.resolve(handler(String(input)))),
+  );
+}
+
+describe('admin analytics states', () => {
+  it('shows an empty window as zeros and empty lists, not as a failure', async () => {
+    installAnalytics(() => json(emptyPayload));
+    renderRoutes([{ path: '/admin/analytics', element: <AnalyticsPage /> }], ['/admin/analytics']);
+
+    await screen.findByTestId('analytics-range');
+    const snapshot = screen.getByRole('region', { name: 'Snapshot at request time' });
+    expect(snapshot).toHaveTextContent('Published videos');
+    expect(snapshot).toHaveTextContent('0');
+    expect(screen.getByText('No video has been played in this window.')).toBeInTheDocument();
+    expect(screen.getByText('No video has been shared in this window.')).toBeInTheDocument();
+    expect(screen.getByText('Nobody has created a screening in this window.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No forwarded viewer first verified in this window.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('analytics-pending')).toBeNull();
+  });
+
+  it('announces a load failure and retries it from the keyboard without an unhandled rejection', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    let fail = true;
+    installAnalytics(() =>
+      fail
+        ? json({ error: { code: 'unavailable', message: 'Analytics is unavailable.' } }, 400)
+        : json(payload),
+    );
+    const user = userEvent.setup();
+    try {
+      renderRoutes(
+        [{ path: '/admin/analytics', element: <AnalyticsPage /> }],
+        ['/admin/analytics'],
+      );
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Analytics could not be loaded');
+      expect(alert).toHaveTextContent('Analytics is unavailable.');
+      expect(screen.queryByRole('region', { name: 'Snapshot at request time' })).toBeNull();
+      expect(screen.queryByTestId('analytics-range')).toBeNull();
+
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      retry.focus();
+      expect(retry).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled());
+      expect(screen.getByRole('alert')).toHaveTextContent('Analytics is unavailable.');
+      expect(rejections).toEqual([]);
+
+      fail = false;
+      await user.keyboard('{Enter}');
+      const range = await screen.findByTestId('analytics-range');
+      expect(range).toHaveTextContent(formatUtcDateTime(NOW));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('keeps the previous window visible, and labelled as such, until the selected one arrives', async () => {
+    let release: ((response: Response) => void) | undefined;
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const later = NOW + 60_000;
+    const next = {
+      ...payload,
+      days: 90,
+      since: SINCE - 60 * 86_400_000,
+      now: later,
+      totals: { ...payload.totals, plays: 40 },
+    };
+    installAnalytics((url) => (url.includes('days=90') ? gate : json(payload)));
+    const user = userEvent.setup();
+    renderRoutes([{ path: '/admin/analytics', element: <AnalyticsPage /> }], ['/admin/analytics']);
+    await screen.findByTestId('analytics-range');
+
+    const ninety = screen.getByRole('button', { name: '90 days' });
+    ninety.focus();
+    await user.keyboard('{Enter}');
+
+    const pending = await screen.findByTestId('analytics-pending');
+    expect(pending).toHaveTextContent('Loading 90 days. The figures below are still for 30 days.');
+    expect(screen.getByRole('group', { name: 'Period' })).toHaveAttribute(
+      'aria-describedby',
+      'analytics-pending',
+    );
+    expect(ninety).toHaveAttribute('aria-pressed', 'true');
+    const range = screen.getByTestId('analytics-range');
+    expect(range).toHaveTextContent(formatUtcDateTime(NOW));
+    expect(range).toHaveTextContent('30 × 24 hours, UTC.');
+    expect(range).not.toHaveTextContent(formatUtcDateTime(later));
+    expect(screen.getByRole('region', { name: 'Rolling window' })).toHaveTextContent('Plays6');
+
+    if (!release) throw new Error('missing release');
+    release(json(next));
+    await waitFor(() =>
+      expect(screen.getByTestId('analytics-range')).toHaveTextContent('90 × 24 hours, UTC.'),
+    );
+    expect(screen.getByTestId('analytics-range')).toHaveTextContent(formatUtcDateTime(later));
+    expect(screen.queryByTestId('analytics-pending')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Rolling window' })).toHaveTextContent('Plays40');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not keep the previous window once the selected one has failed', async () => {
+    installAnalytics((url) =>
+      url.includes('days=365')
+        ? json({ error: { code: 'unavailable', message: 'The 365 day window failed.' } }, 400)
+        : json(payload),
+    );
+    const user = userEvent.setup();
+    renderRoutes([{ path: '/admin/analytics', element: <AnalyticsPage /> }], ['/admin/analytics']);
+    await screen.findByTestId('analytics-range');
+    await user.click(screen.getByRole('button', { name: '365 days' }));
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent('The 365 day window failed.');
+    expect(screen.queryByRole('region', { name: 'Snapshot at request time' })).toBeNull();
+    expect(screen.queryByTestId('analytics-range')).toBeNull();
+    expect(screen.getByRole('button', { name: '365 days' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    expect(await screen.findByTestId('analytics-range')).toHaveTextContent('30 × 24 hours, UTC.');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

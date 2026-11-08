@@ -1,6 +1,13 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSession, MailerDisabledError, newId, sha256Hex, type Mailer } from '@vision/core';
+import {
+  completionRatio,
+  createSession,
+  MailerDisabledError,
+  newId,
+  sha256Hex,
+  type Mailer,
+} from '@vision/core';
 import { createDb, notifications, schema, videos } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -817,6 +824,147 @@ describe('GET /api/shares/:id', () => {
     expect(capped.videoCompletion[0]?.average).toBeCloseTo(
       (2.5 + hidden + (N - hidden) * 0.5) / (3 + N),
     );
+  });
+
+  it('keeps totals identical at 500 viewers and includes the one viewer past that cap', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { durationMs: 90_000 });
+    const { id } = (await (await create(ctx, ctx.member, { ...base, videoIds: [v] })).json()) as {
+      id: string;
+    };
+    const halfway = completionRatio(45_000, 90_000, false);
+    const insert = async (count: number) => {
+      const rows = Array.from({ length: count }, (_, i) => ({
+        id: newId(START + i),
+        shareId: id,
+        email: `viewer${i}@example.com`,
+        domain: 'example.com',
+        origin: 'invited' as const,
+        firstVerifiedAt: START + i,
+        lastSeenAt: START + i,
+      }));
+      for (let i = 0; i < count; i += 10) {
+        await db.insert(schema.viewers).values(rows.slice(i, i + 10));
+        await db.insert(schema.viewStats).values(
+          rows.slice(i, i + 10).map((r, offset) => ({
+            ...stat(id, r.id, v, {
+              maxPositionMs: i + offset === 0 && count > 500 ? 0 : 45_000,
+              completed: i + offset === 0 && count > 500,
+            }),
+            watchedMs: 1_000,
+          })),
+        );
+      }
+    };
+
+    await insert(500);
+    const atCap = (await (
+      await call(ctx.app, 'GET', `/api/shares/${id}`, { cookie: ctx.member.cookie })
+    ).json()) as {
+      viewers: { email: string }[];
+      viewersTruncated: boolean;
+      totals: {
+        viewers: number;
+        opens: number;
+        plays: number;
+        watchedMs: number;
+        averageCompletion: number;
+      };
+    };
+    expect(atCap.viewersTruncated).toBe(false);
+    expect(atCap.viewers).toHaveLength(500);
+    expect(atCap.totals.viewers).toBe(500);
+    expect(atCap.totals.opens).toBe(500);
+    expect(atCap.totals.plays).toBe(500);
+    expect(atCap.totals.watchedMs).toBe(500_000);
+    expect(atCap.totals.averageCompletion).toBeCloseTo(halfway);
+
+    await env.DB.prepare('DELETE FROM view_stats WHERE share_id = ?').bind(id).run();
+    await env.DB.prepare('DELETE FROM viewers WHERE share_id = ?').bind(id).run();
+    await insert(501);
+    const past = (await (
+      await call(ctx.app, 'GET', `/api/shares/${id}`, { cookie: ctx.member.cookie })
+    ).json()) as {
+      viewers: { email: string; completionByVideo: Record<string, number> }[];
+      viewersTruncated: boolean;
+      totals: { viewers: number; watchedMs: number; averageCompletion: number };
+      videoCompletion: { average: number | null; started: number }[];
+    };
+    const finished = completionRatio(0, 90_000, true);
+    const expected = (finished + 500 * halfway) / 501;
+    expect(past.viewersTruncated).toBe(true);
+    expect(past.viewers).toHaveLength(500);
+    expect(past.viewers.some((viewer) => viewer.email === 'viewer0@example.com')).toBe(false);
+    expect(past.viewers[0]?.completionByVideo[v]).toBeCloseTo(halfway);
+    expect(past.totals.viewers).toBe(501);
+    expect(past.totals.watchedMs).toBe(501_000);
+    expect(past.totals.averageCompletion).toBeCloseTo(expected, 6);
+    expect(past.totals.averageCompletion).not.toBe(halfway);
+    expect(past.videoCompletion[0]).toMatchObject({ started: 501 });
+    expect(past.videoCompletion[0]?.average).toBeCloseTo(expected);
+  });
+
+  it('uses the same completion ratio when the published duration is missing', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { durationMs: 90_000 });
+    await env.DB.prepare('UPDATE video_versions SET duration_ms = NULL WHERE duration_ms = ?')
+      .bind(90_000)
+      .run();
+    const { id } = (await (await create(ctx, ctx.member, { ...base, videoIds: [v] })).json()) as {
+      id: string;
+    };
+    const [openId, doneId] = [newId(START), newId(START + 1)];
+    if (!openId || !doneId) throw new Error('viewer ids');
+    await db.insert(schema.viewers).values([
+      {
+        id: openId,
+        shareId: id,
+        email: 'open@example.com',
+        domain: 'example.com',
+        origin: 'invited',
+        firstVerifiedAt: START,
+        lastSeenAt: START + 2,
+      },
+      {
+        id: doneId,
+        shareId: id,
+        email: 'done@example.com',
+        domain: 'example.com',
+        origin: 'invited',
+        firstVerifiedAt: START + 1,
+        lastSeenAt: START + 1,
+      },
+    ]);
+    await db.insert(schema.viewStats).values([
+      { ...stat(id, openId, v, { maxPositionMs: 50_000, completed: false }), watchedMs: 4_000 },
+      { ...stat(id, doneId, v, { maxPositionMs: 0, completed: true }), watchedMs: 1_000 },
+    ]);
+    const openRatio = completionRatio(50_000, null, false);
+    const doneRatio = completionRatio(0, null, true);
+    const body = (await (
+      await call(ctx.app, 'GET', `/api/shares/${id}`, { cookie: ctx.member.cookie })
+    ).json()) as {
+      viewers: { email: string; watchedMs: number; completionByVideo: Record<string, number> }[];
+      totals: { opens: number; plays: number; watchedMs: number; averageCompletion: number };
+      videoCompletion: { average: number | null; started: number }[];
+    };
+    const openViewer = body.viewers.find((viewer) => viewer.email === 'open@example.com');
+    const doneViewer = body.viewers.find((viewer) => viewer.email === 'done@example.com');
+    expect(openRatio).toBe(0);
+    expect(doneRatio).toBe(1);
+    expect(openViewer?.completionByVideo[v]).toBe(openRatio);
+    expect(doneViewer?.completionByVideo[v]).toBe(doneRatio);
+    expect(openViewer?.watchedMs).toBe(4_000);
+    expect(doneViewer?.watchedMs).toBe(1_000);
+    expect(body.totals.opens).toBe(2);
+    expect(body.totals.plays).toBe(2);
+    expect(body.totals.watchedMs).toBe(5_000);
+    expect(body.totals.averageCompletion).toBe((openRatio + doneRatio) / 2);
+    expect(body.videoCompletion[0]).toEqual({
+      videoId: v,
+      average: (openRatio + doneRatio) / 2,
+      started: 2,
+    });
   });
 
   it('is 404 for another member and for an unknown id, but open to an admin', async () => {

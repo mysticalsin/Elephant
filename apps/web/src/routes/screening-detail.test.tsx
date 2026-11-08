@@ -273,6 +273,8 @@ describe('expiry toast placement', () => {
     // The old viewport was `fixed bottom-0 right-0`, which covered this table.
     expect(notice.className).not.toMatch(/(?:^|\s)fixed(?:\s|$)/);
     expect(notice.className).not.toMatch(/(?:^|\s)bottom-0(?:\s|$)/);
+    // F8 focuses this list; `outline-none` hid the global :focus-visible ring.
+    expect(notice.className).not.toMatch(/(?:^|\s)outline-none(?:\s|$)/);
     const table = screen.getByRole('table', { name: 'Viewers' });
     expect(table).toHaveTextContent('ada@example.com');
     expect(notice.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);

@@ -91,11 +91,12 @@ export function Toaster() {
       })}
       {/* In the page flow, under the top bar and above the outlet. A fixed bottom
           corner painted over the viewers table and the totals once that screening
-          stayed on screen. */}
+          stayed on screen. F8 focuses this list, so it keeps the global focus ring
+          while it holds toasts; empty, it has no height and a ring is a stray line. */}
       <ToastPrimitive.Viewport
         className={cn(
-          'ml-auto flex w-full max-w-sm list-none flex-col gap-3 outline-none',
-          current.length > 0 && 'mb-6',
+          'ml-auto flex w-full max-w-sm list-none flex-col gap-3',
+          current.length > 0 ? 'mb-6' : 'outline-none',
         )}
       />
     </ToastPrimitive.Provider>

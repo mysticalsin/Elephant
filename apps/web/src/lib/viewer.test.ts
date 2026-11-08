@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api';
-import { formatLongDate } from '@/lib/format';
+import { formatLongDate, formatUtcDateTime } from '@/lib/format';
 import {
   firstAvailable,
   formatWait,
@@ -66,5 +66,12 @@ describe('retryAfterSeconds', () => {
 describe('formatLongDate', () => {
   it('writes the day, the month in full and the year', () => {
     expect(formatLongDate(Date.UTC(2026, 11, 4, 12))).toBe('4 December 2026');
+  });
+});
+
+describe('formatUtcDateTime', () => {
+  it('writes the instant in UTC, including seconds and the zone name', () => {
+    expect(formatUtcDateTime(Date.UTC(2026, 10, 3, 16, 44, 0))).toBe('3 Nov 2026, 16:44:00 UTC');
+    expect(formatUtcDateTime(1_700_000_000_000)).toBe('14 Nov 2023, 22:13:20 UTC');
   });
 });

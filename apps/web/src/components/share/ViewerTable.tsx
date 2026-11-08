@@ -127,8 +127,8 @@ export function ViewerTable({
       </div>
       {truncated ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Showing {formatNumber(viewers.length)} most recent viewers. The figures above count
-          everyone.
+          Showing {formatNumber(viewers.length)} most recent viewers. Totals and completion bars
+          count everyone.
         </p>
       ) : null}
     </div>

@@ -18,13 +18,13 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
-import { formatNumber, formatWatchTime } from '@/lib/format';
+import { formatNumber, formatUtcDateTime, formatWatchTime } from '@/lib/format';
 import { useGlobalAnalytics, type GlobalAnalytics, type Period } from '@/lib/portal';
 
 const PERIODS: { value: Period; label: string }[] = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
-  { value: 365, label: '12 months' },
+  { value: 365, label: '365 days' },
 ];
 
 const isPeriod = (n: number): n is Period => PERIODS.some((p) => p.value === n);
@@ -33,30 +33,73 @@ interface Tile {
   label: string;
   Icon: LucideIcon;
   value: (t: GlobalAnalytics['totals']) => string;
-  /** True when the figure is a snapshot of now rather than a count within the period. */
-  now?: boolean;
+  /** Snapshot at the request, an event total, or a first-verification total. */
+  kind: 'snapshot' | 'window' | 'firstVerified';
 }
 
-const TILES: Tile[] = [
+const SNAPSHOTS: Tile[] = [
   {
     label: 'Published videos',
     Icon: Film,
     value: (t) => formatNumber(t.publishedVideos),
-    now: true,
+    kind: 'snapshot',
   },
-  { label: 'Screenings created', Icon: Share2, value: (t) => formatNumber(t.screeningsCreated) },
   {
     label: 'Active screenings',
     Icon: MonitorPlay,
     value: (t) => formatNumber(t.activeScreenings),
-    now: true,
+    kind: 'snapshot',
   },
-  { label: 'Viewers', Icon: Users, value: (t) => formatNumber(t.viewers) },
-  { label: 'Opens', Icon: Eye, value: (t) => formatNumber(t.opens) },
-  { label: 'Plays', Icon: Play, value: (t) => formatNumber(t.plays) },
-  { label: 'Watch time', Icon: Clock, value: (t) => formatWatchTime(t.watchedMs) },
-  { label: 'Forwards', Icon: Forward, value: (t) => formatNumber(t.forwards) },
 ];
+
+const WINDOW: Tile[] = [
+  {
+    label: 'Screenings created',
+    Icon: Share2,
+    value: (t) => formatNumber(t.screeningsCreated),
+    kind: 'window',
+  },
+  {
+    label: 'New viewers',
+    Icon: Users,
+    value: (t) => formatNumber(t.viewers),
+    kind: 'firstVerified',
+  },
+  { label: 'Opens', Icon: Eye, value: (t) => formatNumber(t.opens), kind: 'window' },
+  { label: 'Plays', Icon: Play, value: (t) => formatNumber(t.plays), kind: 'window' },
+  { label: 'Watch time', Icon: Clock, value: (t) => formatWatchTime(t.watchedMs), kind: 'window' },
+  {
+    label: 'New forwards',
+    Icon: Forward,
+    value: (t) => formatNumber(t.forwards),
+    kind: 'firstVerified',
+  },
+];
+
+function tileCaption(kind: Tile['kind'], data: GlobalAnalytics | undefined): string {
+  if (kind === 'snapshot')
+    return data ? `As of ${formatUtcDateTime(data.now)}` : 'Snapshot at request';
+  if (kind === 'firstVerified') return 'First verified';
+  return 'In this window';
+}
+
+function TileView({ tile, data }: { tile: Tile; data: GlobalAnalytics | undefined }) {
+  const { label, Icon, value } = tile;
+  return (
+    <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-card">
+      <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+        <Icon className="size-4" aria-hidden="true" />
+        {label}
+      </span>
+      {data ? (
+        <span className="text-4xl font-bold tabular-nums text-heading">{value(data.totals)}</span>
+      ) : (
+        <Skeleton className="h-10 w-20" />
+      )}
+      <span className="-mt-2 text-xs text-muted-foreground">{tileCaption(tile.kind, data)}</span>
+    </div>
+  );
+}
 
 /** How screenings are being used across Mantu, for a period. */
 export default function AnalyticsPage() {
@@ -65,13 +108,12 @@ export default function AnalyticsPage() {
   const days: Period = isPeriod(raw) ? raw : 30;
   const query = useGlobalAnalytics(days);
   const data = query.data;
-  const label = PERIODS.find((p) => p.value === days)?.label ?? '';
 
   return (
     <>
       <PageHeader
         title="Analytics"
-        description="How screenings are used across Mantu. Counts cover the period you choose; published and active are as of now."
+        description="How screenings are used across Mantu. The range below is the window this response returned."
         actions={
           <div
             role="group"
@@ -107,10 +149,22 @@ export default function AnalyticsPage() {
         data-testid="analytics-note"
         className="-mt-4 mb-6 max-w-3xl text-sm text-muted-foreground"
       >
-        Opens, plays and watch time come from viewing events, which are kept for 24 months by
+        Opens, plays and watch time are viewing events in the rolling window. New viewers and new
+        forwards are people who first verified in that window. Events are kept for 24 months by
         default (see Retention in Settings). When a viewer is erased, their viewing activity is
-        removed, so these figures fall by what that person watched.
+        removed, so these figures fall by what that person watched. Published videos and active
+        screenings are a snapshot at the request time.
       </p>
+
+      {data ? (
+        <p data-testid="analytics-range" className="-mt-2 mb-6 max-w-3xl text-sm text-foreground">
+          Rolling window from{' '}
+          <time dateTime={new Date(data.since).toISOString()}>{formatUtcDateTime(data.since)}</time>{' '}
+          inclusive, requested at{' '}
+          <time dateTime={new Date(data.now).toISOString()}>{formatUtcDateTime(data.now)}</time>.{' '}
+          {data.days} × 24 hours, UTC.
+        </p>
+      ) : null}
 
       {query.isError && !data ? (
         <EmptyState
@@ -123,30 +177,14 @@ export default function AnalyticsPage() {
         <div
           className={cn('grid gap-8', query.isFetching && data && 'opacity-70 transition-opacity')}
         >
-          <section
-            aria-label={`Totals, last ${label}`}
-            className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-          >
-            {TILES.map(({ label: name, Icon, value, now }) => (
-              <div
-                key={name}
-                className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-card"
-              >
-                <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                  <Icon className="size-4" aria-hidden="true" />
-                  {name}
-                </span>
-                {data ? (
-                  <span className="text-4xl font-bold tabular-nums text-heading">
-                    {value(data.totals)}
-                  </span>
-                ) : (
-                  <Skeleton className="h-10 w-20" />
-                )}
-                <span className="-mt-2 text-xs text-muted-foreground">
-                  {now ? 'Now' : `Last ${label}`}
-                </span>
-              </div>
+          <section aria-label="Snapshot at request time" className="grid gap-4 sm:grid-cols-2">
+            {SNAPSHOTS.map((tile) => (
+              <TileView key={tile.label} tile={tile} data={data} />
+            ))}
+          </section>
+          <section aria-label="Rolling window" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {WINDOW.map((tile) => (
+              <TileView key={tile.label} tile={tile} data={data} />
             ))}
           </section>
 
@@ -157,7 +195,7 @@ export default function AnalyticsPage() {
                   title="Most played videos"
                   unit="plays"
                   unitOne="play"
-                  empty="No video has been played in this period."
+                  empty="No video has been played in this window."
                   rows={data.topByPlays.map((v) => ({
                     key: v.videoId,
                     label: v.title,
@@ -170,7 +208,7 @@ export default function AnalyticsPage() {
                   title="Most shared videos"
                   unit="screenings"
                   unitOne="screening"
-                  empty="No video has been shared in this period."
+                  empty="No video has been shared in this window."
                   rows={data.topByShares.map((v) => ({
                     key: v.videoId,
                     label: v.title,
@@ -182,7 +220,7 @@ export default function AnalyticsPage() {
                   title="Top sharers"
                   unit="screenings"
                   unitOne="screening"
-                  empty="Nobody has created a screening in this period."
+                  empty="Nobody has created a screening in this window."
                   rows={data.topSharers.map((s) => ({
                     key: s.userId,
                     label: s.name,
@@ -196,12 +234,12 @@ export default function AnalyticsPage() {
                 >
                   <h2 className="text-lg">Recent forwards</h2>
                   <p className="-mt-2 text-sm text-muted-foreground">
-                    People who opened a link that was forwarded to them. Only their organisation is
-                    shown.
+                    People who first verified from a forwarded link in this window. Only their
+                    organisation is shown.
                   </p>
                   {data.recentForwards.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No forwarded link was opened in this period.
+                      No forwarded viewer first verified in this window.
                     </p>
                   ) : (
                     <ul className="divide-y divide-border">

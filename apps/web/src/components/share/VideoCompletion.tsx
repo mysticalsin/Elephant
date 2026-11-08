@@ -1,24 +1,30 @@
 import { Film } from 'lucide-react';
 import { formatNumber, formatPercent } from '@/lib/format';
-import { completionPerVideo, type ShareItem, type ShareViewer } from '@/lib/shares';
+import type { ShareItem, VideoCompletionStat } from '@/lib/shares';
 import { cn } from '@/lib/cn';
 
-/** Per-video completion: how far the viewers who started each video got, on average. Plain CSS bars. */
+/**
+ * Per-video completion from the screening aggregate. `audience` is every verified viewer, not the
+ * capped table, and `completion` is the same population.
+ */
 export function VideoCompletion({
   items,
-  viewers,
+  completion,
+  audience,
 }: {
   items: readonly ShareItem[];
-  viewers: readonly ShareViewer[];
+  completion: readonly VideoCompletionStat[];
+  audience: number;
 }) {
-  const stats = completionPerVideo(items, viewers);
+  const byVideo = new Map(completion.map((stat) => [stat.videoId, stat]));
   return (
     <ul aria-label="Completion by video" className="grid grid-cols-1 gap-4">
-      {items.map((item, i) => {
-        const stat = stats[i];
+      {items.map((item) => {
+        const stat = byVideo.get(item.videoId);
         const available = item.status === 'available';
         const percent = Math.round((stat?.average ?? 0) * 100);
         const label = available ? item.title : `${item.title} (no longer available)`;
+        const started = stat?.started ?? 0;
         return (
           <li key={item.videoId} className="flex items-center gap-4">
             <div
@@ -61,8 +67,8 @@ export function VideoCompletion({
               </div>
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {available
-                  ? stat && stat.started > 0
-                    ? `${formatNumber(stat.started)} of ${formatNumber(viewers.length)} ${viewers.length === 1 ? 'viewer' : 'viewers'} started it`
+                  ? started > 0
+                    ? `${formatNumber(started)} of ${formatNumber(audience)} ${audience === 1 ? 'viewer' : 'viewers'} started it`
                     : 'Nobody has started it yet'
                   : 'No longer available'}
               </p>

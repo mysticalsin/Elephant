@@ -121,6 +121,8 @@ describe('GET /api/admin/analytics', () => {
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     const body = await json(res);
     expect(body.days).toBe(30);
+    expect(body.since).toBe(NOW - 30 * DAY);
+    expect(body.now).toBe(NOW);
     expect(body.totals).toEqual({
       publishedVideos: 0,
       screeningsCreated: 0,
@@ -203,6 +205,8 @@ describe('GET /api/admin/analytics', () => {
     const wide = await json(
       await call(ctx.app, 'GET', '/api/admin/analytics?days=365', { cookie: ctx.admin.cookie }),
     );
+    expect(wide.since).toBe(NOW - 365 * DAY);
+    expect(wide.now).toBe(NOW);
     expect(wide.totals.screeningsCreated).toBe(3);
     expect(wide.totals.forwards).toBe(2);
     expect(wide.totals.plays).toBe(4);

@@ -39,6 +39,14 @@ export interface ShareTotals {
   watchedMs: number;
   viewers: number;
   forwards: number;
+  /** Mean completion 0..1 over every viewer-video stat. Null before anyone has a stat. */
+  averageCompletion: number | null;
+}
+
+export interface VideoCompletionStat {
+  videoId: string;
+  average: number | null;
+  started: number;
 }
 
 export interface ShareViewer {
@@ -80,6 +88,8 @@ export interface ShareDetail {
   viewers: ShareViewer[];
   viewersTruncated: boolean;
   totals: ShareTotals;
+  /** One entry per item, in the same order. Covers every viewer, not only `viewers`. */
+  videoCompletion: VideoCompletionStat[];
   timeline: { email: string; type: TimelineType; videoId: string; at: number }[];
 }
 

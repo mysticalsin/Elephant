@@ -363,9 +363,15 @@ test.describe('screenings, analytics, notifications', () => {
     await expect(note).toContainText('viewing events');
     await expect(note).toContainText('24 months');
     await expect(note).toContainText('erased');
-    const totals = page.getByRole('region', { name: /^Totals/ });
+    await expect(note).toContainText('first verified');
+    const snapshot = page.getByRole('region', { name: 'Snapshot at request time' });
+    await expect(snapshot).toContainText('Published videos');
+    await expect(snapshot).toContainText('Active screenings');
+    const totals = page.getByRole('region', { name: 'Rolling window' });
     await expect(totals).toContainText('Screenings created');
     await expect(totals.getByText('Plays')).toBeVisible();
+    await expect(totals.getByText('New viewers')).toBeVisible();
+    await expect(page.getByTestId('analytics-range')).toContainText('UTC');
     await expect(page.getByRole('region', { name: 'Most played videos' })).toContainText(
       TITLES.video,
     );
@@ -377,7 +383,8 @@ test.describe('screenings, analytics, notifications', () => {
 
     await page.getByRole('button', { name: '90 days' }).click();
     await expect(page).toHaveURL(/days=90/);
-    await expect(page.getByRole('region', { name: 'Totals, last 90 days' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Rolling window' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Snapshot at request time' })).toBeVisible();
   });
 
   test('the notifications panel lists a forward with a link, and marks it read', async ({

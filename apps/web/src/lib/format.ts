@@ -14,6 +14,21 @@ export const formatDate = (ms: number): string => DATE.format(new Date(ms));
 /** `1 Nov 2026, 14:05` from epoch milliseconds. */
 export const formatDateTime = (ms: number): string => DATE_TIME.format(new Date(ms));
 
+const UTC_DATE_TIME = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+  timeZoneName: 'short',
+});
+
+/** `3 Nov 2026, 16:44:00 UTC`. The analytics window is epoch arithmetic, so the zone is UTC. */
+export const formatUtcDateTime = (ms: number): string => UTC_DATE_TIME.format(new Date(ms));
+
 export const formatNumber = (n: number): string => NUMBER.format(n);
 
 /** `75` -> `1:15`; `3725` -> `1:02:05`. */

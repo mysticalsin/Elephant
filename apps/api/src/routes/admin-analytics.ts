@@ -17,9 +17,12 @@ export function adminAnalyticsRoutes(deps: AppDeps): Hono<AppEnv> {
     assertCan(currentUser(c).role, 'audit.read');
     const { days } = parseQuery(c, AnalyticsQuery);
     const now = clock.now();
-    const data = await adminAnalytics.globalAnalytics(db, { since: now - days * DAY_MS, now });
+    // `since` is this many 24-hour days before the request. Viewers and forwards are first
+    // verifications in that span. `now` is the same clock reading the active-screening snapshot uses.
+    const since = now - days * DAY_MS;
+    const data = await adminAnalytics.globalAnalytics(db, { since, now });
     c.header('Cache-Control', 'private, no-store');
-    return c.json({ days, since: now - days * DAY_MS, ...data });
+    return c.json({ days, since, now, ...data });
   });
 
   return app;

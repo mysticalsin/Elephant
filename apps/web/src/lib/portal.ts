@@ -249,7 +249,10 @@ export type Period = 30 | 90 | 365;
 
 export interface GlobalAnalytics {
   days: Period;
+  /** Epoch ms. Events and first verifications from this moment on are in the window. */
   since: number;
+  /** Epoch ms of the request. Published videos and active screenings are a snapshot at this instant. */
+  now: number;
   totals: {
     publishedVideos: number;
     screeningsCreated: number;

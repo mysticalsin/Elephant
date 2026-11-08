@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Toaster } from '@/components/ui/toast';
 import { ReelTray } from '@/components/share/ReelTray';
 import { useReel } from '@/lib/reel';
 import { cn } from '@/lib/cn';
@@ -79,6 +80,7 @@ export function AppShell() {
               reelCount > 0 && 'pb-28 lg:pb-32',
             )}
           >
+            <Toaster />
             <Suspense fallback={<PageSkeleton />}>
               <Outlet />
             </Suspense>

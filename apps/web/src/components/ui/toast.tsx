@@ -89,7 +89,15 @@ export function Toaster() {
           </ToastPrimitive.Root>
         );
       })}
-      <ToastPrimitive.Viewport className="fixed bottom-0 right-0 z-[100] m-0 flex w-full max-w-sm list-none flex-col gap-3 p-4 outline-none sm:p-6" />
+      {/* In the page flow, under the top bar and above the outlet. A fixed bottom
+          corner painted over the viewers table and the totals once that screening
+          stayed on screen. */}
+      <ToastPrimitive.Viewport
+        className={cn(
+          'ml-auto flex w-full max-w-sm list-none flex-col gap-3 outline-none',
+          current.length > 0 && 'mb-6',
+        )}
+      />
     </ToastPrimitive.Provider>
   );
 }

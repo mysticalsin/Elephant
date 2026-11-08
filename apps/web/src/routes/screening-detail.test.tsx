@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppShell } from '@/components/shell/AppShell';
 import type { ShareDetail } from '@/lib/shares';
 import { json, renderRoutes } from '../../test/helpers';
 import ScreeningDetailPage from './screening-detail';
@@ -218,5 +219,64 @@ describe('screening detail states', () => {
     );
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
+describe('expiry toast placement', () => {
+  it('places the expiry notice in the page, above the viewers it must not cover', async () => {
+    let patched = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url.startsWith('/api/me')) {
+          return json({
+            user: { id: 'u1', email: 'staff@example.com', name: 'Synthetic staff', role: 'member' },
+          });
+        }
+        if (url.startsWith('/api/notifications')) return json({ items: [], nextCursor: null });
+        if (url.startsWith('/api/shares/s1') && method === 'PATCH') {
+          patched = true;
+          return json({ id: 's1', expiresAt: Date.now() + 30 * 86_400_000 });
+        }
+        if (url.startsWith('/api/shares/s1')) {
+          return patched
+            ? json(
+                { error: { code: 'unavailable', message: 'The screening service is down.' } },
+                400,
+              )
+            : json(detail);
+        }
+        return json({ items: [], nextCursor: null });
+      }),
+    );
+    renderRoutes(
+      [
+        {
+          element: <AppShell />,
+          children: [{ path: '/screenings/:id', element: <ScreeningDetailPage /> }],
+        },
+      ],
+      ['/screenings/s1'],
+    );
+    const user = userEvent.setup();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Synthetic screening' }),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Extend' }));
+    await user.click(screen.getByRole('menuitem', { name: '30 days from now' }));
+
+    const title = await screen.findByText('Expiry updated');
+    const notice = title.closest('ol');
+    if (!(notice instanceof HTMLElement)) throw new Error('toast list missing');
+    // The old viewport was `fixed bottom-0 right-0`, which covered this table.
+    expect(notice.className).not.toMatch(/(?:^|\s)fixed(?:\s|$)/);
+    expect(notice.className).not.toMatch(/(?:^|\s)bottom-0(?:\s|$)/);
+    const table = screen.getByRole('table', { name: 'Viewers' });
+    expect(table).toHaveTextContent('ada@example.com');
+    expect(notice.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh this screening.');
+    expect(within(notice).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
   });
 });

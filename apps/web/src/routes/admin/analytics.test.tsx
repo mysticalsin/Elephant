@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatUtcDateTime } from '@/lib/format';
@@ -83,6 +83,13 @@ const emptyPayload = {
   },
 };
 
+/** The figure next to a tile label. The caption, which can contain 16:44:00, is the sibling after it. */
+function tileFigure(region: HTMLElement, label: string): HTMLElement {
+  const figure = within(region).getByText(label).nextElementSibling;
+  if (!(figure instanceof HTMLElement)) throw new Error(`no figure for ${label}`);
+  return figure;
+}
+
 function installAnalytics(handler: (url: string) => Response | Promise<Response>) {
   vi.stubGlobal(
     'fetch',
@@ -95,10 +102,16 @@ describe('admin analytics states', () => {
     installAnalytics(() => json(emptyPayload));
     renderRoutes([{ path: '/admin/analytics', element: <AnalyticsPage /> }], ['/admin/analytics']);
 
-    await screen.findByTestId('analytics-range');
+    const range = await screen.findByTestId('analytics-range');
+    expect(range).toHaveTextContent('16:44:00');
     const snapshot = screen.getByRole('region', { name: 'Snapshot at request time' });
-    expect(snapshot).toHaveTextContent('Published videos');
-    expect(snapshot).toHaveTextContent('0');
+    expect(tileFigure(snapshot, 'Published videos')).toHaveTextContent(/^0$/);
+    expect(tileFigure(snapshot, 'Active screenings')).toHaveTextContent(/^0$/);
+    const windowTotals = screen.getByRole('region', { name: 'Rolling window' });
+    for (const label of ['Screenings created', 'New viewers', 'Opens', 'Plays', 'New forwards']) {
+      expect(tileFigure(windowTotals, label)).toHaveTextContent(/^0$/);
+    }
+    expect(tileFigure(windowTotals, 'Watch time')).toHaveTextContent(/^0 s$/);
     expect(screen.getByText('No video has been played in this window.')).toBeInTheDocument();
     expect(screen.getByText('No video has been shared in this window.')).toBeInTheDocument();
     expect(screen.getByText('Nobody has created a screening in this window.')).toBeInTheDocument();

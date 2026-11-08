@@ -14,7 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import { averageCompletion, useShare, type ShareDetail } from '@/lib/shares';
+import { useShare, type ShareDetail } from '@/lib/shares';
 
 function DetailSkeleton() {
   return (
@@ -131,7 +131,7 @@ function DetailView({ data }: { data: ShareDetail }) {
       ) : null}
 
       <div className="grid grid-cols-1 gap-10">
-        <ShareStats totals={totals} completion={averageCompletion(viewers)} />
+        <ShareStats totals={totals} completion={totals.averageCompletion} />
 
         {share.message ? (
           <Panel title="Message">
@@ -143,7 +143,11 @@ function DetailView({ data }: { data: ShareDetail }) {
 
         <Panel title="Videos">
           <div className="rounded-3xl border border-border bg-card p-5 shadow-card sm:p-6">
-            <VideoCompletion items={items} viewers={viewers} />
+            <VideoCompletion
+              items={items}
+              completion={data.videoCompletion}
+              audience={totals.viewers}
+            />
           </div>
         </Panel>
 

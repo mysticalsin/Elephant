@@ -7,7 +7,7 @@ export function ShareStats({
   completion,
 }: {
   totals: ShareTotals;
-  /** Mean completion 0..1, or null before anyone watched. */
+  /** Mean completion 0..1 over every viewer-video stat, or null before anyone has one. */
   completion: number | null;
 }) {
   const tiles: [string, string][] = [

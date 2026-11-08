@@ -330,6 +330,63 @@ export async function totalsOf(db: Db, shareId: string) {
   };
 }
 
+export interface VideoCompletionStat {
+  videoId: string;
+  /** Mean completion 0..1 of the viewers with a stat for this video. Null when nobody has one. */
+  average: number | null;
+  /** Viewers with a stat row for this video (an open is enough; it is not "pressed play"). */
+  started: number;
+}
+
+/**
+ * Completion over every view-stat row of the share, including viewers the detail page does not list.
+ * The ratio matches `completionRatio`: a completed row is 1; otherwise furthest position over the
+ * published version's duration, clamped to 0..1, and 0 when that duration is missing or not positive.
+ * Duration is read only while the video is still on the screening, which is the same map the viewer
+ * rows use. This is one read-only SELECT.
+ */
+export async function completionOf(
+  db: Db,
+  shareId: string,
+  itemVideoIds: readonly string[],
+): Promise<{ average: number | null; byVideo: VideoCompletionStat[] }> {
+  const rows = await db.all<{ videoId: string; started: number; ratioSum: number | null }>(sql`
+    SELECT vs.video_id AS videoId,
+           count(*) AS started,
+           sum(
+             CASE
+               WHEN vs.completed != 0 THEN 1.0
+               WHEN si.video_id IS NULL OR vv.duration_ms IS NULL OR vv.duration_ms <= 0 THEN 0.0
+               ELSE min(1.0, max(0.0, CAST(vs.max_position_ms AS REAL) / vv.duration_ms))
+             END
+           ) AS ratioSum
+    FROM view_stats vs
+    LEFT JOIN share_items si ON si.share_id = vs.share_id AND si.video_id = vs.video_id
+    LEFT JOIN videos v ON v.id = vs.video_id
+    LEFT JOIN video_versions vv ON vv.id = v.published_version_id AND si.video_id IS NOT NULL
+    WHERE vs.share_id = ${shareId}
+    GROUP BY vs.video_id`);
+  let pairs = 0;
+  let ratioSum = 0;
+  const byId = new Map<string, { started: number; ratioSum: number }>();
+  for (const row of rows) {
+    const started = Number(row.started);
+    const sum = Number(row.ratioSum ?? 0);
+    pairs += started;
+    ratioSum += sum;
+    byId.set(row.videoId, { started, ratioSum: sum });
+  }
+  return {
+    average: pairs > 0 ? ratioSum / pairs : null,
+    byVideo: itemVideoIds.map((videoId) => {
+      const row = byId.get(videoId);
+      return row && row.started > 0
+        ? { videoId, average: row.ratioSum / row.started, started: row.started }
+        : { videoId, average: null, started: 0 };
+    }),
+  };
+}
+
 /** The latest `limit` view events, newest first, with the viewer's email. */
 export async function timelineOf(db: Db, shareId: string, limit: number) {
   return db

@@ -27,7 +27,7 @@ import type { AppEnv } from '../types.js';
 import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
 
 const TIMELINE_LIMIT = 200;
-/** Viewers shown on the detail page, most recently seen first; totals always cover all of them. */
+/** Viewers shown on the detail page, most recently seen first. Totals and completion cover all of them. */
 const VIEWER_LIMIT = 500;
 
 type EmailDelivery = 'sent' | 'dev-outbox' | 'disabled' | 'none' | 'failed' | 'partial';
@@ -269,11 +269,19 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     ]);
     const viewersTruncated = viewerRows.length > VIEWER_LIMIT;
     const shown = viewerRows.slice(0, VIEWER_LIMIT);
-    const stats = await shares.viewStatsFor(
-      db,
-      share.id,
-      shown.map((v) => v.id),
-    );
+    const [stats, completion] = await Promise.all([
+      shares.viewStatsFor(
+        db,
+        share.id,
+        shown.map((v) => v.id),
+      ),
+      // After the four reads above, so this stays within D1's six simultaneous connections.
+      shares.completionOf(
+        db,
+        share.id,
+        items.map((i) => i.videoId),
+      ),
+    ]);
     const viewers = summarizeViewers(
       shown,
       stats,
@@ -292,7 +300,8 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       }),
       viewers,
       viewersTruncated,
-      totals,
+      totals: { ...totals, averageCompletion: completion.average },
+      videoCompletion: completion.byVideo,
       timeline: timeline.map((t) => ({
         email: t.email,
         type: t.type,

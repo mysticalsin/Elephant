@@ -61,9 +61,6 @@ export type PutVideoRightsBody = z.infer<typeof PutVideoRightsBody>;
 
 export const PutRoomSettingsBody = z.object({
   rightsGate: z.preprocess(normalizeRightsGate, z.enum(RIGHTS_GATES)),
-  viewerAnalyticsConsent: z.preprocess(
-      z.enum(ANALYTICS_CONSENT_MODES),
-  ),
 });
 export type PutRoomSettingsBody = z.infer<typeof PutRoomSettingsBody>;
 

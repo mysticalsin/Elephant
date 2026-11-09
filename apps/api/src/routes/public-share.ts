@@ -221,20 +221,26 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post(`${base}/otp/request`, async (c) => {
     const { email } = await parseJson(c, ViewerRequestOtpBody);
     const { tokenHash, share } = await lookup(c);
+    const shareKey = share?.id ?? `x:${tokenHash}`;
     // Counted for every link, live or not (a dead link's stand-in key is its token hash), before anything is sent.
     await enforceViewerOtpRequestLimits(deps.rateLimiter, {
-      shareKey: share?.id ?? `x:${tokenHash}`,
+      shareKey,
       email,
       ip: c.req.header('CF-Connecting-IP'),
     });
-    // One answer whoever asks: an address outside the lock is not told so. It does the same work as an allowed one
-    // (the lock check, one send-ceiling hit), so there is no early return to time; only the delivery, which runs
-    // after the response, is skipped. The refused hit counts on its own key, so outsiders cannot use up the
-    // ceiling that invited people's codes depend on.
-    const allowed = isActive(share) && (await mayOpen(share, email));
-    const withinCeiling = isActive(share)
-      ? await viewerSendAllowed(deps.rateLimiter, allowed ? share.id : `refused:${share.id}`)
-      : false;
+    // One answer whoever asks: an address outside the lock, or any address on an ended or unknown link, is not told
+    // so. Every path does the same counted work (one lock check, one send-ceiling hit), so there is no early return
+    // to time; only the delivery, which runs after the response, is skipped. Refused hits count on their own key, so
+    // they cannot use up the ceiling that invited people's codes depend on.
+    const opens =
+      share !== null
+        ? await mayOpen(share, email)
+        : await rooms.isInvited(db, shareKey, email).then(() => false);
+    const allowed = isActive(share) && opens;
+    const withinCeiling = await viewerSendAllowed(
+      deps.rateLimiter,
+      allowed ? shareKey : `refused:${shareKey}`,
+    );
     // Beyond the per-screening ceiling nothing is sent, silently.
     if (isActive(share) && allowed && withinCeiling) {
       await afterResponse(c, 'viewer code delivery', async () => {

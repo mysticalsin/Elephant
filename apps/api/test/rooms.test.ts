@@ -604,6 +604,46 @@ describe('domain lock: no way to tell who is on the list', () => {
     expect(await res.json()).toMatchObject({ error: { details: { reason: 'access_limited' } } });
   });
 
+  it('does the same counted work on an ended or unknown link as on a live one', async () => {
+    const { ctx, share } = await locked();
+    let statements = 0;
+    const counted = new Proxy(env.DB, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === 'prepare') {
+          return (query: string) => {
+            statements += 1;
+            return target.prepare(query);
+          };
+        }
+        return typeof value === 'function'
+          ? (value as (...a: unknown[]) => unknown).bind(target)
+          : value;
+      },
+    });
+    const probe = { ...ctx, app: testApp(testDeps({ clock, db: createDb(counted) })) };
+    const work = async (token: string) => {
+      await env.DB.exec('DELETE FROM rate_limits');
+      statements = 0;
+      const answer = await request(probe, token, OUTSIDER);
+      return { answer, statements, keys: await limiterKeys() };
+    };
+
+    const live = await work(share.token);
+    const unknown = await work((await newShareToken()).token);
+    clock.t = START + 400 * DAY;
+    const ended = await work(share.token);
+
+    expect(ended.answer).toEqual(live.answer);
+    expect(unknown.answer).toEqual(live.answer);
+    expect(ended.statements).toBe(live.statements);
+    expect(unknown.statements).toBe(live.statements);
+    expect(ended.keys).toHaveLength(live.keys.length);
+    expect(unknown.keys).toHaveLength(live.keys.length);
+    expect(ended.keys).toContain(`viewer:sends:refused:${share.id}`);
+    expect(await count('SELECT COUNT(*) AS n FROM dev_outbox')).toBe(0);
+  });
+
   it('answers an ended link the same neutral way', async () => {
     const { ctx, share } = await locked();
     const live = await request(ctx, share.token, OUTSIDER);

@@ -265,6 +265,71 @@ describe('story rights and freshness', () => {
     ).toBe(1);
   });
 
+  it('reads a hand-edited gate in any case and fails closed on an unknown one', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const storeGate = (json: string) =>
+      env.DB.prepare(
+        `INSERT INTO settings (key, value) VALUES ('rightsGate', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      )
+        .bind(json)
+        .run();
+    const gateShown = async () =>
+      (
+        (await (
+          await call(ctx.app, 'GET', '/api/admin/settings', { cookie: ctx.admin.cookie })
+        ).json()) as { rightsGate: string }
+      ).rightsGate;
+
+    for (const [stored, gate, status] of [
+      ['" ENFORCE "', 'enforce', 409],
+      ['"Off"', 'off', 201],
+      ['"strict"', 'enforce', 409],
+      ['null', 'enforce', 409],
+      ['1', 'enforce', 409],
+    ] as const) {
+      await storeGate(stored);
+      expect(await gateShown(), stored).toBe(gate);
+      expect((await createShare(ctx, { videoIds: [videoId] })).status, stored).toBe(status);
+    }
+  });
+
+  it('saves a gate typed in any case, rewrites an odd stored one, and refuses unknown gates', async () => {
+    const ctx = await setup();
+    const save = (rightsGate: unknown) =>
+      call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
+        cookie: ctx.admin.cookie,
+        json: { rightsGate, viewerAnalyticsConsent: 'not_required' },
+      });
+    const stored = async () =>
+      (
+        await env.DB.prepare(`SELECT value FROM settings WHERE key = 'rightsGate'`).first<{
+          value: string;
+        }>()
+      )?.value;
+    const audits = () =>
+      count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update'`);
+
+    for (const bad of ['strict', '', 'of f', null, 1]) {
+      const res = await save(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await stored()).toBeUndefined();
+    expect(await audits()).toBe(0);
+
+    expect(await (await save(' Enforce ')).json()).toMatchObject({ rightsGate: 'enforce' });
+    expect(await stored()).toBe('"enforce"');
+    expect(await audits()).toBe(1);
+
+    await env.DB.prepare(`UPDATE settings SET value = '"bogus"' WHERE key = 'rightsGate'`).run();
+    expect((await save('enforce')).status).toBe(200);
+    expect(await stored()).toBe('"enforce"');
+    expect(await audits()).toBe(2);
+    expect((await save('ENFORCE')).status).toBe(200);
+    expect(await audits()).toBe(2);
+  });
+
   it('previews verdicts for published videos only, saying nothing about the rest', async () => {
     const ctx = await setup();
     const shown = await seedVideo(ctx);
@@ -375,6 +440,30 @@ describe('domain lock', () => {
       .bind(JSON.stringify(['buyer.example']), share.id)
       .run();
     expect((await pub(ctx, 'GET', share.token, '/reel', { cookie })).status).toBe(403);
+  });
+
+  it('re-checks the lock when the code is entered, not only when it is sent', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    expect(
+      (await pub(ctx, 'POST', share.token, '/otp/request', { json: { email: OUTSIDER } })).status,
+    ).toBe(202);
+    const code = await latestCode(OUTSIDER);
+    await env.DB.prepare('UPDATE shares SET domain_lock = ? WHERE id = ?')
+      .bind(JSON.stringify(['buyer.example']), share.id)
+      .run();
+
+    const res = await pub(ctx, 'POST', share.token, '/otp/verify', {
+      json: { email: OUTSIDER, code },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: { code: 'forbidden', details: { reason: 'access_limited' } },
+    });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await count('SELECT COUNT(*) AS n FROM viewers WHERE email = ?', OUTSIDER)).toBe(0);
+    expect(await count('SELECT COUNT(*) AS n FROM viewer_sessions')).toBe(0);
   });
 });
 
@@ -507,6 +596,101 @@ describe('private buyer questions', () => {
       json: { body: 'One more' },
     });
     expect(res.status).toBe(409);
+  });
+
+  it('limits each viewer to 30 question posts an hour, confirmations included, then lets them ask again', async () => {
+    const { ctx, share, buyer } = await room();
+    const ask = (cookie: string, body: string) =>
+      pub(ctx, 'POST', share.token, '/questions', { cookie, json: { body } });
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const res = await ask(buyer, `Question ${i}`);
+      expect(res.status).toBe(201);
+      ids.push(((await res.json()) as { id: string }).id);
+    }
+    for (const id of ids.slice(0, 10)) {
+      const answered = await call(
+        ctx.app,
+        'POST',
+        `/api/shares/${share.id}/questions/${id}/answer`,
+        { cookie: ctx.member.cookie, json: { answer: 'Answered' } },
+      );
+      expect(answered.status).toBe(200);
+      expect(
+        (await pub(ctx, 'POST', share.token, `/questions/${id}/resolve`, { cookie: buyer })).status,
+      ).toBe(200);
+    }
+
+    // 30 posts this hour (20 questions, 10 confirmations) with only 10 open: the hourly limit is what refuses.
+    const refused = await ask(buyer, 'Question 31');
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ error: { code: 'rate_limited' } });
+    expect(
+      (await pub(ctx, 'POST', share.token, `/questions/${ids[10]}/resolve`, { cookie: buyer }))
+        .status,
+    ).toBe(429);
+    expect(
+      await count('SELECT COUNT(*) AS n FROM share_questions WHERE share_id = ?', share.id),
+    ).toBe(20);
+
+    const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
+    expect((await ask(colleague, 'My own allowance')).status).toBe(201);
+
+    clock.t = START + 60 * 60 * 1000 + 1000;
+    expect((await ask(buyer, 'An hour later')).status).toBe(201);
+  });
+
+  it('keeps questions on the link they were asked on, even for the same person on another link', async () => {
+    const { ctx, videoId, share, buyer } = await room();
+    const { id } = (await (
+      await pub(ctx, 'POST', share.token, '/questions', {
+        cookie: buyer,
+        json: { body: 'Asked on the first link' },
+      })
+    ).json()) as { id: string };
+
+    const other = await seedShare(ctx, [videoId]);
+    const buyerOnOther = await verifyAs(ctx, other.token, BUYER);
+    expect(
+      await (await pub(ctx, 'GET', other.token, '/questions', { cookie: buyerOnOther })).json(),
+    ).toEqual({ items: [] });
+    expect((await pub(ctx, 'GET', other.token, '/questions', { cookie: buyer })).status).toBe(401);
+
+    const otherQueue = (await (
+      await call(ctx.app, 'GET', `/api/shares/${other.id}/questions`, { cookie: ctx.member.cookie })
+    ).json()) as { items: unknown[]; brief: Record<string, unknown> };
+    expect(otherQueue.items).toEqual([]);
+    expect(otherQueue.brief).toMatchObject({ open: 0, awaitingConfirmation: 0, resolved: 0 });
+
+    const crossAnswer = await call(
+      ctx.app,
+      'POST',
+      `/api/shares/${other.id}/questions/${id}/answer`,
+      { cookie: ctx.member.cookie, json: { answer: 'Through the wrong link' } },
+    );
+    expect(crossAnswer.status).toBe(404);
+    expect(
+      (
+        await call(ctx.app, 'POST', `/api/shares/${share.id}/questions/${id}/answer`, {
+          cookie: ctx.member.cookie,
+          json: { answer: 'Through the right link' },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await pub(ctx, 'POST', other.token, `/questions/${id}/resolve`, { cookie: buyerOnOther }))
+        .status,
+    ).toBe(404);
+
+    const mine = (await (
+      await pub(ctx, 'GET', share.token, '/questions', { cookie: buyer })
+    ).json()) as { items: { id: string; status: string; answer: string }[] };
+    expect(mine.items).toEqual([
+      expect.objectContaining({ id, status: 'answered', answer: 'Through the right link' }),
+    ]);
+    expect(
+      await count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'share.question_answer'`),
+    ).toBe(1);
   });
 });
 

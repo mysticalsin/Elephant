@@ -336,6 +336,23 @@ describe('story rights and freshness', () => {
     });
     expect((await save('ENFORCE')).status).toBe(200);
     expect(await audits()).toBe(2);
+
+    await env.DB.prepare(`UPDATE settings SET value = '"ENFORCE"' WHERE key = 'rightsGate'`).run();
+    expect((await save('enforce')).status).toBe(200);
+    expect(await stored()).toBe('"enforce"');
+    expect(await audits()).toBe(3);
+    const canonicalized = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'settings.rooms_update' ORDER BY rowid DESC LIMIT 1`,
+    ).first<{ metadata: string }>();
+    expect(JSON.parse(canonicalized?.metadata ?? '{}')).toEqual({
+      from: 'enforce',
+      to: 'enforce',
+      stored: 'ENFORCE',
+    });
+    const plain = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'settings.rooms_update' ORDER BY rowid LIMIT 1`,
+    ).first<{ metadata: string }>();
+    expect(JSON.parse(plain?.metadata ?? '{}')).toEqual({ from: 'off', to: 'enforce' });
   });
 
   it('previews verdicts for published videos only, saying nothing about the rest', async () => {

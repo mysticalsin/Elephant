@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page, Request } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -19,6 +19,8 @@ const SHARE_TITLE = `Automation stories ${tag}`;
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+/** Creates and revokes this spec's screenings: a member of its own, so the per-user hourly limit is not shared. */
+let owner: APIRequestContext;
 let baseURL = '';
 
 interface Screening {
@@ -31,7 +33,7 @@ const mixed = {} as Screening;
 
 async function createShare(videoIds: string[], title: string): Promise<Screening> {
   const invited = uniqueEmail('customer');
-  const res = await admin.post('/api/shares', {
+  const res = await owner.post('/api/shares', {
     data: {
       videoIds,
       recipients: [invited],
@@ -60,6 +62,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
       'CF-Connecting-IP': '10.250.250.1',
     },
   });
+  owner = (await signInNewMember(playwright, baseURL)).context;
   for (const key of Object.keys(TITLES) as (keyof typeof TITLES)[]) {
     ids[key] = await seedPublishedVideo(admin, { title: TITLES[key], section: 'customers' });
   }
@@ -70,6 +73,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
   expect(archived.ok(), await archived.text()).toBe(true);
 });
 test.afterAll(async () => {
+  await owner.dispose();
   await admin.dispose();
 });
 
@@ -378,7 +382,7 @@ test.describe('the room', () => {
   test('a screening revoked while it is open ends on the next action', async ({ page }) => {
     const revocable = await createShare([ids.one, ids.two], `Revocable ${tag}`);
     await enterRoom(page, revocable.token, revocable.invited);
-    const revoked = await admin.post(`/api/shares/${revocable.id}/revoke`);
+    const revoked = await owner.post(`/api/shares/${revocable.id}/revoke`);
     expect(revoked.ok(), await revoked.text()).toBe(true);
 
     // The next action is picking another video. The player's own refresh may get there first (the page is already
@@ -487,7 +491,7 @@ test.describe('ended', () => {
 
   test('a revoked link shows the same page on a fresh visit', async ({ page }) => {
     const gone = await createShare([ids.one], `Withdrawn ${tag}`);
-    const revoked = await admin.post(`/api/shares/${gone.id}/revoke`);
+    const revoked = await owner.post(`/api/shares/${gone.id}/revoke`);
     expect(revoked.ok()).toBe(true);
     await page.goto(`/s/${gone.token}`);
     await expect(

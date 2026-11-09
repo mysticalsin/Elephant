@@ -5,6 +5,7 @@ import {
   ADMIN_STATE,
   expect,
   readCode,
+  signInNewMember,
   signInThroughUi,
   test,
   uniqueEmail,
@@ -37,6 +38,8 @@ const ctx = {} as Ctx;
 test.describe.configure({ mode: 'default' });
 
 let admin: APIRequestContext;
+/** Creates this spec's screening: a member of its own, so the per-user hourly limit is not shared. */
+let owner: APIRequestContext;
 
 test.beforeAll(async ({ playwright, baseURL }) => {
   test.setTimeout(300_000);
@@ -71,7 +74,8 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   ctx.customerId = customer?.id ?? '';
 
   ctx.invited = uniqueEmail('customer');
-  const created = await admin.post('/api/shares', {
+  owner = (await signInNewMember(playwright, baseURL ?? '')).context;
+  const created = await owner.post('/api/shares', {
     data: {
       videoIds: [ctx.customersVideo, ctx.anonymisedVideo],
       recipients: [ctx.invited],
@@ -88,6 +92,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   ctx.token = share.url.split('/s/')[1] ?? '';
 });
 test.afterAll(async () => {
+  await owner.dispose();
   await admin.dispose();
 });
 

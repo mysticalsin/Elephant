@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test as base,
+  type APIRequestContext,
+  type Page,
+  type PlaywrightWorkerArgs,
+} from '@playwright/test';
 
 /** BOOTSTRAP_ADMIN_EMAIL of the e2e server (scripts/e2e-server.mjs): this address is created as an admin. */
 export const ADMIN_EMAIL = 'admin@mantu.com';
@@ -50,6 +56,41 @@ export async function readCode(
 ): Promise<string> {
   const { text } = await readMail(request, email, since, (m) => CODE_LINE.test(m.text));
   return CODE_LINE.exec(text)?.[1] as string;
+}
+
+/**
+ * A staff member of its own, signed in through the API: a fresh allowed-domain address (so a new user id) on a network
+ * of its own. A spec that creates screenings through the API uses one of these, not the shared bootstrap admin: the
+ * production limit of 30 screenings an hour is per user, so each run of a spec starts with its own full allowance
+ * instead of drawing down the one the whole suite (and every repeated run on the same database) shares.
+ * The limit itself is untouched.
+ */
+export async function signInNewMember(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  baseURL: string,
+  prefix = 'sender',
+): Promise<{ context: APIRequestContext; email: string }> {
+  const octet = () => 1 + Math.floor(Math.random() * 253);
+  const email = uniqueEmail(prefix);
+  const context = await playwright.request.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    // Explicitly empty: a request context inherits the `storageState` that `test.use` gives the worker (a spec that
+    // acts as the admin passes it on), and signing in with the admin's cookie would end the admin's session.
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: {
+      'X-Vision-Request': '1',
+      Origin: baseURL,
+      'CF-Connecting-IP': `10.${octet()}.${octet()}.${octet()}`,
+    },
+  });
+  const since = Date.now();
+  const asked = await context.post('/api/auth/otp/request', { data: { email } });
+  expect(asked.status(), `sign-in request for ${email}`).toBe(202);
+  const code = await readCode(context, email, since);
+  const verified = await context.post('/api/auth/otp/verify', { data: { email, code } });
+  expect(verified.ok(), `sign-in verification for ${email}`).toBe(true);
+  return { context, email };
 }
 
 /**

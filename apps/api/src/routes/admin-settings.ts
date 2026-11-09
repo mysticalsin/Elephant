@@ -68,12 +68,12 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
     assertCan(currentUser(c).role, 'settings.write');
     const body = await parseJson(c, PutRoomSettingsBody);
     const before = await view();
-    const storedGate = await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate);
-    // A stored gate that only resolves to its value (other case, or unknown and failing closed) is rewritten as saved.
-    const gateCanonical = storedGate === undefined || storedGate === before.rightsGate;
     const at = clock.now();
     for (const key of ['rightsGate', 'viewerAnalyticsConsent'] as const) {
-      if (before[key] === body[key] && (key !== 'rightsGate' || gateCanonical)) continue;
+      const stored = await settingsRepo.get(db, ROOM_SETTING_KEYS[key]);
+      // A stored value that only resolves to its value (other case, or unknown and failing closed) is rewritten.
+      const canonical = stored === undefined || stored === before[key];
+      if (before[key] === body[key] && canonical) continue;
       await settingsRepo.put(
         db,
         ROOM_SETTING_KEYS[key],
@@ -85,8 +85,8 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
           metadata: {
             from: before[key],
             to: body[key],
-            // `from` is the resolved gate, so a hand-edited value would vanish; keep what was stored.
-            ...(key === 'rightsGate' && !gateCanonical ? { stored: storedGate } : {}),
+            // `from` is the resolved value, so a hand-edited one would vanish; keep what was stored.
+            ...(canonical ? {} : { stored }),
           },
           at,
         }),

@@ -779,6 +779,104 @@ describe('essential access and optional analytics', () => {
     expect(await count('SELECT COUNT(*) AS n FROM view_events')).toBe(1);
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
+
+  it('reads a hand-edited consent mode in any case and fails closed to required on an unknown one', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    const storeMode = (json: string) =>
+      env.DB.prepare(
+        `INSERT INTO settings (key, value) VALUES ('viewerAnalyticsConsent', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      )
+        .bind(json)
+        .run();
+    const shown = async () =>
+      (
+        (await (
+          await call(ctx.app, 'GET', '/api/admin/settings', { cookie: ctx.admin.cookie })
+        ).json()) as { viewerAnalyticsConsent: string }
+      ).viewerAnalyticsConsent;
+    const required = async () =>
+      (
+        (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
+          consent: { required: boolean };
+        }
+      ).consent.required;
+
+    let stored = 0;
+    for (const [value, mode] of [
+      ['" NOT_REQUIRED "', 'not_required'],
+      ['" Required "', 'required'],
+      ['"yes"', 'required'],
+      ['"not required"', 'required'],
+      ['null', 'required'],
+      ['0', 'required'],
+    ] as const) {
+      await storeMode(value);
+      expect(await shown(), value).toBe(mode);
+      expect(await required(), value).toBe(mode === 'required');
+      expect(
+        (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
+          .status,
+      ).toBe(204);
+      if (mode === 'not_required') stored += 1;
+      expect(await count('SELECT COUNT(*) AS n FROM view_events'), value).toBe(stored);
+    }
+    expect(stored).toBe(1);
+  });
+
+  it('saves a consent mode typed in any case, rewrites an odd stored one, and refuses unknown modes', async () => {
+    const ctx = await setup();
+    const save = (viewerAnalyticsConsent: unknown) =>
+      call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
+        cookie: ctx.admin.cookie,
+        json: { rightsGate: 'off', viewerAnalyticsConsent },
+      });
+    const stored = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT value FROM settings WHERE key = 'viewerAnalyticsConsent'`,
+        ).first<{ value: string }>()
+      )?.value;
+    const audits = () =>
+      count(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update' AND target_id = 'viewerAnalyticsConsent'`,
+      );
+
+    for (const bad of ['yes', '', 'not required', null, 1, true]) {
+      const res = await save(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await stored()).toBeUndefined();
+    expect(
+      await count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update'`),
+    ).toBe(0);
+
+    expect(await (await save(' REQUIRED ')).json()).toMatchObject({
+      viewerAnalyticsConsent: 'required',
+    });
+    expect(await stored()).toBe('"required"');
+    expect(await audits()).toBe(1);
+
+    await env.DB.prepare(
+      `UPDATE settings SET value = '"Required"' WHERE key = 'viewerAnalyticsConsent'`,
+    ).run();
+    expect((await save('required')).status).toBe(200);
+    expect(await stored()).toBe('"required"');
+    expect(await audits()).toBe(2);
+    const rewritten = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE target_id = 'viewerAnalyticsConsent' ORDER BY rowid DESC LIMIT 1`,
+    ).first<{ metadata: string }>();
+    expect(JSON.parse(rewritten?.metadata ?? '{}')).toEqual({
+      from: 'required',
+      to: 'required',
+      stored: 'Required',
+    });
+    expect((await save('required')).status).toBe(200);
+    expect(await audits()).toBe(2);
+  });
 });
 
 // ------------------------------------------------------------------ privacy

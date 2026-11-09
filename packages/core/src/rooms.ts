@@ -136,8 +136,18 @@ export const CONSENT_POLICY_VERSION = 'viewer-analytics-v1';
 export const ANALYTICS_CONSENT_MODES = ['not_required', 'required'] as const;
 export type AnalyticsConsentMode = (typeof ANALYTICS_CONSENT_MODES)[number];
 
+/** A consent mode as typed or stored: case and surrounding space do not matter. Anything not text stays as it is. */
+export function normalizeAnalyticsConsentMode(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+/**
+ * The consent mode in force. Never set: `not_required`, the default. A known value in any case: that value.
+ * Anything else fails closed to `required`, so a bad setting can only stop optional analytics, never start them.
+ */
 export function resolveAnalyticsConsentMode(stored: unknown): AnalyticsConsentMode {
-  return stored === 'required' ? 'required' : 'not_required';
+  if (stored === undefined) return 'not_required';
+  return normalizeAnalyticsConsentMode(stored) === 'not_required' ? 'not_required' : 'required';
 }
 
 export interface ConsentReceipt {

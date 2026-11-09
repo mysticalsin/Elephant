@@ -4,6 +4,7 @@ import {
   ANSWER_MAX,
   CONSENT_POLICY_VERSION,
   DOMAIN_LOCK_MAX,
+  normalizeAnalyticsConsentMode,
   normalizeRightsGate,
   QUESTION_MAX,
   RIGHTS_AUDIENCES,
@@ -62,7 +63,10 @@ export type PutVideoRightsBody = z.infer<typeof PutVideoRightsBody>;
 
 export const PutRoomSettingsBody = z.object({
   rightsGate: z.preprocess(normalizeRightsGate, z.enum(RIGHTS_GATES)),
-  viewerAnalyticsConsent: z.enum(ANALYTICS_CONSENT_MODES),
+  viewerAnalyticsConsent: z.preprocess(
+    normalizeAnalyticsConsentMode,
+    z.enum(ANALYTICS_CONSENT_MODES),
+  ),
 });
 export type PutRoomSettingsBody = z.infer<typeof PutRoomSettingsBody>;
 

@@ -94,6 +94,25 @@ describe('PutRoomSettingsBody', () => {
     for (const v of ['', 'strict', 'of f', null, 1, true, undefined])
       expect(PutRoomSettingsBody.safeParse(body(v)).success, JSON.stringify(v)).toBe(false);
   });
+
+  const consent = (viewerAnalyticsConsent: unknown) => ({
+    rightsGate: 'off',
+    viewerAnalyticsConsent,
+  });
+
+  it('accepts a consent mode in any case and stores it normalized', () => {
+    expect(PutRoomSettingsBody.parse(consent(' REQUIRED ')).viewerAnalyticsConsent).toBe(
+      'required',
+    );
+    expect(PutRoomSettingsBody.parse(consent('Not_Required')).viewerAnalyticsConsent).toBe(
+      'not_required',
+    );
+  });
+
+  it('rejects an unknown consent mode instead of guessing', () => {
+    for (const v of ['', 'yes', 'not required', null, 1, true, undefined])
+      expect(PutRoomSettingsBody.safeParse(consent(v)).success, JSON.stringify(v)).toBe(false);
+  });
 });
 
 describe('domainLockAllows', () => {
@@ -136,8 +155,28 @@ describe('consent', () => {
     expect(currentConsent(null)).toBeNull();
     expect(currentConsent({ ...accepted, policyVersion: 'older' })).toBeNull();
     expect(currentConsent({ ...accepted, analytics: false })).toBe(false);
-    expect(resolveAnalyticsConsentMode('required')).toBe('required');
-    expect(resolveAnalyticsConsentMode('yes')).toBe('not_required');
+  });
+
+  it('reads a stored consent mode in any case, defaults to not required when never set, and fails closed', () => {
+    expect(resolveAnalyticsConsentMode(undefined)).toBe('not_required');
+    for (const v of ['required', 'REQUIRED', ' Required\n'])
+      expect(resolveAnalyticsConsentMode(v)).toBe('required');
+    for (const v of ['not_required', 'NOT_REQUIRED', ' Not_Required '])
+      expect(resolveAnalyticsConsentMode(v)).toBe('not_required');
+    for (const v of [
+      '',
+      'yes',
+      'no',
+      'not required',
+      'off',
+      null,
+      0,
+      1,
+      true,
+      false,
+      ['not_required'],
+    ])
+      expect(resolveAnalyticsConsentMode(v), JSON.stringify(v)).toBe('required');
   });
 
   it('only accepts a choice for the current policy version', () => {

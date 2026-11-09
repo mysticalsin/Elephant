@@ -1,5 +1,6 @@
 import {
   ACCESS_LIMITED,
+  VIEWER_CODE_REQUESTED,
   analyticsAllowed,
   AppError,
   CONSENT_POLICY_VERSION,
@@ -226,9 +227,16 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       email,
       ip: c.req.header('CF-Connecting-IP'),
     });
-    if (isActive(share) && !(await mayOpen(share, email))) throw accessLimited();
-    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
-    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
+    // One answer whoever asks: an address outside the lock is not told so. It does the same work as an allowed one
+    // (the lock check, one send-ceiling hit), so there is no early return to time; only the delivery, which runs
+    // after the response, is skipped. The refused hit counts on its own key, so outsiders cannot use up the
+    // ceiling that invited people's codes depend on.
+    const allowed = isActive(share) && (await mayOpen(share, email));
+    const withinCeiling = isActive(share)
+      ? await viewerSendAllowed(deps.rateLimiter, allowed ? share.id : `refused:${share.id}`)
+      : false;
+    // Beyond the per-screening ceiling nothing is sent, silently.
+    if (isActive(share) && allowed && withinCeiling) {
       await afterResponse(c, 'viewer code delivery', async () => {
         const { code } = await issueOtp(otpDeps(), {
           purpose: 'viewer',
@@ -241,7 +249,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
         });
       });
     }
-    return c.json({ ok: true }, 202);
+    return c.json({ ok: true, message: VIEWER_CODE_REQUESTED }, 202);
   });
 
   app.post(`${base}/otp/verify`, async (c) => {

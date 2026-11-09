@@ -186,7 +186,9 @@ export function RevokeButton({ shareId, onRevoked }: { shareId: string; onRevoke
         <DialogContent
           onCloseAutoFocus={(event) => {
             // The button that opened this is gone once the screening is revoked: focus goes to the page instead.
-            if (!revoked.current) return;
+            // Closing while still pending means the refetched screening already shows as revoked and unmounted
+            // this before the mutation's own callback ran (the dialog refuses to close while pending otherwise).
+            if (!revoked.current && !revoke.isPending) return;
             event.preventDefault();
             onRevoked?.();
           }}

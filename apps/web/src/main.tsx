@@ -3,7 +3,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import { z } from 'zod';
-import { Toaster } from '@/components/ui/toast';
 import { createQueryClient } from '@/lib/query';
 import { ThemeProvider } from '@/lib/theme';
 import { createAppRouter } from '@/router';
@@ -23,7 +22,6 @@ createRoot(root).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
-        <Toaster />
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

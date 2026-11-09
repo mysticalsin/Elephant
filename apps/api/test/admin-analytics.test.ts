@@ -211,6 +211,61 @@ describe('GET /api/admin/analytics', () => {
     expect(wide.totals.forwards).toBe(2);
     expect(wide.totals.plays).toBe(4);
   });
+
+  it('counts the returned window from since to now, both ends included', async () => {
+    const ctx = await setup();
+    const a = await video(ctx, 'Alpha');
+    // One screening, forwarded viewer, open and play (1 s watched) at each moment.
+    const at = async (when: number) => {
+      const s = await share(ctx.admin.user.id, `At ${when}`, [a], when);
+      const v = await viewer(s, `p${when}@acme.com`, 'forward', when);
+      await event(s, v, a, 'open', 0, when);
+      await event(s, v, a, 'play', 1000, when);
+    };
+    for (const days of [30, 90, 365]) {
+      await at(NOW - days * DAY);
+      await at(NOW - days * DAY - 1);
+    }
+    await at(NOW);
+    await at(NOW + 1);
+
+    // Inside: every since at or after the period's since, and NOW. Outside: NOW + 1, and anything before since.
+    for (const [days, inside] of [
+      [30, 2],
+      [90, 4],
+      [365, 6],
+    ] as const) {
+      const body = await json(
+        await call(ctx.app, 'GET', `/api/admin/analytics?days=${days}`, {
+          cookie: ctx.admin.cookie,
+        }),
+      );
+      expect(body.since).toBe(NOW - days * DAY);
+      expect(body.now).toBe(NOW);
+      expect(body.totals, `${days} days`).toEqual({
+        publishedVideos: 1,
+        screeningsCreated: inside,
+        // A snapshot at the request, not the window.
+        activeScreenings: 8,
+        viewers: inside,
+        opens: inside,
+        plays: inside,
+        watchedMs: inside * 1000,
+        forwards: inside,
+      });
+      expect(body.topByPlays).toEqual([
+        { videoId: a, title: 'Alpha', plays: inside, watchedMs: inside * 1000 },
+      ]);
+      expect(body.topByShares).toEqual([{ videoId: a, title: 'Alpha', shares: inside }]);
+      expect(body.topSharers).toEqual([
+        { userId: ctx.admin.user.id, name: ctx.admin.user.email, screenings: inside },
+      ]);
+      const forwarded = (body.recentForwards as { at: number }[]).map((f) => f.at);
+      expect(forwarded).toHaveLength(inside);
+      expect(Math.max(...forwarded)).toBe(NOW);
+      expect(Math.min(...forwarded)).toBe(NOW - days * DAY);
+    }
+  });
 });
 
 describe('GET /api/admin/audit filters', () => {

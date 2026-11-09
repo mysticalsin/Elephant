@@ -39,7 +39,12 @@ const VIEWER_LIMIT = 500;
 /** Questions shown on one screening's queue and brief, oldest first. */
 const QUESTION_LIMIT = 500;
 
-const PreflightBody = z.object({ videoIds: z.array(IdSchema).min(1).max(20) });
+const PreflightQuery = z.object({
+  videos: z
+    .string()
+    .transform((s) => s.split(','))
+    .pipe(z.array(IdSchema).min(1).max(20)),
+});
 
 type EmailDelivery = 'sent' | 'dev-outbox' | 'disabled' | 'none' | 'failed' | 'partial';
 
@@ -117,9 +122,9 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
   // ------------------------------------------------------------ create
 
   /** What the chooser shows before a screening is created: may each video go out, and as what. */
-  app.post('/api/shares/preflight', async (c) => {
+  app.get('/api/shares/preflight', async (c) => {
     assertCan(currentUser(c).role, 'share.create');
-    const { videoIds } = await parseJson(c, PreflightBody);
+    const { videos: videoIds } = parseQuery(c, PreflightQuery);
     // Only published videos are judged: a member must learn nothing about the rest (not even that they exist).
     const published = new Set(
       (await shares.videosById(db, videoIds))

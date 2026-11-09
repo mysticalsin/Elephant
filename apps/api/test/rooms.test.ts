@@ -274,10 +274,12 @@ describe('story rights and freshness', () => {
       caveats: 'Numbers are illustrative',
     });
     await putRights(ctx, hidden.videoId, { status: 'revoked', caveats: 'secret' });
-    const res = await call(ctx.app, 'POST', '/api/shares/preflight', {
-      cookie: ctx.member.cookie,
-      json: { videoIds: [shown.videoId, hidden.videoId] },
-    });
+    const res = await call(
+      ctx.app,
+      'GET',
+      `/api/shares/preflight?videos=${shown.videoId},${hidden.videoId}`,
+      { cookie: ctx.member.cookie },
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       gate: 'off',
@@ -294,6 +296,12 @@ describe('story rights and freshness', () => {
       ],
       unavailable: [hidden.videoId],
     });
+    for (const query of ['', '?videos=', '?videos=not-an-id']) {
+      const bad = await call(ctx.app, 'GET', `/api/shares/preflight${query}`, {
+        cookie: ctx.member.cookie,
+      });
+      expect(bad.status, query).toBe(400);
+    }
   });
 
   it('labels illustrative stories in the screening room', async () => {

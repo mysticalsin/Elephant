@@ -246,7 +246,9 @@ export function usePreflight(videoIds: readonly string[]) {
   return useQuery({
     queryKey: [...SHARES_KEY, 'preflight', ids],
     queryFn: ({ signal }) =>
-      api<Preflight>('/api/shares/preflight', { method: 'POST', body: { videoIds: ids }, signal }),
+      api<Preflight>(`/api/shares/preflight?videos=${ids.map(encodeURIComponent).join(',')}`, {
+        signal,
+      }),
     enabled: ids.length > 0,
     staleTime: 30_000,
   });

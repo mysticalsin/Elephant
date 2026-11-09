@@ -18,7 +18,8 @@ export function adminAnalyticsRoutes(deps: AppDeps): Hono<AppEnv> {
     const { days } = parseQuery(c, AnalyticsQuery);
     const now = clock.now();
     // `since` is this many 24-hour days before the request. Viewers and forwards are first
-    // verifications in that span. `now` is the same clock reading the active-screening snapshot uses.
+    // verifications in that span. `now` ends the window (both ends included, as the page shows them)
+    // and is the same clock reading the active-screening snapshot uses.
     const since = now - days * DAY_MS;
     const data = await adminAnalytics.globalAnalytics(db, { since, now });
     c.header('Cache-Control', 'private, no-store');

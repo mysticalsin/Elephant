@@ -5,9 +5,9 @@ const TOP = 10;
 const RECENT_FORWARDS = 10;
 
 export interface AnalyticsPeriod {
-  /** Epoch ms: events from this moment on count. */
+  /** Epoch ms: the window's first moment (included). */
   since: number;
-  /** Epoch ms: "now", for what is live. */
+  /** Epoch ms: the window's last moment (included), and "now" for what is live. */
   now: number;
 }
 
@@ -28,29 +28,29 @@ export async function globalAnalytics(db: Db, { since, now }: AnalyticsPeriod) {
     }>(sql`
       SELECT
         (SELECT count(*) FROM videos WHERE status = 'published') AS publishedVideos,
-        (SELECT count(*) FROM shares WHERE created_at >= ${since}) AS screeningsCreated,
+        (SELECT count(*) FROM shares WHERE created_at BETWEEN ${since} AND ${now}) AS screeningsCreated,
         (SELECT count(*) FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})) AS activeScreenings,
-        (SELECT count(*) FROM viewers WHERE first_verified_at >= ${since}) AS viewers,
-        (SELECT count(*) FROM viewers WHERE origin = 'forward' AND first_verified_at >= ${since}) AS forwards`),
+        (SELECT count(*) FROM viewers WHERE first_verified_at BETWEEN ${since} AND ${now}) AS viewers,
+        (SELECT count(*) FROM viewers WHERE origin = 'forward' AND first_verified_at BETWEEN ${since} AND ${now}) AS forwards`),
     db.all<{ opens: number; plays: number; watchedMs: number }>(sql`
       SELECT COALESCE(sum(type = 'open'), 0) AS opens, COALESCE(sum(type = 'play'), 0) AS plays,
              COALESCE(sum(watched_ms), 0) AS watchedMs
-      FROM view_events WHERE created_at >= ${since}`),
+      FROM view_events WHERE created_at BETWEEN ${since} AND ${now}`),
     db.all<{ videoId: string; title: string; plays: number; watchedMs: number }>(sql`
       SELECT e.video_id AS videoId, v.title AS title, sum(e.type = 'play') AS plays, sum(e.watched_ms) AS watchedMs
       FROM view_events e JOIN videos v ON v.id = e.video_id
-      WHERE e.created_at >= ${since}
+      WHERE e.created_at BETWEEN ${since} AND ${now}
       GROUP BY e.video_id HAVING plays > 0
       ORDER BY plays DESC, watchedMs DESC, e.video_id LIMIT ${TOP}`),
     db.all<{ videoId: string; title: string; shares: number }>(sql`
       SELECT i.video_id AS videoId, v.title AS title, count(DISTINCT s.id) AS shares
       FROM share_items i JOIN shares s ON s.id = i.share_id JOIN videos v ON v.id = i.video_id
-      WHERE s.created_at >= ${since}
+      WHERE s.created_at BETWEEN ${since} AND ${now}
       GROUP BY i.video_id ORDER BY shares DESC, i.video_id LIMIT ${TOP}`),
     db.all<{ userId: string; name: string; screenings: number }>(sql`
       SELECT s.created_by AS userId, COALESCE(u.name, u.email) AS name, count(*) AS screenings
       FROM shares s JOIN users u ON u.id = s.created_by
-      WHERE s.created_at >= ${since}
+      WHERE s.created_at BETWEEN ${since} AND ${now}
       GROUP BY s.created_by ORDER BY screenings DESC, s.created_by LIMIT ${TOP}`),
     db.all<{
       viewerId: string;
@@ -62,7 +62,7 @@ export async function globalAnalytics(db: Db, { since, now }: AnalyticsPeriod) {
       SELECT w.id AS viewerId, w.domain AS domain, w.share_id AS shareId, s.title AS shareTitle,
              w.first_verified_at AS at
       FROM viewers w JOIN shares s ON s.id = w.share_id
-      WHERE w.origin = 'forward' AND w.first_verified_at >= ${since}
+      WHERE w.origin = 'forward' AND w.first_verified_at BETWEEN ${since} AND ${now}
       ORDER BY w.first_verified_at DESC, w.id DESC LIMIT ${RECENT_FORWARDS}`),
   ]);
   const t = totals[0];

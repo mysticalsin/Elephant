@@ -141,7 +141,9 @@ test.describe('the locked room', () => {
     await page.getByRole('button', { name: 'Send code' }).click();
     await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
     await expect(
-      page.getByText(/^If this address is allowed, we've sent a 6-digit code to/),
+      page.getByText(
+        'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.',
+      ),
     ).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
 

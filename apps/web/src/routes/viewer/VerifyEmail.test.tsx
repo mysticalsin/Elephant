@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VIEWER_CODE_REQUESTED } from '@vision/core';
 import { json, renderWithProviders, stubApi } from '../../../test/helpers';
 import { VerifyEmail } from './VerifyEmail';
 
@@ -35,13 +36,14 @@ async function enterEmailAndCode(handlers: Parameters<typeof stubApi>[0]) {
 describe('viewer sign-in and the domain lock', () => {
   it('answers a code request without saying whether the address was allowed', async () => {
     await enterEmailAndCode({
-      [`${BASE}/otp/request`]: () =>
-        json({ ok: true, message: 'If this address is allowed, a code has been sent.' }, 202),
+      [`${BASE}/otp/request`]: () => json({ ok: true, message: VIEWER_CODE_REQUESTED }, 202),
     });
     expect(
-      screen.getByText(/If this address is allowed, we.ve sent a 6-digit code to/),
+      screen.getByText(
+        'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.',
+      ),
     ).toBeVisible();
-    expect(screen.queryByText(/limited|invited/i)).toBeNull();
+    expect(screen.queryByText(/limited|invited|allowed/i)).toBeNull();
   });
 
   it('shows one generic message, naming no lock, when a verified address is refused', async () => {

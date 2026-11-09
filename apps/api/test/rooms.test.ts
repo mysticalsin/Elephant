@@ -489,7 +489,8 @@ describe('domain lock', () => {
 });
 
 describe('domain lock: no way to tell who is on the list', () => {
-  const NEUTRAL = 'If this address is allowed, a code has been sent.';
+  const NEUTRAL =
+    'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.';
   const TABLES = [
     'viewers',
     'viewer_sessions',
@@ -526,7 +527,8 @@ describe('domain lock: no way to tell who is on the list', () => {
   }
   const request = async (ctx: Ctx, token: string, email: string) => {
     const res = await pub(ctx, 'POST', token, '/otp/request', { json: { email } });
-    return shape(res, await res.json());
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { ...shape(res, JSON.parse(new TextDecoder().decode(bytes))), bytes: [...bytes] };
   };
 
   it('answers an in-lock, an invited and an out-of-lock address with the same status, body and headers', async () => {
@@ -538,6 +540,7 @@ describe('domain lock: no way to tell who is on the list', () => {
     expect(inLock.body).toEqual({ ok: true, message: NEUTRAL });
     expect(outside).toEqual(inLock);
     expect(invited).toEqual(inLock);
+    expect(outside.bytes.length).toBeGreaterThan(0);
     expect(outside.headers.map(([k]) => k)).not.toContain('set-cookie');
   });
 

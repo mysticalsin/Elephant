@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { ACCESS_LIMITED, ViewerRequestOtpBody } from '@vision/core';
+import { ACCESS_LIMITED, VIEWER_CODE_REQUESTED, ViewerRequestOtpBody } from '@vision/core';
 import { ArrowLeft, CircleAlert, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -167,7 +167,7 @@ function CodeStep({
     onSuccess: () => {
       restart();
       setCode('');
-      setNotice('If this address is allowed, a new code has been sent.');
+      setNotice('If this address can view this link, a new code is on its way.');
       verify.reset();
     },
   });
@@ -194,9 +194,7 @@ function CodeStep({
     >
       <div>
         <h2 className="text-2xl font-bold text-white">Enter your code</h2>
-        <p className="mt-2 text-muted-foreground">
-          If this address is allowed, we&apos;ve sent a 6-digit code to:
-        </p>
+        <p className="mt-2 text-muted-foreground">{VIEWER_CODE_REQUESTED}</p>
         <p className="mt-2 flex items-center gap-2 text-sm text-foreground">
           <MailCheck className="size-4 shrink-0 text-link" aria-hidden="true" />
           <span className="min-w-0 truncate">{email}</span>

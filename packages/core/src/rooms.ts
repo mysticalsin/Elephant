@@ -109,7 +109,8 @@ export const DOMAIN_LOCK_MAX = 20;
 export const ACCESS_LIMITED = 'access_limited';
 
 /** The one answer to a viewer code request, for an allowed address and a refused one alike. */
-export const VIEWER_CODE_REQUESTED = 'If this address is allowed, a code has been sent.';
+export const VIEWER_CODE_REQUESTED =
+  'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.';
 
 /**
  * Whether `email` may verify on a link with `lock`. No lock: anyone with the link. With a lock: an exact domain

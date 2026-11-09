@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, Page, Request } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
@@ -429,10 +429,11 @@ test.describe('the room', () => {
   });
 
   test('no request from a screening page carries a Referer', async ({ page }) => {
-    const seen: Promise<{ url: string; referer: string | undefined }>[] = [];
-    page.on('request', (r) =>
-      seen.push(r.allHeaders().then((h) => ({ url: r.url(), referer: h['referer'] }))),
-    );
+    // The listener only records requests. Their headers are read after it is removed, so every header read is awaited
+    // before the test ends; a read started from the listener would race the end of the test (`Test ended`).
+    const seen: Request[] = [];
+    const record = (r: Request) => seen.push(r);
+    page.on('request', record);
     const landing = await page.goto(`/s/${main.token}`);
     expect(landing?.headers()['referrer-policy']).toBe('no-referrer');
     await typeCode(page, await requestCode(page, uniqueEmail('customer')));
@@ -442,8 +443,11 @@ test.describe('the room', () => {
     const privacy = await page.goto(`/s/${main.token}/privacy`);
     expect(privacy?.headers()['referrer-policy']).toBe('no-referrer');
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
+    page.off('request', record);
 
-    const requests = await Promise.all(seen);
+    const requests = await Promise.all(
+      seen.map(async (r) => ({ url: r.url(), referer: (await r.allHeaders())['referer'] })),
+    );
     expect(requests.length).toBeGreaterThan(10);
     expect(requests.some((r) => r.url.includes('/api/public/s/'))).toBe(true);
     expect(requests.some((r) => r.url.includes('/api/play/'))).toBe(true);

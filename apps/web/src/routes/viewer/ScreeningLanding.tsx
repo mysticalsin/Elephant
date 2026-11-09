@@ -1,4 +1,4 @@
-import { CircleAlert, Clock, Film } from 'lucide-react';
+import { CircleAlert, Clock, Film, Lock } from 'lucide-react';
 import { Capsule } from '@/components/ui/capsule';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
 import { formatLongDate } from '@/lib/format';
@@ -52,6 +52,12 @@ export function ScreeningLanding({
             <p className="flex items-center gap-2 text-sm text-white/75">
               <Clock className="size-4 shrink-0" aria-hidden="true" />
               Available until {formatLongDate(landing.expiresAt)}
+            </p>
+          ) : null}
+          {landing.access?.limited ? (
+            <p className="flex items-center gap-2 text-sm text-white/75">
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              Limited to invited people and the organisations {landing.sender.name} chose
             </p>
           ) : null}
         </div>

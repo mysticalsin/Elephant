@@ -14,6 +14,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
 import { ProcessingStatus, StateBadge } from '@/components/admin/ProcessingStatus';
+import { RightsEditor } from '@/components/admin/RightsEditor';
 import { SourceFiles } from '@/components/admin/SourceFiles';
 import { MultiSuggestionField, SuggestionField } from '@/components/admin/SuggestionField';
 import { Uploader } from '@/components/admin/Uploader';
@@ -484,6 +485,14 @@ export default function VideoEditPage() {
         description="What members see in the library and search."
       >
         <DetailsForm detail={detail} />
+      </Section>
+
+      <Section
+        id="rights-title"
+        title="Sharing rights"
+        description="What this story may be shared under. Only what you record here counts."
+      >
+        <RightsEditor videoId={video.id} versions={detail.versions} />
       </Section>
 
       <Section

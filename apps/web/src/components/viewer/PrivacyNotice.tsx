@@ -56,6 +56,14 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
             Your viewing activity: when you open the screening, which videos you play, how long you
             watch, how far you get and when you were last here.
           </li>
+          <li>
+            If the sender&apos;s organisation asks for your permission first, viewing activity is
+            recorded only after you allow it; your choice (allow or no) is kept as a record.
+          </li>
+          <li>
+            Questions you ask in the screening and the answers you receive. Only you, the people who
+            shared the screening and the Mantu staff who run Vision see them.
+          </li>
           <li>A shortened IP address (its last part is removed), for security.</li>
           <li>
             Whether you were invited directly or opened a link that was forwarded to you. If you
@@ -94,7 +102,8 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
-          Viewing activity is deleted after {RETENTION}. Sign-in codes are deleted after 24 hours.
+          Viewing activity is deleted after {RETENTION}. Questions and answers are kept with the
+          screening until you ask us to delete them. Sign-in codes are deleted after 24 hours.
           Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
           control; ask us if you want it erased. Your session ends when the screening does, or after
           7 days.

@@ -20,9 +20,14 @@ import { Input } from '@/components/ui/input';
 import { useVideoTitles } from '@/lib/library';
 import { MAX_REEL, reel } from '@/lib/reel';
 import {
+  MAX_LOCK_DOMAINS,
   namedCustomersOf,
+  parseLockDomains,
+  RIGHTS_BLOCK_TEXT,
+  rightsBlockedOf,
   unavailableVideosOf,
   useCreateShare,
+  usePreflight,
   type CreatedShare,
   type CreateShareInput,
   type NamedCustomerGroup,
@@ -87,12 +92,20 @@ export default function NewScreeningPage() {
   const [title, setTitle] = useState('');
   const [expiry, setExpiry] = useState<ExpiryChoice>({ kind: 'days', days: 7 });
   const [watermark, setWatermark] = useState(true);
+  const [lockText, setLockText] = useState('');
   const [named, setNamed] = useState<NamedCustomerGroup[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedShare | null>(null);
 
   const create = useCreateShare();
   const videos = useVideoTitles(ids);
+  const preflight = usePreflight(ids);
+  const verdicts = preflight.data?.verdicts ?? [];
+  const rightsBlocked = verdicts.filter((v) => v.block !== null);
+  const flagged = verdicts.filter((v) => v.block !== null || v.illustrative || v.caveats);
+  const lock = parseLockDomains(lockText);
+  const lockId = useId();
+  const lockHelp = useId();
   const messageId = useId();
   const titleId = useId();
   const watermarkId = useId();
@@ -109,9 +122,13 @@ export default function NewScreeningPage() {
         ? 'Remove the unavailable videos to continue.'
         : videos.failed.length > 0
           ? 'Some videos could not be loaded. Try again to continue.'
-          : dateProblem
-            ? 'Choose a valid expiry date.'
-            : null;
+          : rightsBlocked.length > 0
+            ? 'Remove the videos whose sharing rights do not allow a new link.'
+            : lock.invalid.length > 0 || lock.domains.length > MAX_LOCK_DOMAINS
+              ? 'Fix the organisation domains to continue.'
+              : dateProblem
+                ? 'Choose a valid expiry date.'
+                : null;
 
   const submit = (acknowledged: boolean) => {
     const expiryInput = toExpiryInput(expiry);
@@ -124,6 +141,7 @@ export default function NewScreeningPage() {
       ...(message.trim() ? { message: message.trim() } : {}),
       ...(title.trim() ? { title: title.trim() } : {}),
       ...(acknowledged ? { acknowledgeNamedCustomers: true as const } : {}),
+      ...(lock.domains.length > 0 ? { domainLock: lock.domains } : {}),
     };
     setProblem(null);
     create.mutate(input, {
@@ -140,10 +158,19 @@ export default function NewScreeningPage() {
         }
         setNamed(null);
         const gone = unavailableVideosOf(error);
+        const refused = rightsBlockedOf(error);
+        void preflight.refetch();
         setProblem(
           gone && gone.length > 0
             ? `These videos are not published any more: ${gone.map(videos.titleOf).join(', ')}. Remove them and try again.`
-            : error.message,
+            : refused && refused.length > 0
+              ? `Their sharing rights do not allow a new link: ${refused
+                  .map(
+                    (r) =>
+                      `${videos.titleOf(r.videoId)} (${RIGHTS_BLOCK_TEXT[r.reason].toLowerCase()})`,
+                  )
+                  .join(', ')}.`
+              : error.message,
         );
       },
     });
@@ -189,6 +216,29 @@ export default function NewScreeningPage() {
                   No videos yet. Search the library below to add the first one.
                 </p>
               )}
+              {flagged.length > 0 ? (
+                <ul aria-label="Sharing rights" className="grid gap-2">
+                  {flagged.map((v) => (
+                    <li
+                      key={v.videoId}
+                      className={cn(
+                        'rounded-2xl px-4 py-3 text-sm',
+                        v.block
+                          ? 'bg-danger-soft text-danger'
+                          : 'bg-warning-soft text-warning-text',
+                      )}
+                    >
+                      <span className="font-medium">{videos.titleOf(v.videoId)}: </span>
+                      {v.block
+                        ? `${RIGHTS_BLOCK_TEXT[v.block]}. Remove it to continue.`
+                        : v.illustrative
+                          ? 'Shown to viewers as an illustration, not as evidence from a named client.'
+                          : null}
+                      {v.caveats ? <span className="block">Caveats: {v.caveats}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {pickerOpen ? (
                 <VideoPicker
                   selected={ids}
@@ -212,7 +262,29 @@ export default function NewScreeningPage() {
             title="Recipients"
             hint="Each person gets the link by email and confirms their address with a code. Leave it empty to send the link yourself."
           >
-            <RecipientInput value={recipients} onChange={setRecipients} />
+            <div className="grid gap-5">
+              <RecipientInput value={recipients} onChange={setRecipients} />
+              <div>
+                <label htmlFor={lockId} className="mb-2 block text-sm font-medium">
+                  Limit to organisations (optional)
+                </label>
+                <Input
+                  id={lockId}
+                  value={lockText}
+                  placeholder="client.com, client.fr"
+                  aria-describedby={lockHelp}
+                  aria-invalid={lock.invalid.length > 0 || undefined}
+                  onChange={(e) => setLockText(e.target.value)}
+                />
+                <p id={lockHelp} className="mt-1.5 text-sm text-muted-foreground">
+                  {lock.invalid.length > 0
+                    ? `Use exact domains (no * or @): ${lock.invalid.join(', ')}`
+                    : lock.domains.length > MAX_LOCK_DOMAINS
+                      ? `At most ${MAX_LOCK_DOMAINS} domains.`
+                      : 'For confidential screenings. Only addresses at these exact domains, and the people you invite above, can open the link. Leave empty for anyone you forward it to.'}
+                </p>
+              </div>
+            </div>
           </Step>
 
           <Step
@@ -299,6 +371,11 @@ export default function NewScreeningPage() {
             </SummaryRow>
             <SummaryRow label="Expiry">{expiryText}</SummaryRow>
             <SummaryRow label="Watermark">{watermark ? 'On' : 'Off'}</SummaryRow>
+            <SummaryRow label="Access">
+              {lock.domains.length > 0
+                ? `${lock.domains.length} organisation${lock.domains.length === 1 ? '' : 's'} + invited`
+                : 'Anyone with the link'}
+            </SummaryRow>
           </dl>
 
           {problem ? (

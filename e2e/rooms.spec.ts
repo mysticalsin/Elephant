@@ -1,0 +1,218 @@
+import { randomBytes } from 'node:crypto';
+import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import { ADMIN_STATE, expect, readCode, test } from './fixtures';
+import { expectNoSeriousViolations } from './helpers/a11y';
+import { seedPublishedVideo } from './helpers/seed';
+
+// Screening rooms end to end, with synthetic people and stories only (`.example` domains): the rights check in
+// the builder, a domain-locked link, a private question answered by staff and confirmed by the buyer.
+const tag = randomBytes(3).toString('hex');
+const TITLES = {
+  withdrawn: `Withdrawn story ${tag}`,
+  illustration: `Illustrative story ${tag}`,
+};
+const ids = {} as Record<keyof typeof TITLES, string>;
+const BUYER = `ana.${tag}@buyer.example`;
+const OUTSIDER = `dee.${tag}@elsewhere.example`;
+const QUESTION = `What would onboarding cost for 40 entities? (${tag})`;
+const ANSWER = 'Roughly six weeks; we will walk through the plan on Thursday.';
+
+test.describe.configure({ mode: 'serial' });
+
+let admin: APIRequestContext;
+let baseURL = '';
+const room = {} as { id: string; token: string };
+
+const rights = (status: string) => ({
+  status,
+  audience: null,
+  channels: [],
+  evidenceSource: null,
+  evidenceDate: null,
+  caveats: status === 'illustrative' ? 'Figures are illustrative' : null,
+  approvedVersionId: null,
+  reviewDueAt: null,
+  expiresAt: null,
+  ownerRole: 'Proof librarian',
+});
+
+test.beforeAll(async ({ playwright, baseURL: base }) => {
+  test.setTimeout(240_000);
+  baseURL = base ?? '';
+  admin = await playwright.request.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    storageState: ADMIN_STATE,
+    extraHTTPHeaders: {
+      'X-Vision-Request': '1',
+      Origin: baseURL,
+      'CF-Connecting-IP': '10.252.252.1',
+    },
+  });
+  ids.withdrawn = await seedPublishedVideo(admin, {
+    title: TITLES.withdrawn,
+    section: 'anonymised',
+  });
+  ids.illustration = await seedPublishedVideo(admin, {
+    title: TITLES.illustration,
+    section: 'anonymised',
+  });
+  for (const [key, status] of [
+    ['withdrawn', 'revoked'],
+    ['illustration', 'illustrative'],
+  ] as const) {
+    const res = await admin.put(`/api/admin/videos/${ids[key]}/rights`, { data: rights(status) });
+    expect(res.ok(), await res.text()).toBe(true);
+  }
+});
+test.afterAll(async () => {
+  await admin.dispose();
+});
+
+async function staffPage(browser: Browser, path: string) {
+  const context = await browser.newContext({
+    baseURL,
+    storageState: ADMIN_STATE,
+    ignoreHTTPSErrors: true,
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto(path);
+  return { page, context };
+}
+
+async function verify(page: Page, email: string) {
+  await page.getByLabel('Email address').fill(email);
+  const since = Date.now();
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  const code = await readCode(page.request, email, since);
+  await page.getByLabel('Digit 1 of 6').click();
+  await page.keyboard.type(code);
+}
+
+test.describe('choosing stories', () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test('the builder shows each story’s rights, refuses a withdrawn one and locks the link to exact domains', async ({
+    page,
+  }) => {
+    await page.goto(`/screenings/new?videos=${ids.withdrawn},${ids.illustration}`);
+    const verdicts = page.getByRole('list', { name: 'Sharing rights' });
+    await expect(verdicts).toContainText(
+      `${TITLES.withdrawn}: Sharing rights were withdrawn. Remove it to continue.`,
+    );
+    await expect(verdicts).toContainText('Shown to viewers as an illustration');
+    await expect(verdicts).toContainText('Caveats: Figures are illustrative');
+    const create = page.getByRole('button', { name: 'Create screening' }).last();
+    await expect(create).toBeDisabled();
+
+    await page.getByRole('button', { name: `Remove ${TITLES.withdrawn} from screening` }).click();
+    await expect(verdicts).not.toContainText(TITLES.withdrawn);
+
+    const lock = page.getByLabel('Limit to organisations (optional)');
+    await lock.fill('*.buyer.example');
+    await expect(page.getByText('Use exact domains (no * or @): *.buyer.example')).toBeVisible();
+    await expect(create).toBeDisabled();
+    await lock.fill('Buyer.Example');
+    await expect(page.getByLabel('Summary').getByText('1 organisation + invited')).toBeVisible();
+    await expect(create).toBeEnabled();
+
+    await page.getByLabel('Title (optional)').fill(`Locked room ${tag}`);
+    await create.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Screening created' })).toBeVisible();
+    const link = await page.getByLabel('Screening link').inputValue();
+    room.token = link.split('/s/')[1] ?? '';
+    const analytics = page.getByRole('link', { name: 'View analytics' });
+    room.id = (await analytics.getAttribute('href'))?.split('/screenings/')[1] ?? '';
+    expect(room.id).toMatch(/^[0-9A-Z]{26}$/);
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  });
+});
+
+test.describe('the locked room', () => {
+  test('turns away an address outside the lock without sending a code', async ({ page }) => {
+    await page.goto(`/s/${room.token}`);
+    await expect(page.getByText(/^Limited to invited people and the organisations/)).toBeVisible();
+    await page.getByLabel('Email address').fill(OUTSIDER);
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'This screening is limited to invited people',
+    );
+    await expect(page.getByRole('alert')).not.toContainText('buyer.example');
+  });
+
+  test('a buyer asks privately, staff answers from the queue, and the buyer confirms it resolved', async ({
+    page,
+    browser,
+  }) => {
+    await page.goto(`/s/${room.token}`);
+    await verify(page, BUYER);
+    await expect(page.getByRole('heading', { level: 1, name: TITLES.illustration })).toBeVisible();
+    await expect(page.getByText('Illustration: not evidence from a named client')).toBeVisible();
+
+    const panel = page.getByRole('region', { name: 'Ask a question' });
+    await panel.getByLabel('Your question').fill(QUESTION);
+    await panel.getByRole('button', { name: 'Send question' }).click();
+    await expect(panel.getByText('Question sent. You will see the answer here.')).toBeVisible();
+    await expect(panel.getByRole('list', { name: 'Your questions' })).toContainText(
+      'Waiting for an answer',
+    );
+
+    const staff = await staffPage(browser, `/screenings/${room.id}`);
+    await expect(
+      staff.page.getByText(/Limited to buyer\.example and invited people/),
+    ).toBeVisible();
+    const queue = staff.page.getByRole('list', { name: 'Questions' });
+    const item = queue.getByRole('listitem').filter({ hasText: QUESTION });
+    await expect(item).toContainText(BUYER);
+    await expect(item).toContainText('Needs an answer');
+    await item.getByRole('textbox', { name: 'Answer' }).fill(ANSWER);
+    await item.getByRole('button', { name: 'Send answer' }).click();
+    await expect(item.getByText('Answer saved.')).toBeVisible();
+    await staff.page.reload();
+    await expect(
+      staff.page
+        .getByRole('list', { name: 'Questions' })
+        .getByRole('listitem')
+        .filter({ hasText: QUESTION }),
+    ).toContainText('Answered, waiting for the viewer');
+
+    await page.reload();
+    const mine = page.getByRole('region', { name: 'Ask a question' });
+    await expect(mine).toContainText(ANSWER);
+    await mine.getByRole('button', { name: 'This answers my question' }).click();
+    await expect(mine.getByRole('list', { name: 'Your questions' })).toContainText('Resolved');
+
+    await staff.page.reload();
+    await expect(
+      staff.page
+        .getByRole('list', { name: 'Questions' })
+        .getByRole('listitem')
+        .filter({ hasText: QUESTION }),
+    ).toContainText('Resolved by the viewer');
+    await staff.context.close();
+  });
+
+  test('the room with its questions has no serious accessibility violations', async ({ page }) => {
+    await page.goto(`/s/${room.token}`);
+    await verify(page, BUYER);
+    await expect(page.getByRole('region', { name: 'Ask a question' })).toBeVisible();
+    await expectNoSeriousViolations(page);
+  });
+});
+
+test.describe('room policy', () => {
+  test.use({ storageState: ADMIN_STATE });
+
+  test('the settings tab explains both policies and has no serious accessibility violations', async ({
+    page,
+  }) => {
+    await page.goto('/admin/settings?tab=rooms');
+    await expect(page.getByRole('heading', { level: 2, name: 'Screening rooms' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Block only recorded problems/ })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /Record as today/ })).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Save policy' })).toBeDisabled();
+    await expectNoSeriousViolations(page);
+  });
+});

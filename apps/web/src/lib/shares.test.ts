@@ -10,7 +10,9 @@ import {
   endOfDay,
   isDateWithin,
   namedCustomersOf,
+  parseLockDomains,
   parseRecipients,
+  rightsBlockedOf,
   unavailableVideosOf,
   type ShareViewer,
 } from './shares';
@@ -146,5 +148,34 @@ describe('extendOptions', () => {
       minDate: '2026-11-05',
     });
     expect(extendOptions(null, now).any).toBe(false);
+  });
+});
+
+describe('parseLockDomains', () => {
+  it('keeps exact domains once, lower case, from any separator', () => {
+    expect(
+      parseLockDomains(' Buyer.Example, buyer.example;partner.example\nbuyer.example '),
+    ).toEqual({
+      domains: ['buyer.example', 'partner.example'],
+      invalid: [],
+    });
+  });
+
+  it('reports wildcards, addresses and bare names instead of guessing', () => {
+    expect(parseLockDomains('*.buyer.example ana@buyer.example buyer')).toEqual({
+      domains: [],
+      invalid: ['*.buyer.example', 'ana@buyer.example', 'buyer'],
+    });
+  });
+});
+
+describe('rightsBlockedOf', () => {
+  it('reads the videos a 409 refused under their rights, and nothing from other errors', () => {
+    const refused = new ApiError(409, 'conflict', 'x', {
+      rightsBlocked: [{ videoId: 'v1', reason: 'stale' }, { bad: true }],
+    });
+    expect(rightsBlockedOf(refused)).toEqual([{ videoId: 'v1', reason: 'stale' }]);
+    expect(rightsBlockedOf(new ApiError(409, 'conflict', 'x', { videoIds: ['v1'] }))).toBeNull();
+    expect(rightsBlockedOf(new ApiError(400, 'validation', 'x'))).toBeNull();
   });
 });

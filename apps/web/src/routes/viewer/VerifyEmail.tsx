@@ -24,11 +24,15 @@ const wait = (err: unknown) => {
   return seconds === undefined ? 'in a few minutes' : `in ${formatWait(seconds)}`;
 };
 
+const LIMITED =
+  'This screening is limited to invited people. Ask the person who shared it to give this address access.';
+
 function requestErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'rate_limited')
       return `Too many codes have been requested. You can ask for another ${wait(err)}.`;
     if (err.code === 'network') return err.message;
+    if (err.status === 403) return LIMITED;
   }
   return 'We could not send a code. Try again.';
 }
@@ -41,6 +45,7 @@ function verifyErrorMessage(err: unknown): string {
       return 'That code is not valid or has expired. Check it, or request a new one.';
     if (err.status === 401)
       return 'Your browser did not keep the sign-in. Allow cookies for this site, then try again.';
+    if (err.status === 403) return LIMITED;
   }
   return 'We could not check that code. Try again.';
 }
@@ -245,7 +250,8 @@ export interface VerifyEmailProps {
 
 /** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser to /auth/s/:token. */
 function AccessVerify({ token, sender }: { token: string; sender: string }) {
-  const failed = new URLSearchParams(window.location.search).get('error') === 'verify';
+  const error = new URLSearchParams(window.location.search).get('error');
+  const failed = error === 'verify';
   return (
     <form
       onSubmit={(e) => {
@@ -261,6 +267,7 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
         </p>
       </div>
       {failed ? <ErrorLine>We could not verify your email. Try again.</ErrorLine> : null}
+      {error === 'access' ? <ErrorLine>{LIMITED}</ErrorLine> : null}
       <Button type="submit" size="lg">
         Verify my email
       </Button>

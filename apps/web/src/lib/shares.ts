@@ -5,7 +5,14 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { EmailSchema, normalizeEmail, SHARE_MAX_EXPIRY_YEARS } from '@vision/core';
+import {
+  DomainLockSchema,
+  EmailSchema,
+  normalizeEmail,
+  SHARE_MAX_EXPIRY_YEARS,
+  type RightsBlock,
+  type RightsStatus,
+} from '@vision/core';
 import { api, ApiError } from './api';
 
 // ------------------------------------------------------------------ types (mirror apps/api/src/routes/shares.ts)
@@ -82,6 +89,8 @@ export interface ShareDetail {
     flaggedAt: number | null;
     watermark: boolean;
     namedAckAt: number | null;
+    /** Exact viewer domains; null = anyone with the link. */
+    domainLock?: string[] | null;
     status: ShareStatus;
   };
   items: ShareItem[];
@@ -101,6 +110,7 @@ export interface CreateShareInput {
   expiry: ExpiryInput;
   watermark: boolean;
   acknowledgeNamedCustomers?: true;
+  domainLock?: string[];
 }
 
 export interface CreatedShare {
@@ -200,6 +210,99 @@ export function unavailableVideosOf(error: unknown): string[] | null {
   return Array.isArray(ids) ? ids.filter((i): i is string => typeof i === 'string') : null;
 }
 
+// ------------------------------------------------------------------ rights
+
+export type { RightsBlock, RightsStatus };
+
+export interface RightsVerdictView {
+  videoId: string;
+  status: RightsStatus;
+  block: RightsBlock | null;
+  illustrative: boolean;
+  caveats: string | null;
+  reviewDueAt: number | null;
+  expiresAt: number | null;
+}
+
+export interface Preflight {
+  gate: 'off' | 'enforce';
+  verdicts: RightsVerdictView[];
+  unavailable: string[];
+}
+
+/** Why a story cannot go on a new link, in the words the chooser shows. */
+export const RIGHTS_BLOCK_TEXT: Record<RightsBlock, string> = {
+  revoked: 'Sharing rights were withdrawn',
+  expired: 'Sharing rights have expired',
+  stale: 'Its evidence is overdue for review',
+  internal_only: 'Approved for internal use only',
+  channel_not_permitted: 'Not approved for sharing by link',
+  unreviewed: 'Sharing rights have not been reviewed yet',
+};
+
+/** Rights verdicts for the chosen videos (published ones only), refreshed when the choice changes. */
+export function usePreflight(videoIds: readonly string[]) {
+  const ids = [...videoIds].sort();
+  return useQuery({
+    queryKey: [...SHARES_KEY, 'preflight', ids],
+    queryFn: ({ signal }) =>
+      api<Preflight>('/api/shares/preflight', { method: 'POST', body: { videoIds: ids }, signal }),
+    enabled: ids.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+/** The videos a 409 refused under their recorded rights, or null when the error is something else. */
+export function rightsBlockedOf(error: unknown): { videoId: string; reason: RightsBlock }[] | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const list = (error.details as { rightsBlocked?: unknown } | undefined)?.rightsBlocked;
+  if (!Array.isArray(list)) return null;
+  return list.filter(
+    (b): b is { videoId: string; reason: RightsBlock } =>
+      !!b && typeof b.videoId === 'string' && typeof b.reason === 'string',
+  );
+}
+
+// ------------------------------------------------------------------ questions
+
+export interface ShareQuestion {
+  id: string;
+  videoId: string | null;
+  videoTitle: string | null;
+  askedBy: string;
+  body: string;
+  status: 'open' | 'answered' | 'resolved';
+  answer: string | null;
+  answeredAt: number | null;
+  resolvedAt: number | null;
+  createdAt: number;
+}
+
+export interface ShareQuestions {
+  items: ShareQuestion[];
+  truncated: boolean;
+  brief: { open: number; awaitingConfirmation: number; resolved: number; text: string };
+}
+
+export const useShareQuestions = (id: string) =>
+  useQuery({
+    queryKey: [...SHARES_KEY, 'questions', id],
+    queryFn: ({ signal }) =>
+      api<ShareQuestions>(`/api/shares/${encodeURIComponent(id)}/questions`, { signal }),
+  });
+
+export function useAnswerQuestion(shareId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { questionId: string; answer: string }) =>
+      api(
+        `/api/shares/${encodeURIComponent(shareId)}/questions/${encodeURIComponent(input.questionId)}/answer`,
+        { method: 'POST', body: { answer: input.answer } },
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...SHARES_KEY, 'questions', shareId] }),
+  });
+}
+
 // ------------------------------------------------------------------ the link
 
 /** The screening's link, fetched when asked for (creator or admin). Never cached by the client. */
@@ -209,6 +312,22 @@ export const fetchShareLink = (id: string) =>
 // ------------------------------------------------------------------ recipients
 
 export const MAX_RECIPIENTS = 50;
+export const MAX_LOCK_DOMAINS = 20;
+
+/** Exact domains typed for a lock (comma, space or line separated). Wildcards and addresses are reported, not guessed. */
+export function parseLockDomains(text: string): { domains: string[]; invalid: string[] } {
+  const parts = text
+    .split(/[\s,;]+/)
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const domains: string[] = [];
+  const invalid: string[] = [];
+  for (const part of parts) {
+    if (!DomainLockSchema.safeParse([part]).success) invalid.push(part);
+    else if (!domains.includes(part)) domains.push(part);
+  }
+  return { domains, invalid };
+}
 
 export interface ParsedRecipients {
   valid: string[];

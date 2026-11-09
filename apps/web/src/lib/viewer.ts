@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import type { Chapter } from '@/components/player/Chapters';
 import type { PlayerEvent } from '@/components/player/events';
@@ -15,6 +15,8 @@ export type Landing =
       itemCount: number;
       /** `null`: the link never expires. */
       expiresAt: number | null;
+      /** Only some organisations (and the people invited by name) may open it. */
+      access?: { limited: boolean };
     };
 
 export interface ReelItem {
@@ -23,7 +25,16 @@ export interface ReelItem {
   durationMs: number | null;
   posterUrl: string | null;
   chapters: Chapter[];
+  /** The owner recorded it as an illustration, not client evidence: the room labels it so. */
+  illustrative?: boolean;
   available: boolean;
+}
+
+/** The viewer's choice about optional watch analytics. `analytics: null` means no choice yet (not a refusal). */
+export interface ViewerConsent {
+  required: boolean;
+  analytics: boolean | null;
+  policyVersion: string;
 }
 
 /** What a verified viewer gets: the playlist and who is watching. */
@@ -33,8 +44,13 @@ export interface Reel {
   sender: { name: string; email: string };
   viewerEmail: string;
   watermark: boolean;
+  consent?: ViewerConsent;
   items: ReelItem[];
 }
+
+/** Optional analytics may be reported: always when consent is not required, else only after an accept. */
+export const analyticsOn = (consent: ViewerConsent | undefined): boolean =>
+  !consent?.required || consent.analytics === true;
 
 /** Every viewer endpoint of one screening. The token is base64url, so it needs no escaping, but is escaped anyway. */
 export const viewerBase = (token: string) => `/api/public/s/${encodeURIComponent(token)}`;
@@ -55,6 +71,70 @@ export function useScreeningReel(token: string) {
     queryFn: () => api<Reel>(`${viewerBase(token)}/reel`),
     retry: false,
     staleTime: Infinity,
+  });
+}
+
+// ------------------------------------------------------------------ consent and questions
+
+/** Records the choice and updates the playlist's copy of it, so the banner goes and reporting follows at once. */
+export function useConsentChoice(token: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { analytics: boolean; policyVersion: string }) =>
+      api<{ analytics: boolean; policyVersion: string }>(`${viewerBase(token)}/consent`, {
+        method: 'POST',
+        body: input,
+      }),
+    onSuccess: (saved) => {
+      qc.setQueryData<Reel>(['viewer', token, 'reel'], (reel) =>
+        reel?.consent
+          ? { ...reel, consent: { ...reel.consent, analytics: saved.analytics } }
+          : reel,
+      );
+    },
+  });
+}
+
+export type QuestionStatus = 'open' | 'answered' | 'resolved';
+
+export interface ViewerQuestion {
+  id: string;
+  videoId: string | null;
+  videoTitle: string | null;
+  body: string;
+  status: QuestionStatus;
+  answer: string | null;
+  answeredAt: number | null;
+  resolvedAt: number | null;
+  createdAt: number;
+}
+
+/** The viewer's own questions on this link (nobody else watching it sees them). */
+export function useViewerQuestions(token: string) {
+  return useQuery({
+    queryKey: ['viewer', token, 'questions'],
+    queryFn: () => api<{ items: ViewerQuestion[] }>(`${viewerBase(token)}/questions`),
+    retry: false,
+  });
+}
+
+export function useAskQuestion(token: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { body: string; videoId?: string }) =>
+      api<{ id: string }>(`${viewerBase(token)}/questions`, { method: 'POST', body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['viewer', token, 'questions'] }),
+  });
+}
+
+export function useResolveQuestion(token: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (questionId: string) =>
+      api(`${viewerBase(token)}/questions/${encodeURIComponent(questionId)}/resolve`, {
+        method: 'POST',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['viewer', token, 'questions'] }),
   });
 }
 

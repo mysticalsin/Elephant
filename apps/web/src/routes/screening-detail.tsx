@@ -2,6 +2,7 @@ import { ArrowLeft, Flag, MonitorPlay } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { CopyShareLink } from '@/components/share/CopyLink';
+import { QuestionQueue } from '@/components/share/QuestionQueue';
 import { ExtendMenu, RevokeButton } from '@/components/share/ShareActions';
 import { ShareStats } from '@/components/share/ShareStats';
 import { FlaggedBadge, StatusBadge } from '@/components/share/StatusBadge';
@@ -128,6 +129,9 @@ function DetailView({ data }: { data: ShareDetail }) {
               {' · '}Created <When ms={share.createdAt} /> by{' '}
               {share.createdBy.name ?? 'a colleague'}
               {' · '}Watermark {share.watermark ? 'on' : 'off'}
+              {share.domainLock && share.domainLock.length > 0
+                ? ` · Limited to ${share.domainLock.join(', ')} and invited people`
+                : null}
             </p>
           </div>
           {share.expiresAt === null && live ? (
@@ -181,6 +185,10 @@ function DetailView({ data }: { data: ShareDetail }) {
               audience={totals.viewers}
             />
           </div>
+        </Panel>
+
+        <Panel title="Questions">
+          <QuestionQueue shareId={share.id} />
         </Panel>
 
         {unseen ? (

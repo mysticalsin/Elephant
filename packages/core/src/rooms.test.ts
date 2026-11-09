@@ -39,9 +39,7 @@ describe('rightsVerdict', () => {
       expect(rightsVerdict(facts({ status: 'revoked' }), gate, NOW).block).toBe('revoked');
       expect(rightsVerdict(facts({ expiresAt: NOW }), gate, NOW).block).toBe('expired');
       expect(rightsVerdict(facts({ reviewDueAt: NOW - 1 }), gate, NOW).block).toBe('stale');
-      expect(rightsVerdict(facts({ audience: 'internal' }), gate, NOW).block).toBe(
-        'internal_only',
-      );
+      expect(rightsVerdict(facts({ audience: 'internal' }), gate, NOW).block).toBe('internal_only');
       expect(rightsVerdict(facts({ channels: ['meeting'] }), gate, NOW).block).toBe(
         'channel_not_permitted',
       );
@@ -49,12 +47,12 @@ describe('rightsVerdict', () => {
   });
 
   it('lets cleared and illustrative stories through, labelling the illustration', () => {
-    expect(rightsVerdict(facts({ expiresAt: NOW + 1, channels: ['link'] }), 'enforce', NOW)).toEqual(
-      { status: 'cleared', block: null, illustrative: false },
-    );
-    expect(rightsVerdict(facts({ status: 'illustrative', audience: null }), 'enforce', NOW)).toEqual(
-      { status: 'illustrative', block: null, illustrative: true },
-    );
+    expect(
+      rightsVerdict(facts({ expiresAt: NOW + 1, channels: ['link'] }), 'enforce', NOW),
+    ).toEqual({ status: 'cleared', block: null, illustrative: false });
+    expect(
+      rightsVerdict(facts({ status: 'illustrative', audience: null }), 'enforce', NOW),
+    ).toEqual({ status: 'illustrative', block: null, illustrative: true });
   });
 
   it('never tightens or loosens on an unknown stored gate', () => {
@@ -155,7 +153,12 @@ describe('meetingBrief', () => {
   });
 
   it('groups by status, oldest first, and lists only what is unresolved', () => {
-    const brief = meetingBrief([q('c', 'open', 3), q('a', 'open', 1), q('b', 'answered', 2), q('d', 'resolved', 4)]);
+    const brief = meetingBrief([
+      q('c', 'open', 3),
+      q('a', 'open', 1),
+      q('b', 'answered', 2),
+      q('d', 'resolved', 4),
+    ]);
     expect(brief.open.map((x) => x.id)).toEqual(['a', 'c']);
     expect(brief.awaitingConfirmation.map((x) => x.id)).toEqual(['b']);
     expect(brief.resolved.map((x) => x.id)).toEqual(['d']);

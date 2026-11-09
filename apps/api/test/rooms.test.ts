@@ -142,7 +142,9 @@ async function verifyAs(ctx: Ctx, token: string, email: string): Promise<string>
 }
 
 const count = async (sql: string, ...binds: unknown[]) =>
-  (await env.DB.prepare(sql).bind(...binds).first<{ n: number }>())!.n;
+  (await env.DB.prepare(sql)
+    .bind(...binds)
+    .first<{ n: number }>())!.n;
 
 const putRights = (ctx: Ctx, videoId: string, rights: Record<string, unknown>) =>
   call(ctx.app, 'PUT', `/api/admin/videos/${videoId}/rights`, {
@@ -191,9 +193,9 @@ describe('story rights and freshness', () => {
     });
     expect(memberPut.status).toBe(403);
     const other = await seedVideo(ctx, { title: 'Other' });
-    expect(
-      (await putRights(ctx, videoId, { approvedVersionId: other.versionId })).status,
-    ).toBe(400);
+    expect((await putRights(ctx, videoId, { approvedVersionId: other.versionId })).status).toBe(
+      400,
+    );
 
     const ok = await putRights(ctx, videoId, {
       status: 'cleared',
@@ -385,10 +387,14 @@ describe('private buyer questions', () => {
     expect(asked.status).toBe(201);
 
     const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
-    const theirs = await (await pub(ctx, 'GET', share.token, '/questions', { cookie: colleague })).json();
+    const theirs = await (
+      await pub(ctx, 'GET', share.token, '/questions', { cookie: colleague })
+    ).json();
     expect(theirs).toEqual({ items: [] });
 
-    const mine = (await (await pub(ctx, 'GET', share.token, '/questions', { cookie: buyer })).json()) as {
+    const mine = (await (
+      await pub(ctx, 'GET', share.token, '/questions', { cookie: buyer })
+    ).json()) as {
       items: Record<string, unknown>[];
     };
     expect(mine.items).toEqual([
@@ -525,7 +531,9 @@ describe('essential access and optional analytics', () => {
     const share = await seedShare(ctx, [videoId]);
     const buyer = await verifyAs(ctx, share.token, BUYER);
 
-    const reel = (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
+    const reel = (await (
+      await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })
+    ).json()) as {
       consent: unknown;
     };
     expect(reel.consent).toEqual({
@@ -547,9 +555,8 @@ describe('essential access and optional analytics', () => {
     expect(await count('SELECT COUNT(*) AS n FROM view_stats')).toBe(0);
 
     expect(
-      (
-        await pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie: buyer })
-      ).status,
+      (await pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie: buyer }))
+        .status,
     ).toBe(200);
     expect(
       (
@@ -608,4 +615,3 @@ describe('privacy export and erase', () => {
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(0);
   });
 });
-

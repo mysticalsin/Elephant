@@ -48,12 +48,7 @@ export interface RightsFacts {
 }
 
 export type RightsBlock =
-  | 'revoked'
-  | 'expired'
-  | 'stale'
-  | 'internal_only'
-  | 'channel_not_permitted'
-  | 'unreviewed';
+  'revoked' | 'expired' | 'stale' | 'internal_only' | 'channel_not_permitted' | 'unreviewed';
 
 export interface RightsVerdict {
   status: RightsStatus;
@@ -192,7 +187,9 @@ export interface MeetingBrief {
 
 /** Questions grouped for the next meeting, oldest first within each group. */
 export function meetingBrief(questions: readonly BriefQuestion[]): MeetingBrief {
-  const sorted = [...questions].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  const sorted = [...questions].sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  );
   return {
     open: sorted.filter((q) => q.status === 'open'),
     awaitingConfirmation: sorted.filter((q) => q.status === 'answered'),

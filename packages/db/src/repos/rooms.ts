@@ -31,7 +31,11 @@ export const factsOf = (row: VideoRightsRow): RightsFacts => ({
 });
 
 export async function rightsOf(db: Db, videoId: string): Promise<VideoRightsRow | null> {
-  const [row] = await db.select().from(videoRights).where(eq(videoRights.videoId, videoId)).limit(1);
+  const [row] = await db
+    .select()
+    .from(videoRights)
+    .where(eq(videoRights.videoId, videoId))
+    .limit(1);
   return row ?? null;
 }
 

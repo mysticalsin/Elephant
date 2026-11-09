@@ -111,7 +111,10 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   /** One neutral answer for any address the lock keeps out; it names no allowed domain. */
   const accessLimited = () =>
-    new AppError('forbidden', 'This screening is limited to invited people. Ask the sender for access.');
+    new AppError(
+      'forbidden',
+      'This screening is limited to invited people. Ask the sender for access.',
+    );
 
   async function analyticsMode() {
     return resolveAnalyticsConsentMode(

@@ -16,7 +16,9 @@ const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a
 
 /** Exact domains only: `*.client.com`, `@client.com` or a URL are rejected rather than guessed at. */
 export const DomainLockSchema = z
-  .array(z.string().trim().toLowerCase().max(253).regex(DOMAIN, 'Use exact domains like client.com'))
+  .array(
+    z.string().trim().toLowerCase().max(253).regex(DOMAIN, 'Use exact domains like client.com'),
+  )
   .max(DOMAIN_LOCK_MAX)
   .transform((domains) => [...new Set(domains)]);
 

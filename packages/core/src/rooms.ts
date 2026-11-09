@@ -87,9 +87,19 @@ export function rightsVerdict(
   return verdict(null);
 }
 
-/** The stored gate when it is a known value, else `off` (a hand-edited value never tightens or loosens silently). */
+/** A gate as typed or stored: case and surrounding space do not matter. Anything that is not text stays as it is. */
+export function normalizeRightsGate(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+/**
+ * The gate in force. Never set: `off`, the default. A known value in any case: that value. Anything else (a
+ * hand-edited or corrupted setting) fails closed to `enforce`, so a bad value can only make sharing stricter.
+ */
 export function resolveRightsGate(stored: unknown): RightsGate {
-  return stored === 'enforce' ? 'enforce' : 'off';
+  if (stored === undefined) return 'off';
+  const value = normalizeRightsGate(stored);
+  return value === 'off' ? 'off' : 'enforce';
 }
 
 // ---------------------------------------------------------------- domain lock

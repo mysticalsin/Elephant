@@ -12,7 +12,12 @@ import {
   type BriefQuestion,
   type RightsFacts,
 } from './rooms.js';
-import { DomainLockSchema, PutVideoRightsBody, ViewerConsentBody } from './schemas/rooms.js';
+import {
+  DomainLockSchema,
+  PutRoomSettingsBody,
+  PutVideoRightsBody,
+  ViewerConsentBody,
+} from './schemas/rooms.js';
 
 const NOW = 1_700_000_000_000;
 const facts = (f: Partial<RightsFacts> = {}): RightsFacts => ({
@@ -55,10 +60,39 @@ describe('rightsVerdict', () => {
     ).toEqual({ status: 'illustrative', block: null, illustrative: true });
   });
 
-  it('never tightens or loosens on an unknown stored gate', () => {
-    expect(resolveRightsGate('enforce')).toBe('enforce');
-    expect(resolveRightsGate('ENFORCE')).toBe('off');
+  it('reads a stored gate in any case, defaults to off when never set, and fails closed on anything else', () => {
     expect(resolveRightsGate(undefined)).toBe('off');
+    for (const v of ['enforce', 'ENFORCE', ' Enforce\n'])
+      expect(resolveRightsGate(v)).toBe('enforce');
+    for (const v of ['off', 'OFF', ' Off ']) expect(resolveRightsGate(v)).toBe('off');
+    for (const v of [
+      '',
+      'strict',
+      'disabled',
+      'of f',
+      null,
+      0,
+      1,
+      true,
+      false,
+      ['off'],
+      { gate: 'off' },
+    ])
+      expect(resolveRightsGate(v), JSON.stringify(v)).toBe('enforce');
+  });
+});
+
+describe('PutRoomSettingsBody', () => {
+  const body = (rightsGate: unknown) => ({ rightsGate, viewerAnalyticsConsent: 'not_required' });
+
+  it('accepts a gate in any case and stores it normalized', () => {
+    expect(PutRoomSettingsBody.parse(body(' ENFORCE ')).rightsGate).toBe('enforce');
+    expect(PutRoomSettingsBody.parse(body('Off')).rightsGate).toBe('off');
+  });
+
+  it('rejects an unknown gate instead of guessing', () => {
+    for (const v of ['', 'strict', 'of f', null, 1, true, undefined])
+      expect(PutRoomSettingsBody.safeParse(body(v)).success, JSON.stringify(v)).toBe(false);
   });
 });
 

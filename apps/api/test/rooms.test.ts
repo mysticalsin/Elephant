@@ -326,6 +326,14 @@ describe('story rights and freshness', () => {
     expect((await save('enforce')).status).toBe(200);
     expect(await stored()).toBe('"enforce"');
     expect(await audits()).toBe(2);
+    const rewritten = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'settings.rooms_update' ORDER BY rowid DESC LIMIT 1`,
+    ).first<{ metadata: string }>();
+    expect(JSON.parse(rewritten?.metadata ?? '{}')).toMatchObject({
+      from: 'enforce',
+      to: 'enforce',
+      stored: 'bogus',
+    });
     expect((await save('ENFORCE')).status).toBe(200);
     expect(await audits()).toBe(2);
   });

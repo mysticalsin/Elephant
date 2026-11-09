@@ -82,7 +82,12 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
           action: 'settings.rooms_update',
           targetType: 'settings',
           targetId: ROOM_SETTING_KEYS[key],
-          metadata: { from: before[key], to: body[key] },
+          metadata: {
+            from: before[key],
+            to: body[key],
+            // `from` is the resolved gate, so a hand-edited value would vanish; keep what was stored.
+            ...(key === 'rightsGate' && !gateCanonical ? { stored: storedGate } : {}),
+          },
           at,
         }),
       );

@@ -30,6 +30,8 @@ export interface NewShare {
   expiresAt: number | null;
   watermark?: boolean;
   namedAckAt?: number | null;
+  /** Exact viewer domains; null or omitted = no lock. */
+  domainLock?: string[] | null;
   createdAt: number;
 }
 
@@ -42,6 +44,7 @@ export async function create(db: Db, input: NewShare): Promise<Share> {
     message: input.message ?? null,
     expiresAt: input.expiresAt,
     namedAckAt: input.namedAckAt ?? null,
+    domainLock: input.domainLock ?? null,
     createdAt: input.createdAt,
     ...(input.watermark === undefined ? {} : { watermark: input.watermark }),
   };
@@ -101,6 +104,7 @@ export async function createScreening(db: Db, input: NewScreening): Promise<stri
       message: input.message ?? null,
       expiresAt: input.expiresAt,
       namedAckAt: input.namedAckAt ?? null,
+      domainLock: input.domainLock ?? null,
       createdAt: input.createdAt,
       ...(input.watermark === undefined ? {} : { watermark: input.watermark }),
     }),
@@ -150,6 +154,7 @@ const publicShareColumns = {
   flaggedAt: shares.flaggedAt,
   watermark: shares.watermark,
   namedAckAt: shares.namedAckAt,
+  domainLock: shares.domainLock,
 };
 
 export type ShareStatusFilter = 'active' | 'expired' | 'revoked';

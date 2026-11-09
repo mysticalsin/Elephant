@@ -1,0 +1,82 @@
+import { z } from 'zod';
+import {
+  ANALYTICS_CONSENT_MODES,
+  ANSWER_MAX,
+  CONSENT_POLICY_VERSION,
+  DOMAIN_LOCK_MAX,
+  QUESTION_MAX,
+  RIGHTS_AUDIENCES,
+  RIGHTS_CHANNELS,
+  RIGHTS_GATES,
+  RIGHTS_STATUSES,
+} from '../rooms.js';
+import { IdSchema } from './common.js';
+
+const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** Exact domains only: `*.client.com`, `@client.com` or a URL are rejected rather than guessed at. */
+export const DomainLockSchema = z
+  .array(z.string().trim().toLowerCase().max(253).regex(DOMAIN, 'Use exact domains like client.com'))
+  .max(DOMAIN_LOCK_MAX)
+  .transform((domains) => [...new Set(domains)]);
+
+const epochMs = z.number().int().min(0);
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v === '' ? null : v))
+    .nullable();
+
+/** The rights record an owner keeps for one story. Every field is set explicitly; nothing is inferred. */
+export const PutVideoRightsBody = z
+  .object({
+    status: z.enum(RIGHTS_STATUSES),
+    audience: z.enum(RIGHTS_AUDIENCES).nullable(),
+    channels: z
+      .array(z.enum(RIGHTS_CHANNELS))
+      .max(RIGHTS_CHANNELS.length)
+      .transform((c) => [...new Set(c)]),
+    evidenceSource: optionalText(500),
+    evidenceDate: epochMs.nullable(),
+    caveats: optionalText(2000),
+    approvedVersionId: IdSchema.nullable(),
+    reviewDueAt: epochMs.nullable(),
+    expiresAt: epochMs.nullable(),
+    ownerRole: optionalText(100),
+  })
+  .superRefine((body, ctx) => {
+    if (body.status === 'cleared' && (body.evidenceSource === null || body.audience === null)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['evidenceSource'],
+        message: 'A cleared story needs the permission source and its audience',
+      });
+    }
+  });
+export type PutVideoRightsBody = z.infer<typeof PutVideoRightsBody>;
+
+export const PutRoomSettingsBody = z.object({
+  rightsGate: z.enum(RIGHTS_GATES),
+  viewerAnalyticsConsent: z.enum(ANALYTICS_CONSENT_MODES),
+});
+export type PutRoomSettingsBody = z.infer<typeof PutRoomSettingsBody>;
+
+export const ViewerQuestionBody = z.object({
+  body: z.string().trim().min(1, 'Write your question').max(QUESTION_MAX),
+  videoId: IdSchema.optional(),
+});
+export type ViewerQuestionBody = z.infer<typeof ViewerQuestionBody>;
+
+export const AnswerQuestionBody = z.object({
+  answer: z.string().trim().min(1, 'Write an answer').max(ANSWER_MAX),
+});
+export type AnswerQuestionBody = z.infer<typeof AnswerQuestionBody>;
+
+/** The viewer's choice about optional analytics, for the policy version they were shown. */
+export const ViewerConsentBody = z.object({
+  analytics: z.boolean(),
+  policyVersion: z.literal(CONSENT_POLICY_VERSION),
+});
+export type ViewerConsentBody = z.infer<typeof ViewerConsentBody>;

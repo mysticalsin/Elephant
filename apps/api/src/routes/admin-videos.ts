@@ -6,9 +6,23 @@ import {
   DeleteVideoBody,
   PatchVideoBody,
   PublishVideoBody,
+  PutVideoRightsBody,
+  resolveRightsGate,
+  rightsVerdict,
+  ROOM_SETTING_KEYS,
   type Action,
 } from '@vision/core';
-import { adminAnalytics, adminVideos, detectionsRepo, users, catalog, versions, videos } from '@vision/db';
+import {
+  adminAnalytics,
+  adminVideos,
+  detectionsRepo,
+  rooms,
+  settingsRepo,
+  users,
+  catalog,
+  versions,
+  videos,
+} from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -83,6 +97,57 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
       adminAnalytics.videoEngagement(db, video.id),
     ]);
     return c.json({ video, versions: versionList, customerIds, useCaseIds, sources, engagement });
+  });
+
+  // ------------------------------------------------------------ rights and freshness
+
+  async function rightsView(videoId: string) {
+    const [row, gateValue] = await Promise.all([
+      rooms.rightsOf(db, videoId),
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
+    ]);
+    const gate = resolveRightsGate(gateValue);
+    return {
+      rights: row,
+      gate,
+      verdict: rightsVerdict(row ? rooms.factsOf(row) : null, gate, clock.now()),
+    };
+  }
+
+  /** The story's recorded rights (null = never reviewed) and what that means for a new screening today. */
+  app.get('/api/admin/videos/:id/rights', async (c) => {
+    actor(c, 'video.read_unpublished');
+    const video = await liveVideo(c);
+    return c.json(await rightsView(video.id));
+  });
+
+  /** Replaces the record. Only what the owner states is stored: nothing is inferred from the video or its tags. */
+  app.put('/api/admin/videos/:id/rights', async (c) => {
+    const user = actor(c, 'video.write');
+    const video = await liveVideo(c);
+    const body = await parseJson(c, PutVideoRightsBody);
+    if (body.approvedVersionId !== null) {
+      const own = await adminVideos.listVersions(db, video.id);
+      if (!own.some((v) => v.id === body.approvedVersionId)) {
+        throw new AppError('validation', 'The approved version must be a version of this video');
+      }
+    }
+    const before = await rooms.rightsOf(db, video.id);
+    const now = clock.now();
+    await rooms.putRights(db, {
+      videoId: video.id,
+      rights: body,
+      by: user.id,
+      at: now,
+      audit: auditFor(deps, c, {
+        action: 'video.rights_update',
+        targetType: 'video',
+        targetId: video.id,
+        metadata: { from: before?.status ?? 'unreviewed', to: body.status },
+        at: now,
+      }),
+    });
+    return c.json(await rightsView(video.id));
   });
 
   app.get('/api/admin/videos/:id/versions', async (c) => {

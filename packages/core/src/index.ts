@@ -31,3 +31,4 @@ export * from './shares.js';
 export * from './analytics.js';
 export * from './viewer.js';
 export * from './tracking.js';
+export * from './rooms.js';

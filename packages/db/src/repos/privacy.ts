@@ -6,8 +6,10 @@ import {
   notifications,
   otpChallenges,
   rateLimits,
+  shareQuestions,
   shareRecipients,
   viewEvents,
+  viewerConsents,
   viewerSessions,
   viewers,
 } from '../schema.js';
@@ -148,6 +150,8 @@ export async function exportFor(db: Db, email: string) {
     rateLimitKeys,
     notifications,
     auditMentions,
+    questions,
+    consents,
   ] = await Promise.all([
     db.all<{
       id: string;
@@ -203,6 +207,22 @@ export async function exportFor(db: Db, email: string) {
     ),
     collect(notificationHits(db, email)),
     collect(auditHits(db, email)),
+    db.all<{
+      id: string;
+      shareId: string;
+      body: string;
+      status: string;
+      answer: string | null;
+      createdAt: number;
+      answeredAt: number | null;
+      resolvedAt: number | null;
+    }>(sql`SELECT id, share_id AS shareId, body, status, answer, created_at AS createdAt,
+                    answered_at AS answeredAt, resolved_at AS resolvedAt
+             FROM share_questions WHERE viewer_id IN ${viewerIds(email)} ORDER BY created_at, id`),
+    db.all<{ viewerId: string; analytics: number; policyVersion: string; decidedAt: number }>(
+      sql`SELECT viewer_id AS viewerId, analytics, policy_version AS policyVersion, decided_at AS decidedAt
+            FROM viewer_consents WHERE viewer_id IN ${viewerIds(email)} ORDER BY decided_at, id`,
+    ),
   ]);
   return {
     viewers,
@@ -213,6 +233,8 @@ export async function exportFor(db: Db, email: string) {
     rateLimitKeys: rateLimitKeys[0]?.n ?? 0,
     notifications: notifications.map(({ id, kind }) => ({ id, kind })),
     auditMentions: auditMentions.map(({ id, action }) => ({ id, action })),
+    questions,
+    consents: consents.map((c) => ({ ...c, analytics: c.analytics === 1 })),
   };
 }
 
@@ -222,7 +244,8 @@ export async function exportFor(db: Db, email: string) {
  *
  * Viewer rows stay (same ids) with the address and domain replaced, so `view_stats` and every share total are
  * unchanged. Their `view_events` are deleted: the timeline of who watched what and when is personal data, the
- * totals are not. Notifications that quote the address are deleted; audit metadata that quotes it is rewritten in place.
+ * totals are not. Their questions (with the answers given) and consent receipts are deleted too. Notifications that
+ * quote the address are deleted; audit metadata that quotes it is rewritten in place.
  * Idempotent: a second run finds nothing to change.
  */
 export async function erase(db: Db, email: string, audit: AuditEntry): Promise<number> {
@@ -287,6 +310,8 @@ export async function erase(db: Db, email: string, audit: AuditEntry): Promise<n
     // Children first: these select by the viewers' address, which the update below replaces.
     db.delete(viewEvents).where(sql`${viewEvents.viewerId} IN ${viewerIds(email)}`),
     db.delete(viewerSessions).where(sql`${viewerSessions.viewerId} IN ${viewerIds(email)}`),
+    db.delete(shareQuestions).where(sql`${shareQuestions.viewerId} IN ${viewerIds(email)}`),
+    db.delete(viewerConsents).where(sql`${viewerConsents.viewerId} IN ${viewerIds(email)}`),
     // (share, email) is unique, so a second erased person in the same screening gets a suffixed marker.
     db
       .update(viewers)

@@ -227,6 +227,7 @@ describe('GET /api/public/s/:token', () => {
       message: 'Have a look',
       itemCount: 1,
       expiresAt: START + 30 * DAY,
+      access: { limited: false },
     });
   });
 
@@ -664,6 +665,7 @@ describe('GET /reel', () => {
       sender: { name: 'Sender Name', email: 'sender.name@mantu.com' },
       viewerEmail: 'jane@client.com',
       watermark: false,
+      consent: { required: false, analytics: null, policyVersion: 'viewer-analytics-v1' },
       items: [
         {
           videoId: two.videoId,
@@ -671,6 +673,7 @@ describe('GET /reel', () => {
           durationMs: 30_000,
           posterUrl: `/api/public/s/${share.token}/videos/${two.videoId}/poster`,
           chapters: [],
+          illustrative: false,
           available: true,
         },
         {
@@ -679,6 +682,7 @@ describe('GET /reel', () => {
           durationMs: 60_000,
           posterUrl: `/api/public/s/${share.token}/videos/${one.videoId}/poster`,
           chapters: [{ startMs: 0, title: 'Intro' }],
+          illustrative: false,
           available: true,
         },
       ],

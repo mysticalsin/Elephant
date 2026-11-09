@@ -1,4 +1,5 @@
 import {
+  AnswerQuestionBody,
   AppError,
   assertCan,
   can,
@@ -7,17 +8,23 @@ import {
   defaultShareTitle,
   encryptShareToken,
   enforceShareCreateLimit,
+  IdSchema,
+  meetingBrief,
+  meetingBriefText,
   MailerDisabledError,
   newShareToken,
   normalizeShareBodyInput,
   PatchShareBody,
   resolveExpiry,
+  resolveRightsGate,
+  rightsVerdict,
+  ROOM_SETTING_KEYS,
   ShareListQuery,
   shareInviteEmail,
   shareState,
   summarizeViewers,
 } from '@vision/core';
-import { library, recordAudit, shares } from '@vision/db';
+import { library, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
@@ -29,6 +36,10 @@ import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../valida
 const TIMELINE_LIMIT = 200;
 /** Viewers shown on the detail page, most recently seen first. Totals and completion cover all of them. */
 const VIEWER_LIMIT = 500;
+/** Questions shown on one screening's queue and brief, oldest first. */
+const QUESTION_LIMIT = 500;
+
+const PreflightBody = z.object({ videoIds: z.array(IdSchema).min(1).max(20) });
 
 type EmailDelivery = 'sent' | 'dev-outbox' | 'disabled' | 'none' | 'failed' | 'partial';
 
@@ -81,7 +92,50 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     };
   };
 
+  /** Each video's rights verdict for a NEW link under the current gate, in the order asked. */
+  async function verdictsFor(videoIds: readonly string[], now: number) {
+    const [gateValue, rights] = await Promise.all([
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
+      rooms.rightsFor(db, videoIds),
+    ]);
+    const gate = resolveRightsGate(gateValue);
+    return {
+      gate,
+      verdicts: videoIds.map((videoId) => {
+        const row = rights.get(videoId);
+        return {
+          videoId,
+          ...rightsVerdict(row ? rooms.factsOf(row) : null, gate, now),
+          caveats: row?.caveats ?? null,
+          reviewDueAt: row?.reviewDueAt ?? null,
+          expiresAt: row?.expiresAt ?? null,
+        };
+      }),
+    };
+  }
+
   // ------------------------------------------------------------ create
+
+  /** What the chooser shows before a screening is created: may each video go out, and as what. */
+  app.post('/api/shares/preflight', async (c) => {
+    assertCan(currentUser(c).role, 'share.create');
+    const { videoIds } = await parseJson(c, PreflightBody);
+    // Only published videos are judged: a member must learn nothing about the rest (not even that they exist).
+    const published = new Set(
+      (await shares.videosById(db, videoIds))
+        .filter((v) => v.status === 'published')
+        .map((v) => v.id),
+    );
+    const { gate, verdicts } = await verdictsFor(
+      [...new Set(videoIds)].filter((id) => published.has(id)),
+      clock.now(),
+    );
+    return c.json({
+      gate,
+      verdicts,
+      unavailable: [...new Set(videoIds)].filter((id) => !published.has(id)),
+    });
+  });
 
   app.post('/api/shares', async (c) => {
     const user = currentUser(c);
@@ -103,6 +157,17 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         videoIds: unavailable,
       });
     }
+
+    const { verdicts } = await verdictsFor(body.videoIds, now);
+    const rightsBlocked = verdicts.flatMap((v) =>
+      v.block ? [{ videoId: v.videoId, reason: v.block }] : [],
+    );
+    if (rightsBlocked.length > 0) {
+      throw new AppError('conflict', 'Some videos cannot be shared under their recorded rights', {
+        rightsBlocked,
+      });
+    }
+    const domainLock = body.domainLock && body.domainLock.length > 0 ? body.domainLock : null;
 
     const named = await shares.namedCustomersOf(db, body.videoIds);
     const namedCustomers = body.videoIds.flatMap((videoId) => {
@@ -130,6 +195,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       expiresAt,
       watermark: body.watermark,
       namedAckAt: acknowledged ? now : null,
+      domainLock,
       createdAt: now,
       videoIds: body.videoIds,
       recipients: body.recipients,
@@ -139,6 +205,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
           recipientCount: body.recipients.length,
           expiresAt,
           watermark: body.watermark,
+          domainLockCount: domainLock?.length ?? 0,
         }),
         ...(acknowledged
           ? [
@@ -373,6 +440,61 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     const current = await shares.findPublicById(db, share.id);
     return c.json({ id: share.id, revokedAt: current?.revokedAt ?? now });
+  });
+
+  // ------------------------------------------------------------ questions and meeting memory
+
+  /** Every viewer question on the screening, grouped into a brief for the next meeting. Same access as the detail. */
+  app.get('/api/shares/:id/questions', async (c) => {
+    const share = await visibleShare(c);
+    const rows = await rooms.questionsOfShare(db, share.id, QUESTION_LIMIT + 1);
+    const shown = rows.slice(0, QUESTION_LIMIT);
+    const brief = meetingBrief(
+      shown.map((q) => ({
+        id: q.id,
+        askedBy: q.askedBy,
+        videoTitle: q.videoTitle,
+        body: q.body,
+        status: q.status,
+        answer: q.answer,
+        createdAt: q.createdAt,
+      })),
+    );
+    return c.json({
+      items: shown,
+      truncated: rows.length > QUESTION_LIMIT,
+      brief: {
+        open: brief.open.length,
+        awaitingConfirmation: brief.awaitingConfirmation.length,
+        resolved: brief.resolved.length,
+        text: meetingBriefText(share.title ?? 'Screening', brief),
+      },
+    });
+  });
+
+  /** Answers (or re-answers) a question until the buyer confirms it resolved. Same access as revoking. */
+  app.post('/api/shares/:id/questions/:questionId/answer', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const questionId = idParam(c, 'questionId');
+    const { answer } = await parseJson(c, AnswerQuestionBody);
+    const now = clock.now();
+    const applied = await rooms.answerQuestion(db, {
+      shareId: share.id,
+      questionId,
+      answer,
+      by: user.id,
+      at: now,
+      audit: auditFor(deps, c, {
+        action: 'share.question_answer',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { questionId },
+        at: now,
+      }),
+    });
+    if (!applied) throw new AppError('not_found', 'No open question to answer');
+    return c.json({ id: questionId, status: 'answered', answeredAt: now });
   });
 
   return app;

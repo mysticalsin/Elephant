@@ -29,6 +29,13 @@
       "when": 1793502077525,
       "tag": "0004_share_link",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1793502077526,
+      "tag": "0005_screening_rooms",
+      "breakpoints": true
     }
   ]
 }

@@ -134,7 +134,6 @@ export function useDomainActions() {
 export interface PlatformSettings {
   retentionMonths: number;
   rightsGate?: 'off' | 'enforce';
-  viewerAnalyticsConsent?: 'not_required' | 'required';
   aiProvider: string;
   demoAiBanner: boolean;
 }
@@ -152,7 +151,6 @@ export const useSaveRetention = () =>
 
 export interface RoomPolicy {
   rightsGate: 'off' | 'enforce';
-  viewerAnalyticsConsent: 'not_required' | 'required';
 }
 
 export const useSaveRoomPolicy = () =>

@@ -1,0 +1,36 @@
+# Viewer watch analytics: consent copy (internal note)
+
+What the screening room says and does about optional watch analytics. The code is the reference:
+`packages/core/src/rooms.ts` (`analyticsAllowed`), `apps/api/src/routes/public-share.ts` (`/consent`, `/events`),
+`apps/web/src/components/viewer/ConsentChoice.tsx`, `apps/web/src/components/viewer/PrivacyNotice.tsx`.
+
+## Behaviour
+
+- Watch analytics are on for every screening. There is no setting to record without asking.
+- Every verified viewer is asked once per policy version (`viewer-analytics-v1`). Until they choose, nothing optional
+  leaves the browser and the server drops any event it receives (same 204 answer).
+- **Allow:** opens, plays, progress, pauses and completion are recorded and show in the screening's analytics.
+- **No, thanks:** nothing optional is recorded. Watching and questions work exactly the same.
+- The latest choice applies; each choice is kept as a receipt (`viewer_consents`).
+- Essential records do not wait for the choice: who verified on the link and when (`viewers`, sessions,
+  `viewer.verify` audit), playback grants and the questions a viewer sends.
+- The tab's own playlist ticks (`sessionStorage` key `vision.watched`) never leave the browser.
+
+## Copy
+
+Heading: "Share how you watch?"
+
+Body: "With your permission, {sender} sees which videos you opened and how far you watched. Saying no changes nothing
+else: you can still watch every video and ask questions."
+
+Buttons, equal weight, nothing pre-selected: "No, thanks" and "Allow".
+
+If saving the choice fails: "Your choice was not saved. Nothing optional is recorded until it is."
+
+Privacy notice: "Viewing activity is recorded only after you allow it in the screening; your choice (allow or no) is
+kept as a record." and "Viewing activity is recorded on your permission, which you give or refuse in the screening;
+protecting access relies on our legitimate interest in sharing work securely with business contacts."
+
+## Not built yet
+
+- A control to change the choice after it was made (the API accepts a new choice; the room shows no button for it).

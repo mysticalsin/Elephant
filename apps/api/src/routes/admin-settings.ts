@@ -2,7 +2,6 @@ import {
   assertCan,
   PutRoomSettingsBody,
   PutSettingsBody,
-  resolveAnalyticsConsentMode,
   resolveRetentionMonths,
   resolveRightsGate,
   ROOM_SETTING_KEYS,
@@ -26,14 +25,10 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
     const stored = await settingsRepo.get(db, RETENTION_KEY);
     // A stored value outside the allowed range (edited by hand) falls back to the default rather than being served.
     const retentionMonths = resolveRetentionMonths(stored);
-    const [rightsGate, analyticsConsent] = await Promise.all([
-      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
-      settingsRepo.get(db, ROOM_SETTING_KEYS.viewerAnalyticsConsent),
-    ]);
+    const rightsGate = await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate);
     return {
       retentionMonths,
       rightsGate: resolveRightsGate(rightsGate),
-      viewerAnalyticsConsent: resolveAnalyticsConsentMode(analyticsConsent),
       aiProvider: config.aiProvider,
       demoAiBanner: config.aiProvider === 'workers-ai',
     };
@@ -63,13 +58,13 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json(await view());
   });
 
-  /** The screening room policy: the rights gate for new links and whether watch analytics need opt-in. */
+  /** The screening room policy: the rights gate for new links. Watch analytics always wait for the viewer's choice. */
   app.put('/api/admin/settings/rooms', async (c) => {
     assertCan(currentUser(c).role, 'settings.write');
     const body = await parseJson(c, PutRoomSettingsBody);
     const before = await view();
     const at = clock.now();
-    for (const key of ['rightsGate', 'viewerAnalyticsConsent'] as const) {
+    for (const key of ['rightsGate'] as const) {
       const stored = await settingsRepo.get(db, ROOM_SETTING_KEYS[key]);
       // A stored value that only resolves to its value (other case, or unknown and failing closed) is rewritten.
       const canonical = stored === undefined || stored === before[key];

@@ -6,7 +6,6 @@ import {
   domainLockAllows,
   meetingBrief,
   meetingBriefText,
-  resolveAnalyticsConsentMode,
   resolveRightsGate,
   rightsVerdict,
   type BriefQuestion,
@@ -83,7 +82,7 @@ describe('rightsVerdict', () => {
 });
 
 describe('PutRoomSettingsBody', () => {
-  const body = (rightsGate: unknown) => ({ rightsGate, viewerAnalyticsConsent: 'not_required' });
+  const body = (rightsGate: unknown) => ({ rightsGate });
 
   it('accepts a gate in any case and stores it normalized', () => {
     expect(PutRoomSettingsBody.parse(body(' ENFORCE ')).rightsGate).toBe('enforce');
@@ -95,23 +94,10 @@ describe('PutRoomSettingsBody', () => {
       expect(PutRoomSettingsBody.safeParse(body(v)).success, JSON.stringify(v)).toBe(false);
   });
 
-  const consent = (viewerAnalyticsConsent: unknown) => ({
-    rightsGate: 'off',
-    viewerAnalyticsConsent,
-  });
-
-  it('accepts a consent mode in any case and stores it normalized', () => {
-    expect(PutRoomSettingsBody.parse(consent(' REQUIRED ')).viewerAnalyticsConsent).toBe(
-      'required',
-    );
-    expect(PutRoomSettingsBody.parse(consent('Not_Required')).viewerAnalyticsConsent).toBe(
-      'not_required',
-    );
-  });
-
-  it('rejects an unknown consent mode instead of guessing', () => {
-    for (const v of ['', 'yes', 'not required', null, 1, true, undefined])
-      expect(PutRoomSettingsBody.safeParse(consent(v)).success, JSON.stringify(v)).toBe(false);
+  it('has no consent mode: a legacy field is dropped, never stored', () => {
+    expect(
+      PutRoomSettingsBody.parse({ rightsGate: 'off', viewerAnalyticsConsent: 'not_required' }),
+    ).toEqual({ rightsGate: 'off' });
   });
 });
 
@@ -140,43 +126,20 @@ describe('domainLockAllows', () => {
 
 describe('consent', () => {
   const accepted = { analytics: true, policyVersion: CONSENT_POLICY_VERSION };
-  it('records analytics as before when consent is not required', () => {
-    expect(analyticsAllowed('not_required', null)).toBe(true);
+  it('records optional analytics only after Allow under the current policy', () => {
+    expect(analyticsAllowed(accepted)).toBe(true);
   });
 
-  it('fails closed when required: no choice, a refusal or an old policy record nothing', () => {
-    expect(analyticsAllowed('required', null)).toBe(false);
-    expect(analyticsAllowed('required', { ...accepted, analytics: false })).toBe(false);
-    expect(analyticsAllowed('required', { ...accepted, policyVersion: 'older' })).toBe(false);
-    expect(analyticsAllowed('required', accepted)).toBe(true);
+  it('records nothing optional without a choice, after Decline, or on an older policy', () => {
+    expect(analyticsAllowed(null)).toBe(false);
+    expect(analyticsAllowed({ ...accepted, analytics: false })).toBe(false);
+    expect(analyticsAllowed({ ...accepted, policyVersion: 'older' })).toBe(false);
   });
 
   it('reports unknown as null, not as a refusal', () => {
     expect(currentConsent(null)).toBeNull();
     expect(currentConsent({ ...accepted, policyVersion: 'older' })).toBeNull();
     expect(currentConsent({ ...accepted, analytics: false })).toBe(false);
-  });
-
-  it('reads a stored consent mode in any case, defaults to not required when never set, and fails closed', () => {
-    expect(resolveAnalyticsConsentMode(undefined)).toBe('not_required');
-    for (const v of ['required', 'REQUIRED', ' Required\n'])
-      expect(resolveAnalyticsConsentMode(v)).toBe('required');
-    for (const v of ['not_required', 'NOT_REQUIRED', ' Not_Required '])
-      expect(resolveAnalyticsConsentMode(v)).toBe('not_required');
-    for (const v of [
-      '',
-      'yes',
-      'no',
-      'not required',
-      'off',
-      null,
-      0,
-      1,
-      true,
-      false,
-      ['not_required'],
-    ])
-      expect(resolveAnalyticsConsentMode(v), JSON.stringify(v)).toBe('required');
   });
 
   it('only accepts a choice for the current policy version', () => {

@@ -194,6 +194,55 @@ test.describe('the locked room', () => {
     await staff.context.close();
   });
 
+  test('optional watch analytics: nothing before a choice, Allow records watching, No, thanks records nothing', async ({
+    browser,
+  }) => {
+    const people = [
+      { email: `eve.${tag}@buyer.example`, choice: 'Allow' },
+      { email: `fay.${tag}@buyer.example`, choice: 'No, thanks' },
+    ] as const;
+    for (const { email, choice } of people) {
+      const context = await browser.newContext({
+        baseURL,
+        ignoreHTTPSErrors: true,
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      const sent: string[] = [];
+      page.on('request', (r) => {
+        if (r.method() === 'POST' && r.url().endsWith('/events')) sent.push(r.url());
+      });
+      await page.goto(`/s/${room.token}`);
+      await verify(page, email);
+      const ask = page.getByRole('region', { name: 'Share how you watch?' });
+      await expect(ask).toBeVisible();
+      await expect(ask.getByRole('button', { name: 'Allow', exact: true })).toBeEnabled();
+      expect(sent, `${email} before a choice`).toEqual([]);
+
+      await ask.getByRole('button', { name: choice, exact: true }).click();
+      await expect(ask).toBeHidden();
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect
+        .poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(1);
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      if (choice === 'Allow') await expect.poll(() => sent.length).toBeGreaterThan(0);
+      else expect(sent, `${email} after No, thanks`).toEqual([]);
+
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 1, name: TITLES.illustration })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Share how you watch?' })).toHaveCount(0);
+      await context.close();
+    }
+
+    const detail = (await (await admin.get(`/api/shares/${room.id}`)).json()) as {
+      timeline: { email: string; type: string }[];
+    };
+    const watched = (email: string) => detail.timeline.filter((t) => t.email === email);
+    expect(watched(people[0].email).map((t) => t.type)).toEqual(expect.arrayContaining(['play']));
+    expect(watched(people[1].email)).toEqual([]);
+  });
+
   test('the room with its questions has no serious accessibility violations', async ({ page }) => {
     await page.goto(`/s/${room.token}`);
     await verify(page, BUYER);
@@ -205,13 +254,16 @@ test.describe('the locked room', () => {
 test.describe('room policy', () => {
   test.use({ storageState: ADMIN_STATE });
 
-  test('the settings tab explains both policies and has no serious accessibility violations', async ({
+  test('the settings tab explains the rights gate and watch analytics and has no serious accessibility violations', async ({
     page,
   }) => {
     await page.goto('/admin/settings?tab=rooms');
     await expect(page.getByRole('heading', { level: 2, name: 'Screening rooms' })).toBeVisible();
     await expect(page.getByRole('radio', { name: /Block only recorded problems/ })).toBeChecked();
-    await expect(page.getByRole('radio', { name: /Record as today/ })).toBeChecked();
+    await expect(page.getByRole('region', { name: 'Viewer watch analytics' })).toContainText(
+      'recorded only after they allow it',
+    );
+    await expect(page.getByRole('radio')).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Save policy' })).toBeDisabled();
     await expectNoSeriousViolations(page);
   });

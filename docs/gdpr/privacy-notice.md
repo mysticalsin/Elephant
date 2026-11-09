@@ -22,6 +22,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 
 - The email address you use to open the screening.
 - Your viewing activity: when you open the screening, which videos you play, how long you watch, how far you get and when you were last here.
+- Viewing activity is recorded only after you allow it in the screening; your choice (allow or no) is kept as a record.
 - A shortened IP address (its last part is removed), for security.
 - When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
@@ -29,7 +30,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 
 ### Why we collect it
 
-So the person who shared the screening can see that the videos were seen, and by whom, and so that we can protect access to the videos: codes sent to your email, limits on repeated attempts, and spotting misuse. Our lawful basis is legitimate interest in sharing work with business contacts and knowing whether it was watched. If the sender switched the watermark on, your email address also appears faintly over the picture, so a leaked recording can be traced.
+So the person who shared the screening can see that the videos were seen, and by whom, and so that we can protect access to the videos: codes sent to your email, limits on repeated attempts, and spotting misuse. Viewing activity is recorded on your permission, which you give or refuse in the screening; protecting access relies on our legitimate interest in sharing work securely with business contacts. If the sender switched the watermark on, your email address also appears faintly over the picture, so a leaked recording can be traced.
 
 ### Who sees it
 

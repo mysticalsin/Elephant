@@ -57,8 +57,8 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
             watch, how far you get and when you were last here.
           </li>
           <li>
-            If the sender&apos;s organisation asks for your permission first, viewing activity is
-            recorded only after you allow it; your choice (allow or no) is kept as a record.
+            Viewing activity is recorded only after you allow it in the screening; your choice
+            (allow or no) is kept as a record.
           </li>
           <li>
             Questions you ask in the screening and the answers you receive. Only you, the people who
@@ -85,8 +85,9 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
         <p className={body}>
           So the person who shared the screening can see that the videos were seen, and by whom, and
           so that we can protect access to the videos: codes sent to your email, limits on repeated
-          attempts, and spotting misuse. Our lawful basis is legitimate interest in sharing work
-          with business contacts and knowing whether it was watched. If the sender switched the
+          attempts, and spotting misuse. Viewing activity is recorded on your permission, which you
+          give or refuse in the screening; protecting access relies on our legitimate interest in
+          sharing work securely with business contacts. If the sender switched the
           watermark on, your email address also appears faintly over the picture, so a leaked
           recording can be traced.
         </p>

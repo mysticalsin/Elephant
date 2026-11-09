@@ -7,8 +7,6 @@ import {
   domainLockAllows,
   emailDomain,
   enforceQuestionLimit,
-  resolveAnalyticsConsentMode,
-  ROOM_SETTING_KEYS,
   ViewerConsentBody,
   ViewerQuestionBody,
   enforceOtpVerifyLimit,
@@ -38,7 +36,7 @@ import {
   withNewViewerToken,
   type OtpDeps,
 } from '@vision/core';
-import { recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
+import { recordAudit, rooms, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
@@ -117,12 +115,6 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       'This screening is limited to invited people. Ask the sender for access.',
       { reason: ACCESS_LIMITED },
     );
-
-  async function analyticsMode() {
-    return resolveAnalyticsConsentMode(
-      await settingsRepo.get(db, ROOM_SETTING_KEYS.viewerAnalyticsConsent),
-    );
-  }
 
   // ------------------------------------------------------------ landing
 
@@ -306,12 +298,11 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     const { share, session } = await viewerContext(c);
     const token = c.req.param('token');
     const items = await viewers.reelOf(db, share.id);
-    const [rights, mode, receipt] = await Promise.all([
+    const [rights, receipt] = await Promise.all([
       rooms.rightsFor(
         db,
         items.map((i) => i.videoId),
       ),
-      analyticsMode(),
       rooms.latestConsent(db, session.viewerId),
     ]);
     return c.json({
@@ -321,7 +312,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       viewerEmail: session.email,
       watermark: share.watermark,
       consent: {
-        required: mode === 'required',
+        required: true,
         analytics: currentConsent(receipt),
         policyVersion: CONSENT_POLICY_VERSION,
       },
@@ -403,12 +394,8 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     // The id must be one of the share's available videos before anything is stored for it.
     const item = await playableItem(share.id, body.videoId);
     const event = normalizeEvent(body, item.durationMs);
-    // Under `required`, nothing is stored without an accepted receipt for the current policy; the answer is the same.
-    const mode = await analyticsMode();
-    if (
-      mode === 'required' &&
-      !analyticsAllowed(mode, await rooms.latestConsent(db, session.viewerId))
-    ) {
+    // Optional analytics: nothing is stored without an accepted receipt for the current policy; the answer is the same.
+    if (!analyticsAllowed(await rooms.latestConsent(db, session.viewerId))) {
       return c.body(null, 204);
     }
     await viewers.recordEvent(db, {

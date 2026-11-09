@@ -8,9 +8,7 @@ function PolicyForm({ current }: { current: RoomPolicy }) {
   const save = useSaveRoomPolicy();
   const [policy, setPolicy] = useState<RoomPolicy>(current);
   const [error, setError] = useState<string | null>(null);
-  const unchanged =
-    policy.rightsGate === current.rightsGate &&
-    policy.viewerAnalyticsConsent === current.viewerAnalyticsConsent;
+  const unchanged = policy.rightsGate === current.rightsGate;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -59,25 +57,19 @@ function PolicyForm({ current }: { current: RoomPolicy }) {
           'Also blocks stories nobody has reviewed. Turn this on once the stories you share have rights recorded.',
         )}
       </fieldset>
-      <fieldset className="grid gap-3 rounded-3xl border border-border bg-card p-6">
-        <legend className="px-1 font-medium text-heading">Viewer watch analytics</legend>
-        {radio(
-          'viewerAnalyticsConsent',
-          'not_required',
-          'Record as today',
-          'Opens, plays and watch time are recorded for every verified viewer, as the privacy notice describes.',
-        )}
-        {radio(
-          'viewerAnalyticsConsent',
-          'required',
-          'Ask viewers first',
-          'Viewers choose Allow or No, thanks. Nothing optional is recorded before they allow it; watching and questions work either way.',
-        )}
+      <section
+        aria-labelledby="watch-analytics-title"
+        className="grid gap-2 rounded-3xl border border-border bg-card p-6"
+      >
+        <h3 id="watch-analytics-title" className="font-medium text-heading">
+          Viewer watch analytics
+        </h3>
         <p className="text-sm text-muted-foreground">
-          Which choice your organisation needs is a legal decision. Vision applies it; it does not
-          make it.
+          On for every screening. Each viewer chooses Allow or No, thanks in the room; opens, plays
+          and watch time are recorded only after they allow it. Watching and questions work either
+          way, and who verified on a link is always recorded.
         </p>
-      </fieldset>
+      </section>
       {error ? (
         <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
           {error}
@@ -92,7 +84,7 @@ function PolicyForm({ current }: { current: RoomPolicy }) {
   );
 }
 
-/** The policy every screening room follows: the rights gate for new links and the analytics consent mode. */
+/** The policy every screening room follows: the rights gate for new links (watch analytics always ask first). */
 export function RoomPolicyTab() {
   const settings = useSettings();
   return (
@@ -102,8 +94,7 @@ export function RoomPolicyTab() {
           Screening rooms
         </h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          What may go on a new screening link, and whether viewers are asked before their watching
-          is recorded.
+          What may go on a new screening link, and how viewers&apos; watching is recorded.
         </p>
       </div>
       {settings.isPending ? (
@@ -114,11 +105,8 @@ export function RoomPolicyTab() {
         </p>
       ) : (
         <PolicyForm
-          key={`${settings.data.rightsGate}-${settings.data.viewerAnalyticsConsent}`}
-          current={{
-            rightsGate: settings.data.rightsGate ?? 'off',
-            viewerAnalyticsConsent: settings.data.viewerAnalyticsConsent ?? 'not_required',
-          }}
+          key={settings.data.rightsGate}
+          current={{ rightsGate: settings.data.rightsGate ?? 'off' }}
         />
       )}
     </section>

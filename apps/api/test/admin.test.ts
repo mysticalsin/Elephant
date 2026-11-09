@@ -1535,7 +1535,6 @@ describe('settings', () => {
     expect(await get()).toEqual({
       retentionMonths: 24,
       rightsGate: 'off',
-      viewerAnalyticsConsent: 'not_required',
       aiProvider: 'fake',
       demoAiBanner: false,
     });

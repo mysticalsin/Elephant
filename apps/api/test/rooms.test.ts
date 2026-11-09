@@ -252,7 +252,7 @@ describe('story rights and freshness', () => {
 
     const policy = await call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
       cookie: ctx.admin.cookie,
-      json: { rightsGate: 'enforce', viewerAnalyticsConsent: 'not_required' },
+      json: { rightsGate: 'enforce' },
     });
     expect(await policy.json()).toMatchObject({ rightsGate: 'enforce' });
     const blocked = await createShare(ctx, { videoIds: [videoId] });
@@ -300,7 +300,7 @@ describe('story rights and freshness', () => {
     const save = (rightsGate: unknown) =>
       call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
         cookie: ctx.admin.cookie,
-        json: { rightsGate, viewerAnalyticsConsent: 'not_required' },
+        json: { rightsGate },
       });
     const stored = async () =>
       (
@@ -729,31 +729,23 @@ describe('essential access and optional analytics', () => {
     watchedDeltaMs: 0,
   });
 
-  it('keeps recording watch events as before while consent is not required', async () => {
-    const ctx = await setup();
-    const { videoId } = await seedVideo(ctx);
-    const share = await seedShare(ctx, [videoId]);
-    const buyer = await verifyAs(ctx, share.token, BUYER);
-    expect(
-      (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
-        .status,
-    ).toBe(204);
-    expect(await count('SELECT COUNT(*) AS n FROM view_events')).toBe(1);
+  const choose = (ctx: Ctx, token: string, cookie: string, analytics: boolean) =>
+    pub(ctx, 'POST', token, '/consent', {
+      cookie,
+      json: { analytics, policyVersion: CONSENT_POLICY_VERSION },
+    });
+  const optional = async () => ({
+    events: await count('SELECT COUNT(*) AS n FROM view_events'),
+    stats: await count('SELECT COUNT(*) AS n FROM view_stats'),
   });
 
-  it('under required consent stores nothing before a choice or after a refusal, while watching and questions still work', async () => {
+  it('asks every viewer and records nothing optional before a choice, while the access record is kept', async () => {
     const ctx = await setup();
-    await call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
-      cookie: ctx.admin.cookie,
-      json: { rightsGate: 'off', viewerAnalyticsConsent: 'required' },
-    });
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
     const buyer = await verifyAs(ctx, share.token, BUYER);
 
-    const reel = (await (
-      await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })
-    ).json()) as {
+    const reel = (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
       consent: unknown;
     };
     expect(reel.consent).toEqual({
@@ -761,19 +753,62 @@ describe('essential access and optional analytics', () => {
       analytics: null,
       policyVersion: CONSENT_POLICY_VERSION,
     });
-    const post = () =>
-      pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
-    expect((await post()).status).toBe(204);
+    expect(
+      (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
+        .status,
+    ).toBe(204);
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
+    // Essential: who verified on the link, and the audit of it, do not wait for the choice.
+    expect(await count(`SELECT COUNT(*) AS n FROM viewers WHERE email = '${BUYER}'`)).toBe(1);
+    expect(await count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'viewer.verify'`)).toBe(1);
+  });
 
-    const refuse = await pub(ctx, 'POST', share.token, '/consent', {
-      cookie: buyer,
-      json: { analytics: false, policyVersion: CONSENT_POLICY_VERSION },
-    });
-    expect(refuse.status).toBe(200);
-    expect((await post()).status).toBe(204);
-    expect(await count('SELECT COUNT(*) AS n FROM view_events')).toBe(0);
-    expect(await count('SELECT COUNT(*) AS n FROM view_stats')).toBe(0);
+  it('after Allow records watch analytics and the sender sees them', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    expect((await choose(ctx, share.token, buyer, true)).status).toBe(200);
 
+    const reel = (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
+      consent: { analytics: boolean | null };
+    };
+    expect(reel.consent.analytics).toBe(true);
+    for (const type of ['open', 'play'] as const) {
+      expect(
+        (
+          await pub(ctx, 'POST', share.token, '/events', {
+            cookie: buyer,
+            json: { ...event(videoId), type },
+          })
+        ).status,
+      ).toBe(204);
+    }
+    expect(await optional()).toEqual({ events: 2, stats: 1 });
+    const stats = await env.DB.prepare(
+      'SELECT opens, plays FROM view_stats WHERE video_id = ?',
+    )
+      .bind(videoId)
+      .first<{ opens: number; plays: number }>();
+    expect(stats).toEqual({ opens: 1, plays: 1 });
+  });
+
+  it('after Decline records nothing optional, while watching and questions still work', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+
+    const reel = (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
+      consent: { analytics: boolean | null };
+    };
+    expect(reel.consent.analytics).toBe(false);
+    expect(
+      (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
+        .status,
+    ).toBe(204);
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
     expect(
       (await pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie: buyer }))
         .status,
@@ -786,113 +821,60 @@ describe('essential access and optional analytics', () => {
         })
       ).status,
     ).toBe(201);
-
-    clock.t = START + 1000;
-    await pub(ctx, 'POST', share.token, '/consent', {
-      cookie: buyer,
-      json: { analytics: true, policyVersion: CONSENT_POLICY_VERSION },
-    });
-    expect((await post()).status).toBe(204);
-    expect(await count('SELECT COUNT(*) AS n FROM view_events')).toBe(1);
-    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
 
-  it('reads a hand-edited consent mode in any case and fails closed to required on an unknown one', async () => {
+  it('follows the latest choice: Allow then Decline stops recording, and each choice is kept', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
     const buyer = await verifyAs(ctx, share.token, BUYER);
-    const storeMode = (json: string) =>
-      env.DB.prepare(
-        `INSERT INTO settings (key, value) VALUES ('viewerAnalyticsConsent', ?)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      )
-        .bind(json)
-        .run();
-    const shown = async () =>
-      (
-        (await (
-          await call(ctx.app, 'GET', '/api/admin/settings', { cookie: ctx.admin.cookie })
-        ).json()) as { viewerAnalyticsConsent: string }
-      ).viewerAnalyticsConsent;
-    const required = async () =>
-      (
-        (await (await pub(ctx, 'GET', share.token, '/reel', { cookie: buyer })).json()) as {
-          consent: { required: boolean };
-        }
-      ).consent.required;
+    const post = () =>
+      pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
 
-    let stored = 0;
-    for (const [value, mode] of [
-      ['" NOT_REQUIRED "', 'not_required'],
-      ['" Required "', 'required'],
-      ['"yes"', 'required'],
-      ['"not required"', 'required'],
-      ['null', 'required'],
-      ['0', 'required'],
-    ] as const) {
-      await storeMode(value);
-      expect(await shown(), value).toBe(mode);
-      expect(await required(), value).toBe(mode === 'required');
-      expect(
-        (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
-          .status,
-      ).toBe(204);
-      if (mode === 'not_required') stored += 1;
-      expect(await count('SELECT COUNT(*) AS n FROM view_events'), value).toBe(stored);
-    }
-    expect(stored).toBe(1);
+    await choose(ctx, share.token, buyer, true);
+    await post();
+    clock.t = START + 1000;
+    await choose(ctx, share.token, buyer, false);
+    await post();
+    expect(await optional()).toEqual({ events: 1, stats: 1 });
+    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
 
-  it('saves a consent mode typed in any case, rewrites an odd stored one, and refuses unknown modes', async () => {
+  it('keeps one viewer’s Allow to that viewer', async () => {
     const ctx = await setup();
-    const save = (viewerAnalyticsConsent: unknown) =>
-      call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
-        cookie: ctx.admin.cookie,
-        json: { rightsGate: 'off', viewerAnalyticsConsent },
-      });
-    const stored = async () =>
-      (
-        await env.DB.prepare(
-          `SELECT value FROM settings WHERE key = 'viewerAnalyticsConsent'`,
-        ).first<{ value: string }>()
-      )?.value;
-    const audits = () =>
-      count(
-        `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update' AND target_id = 'viewerAnalyticsConsent'`,
-      );
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
+    await choose(ctx, share.token, buyer, true);
+    await pub(ctx, 'POST', share.token, '/events', { cookie: colleague, json: event(videoId) });
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
+    await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
+    expect(await optional()).toEqual({ events: 1, stats: 1 });
+  });
 
-    for (const bad of ['yes', '', 'not required', null, 1, true]) {
-      const res = await save(bad);
-      expect(res.status, JSON.stringify(bad)).toBe(400);
-    }
-    expect(await stored()).toBeUndefined();
-    expect(
-      await count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update'`),
-    ).toBe(0);
-
-    expect(await (await save(' REQUIRED ')).json()).toMatchObject({
-      viewerAnalyticsConsent: 'required',
-    });
-    expect(await stored()).toBe('"required"');
-    expect(await audits()).toBe(1);
-
+  it('a leftover consent-mode setting cannot switch optional analytics on without a choice', async () => {
+    const ctx = await setup();
     await env.DB.prepare(
-      `UPDATE settings SET value = '"Required"' WHERE key = 'viewerAnalyticsConsent'`,
+      `INSERT INTO settings (key, value) VALUES ('viewerAnalyticsConsent', '"not_required"')`,
     ).run();
-    expect((await save('required')).status).toBe(200);
-    expect(await stored()).toBe('"required"');
-    expect(await audits()).toBe(2);
-    const rewritten = await env.DB.prepare(
-      `SELECT metadata FROM audit_log WHERE target_id = 'viewerAnalyticsConsent' ORDER BY rowid DESC LIMIT 1`,
-    ).first<{ metadata: string }>();
-    expect(JSON.parse(rewritten?.metadata ?? '{}')).toEqual({
-      from: 'required',
-      to: 'required',
-      stored: 'Required',
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
+
+    const res = await call(ctx.app, 'PUT', '/api/admin/settings/rooms', {
+      cookie: ctx.admin.cookie,
+      json: { rightsGate: 'off', viewerAnalyticsConsent: 'not_required' },
     });
-    expect((await save('required')).status).toBe(200);
-    expect(await audits()).toBe(2);
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('viewerAnalyticsConsent');
+    expect(
+      await count(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'settings.rooms_update' AND target_id = 'viewerAnalyticsConsent'`,
+      ),
+    ).toBe(0);
   });
 });
 

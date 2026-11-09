@@ -35,8 +35,10 @@ export function Watermark({ text }: { text: string }) {
         top: `${pos.top}%`,
         left: `${pos.left}%`,
         maxWidth: `calc(${100 - pos.left}% - 0.5rem)`,
-        // White with a dark halo: legible over a white frame and a black one, faint overall (opacity 0.4).
-        textShadow: '0 0 2px rgb(0 0 0 / 0.9), 0 0 6px rgb(0 0 0 / 0.7)',
+        // White with a dark halo: legible over a white frame and a black one, faint overall (opacity 0.4). Over white
+        // only the halo shows, and only where it clears the glyph; the blurred layers alone fade too fast there, so
+        // the tight 1px layer keeps the outline dark right at the stroke edge.
+        textShadow: '0 0 1px rgb(0 0 0), 0 0 2px rgb(0 0 0 / 0.9), 0 0 6px rgb(0 0 0 / 0.7)',
       }}
     >
       {text}

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { ViewerRequestOtpBody } from '@vision/core';
+import { ACCESS_LIMITED, ViewerRequestOtpBody } from '@vision/core';
 import { ArrowLeft, CircleAlert, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -27,12 +27,19 @@ const wait = (err: unknown) => {
 const LIMITED =
   'This screening is limited to invited people. Ask the person who shared it to give this address access.';
 
+function accessLimited(err: ApiError): boolean {
+  return (
+    err.status === 403 &&
+    (err.details as { reason?: unknown } | undefined)?.reason === ACCESS_LIMITED
+  );
+}
+
 function requestErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'rate_limited')
       return `Too many codes have been requested. You can ask for another ${wait(err)}.`;
     if (err.code === 'network') return err.message;
-    if (err.status === 403) return LIMITED;
+    if (accessLimited(err)) return LIMITED;
   }
   return 'We could not send a code. Try again.';
 }
@@ -45,7 +52,7 @@ function verifyErrorMessage(err: unknown): string {
       return 'That code is not valid or has expired. Check it, or request a new one.';
     if (err.status === 401)
       return 'Your browser did not keep the sign-in. Allow cookies for this site, then try again.';
-    if (err.status === 403) return LIMITED;
+    if (accessLimited(err)) return LIMITED;
   }
   return 'We could not check that code. Try again.';
 }

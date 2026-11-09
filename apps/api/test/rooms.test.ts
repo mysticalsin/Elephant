@@ -355,8 +355,11 @@ describe('domain lock', () => {
       json: { email: OUTSIDER },
     });
     expect(refused.status).toBe(403);
-    const text = JSON.stringify(await refused.json());
-    expect(text).not.toContain('buyer.example');
+    const body = await refused.json();
+    expect(body).toMatchObject({
+      error: { code: 'forbidden', details: { reason: 'access_limited' } },
+    });
+    expect(JSON.stringify(body)).not.toContain('buyer.example');
     expect(await count('SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = ?', OUTSIDER)).toBe(
       0,
     );

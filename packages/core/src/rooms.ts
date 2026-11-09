@@ -96,6 +96,9 @@ export function resolveRightsGate(stored: unknown): RightsGate {
 
 export const DOMAIN_LOCK_MAX = 20;
 
+/** `details.reason` on the 403 for an address the lock keeps out, so it is never confused with other refusals. */
+export const ACCESS_LIMITED = 'access_limited';
+
 /**
  * Whether `email` may verify on a link with `lock`. No lock: anyone with the link. With a lock: an exact domain
  * match (no wildcards, no subdomains), or an address the creator invited by name (an individual exception).

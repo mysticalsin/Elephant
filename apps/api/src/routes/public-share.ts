@@ -1,4 +1,5 @@
 import {
+  ACCESS_LIMITED,
   analyticsAllowed,
   AppError,
   CONSENT_POLICY_VERSION,
@@ -114,6 +115,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     new AppError(
       'forbidden',
       'This screening is limited to invited people. Ask the sender for access.',
+      { reason: ACCESS_LIMITED },
     );
 
   async function analyticsMode() {

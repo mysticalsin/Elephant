@@ -92,6 +92,13 @@ async function enterRoom(page: Page, token: string, email: string, title = TITLE
   await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
 }
 
+/** Optional watch analytics wait for the viewer's choice: tests that read reported events choose Allow. */
+async function allowAnalytics(page: Page) {
+  const ask = page.getByRole('region', { name: 'Share how you watch?' });
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(ask).toBeHidden();
+}
+
 const play = async (page: Page) => {
   const button = page.getByRole('button', { name: 'Play', exact: true });
   await expect(button).toBeVisible({ timeout: 20_000 });
@@ -184,6 +191,7 @@ test.describe('landing and verification', () => {
     browser,
   }) => {
     await enterRoom(page, main.token, main.invited);
+    await allowAnalytics(page);
 
     // The watermark is the viewer's own email, over the picture.
     await expect(page.getByTestId('watermark')).toHaveText(main.invited);
@@ -251,6 +259,7 @@ test.describe('the room', () => {
       }
     });
     await enterRoom(page, mixed.token, uniqueEmail('customer'));
+    await allowAnalytics(page);
 
     // The archived video keeps its place, greyed, and cannot be chosen.
     const playlist = page.getByRole('region', { name: `Mixed ${tag}` });
@@ -304,6 +313,7 @@ test.describe('the room', () => {
       }
     });
     await enterRoom(page, main.token, uniqueEmail('customer'));
+    await allowAnalytics(page);
     const player = page.getByRole('group', { name: /video player/i });
     await page.getByRole('button', { name: 'Fullscreen' }).click();
     await expect(player).toHaveAttribute('data-fullscreen', 'true');

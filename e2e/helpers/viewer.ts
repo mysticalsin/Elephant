@@ -20,7 +20,8 @@ export const viewing = (videoId: string, watchedMs: number, finished = false): V
 
 /**
  * A viewer's side of a screening through the public API (request a code, read it from the dev outbox, verify, post
- * events), for tests that need analytics before the viewer interface exists. `events` empty = verify only.
+ * events), for tests that need analytics before the viewer interface exists. `events` empty = verify only. A
+ * viewer who posts events first chooses Allow, as the room asks: optional watch analytics are dropped without it.
  */
 export async function watchThroughApi(
   playwright: PlaywrightWorkerArgs['playwright'],
@@ -47,6 +48,15 @@ export async function watchThroughApi(
     data: { email, code },
   });
   expect(verified.ok(), await verified.text()).toBe(true);
+  if (events.length > 0) {
+    const reel = await viewer.get(`/api/public/s/${token}/reel`);
+    expect(reel.ok(), await reel.text()).toBe(true);
+    const { consent } = (await reel.json()) as { consent: { policyVersion: string } };
+    const allowed = await viewer.post(`/api/public/s/${token}/consent`, {
+      data: { analytics: true, policyVersion: consent.policyVersion },
+    });
+    expect(allowed.ok(), await allowed.text()).toBe(true);
+  }
   for (const event of events) {
     const res = await viewer.post(`/api/public/s/${token}/events`, { data: event });
     expect(res.status(), await res.text()).toBe(204);

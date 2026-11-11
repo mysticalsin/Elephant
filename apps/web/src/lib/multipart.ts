@@ -1,4 +1,16 @@
-import { FINAL_CUT_CONTENT_TYPES, MAX_UPLOAD_BYTES } from '@vision/core';
+import {
+  FINAL_CUT_CONTENT_TYPES,
+  MAX_UPLOAD_BYTES,
+  applyTransition,
+  initialUploadPhase,
+  loadUploadResume,
+  transitionUpload,
+  type StoredUploadResume,
+  type TransitionLog,
+  type UploadEffect,
+  type UploadEvent,
+  type UploadPhase,
+} from '@vision/core';
 import { ApiError } from './api';
 import { formatBytes } from './format';
 
@@ -61,12 +73,11 @@ const SPEED_WINDOW_MS = 10_000;
 const BACKOFF_BASE_MS = 500;
 const API = '/api/admin/uploads';
 
-interface Resume {
-  uploadId: string;
-  kind: UploadKind;
-  videoId?: string;
-  partSize: number;
-}
+type Resume = StoredUploadResume;
+
+const uploadLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
+};
 
 /** Identifies a file across page loads. */
 export const fileKeyOf = (file: Pick<UploadFile, 'name' | 'size' | 'lastModified'>) =>
@@ -115,8 +126,11 @@ export function resumableUploads(
   try {
     const parsed: unknown = JSON.parse(store?.getItem(STORE_KEY) ?? '{}');
     if (!parsed || typeof parsed !== 'object') return [];
-    return Object.entries(parsed as Record<string, Resume>)
-      .filter(([, r]) => r.kind === kind && r.videoId === videoId)
+    return Object.entries(parsed as Record<string, unknown>)
+      .filter(([, r]) => {
+        const resume = loadUploadResume(r);
+        return resume !== null && resume.kind === kind && resume.videoId === videoId;
+      })
       .flatMap(([key]) => {
         const match = /^(.*):(\d+):\d+$/.exec(key);
         return match ? [{ name: match[1] as string, size: Number(match[2]) }] : [];
@@ -150,7 +164,7 @@ export class MultipartUpload {
   > &
     MultipartOptions;
   private readonly store: ResumeStore | null;
-  private state: UploadState = 'idle';
+  private phase: UploadPhase = initialUploadPhase();
   private uploaded = new Set<number>();
   private partSize = 0;
   private samples: { at: number; bytes: number }[] = [];
@@ -174,19 +188,25 @@ export class MultipartUpload {
   /** Uploads the file and resolves with what the server created. Rejects on failure, or with AbortError on cancel. */
   async start(): Promise<UploadResult> {
     try {
-      this.set('starting');
+      // One file is already the only thing this object sends, so the queue slot is free.
+      if (!this.applyEvent({ type: 'start', slotFree: true })) {
+        throw new ApiError(409, 'conflict', 'The upload could not be started.');
+      }
       let resume = await this.findResume();
       for (let round = 0; ; round += 1) {
         resume ??= await this.create();
         this.partSize = resume.partSize;
         this.uploaded = await this.serverParts(resume.uploadId);
         await this.sendParts(resume);
-        this.set('completing');
+        if (!this.applyEvent({ type: 'complete' })) {
+          throw new ApiError(409, 'conflict', 'The upload could not be completed.');
+        }
         const result = await this.complete(resume.uploadId);
         if (result) {
-          this.forget();
           this.uploaded = new Set(Array.from({ length: this.partCount }, (_, i) => i + 1));
-          this.set('done');
+          if (!this.applyEvent({ type: 'succeed' })) {
+            throw new ApiError(409, 'conflict', 'The upload could not be completed.');
+          }
           return result;
         }
         // The server lacks parts it should have: ask it again which, and send those.
@@ -194,37 +214,37 @@ export class MultipartUpload {
       }
     } catch (err) {
       if (this.stopReason === 'cancel') {
-        this.set('cancelled');
+        this.applyEvent({ type: 'cancel' });
         throw abortError();
       }
-      this.set('error');
+      const message =
+        err instanceof Error ? err.message : 'The upload stopped. Try again to continue.';
+      this.applyEvent({ type: 'fail', message });
       throw err;
     }
   }
 
   /** Stops sending after the parts in flight are abandoned; `resume()` carries on with what is missing. */
   pause(): void {
-    // Only while parts are being sent: before that there is nothing to pause, and aborting the set-up calls
-    // would end in an error instead of a pause.
-    if (this.state !== 'uploading') return;
-    this.stopReason = 'pause';
-    this.controller.abort();
+    // Only while parts are being sent. During setup the move is rejected and nothing is aborted, so the
+    // upload does not end as an error.
+    this.applyEvent({ type: 'pause' });
   }
 
   resume(): void {
-    if (this.state !== 'paused') return;
-    this.stopReason = null;
-    this.controller = new AbortController();
-    this.resumeWaiter?.();
+    this.applyEvent({ type: 'resume' });
   }
 
-  /** Aborts on the server and forgets the upload. */
+  /** Aborts on the server and forgets the upload. A finished or refused upload is left as it is. */
   async cancel(): Promise<void> {
-    this.stopReason = 'cancel';
-    this.controller.abort();
-    this.resumeWaiter?.();
-    const resume = this.readAll()[fileKeyOf(this.o.file)];
-    this.forget();
+    const decision = transitionUpload(this.phase, { type: 'cancel' });
+    const applied = applyTransition(this.phase, decision, uploadLog);
+    if (!decision.ok) return;
+    const resume = applied.effects.includes('deleteRemote')
+      ? this.readAll()[fileKeyOf(this.o.file)]
+      : undefined;
+    this.phase = applied.state;
+    this.applyEffects(applied.effects);
     if (resume) {
       try {
         await this.request(`${API}/${resume.uploadId}`, { method: 'DELETE', detached: true });
@@ -232,7 +252,7 @@ export class MultipartUpload {
         // Already gone or unreachable: the server's own cleanup expires it.
       }
     }
-    this.set('cancelled');
+    this.report();
   }
 
   // ------------------------------------------------------------------ steps
@@ -247,7 +267,7 @@ export class MultipartUpload {
   }
 
   private async findResume(): Promise<Resume | undefined> {
-    const saved = this.readAll()[fileKeyOf(this.o.file)];
+    const saved = loadUploadResume(this.readAll()[fileKeyOf(this.o.file)]);
     if (!saved || saved.kind !== this.o.kind || saved.videoId !== this.o.videoId) return undefined;
     try {
       await this.request(`${API}/${saved.uploadId}`);
@@ -276,6 +296,7 @@ export class MultipartUpload {
       },
     });
     const resume: Resume = {
+      version: 1,
       uploadId: created.uploadId,
       kind,
       partSize: created.partSize,
@@ -301,7 +322,9 @@ export class MultipartUpload {
       const queue = Array.from({ length: this.partCount }, (_, i) => i + 1).filter(
         (n) => !this.uploaded.has(n),
       );
-      this.set('uploading');
+      if (!this.applyEvent({ type: 'partsSending' })) {
+        throw new ApiError(409, 'conflict', 'The upload could not be completed.');
+      }
       if (queue.length === 0) return;
       if (this.samples.length === 0) this.samples.push({ at: this.o.now(), bytes: 0 });
 
@@ -324,7 +347,6 @@ export class MultipartUpload {
 
       if (this.stopReason === 'cancel') throw abortError();
       if (this.stopReason === 'pause') {
-        this.set('paused');
         await new Promise<void>((resolve) => (this.resumeWaiter = resolve));
         this.resumeWaiter = null;
         if (this.stopped === 'cancel') throw abortError();
@@ -440,9 +462,41 @@ export class MultipartUpload {
     return payload as T;
   }
 
-  private set(state: UploadState) {
-    this.state = state;
+  /** The phase the progress report shows. This object never queues or rejects a file. */
+  private get state(): UploadState {
+    return this.phase.status === 'queued' || this.phase.status === 'rejected'
+      ? 'idle'
+      : this.phase.status;
+  }
+
+  /** The only place this object's phase changes. A rejection is logged and the phase stays. */
+  private applyEvent(event: UploadEvent): boolean {
+    const decision = transitionUpload(this.phase, event);
+    const applied = applyTransition(this.phase, decision, uploadLog);
+    if (!decision.ok) return false;
+    this.phase = applied.state;
+    this.applyEffects(applied.effects);
     this.report();
+    return true;
+  }
+
+  private applyEffects(effects: readonly UploadEffect[]): void {
+    for (const effect of effects) {
+      if (effect === 'abortPause') {
+        this.stopReason = 'pause';
+        this.controller.abort();
+      } else if (effect === 'releasePause') {
+        this.stopReason = null;
+        this.controller = new AbortController();
+        this.resumeWaiter?.();
+      } else if (effect === 'abortCancel') {
+        this.stopReason = 'cancel';
+        this.controller.abort();
+        this.resumeWaiter?.();
+      } else if (effect === 'forgetResume') {
+        this.forget();
+      }
+    }
   }
 
   private report() {

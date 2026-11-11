@@ -1,0 +1,151 @@
+import { describe, expect, it, vi } from 'vitest';
+import { applyTransition, type TransitionLog } from './state-machine.js';
+import {
+  UPLOAD_STATUSES,
+  initialUploadPhase,
+  loadUploadPhase,
+  loadUploadResume,
+  transitionUpload,
+  type UploadEvent,
+  type UploadPhase,
+  type UploadStatus,
+} from './upload-state.js';
+
+const EVENTS: readonly UploadEvent[] = [
+  { type: 'queue' },
+  { type: 'reject', reason: 'too big' },
+  { type: 'start', slotFree: true },
+  { type: 'start', slotFree: false },
+  { type: 'partsSending' },
+  { type: 'pause' },
+  { type: 'resume' },
+  { type: 'complete' },
+  { type: 'succeed' },
+  { type: 'fail', message: 'network' },
+  { type: 'cancel' },
+  { type: 'retry' },
+];
+
+function at(status: UploadStatus): UploadPhase {
+  if (status === 'rejected') return { version: 1, status, reason: 'no' };
+  if (status === 'error') return { version: 1, status, message: 'x' };
+  return { version: 1, status };
+}
+
+function label(event: UploadEvent): string {
+  if (event.type === 'start') return `start:${event.slotFree}`;
+  return event.type;
+}
+
+/** The table, written out so a change in the reducer has to match it on purpose. */
+function legal(status: UploadStatus, event: UploadEvent): boolean {
+  if (event.type === 'queue' || event.type === 'reject') return status === 'idle';
+  if (event.type === 'start') return event.slotFree && (status === 'idle' || status === 'queued');
+  if (event.type === 'partsSending') {
+    return status === 'starting' || status === 'paused' || status === 'completing';
+  }
+  if (event.type === 'pause') return status === 'uploading';
+  if (event.type === 'resume') return status === 'paused';
+  if (event.type === 'complete') return status === 'uploading';
+  if (event.type === 'succeed') return status === 'completing';
+  if (event.type === 'fail') {
+    return (
+      status === 'starting' ||
+      status === 'uploading' ||
+      status === 'paused' ||
+      status === 'completing'
+    );
+  }
+  if (event.type === 'cancel') return status !== 'done' && status !== 'rejected';
+  return status === 'error';
+}
+
+describe('upload phase', () => {
+  it('accepts every legal pair and rejects the rest of the cross product', () => {
+    let checked = 0;
+    for (const status of UPLOAD_STATUSES) {
+      for (const event of EVENTS) {
+        checked += 1;
+        const result = transitionUpload(at(status), event);
+        expect(result.ok, `${status} + ${label(event)}`).toBe(legal(status, event));
+        if (result.ok) {
+          expect(result.state.version).toBe(1);
+        } else {
+          expect(result.machine).toBe('upload');
+          expect(result.from).toBe(status);
+        }
+      }
+    }
+    expect(checked).toBe(UPLOAD_STATUSES.length * EVENTS.length);
+  });
+
+  it('allows a start only when the queue has a free slot', () => {
+    expect(transitionUpload(at('queued'), { type: 'start', slotFree: true }).ok).toBe(true);
+    const denied = transitionUpload(at('queued'), { type: 'start', slotFree: false });
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.reason).toMatch(/no free slot/);
+    expect(transitionUpload(at('idle'), { type: 'start', slotFree: false }).ok).toBe(false);
+  });
+
+  it('pauses only while parts are sending, and logs the refusal', () => {
+    const allowed = transitionUpload(at('uploading'), { type: 'pause' });
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) expect(allowed.effects).toEqual(['abortPause']);
+
+    const starting = at('starting');
+    const denied = transitionUpload(starting, { type: 'pause' });
+    expect(denied.ok).toBe(false);
+    const log = vi.fn<TransitionLog>();
+    const applied = applyTransition(starting, denied, log);
+    expect(applied.state).toEqual(starting);
+    expect(applied.effects).toEqual([]);
+    expect(log).toHaveBeenCalledWith(
+      'state.illegal',
+      expect.objectContaining({ machine: 'upload', from: 'starting', event: 'pause' }),
+    );
+  });
+
+  it('resumes only from paused', () => {
+    const allowed = transitionUpload(at('paused'), { type: 'resume' });
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) {
+      expect(allowed.state.status).toBe('paused');
+      expect(allowed.effects).toEqual(['releasePause']);
+    }
+    expect(transitionUpload(at('uploading'), { type: 'resume' }).ok).toBe(false);
+  });
+
+  it('does not cancel a second time with another delete', () => {
+    const again = transitionUpload(at('cancelled'), { type: 'cancel' });
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.effects).toEqual([]);
+  });
+
+  it('loads a legacy status, keeps a versioned phase, and maps anything else to idle', () => {
+    expect(loadUploadPhase('uploading')).toEqual({ version: 1, status: 'uploading' });
+    expect(loadUploadPhase('draft')).toEqual(initialUploadPhase());
+    expect(loadUploadPhase({ version: 2, status: 'done' })).toEqual(initialUploadPhase());
+    for (const status of UPLOAD_STATUSES) {
+      const phase = at(status);
+      expect(loadUploadPhase(phase)).toEqual(phase);
+    }
+    const stored = { version: 2, status: 'done' };
+    loadUploadPhase(stored);
+    expect(stored).toEqual({ version: 2, status: 'done' });
+  });
+});
+
+describe('upload resume record', () => {
+  const legacy = { uploadId: 'U1', kind: 'final' as const, partSize: 8, videoId: 'V1' };
+
+  it('loads a legacy record and a version-1 record, and leaves an unknown version stored', () => {
+    expect(loadUploadResume(legacy)).toEqual({ version: 1, ...legacy });
+    const current = { version: 1 as const, uploadId: 'U2', kind: 'source' as const, partSize: 4 };
+    expect(loadUploadResume(current)).toEqual(current);
+    const future = { version: 2, uploadId: 'U3', kind: 'final', partSize: 4 };
+    expect(loadUploadResume(future)).toBeNull();
+    expect(future).toEqual({ version: 2, uploadId: 'U3', kind: 'final', partSize: 4 });
+    expect(loadUploadResume({ uploadId: '', kind: 'final', partSize: 4 })).toBeNull();
+    expect(loadUploadResume(null)).toBeNull();
+  });
+});

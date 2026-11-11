@@ -23,7 +23,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. Not started: it authorises bytes. |
 | 12 | Version processing | `packages/core/src/version-status.ts`, `packages/db/src/pipeline-store.ts`, `packages/db/src/repos/versions.ts` | FIXED | Medium | Processing writers ask the table before writing. `versions.markFailed` no longer fails a version that is not processing or failed. `markReady` no longer moves `ready` or `failed` to review. Publish's write of `ready` stays in row 9. |
 | 13 | Media job poll (fake provider included) | `packages/core/src/media-poll.ts`, `packages/core/src/pipeline.ts`, `packages/cf/src/media/fake.ts` | FIXED | Medium | The poll is a table. Unknown restarts the container once. `MEDIA_PROVIDER=fake` may only report done, so it does not take the restart branch. |
-| 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
+| 14 | Multipart upload | `packages/core/src/upload-state.ts`, `apps/web/src/lib/multipart.ts`, `apps/web/src/lib/use-uploads.ts` | FIXED | Medium | One phase table. Pause is legal only while parts are sending, so a pause during setup does not abort and does not become an error. Resume is legal only from paused. Cancel is refused for `done` and `rejected`. The queue cap is the `slotFree` guard. |
 | 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
 | 17 | Question thread | `packages/core/src/question-state.ts`, `packages/db/src/repos/rooms.ts` | FIXED | Medium | Answer and resolve go through the table before the SQL write. A resolved question is not answered again. Only the asking viewer resolves, and only from answered. Not an access-control gate. |
@@ -463,8 +463,8 @@ stateDiagram-v2
 ## Multipart upload
 
 - Purpose: send a file in parts, pause, resume, retry and cancel.
-- Code: to be extracted. Today: `apps/web/src/lib/multipart.ts` (`set` at line 443) and the queue in `apps/web/src/lib/use-uploads.ts`.
-- Persisted: resume record in `localStorage` (`uploadId`, `partSize`, kind, video id). Not a status column. A record that 404s, 409s or 410s is dropped; 401, 403, 408 and 429 keep it (`multipart.ts:256`).
+- Code: `packages/core/src/upload-state.ts`, tests: `packages/core/src/upload-state.test.ts`. The class and the queue call that function; they do not assign a phase of their own.
+- Persisted: the phase is not stored. A bare status string loads as that phase, and anything unrecognised loads as `idle` (nothing is sent and nothing is claimed done). The loader does not write it back. The resume record in `localStorage` is separate: new records are version 1, a record with no version and the same fields is the legacy shape and is used as-is, and any other version is not a resume and is not deleted by the loader. A record that 404s, 409s or 410s is still dropped; 401, 403, 408 and 429 keep it.
 
 ### States
 
@@ -499,11 +499,26 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. `pause` outside `uploading` and `resume` outside `paused` are illegal: today they return with no log (`multipart.ts:209`, `multipart.ts:215`).
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| idle | queue | — | queued | none |
+| idle | reject | — | rejected | none |
+| idle, queued | start | slotFree | starting | none |
+| starting, paused, completing | partsSending | — | uploading | none |
+| uploading | pause | canPause | paused | abort the in-flight parts |
+| paused | resume | canResume | paused | new abort controller, wake the waiter |
+| uploading | complete | — | completing | none |
+| completing | succeed | — | done | forget the resume record |
+| starting, uploading, paused, completing | fail | — | error | none |
+| idle, queued, starting, uploading, paused, completing, error | cancel | — | cancelled | abort, forget the resume record, delete on the server |
+| cancelled | cancel | — | cancelled | none (no second delete) |
+| error | retry | — | queued | none |
+
+Anything not in this table is illegal and is rejected and logged. `pause` while `starting` is the case that used to abort setup and show an error; it is now refused and the upload continues. `done` and `rejected` are dismissed, not cancelled.
 
 ### Platform / flag differences
 
-None.
+No OS difference. `slotFree` is false once two files are already starting, uploading, paused or completing. The queue does not dispatch `start` in that case. A direct `start` with `slotFree: false` is rejected.
 
 ```mermaid
 stateDiagram-v2
@@ -512,7 +527,8 @@ stateDiagram-v2
   queued --> starting: slot free
   starting --> uploading: parts to send
   uploading --> paused: pause
-  paused --> uploading: resume
+  paused --> paused: resume
+  paused --> uploading: partsSending
   uploading --> completing: queue empty
   completing --> done: server accepted
   completing --> uploading: server listed missing parts
@@ -799,5 +815,6 @@ None.
 
 - High rows 1–4 and 6–11 are not implemented. No transition function, no writer change, no test that would lock in a new auth, consent, domain-lock or publish rule.
 - Row 12 does not take over the publish batch's `ready` assignment (row 9).
+- Row 14's phase is not stored. Dismiss removes a card from the list; it is not a transition. The server's part retry and the 401/403/408/429 resume-record rule are unchanged.
 - Row 18's first consumer is the analytics page. Screens that treat "no payload" as an error (`video-edit.tsx:413`) are a different guard and stay on their current branch unless the commit switches them with that guard named.
 - WebKit is not part of this inventory.

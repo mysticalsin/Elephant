@@ -107,8 +107,19 @@ export function transitionPlayback(
   }
 
   if (event.type === 'end') {
+    // The element fires pause, then ended. The pause has already stopped the clock.
+    if (state.status === 'paused' && state.started) {
+      return allowTransition({ version: PLAYBACK_STATE_VERSION, status: 'ended' }, [
+        { type: 'complete', positionMs },
+      ]);
+    }
     if (state.status !== 'playing') {
-      return rejectTransition(MACHINE, state.status, event.type, 'only a playing video can end');
+      return rejectTransition(
+        MACHINE,
+        state.status,
+        event.type,
+        'only a playing or paused view can end',
+      );
     }
     const beat = progress(state.since, now, positionMs);
     return allowTransition({ version: PLAYBACK_STATE_VERSION, status: 'ended' }, [

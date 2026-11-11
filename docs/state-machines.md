@@ -789,8 +789,9 @@ stateDiagram-v2
 | playing | stop, destroy, flush | nonNegativePosition | paused, or playing for flush | progress for the capped delta, stop heartbeat except on flush |
 | paused, idle, ended | stop, flush, destroy | — | same | none |
 | playing | end | nonNegativePosition | ended | progress, stop heartbeat, complete |
+| paused (already started) | end | nonNegativePosition | ended | complete |
 
-`stop`, `flush` and `destroy` outside `playing` stay, with no effects. The media element emits pause, waiting, error and emptied before the first frame and again after a stop, so refusing them would warn on ordinary playback. `end` from any other state is rejected, so `complete` is sent once. A negative or non-finite position is rejected for `play`, `flush` and `end`. `stop` and `destroy` clamp it and still stop the clock. Sending the event remains the room's decision (row 4).
+`stop`, `flush` and `destroy` outside `playing` stay, with no effects. The media element emits pause, waiting, error and emptied before the first frame and again after a stop, so refusing them would warn on ordinary playback. It also pauses as the picture finishes and then fires ended, so `end` from a started pause counts the view once. `end` from `idle` or `ended` is rejected, so `complete` is not sent twice and is not sent for a view that never started. A negative or non-finite position is rejected for `play`, `flush` and `end`. `stop` and `destroy` clamp it and still stop the clock. Sending the event remains the room's decision (row 4).
 
 ### Platform / flag differences
 
@@ -805,6 +806,7 @@ stateDiagram-v2
   playing --> paused: stop
   paused --> playing: play
   playing --> ended: end
+  paused --> ended: end
   ended --> playing: play
 ```
 

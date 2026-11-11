@@ -117,6 +117,30 @@ describe('playback watch-time', () => {
     }
   });
 
+  it('stops counting when stop or destroy is given a position that is not a number', () => {
+    const playing = sample('playing');
+    for (const type of ['stop', 'destroy'] as const) {
+      const result = transitionPlayback(playing, {
+        type,
+        now: Number.NaN,
+        positionMs: Number.NaN,
+      });
+      expect(result.ok, type).toBe(true);
+      if (!result.ok) return;
+      expect(result.state.status).toBe('paused');
+      expect(result.effects).toContainEqual({ type: 'stopHeartbeat' });
+    }
+    const negative = transitionPlayback(playing, { type: 'stop', now: NOW, positionMs: -1 });
+    expect(negative.ok).toBe(true);
+    if (negative.ok) expect(negative.state.status).toBe('paused');
+    expect(
+      transitionPlayback(playing, { type: 'flush', now: NOW, positionMs: Number.NaN }).ok,
+    ).toBe(false);
+    expect(transitionPlayback(playing, { type: 'play', now: Number.NaN, positionMs: 0 }).ok).toBe(
+      false,
+    );
+  });
+
   it('logs a negative position and does not start counting', () => {
     const log = vi.fn<TransitionLog>();
     const idle = initialPlayback();

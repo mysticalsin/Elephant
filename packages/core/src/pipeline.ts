@@ -22,6 +22,7 @@ import {
   transitionMediaPoll,
   type MediaProviderFlag,
 } from './media-poll.js';
+import { loadVersionProcessing, transitionVersionProcessing } from './version-status.js';
 
 /**
  * Runs durable steps. The Cloudflare adapter maps `do` to `step.do` (retries, backoff, timeout) and `sleep` to
@@ -117,8 +118,11 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
     const found = await store.getVersion(versionId);
     if (!found) throw new NonRetryableStepError('Video version not found');
     if (!found.sourceKey) throw new NonRetryableStepError('Video version has no uploaded source');
-    // A duplicate or stale start must not reset a version that is already reviewable or published.
-    if (found.status !== 'processing' && found.status !== 'failed') {
+    const starting = transitionVersionProcessing(loadVersionProcessing(found.status), {
+      type: 'startProcessing',
+    });
+    if (!starting.ok) {
+      applyTransition(loadVersionProcessing(found.status), starting, deps.log);
       throw new NonRetryableStepError('Video version is not waiting to be processed');
     }
     await store.markProcessing(versionId);

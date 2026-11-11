@@ -357,6 +357,20 @@ describe('pipeline store: ready and failed', () => {
     expect(await notified('version_failed')).toHaveLength(admins.length * 3);
   });
 
+  it('does not hand a ready or failed version back to review', async () => {
+    await seedVideo();
+    await seedAdmins();
+    await env.DB.prepare('UPDATE video_versions SET status = ?').bind('ready').run();
+    await store.markReady(VERSION, NOW);
+    expect(await row('SELECT status FROM video_versions')).toEqual({ status: 'ready' });
+    expect(await notified('version_ready')).toEqual([]);
+
+    await env.DB.prepare('UPDATE video_versions SET status = ?').bind('failed').run();
+    await store.markReady(VERSION, NOW + 1);
+    expect(await row('SELECT status FROM video_versions')).toEqual({ status: 'failed' });
+    expect(await notified('version_ready')).toEqual([]);
+  });
+
   it('ignores an unknown version', async () => {
     await expect(store.markReady('missing', NOW)).resolves.toBeUndefined();
     await expect(store.markFailed('missing', 'x', NOW)).resolves.toBeUndefined();

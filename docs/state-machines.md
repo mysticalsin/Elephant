@@ -21,7 +21,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 9 | Video catalog | `packages/db/src/repos/admin-videos.ts:402`, `packages/db/src/repos/admin-videos.ts:517`, `packages/db/src/repos/admin-videos.ts:528`, `packages/db/src/repos/admin-videos.ts:602` | LATER | High | Publish, archive, unarchive and tombstone change what the library and a screening can open. Archive/unarchive are already a guarded pair. Publish also writes the version's `ready` inside the same batch (`admin-videos.ts:441`). Not moved. |
 | 10 | Detection review | `packages/db/src/repos/detections.ts:55`, `packages/db/src/repos/detections.ts:40` | LATER | High | Confirm and dismiss are what clear the "no pending detection" rule for publish. A confirmed customer blocks Anonymised. That is the customer-identity gate, so it stays with the High review. |
 | 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. Not started: it authorises bytes. |
-| 12 | Version processing | `packages/core/src/pipeline.ts:106`, `packages/db/src/pipeline-store.ts:78`, `packages/db/src/pipeline-store.ts:218`, `packages/db/src/pipeline-store.ts:244`, `packages/db/src/repos/versions.ts:16` | FIX now | Medium | Version status (`uploading`, `processing`, `needs_review`, `ready`, `failed`) is assigned from more than one writer. `pipeline-store.markFailed` refuses anything other than `processing` or `failed` (`pipeline-store.ts:256`). `versions.markFailed` does not (`versions.ts:16`). `markReady` writes `needs_review` with no version-status guard (`pipeline-store.ts:227`). Publish's write of `ready` stays in row 9. |
+| 12 | Version processing | `packages/core/src/version-status.ts`, `packages/db/src/pipeline-store.ts`, `packages/db/src/repos/versions.ts` | FIXED | Medium | Processing writers ask the table before writing. `versions.markFailed` no longer fails a version that is not processing or failed. `markReady` no longer moves `ready` or `failed` to review. Publish's write of `ready` stays in row 9. |
 | 13 | Media job poll (fake provider included) | `packages/core/src/media-poll.ts`, `packages/core/src/pipeline.ts`, `packages/cf/src/media/fake.ts` | FIXED | Medium | The poll is a table. Unknown restarts the container once. `MEDIA_PROVIDER=fake` may only report done, so it does not take the restart branch. |
 | 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
 | 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
@@ -354,8 +354,8 @@ Not specified (High, LATER).
 ## Version processing
 
 - Purpose: one uploaded version moves through processing into review or failure, and a failed version can be reprocessed.
-- Code: to be extracted in the FIX now commit. Writers today: `pipeline-store.ts` `markProcessing`, `markReady`, `markFailed`; `versions.ts` `markFailed`; `admin-videos.ts` `beginReprocess`.
-- Persisted: `video_versions.status`. Column default is `uploading`. Rows created with a finished upload are inserted as `processing` (`videos.ts:159`). No version column on the row. Unknown stored values will be mapped in memory to a safe state and not rewritten unless a later migration says so.
+- Code: `packages/core/src/version-status.ts`, tests: `packages/core/src/version-status.test.ts`. Writers: `decideVersion` in `packages/db/src/version-transition.ts`, used by the pipeline store, `versions.markFailed` and `beginReprocess`.
+- Persisted: `video_versions.status`. A known status loads as itself. Anything else loads as `unrecognized`, rejects every processing event, and is not rewritten. `ready` is not entered here.
 
 ### States
 
@@ -378,12 +378,15 @@ Not specified (High, LATER).
 
 ### Transitions
 
-Specified in the FIX now commit. Observed defects to cover with a regression that fails on the old writer:
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| processing, failed | startProcessing | canStart | processing | clear error |
+| failed | reprocess | canReprocess | processing | clear error and workflow id |
+| processing, needs_review | handToReview | canHandToReview | needs_review | notify admins, and move a reviewable video to needs_review |
+| processing, failed | fail | canFail | failed | store the message, notify admins |
+| uploading, ready, unrecognized | any of the above | denied | rejected | logged, row unchanged |
 
-1. `versions.markFailed` (`versions.ts:16`) sets `failed` with no status predicate. `pipeline-store.markFailed` refuses a version that is not `processing` or `failed`.
-2. `markReady` (`pipeline-store.ts:227`) sets `needs_review` with no version-status predicate, so a `ready` or `failed` version can be moved if the function is called. The pipeline only calls it after a start that itself requires `processing` or `failed`.
-
-Publish's `ready` write is out of scope (row 9).
+Anything not in this table is illegal and is rejected and logged. Publish still assigns `ready` in its own batch (row 9).
 
 ### Platform / flag differences
 

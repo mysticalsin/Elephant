@@ -250,6 +250,30 @@ describe('versions', () => {
       error: 'could not start',
     });
   });
+
+  it('does not fail a version that is already in review', async () => {
+    const u = await seedUser();
+    const videoId = newId(tick());
+    const versionId = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      videoId,
+      versionId,
+      title: 'T',
+      sourceKey: 'k',
+      sourceSize: 1,
+      sourceName: 'a.mp4',
+      createdBy: u.id,
+      at: tick(),
+    });
+    await env.DB.prepare('UPDATE video_versions SET status = ? WHERE id = ?')
+      .bind('needs_review', versionId)
+      .run();
+    await versions.markFailed(db, versionId, 'could not start');
+    expect(await versions.findById(db, versionId)).toMatchObject({
+      status: 'needs_review',
+      error: null,
+    });
+  });
 });
 
 describe('source files', () => {

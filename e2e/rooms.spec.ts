@@ -272,6 +272,51 @@ test.describe('the locked room', () => {
     expect(watched(people[1].email)).toEqual([]);
   });
 
+  test('the only viewer, having declined tracking, stays listed with a dash', async ({
+    browser,
+  }) => {
+    const created = await admin.post('/api/shares', {
+      data: {
+        videoIds: [ids.illustration],
+        recipients: [],
+        title: `Declined only ${tag}`,
+        expiry: { kind: 'days', days: 7 },
+        watermark: true,
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const share = (await created.json()) as { id: string; url: string };
+    const token = share.url.split('/s/')[1] ?? '';
+    const email = `no.${tag}@buyer.example`;
+
+    const context = await browser.newContext({
+      baseURL,
+      ignoreHTTPSErrors: true,
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    await page.goto(`/s/${token}`);
+    await verify(page, email);
+    await page
+      .getByRole('region', { name: 'Share how you watch?' })
+      .getByRole('button', { name: 'No, thanks', exact: true })
+      .click();
+    await context.close();
+
+    const staff = await staffPage(browser, `/screenings/${share.id}`);
+    await expect(staff.page.getByText('No views yet')).toHaveCount(0);
+    await expect(staff.page.getByTestId('kpi-Viewers').locator('dd')).toHaveText('0');
+    const row = staff.page.getByRole('table', { name: 'Viewers' }).getByRole('row').filter({
+      hasText: email,
+    });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('cell').nth(0)).toHaveText('—');
+    await expect(row.getByRole('cell').nth(1)).toHaveText('—');
+    await expect(row.getByRole('cell').nth(2)).toHaveText('—');
+    await expect(row.getByRole('cell').nth(3)).toHaveText('—');
+    await staff.context.close();
+  });
+
   test('the room with its questions has no serious accessibility violations', async ({ page }) => {
     await page.goto(`/s/${room.token}`);
     await verify(page, BUYER);

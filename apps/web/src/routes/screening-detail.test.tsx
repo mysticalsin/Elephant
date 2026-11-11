@@ -108,6 +108,41 @@ describe('screening detail states', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('lists a viewer who declined tracking instead of the empty state', async () => {
+    const declined: ShareDetail = {
+      ...emptyDetail,
+      viewers: [
+        {
+          email: 'viewer5@vision-test.test',
+          origin: 'invited',
+          opens: null,
+          plays: null,
+          watchedMs: null,
+          completionByVideo: null,
+          firstSeen: NOW,
+          lastSeen: NOW,
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input) ? json(noQuestions) : json(declined),
+      ),
+    );
+    renderDetail();
+    const table = await screen.findByRole('table', { name: 'Viewers' });
+    expect(screen.queryByText('No views yet')).toBeNull();
+    expect(screen.getByTestId('kpi-Viewers')).toHaveTextContent('0');
+    const row = within(table).getByRole('row', { name: /viewer5@vision-test.test/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .slice(0, 4)
+        .map((cell) => cell.textContent),
+    ).toEqual(['—', '—', '—', '—']);
+  });
+
   it('shows the empty copy when nobody has viewed it', async () => {
     vi.stubGlobal(
       'fetch',

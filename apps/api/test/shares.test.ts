@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   completionRatio,
+  CONSENT_POLICY_VERSION,
   createSession,
   MailerDisabledError,
   newId,
@@ -598,6 +599,59 @@ describe('GET /api/shares', () => {
 });
 
 describe('GET /api/shares/:id', () => {
+  it('keeps a viewer who declined tracking on the detail and out of the count', async () => {
+    const ctx = await setup();
+    const videoId = await seedVideo(ctx, { title: 'Demo', durationMs: 90_000 });
+    const { id } = (await (
+      await create(ctx, ctx.member, { ...base, videoIds: [videoId], title: 'Declined only' })
+    ).json()) as { id: string };
+    const viewerId = newId(START);
+    await db.insert(schema.viewers).values({
+      id: viewerId,
+      shareId: id,
+      email: 'viewer5@client.com',
+      domain: 'client.com',
+      origin: 'invited',
+      firstVerifiedAt: START + 10,
+      lastSeenAt: START + 20,
+    });
+    await db.insert(schema.viewerConsents).values({
+      id: newId(START + 11),
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      decidedAt: START + 11,
+    });
+
+    const res = await call(ctx.app, 'GET', `/api/shares/${id}`, { cookie: ctx.member.cookie });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      viewers: {
+        email: string;
+        opens: number | null;
+        plays: number | null;
+        watchedMs: number | null;
+        completionByVideo: unknown;
+      }[];
+      totals: { viewers: number; opens: number; plays: number };
+      timeline: unknown[];
+    };
+    expect(body.totals.viewers).toBe(0);
+    expect(body.totals.opens).toBe(0);
+    expect(body.totals.plays).toBe(0);
+    expect(body.timeline).toEqual([]);
+    expect(body.viewers).toEqual([
+      expect.objectContaining({
+        email: 'viewer5@client.com',
+        origin: 'invited',
+        opens: null,
+        plays: null,
+        watchedMs: null,
+        completionByVideo: null,
+      }),
+    ]);
+  });
+
   it('returns items, viewers with completion, totals and timeline, and never the token hash', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx, { title: 'Demo', durationMs: 90_000 });

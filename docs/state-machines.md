@@ -24,7 +24,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 12 | Version processing | `packages/core/src/pipeline.ts:106`, `packages/db/src/pipeline-store.ts:78`, `packages/db/src/pipeline-store.ts:218`, `packages/db/src/pipeline-store.ts:244`, `packages/db/src/repos/versions.ts:16` | FIX now | Medium | Version status (`uploading`, `processing`, `needs_review`, `ready`, `failed`) is assigned from more than one writer. `pipeline-store.markFailed` refuses anything other than `processing` or `failed` (`pipeline-store.ts:256`). `versions.markFailed` does not (`versions.ts:16`). `markReady` writes `needs_review` with no version-status guard (`pipeline-store.ts:227`). Publish's write of `ready` stays in row 9. |
 | 13 | Media job poll (fake provider included) | `packages/core/src/pipeline.ts:123`, `packages/cf/src/media/fake.ts:47`, `packages/cf/src/media/container.ts:96` | FIX now | Medium | A `restarted` boolean plus `running` / `done` / `failed` / `unknown`. Unknown restarts the job once, then fails. `MEDIA_PROVIDER=fake` reports `done` at once and never reads the source file (`fake.ts:20`). The flag belongs in a guard, not a hidden branch. |
 | 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
-| 15 | Player engine | `apps/web/src/components/player/use-player-engine.ts:15`, `apps/web/src/components/player/use-player-engine.ts:74`, `apps/web/src/components/player/VisionPlayer.tsx:322` | FIX now | Medium | `phase` (`loading` / `ready` / `error`) and `error` are separate fields, so `ready` with a leftover error is representable. A fatal failure sets `phase: 'error'`, and a later `MANIFEST_PARSED` sets `phase: 'ready'` without clearing that (`use-player-engine.ts:127`). The overlay is shown only when both say error (`VisionPlayer.tsx:322`), so the failure disappears. Grant issuance (row 11) is not part of this fix. |
+| 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
 | 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
 | 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Analytics takes its page phase from the reducer. A zero window stays success (empty copy stays in the lists). A failure with no payload is error, including when a newly selected window fails. Other screens are not switched. Consent (row 4) is not this machine. |
@@ -515,8 +515,8 @@ stateDiagram-v2
 ## Player engine
 
 - Purpose: show loading, a playable stream, or a failure, for one grant-backed HLS source.
-- Code: to be extracted. Today: `use-player-engine.ts`. Quality level and the chosen level stay as data on the state.
-- Persisted: no.
+- Code: `packages/core/src/player-engine-state.ts`, tests: `packages/core/src/player-engine-state.test.ts`. The hook applies the result and keeps hls.js calls outside it.
+- Persisted: no. Unknown stored values load as `loading` (not ready). A versioned loading, ready, or error state round-trips.
 
 ### States
 
@@ -539,7 +539,16 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. Defect: `manifest` after `fail` currently sets `phase` to `ready` and the overlay hides, because the overlay requires `phase === 'error'`. That pair must be rejected and the state must stay `error`.
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| any | reset | none | loading | hook rebuilds the pipeline |
+| loading, ready | manifest | manifestAfterFailure | ready | none in the reducer |
+| any | level | none | same phase, new active level | none |
+| any | choose | chooseInList (Auto, or an index in the list) | same phase, new choice | hook sets hls.js nextLevel |
+| any | fail | none | error | hook stops loading |
+| loading | unsupported | supportKnownUpFront | error unsupported | none |
+
+`manifest` from `error` is rejected and logged. `unsupported` from `ready` or `error` is rejected and logged. Retry is `reset`.
 
 ### Platform / flag differences
 

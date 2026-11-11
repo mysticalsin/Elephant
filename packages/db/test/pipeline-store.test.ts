@@ -375,4 +375,59 @@ describe('pipeline store: ready and failed', () => {
     await expect(store.markReady('missing', NOW)).resolves.toBeUndefined();
     await expect(store.markFailed('missing', 'x', NOW)).resolves.toBeUndefined();
   });
+
+  it('does not let a publish that lands between the read and the write be overwritten', async () => {
+    await seedVideo();
+    await seedAdmins();
+    let publish: (() => Promise<void>) | null = null;
+    const wrapped = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'batch') {
+          return async (statements: unknown[]) => {
+            const pending = publish;
+            publish = null;
+            if (pending) await pending();
+            return (target.batch as (queries: unknown[]) => Promise<unknown>).call(
+              target,
+              statements,
+            );
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function'
+          ? (value as (...args: unknown[]) => unknown).bind(target)
+          : value;
+      },
+    });
+    const racing = createPipelineStore(wrapped as Db);
+
+    publish = async () => {
+      await env.DB.prepare(`UPDATE video_versions SET status = 'ready' WHERE id = ?`)
+        .bind(VERSION)
+        .run();
+      await env.DB.prepare(`UPDATE videos SET status = 'published' WHERE id = ?`).bind(VIDEO).run();
+    };
+    await racing.markReady(VERSION, NOW);
+    expect(await row<{ status: string }>('SELECT status FROM video_versions')).toEqual({
+      status: 'ready',
+    });
+    expect(await row<{ status: string }>('SELECT status FROM videos')).toEqual({
+      status: 'published',
+    });
+    expect(await notified('version_ready')).toEqual([]);
+
+    await env.DB.prepare(`UPDATE video_versions SET status = 'processing' WHERE id = ?`)
+      .bind(VERSION)
+      .run();
+    publish = async () => {
+      await env.DB.prepare(`UPDATE video_versions SET status = 'ready' WHERE id = ?`)
+        .bind(VERSION)
+        .run();
+    };
+    await racing.markFailed(VERSION, 'lost the race', NOW + 1);
+    expect(await row<{ status: string }>('SELECT status FROM video_versions')).toEqual({
+      status: 'ready',
+    });
+    expect(await notified('version_failed')).toEqual([]);
+  });
 });

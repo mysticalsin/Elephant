@@ -79,6 +79,12 @@ describe('upload phase', () => {
     expect(checked).toBe(UPLOAD_STATUSES.length * EVENTS.length);
   });
 
+  it('rejects an unknown event instead of retrying it', () => {
+    const result = transitionUpload(at('error'), { type: 'not-an-event' } as UploadEvent);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.event).toBe('unknown');
+  });
+
   it('allows a start only when the queue has a free slot', () => {
     expect(transitionUpload(at('queued'), { type: 'start', slotFree: true }).ok).toBe(true);
     const denied = transitionUpload(at('queued'), { type: 'start', slotFree: false });

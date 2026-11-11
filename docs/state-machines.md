@@ -1,6 +1,6 @@
 # State machines in Vision
 
-Last reviewed: 2026-11-11, round 2. The first inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed. High rows are not: no High reducer is implemented.
+Last reviewed: 2026-11-11, round 3. The first inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed. High rows are not: no High reducer is implemented.
 
 Standard: Implicit state machine standard v1 (2026-11-11). No new dependency. High rows are not changed in this pass: auth/OTP/session, consent and analytics gating, and anything that grants or refuses access (including the domain lock and the uniform-202 code-request answer) stay as they are until this inventory is reviewed.
 
@@ -32,7 +32,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
 | 21 | Staff account lifecycle | `packages/db/src/repos/admin-users.ts` `changeUser` :62, `apps/api/src/routes/auth.ts` :51, :147, :170, `apps/api/src/routes/playback.ts` `authorizeSubject` :50 | LATER | High | Role and `disabledAt`. The last-admin guard is inside the update. Disable deletes sessions and revokes shares. Re-enable does not restore shares. Open question: is that intended? |
 | 22 | Server upload session | `apps/api/src/routes/admin-uploads.ts` :167, :301, `packages/db/src/repos/uploads.ts` `claimCompletion` :54, `releaseCompletion` :64, `packages/core/src/retention.ts` `listAbandonedUploads` :75 | LATER | Medium | `completedAt` is both the completion claim and the done mark. A crash between claim and release leaves the session stuck, and the purge only lists rows whose `completedAt` is unset. Not fixed this round: a separate claim column is a schema change across retention, delete and part writes. |
-| 23 | Server playback grant authorisation | `apps/api/src/routes/playback.ts` `authorizeSubject` :50, `authorizeManifest` :71 | NOT A MACHINE | High | The security boundary for who may watch. Not a lifecycle. It needs characterization tests. Segments check the grant signature only; a disabled user's current segment stays available until the grant expires. |
+| 23 | Server playback grant authorisation | `apps/api/src/routes/playback.ts` `authorizeSubject` :50, `authorizeManifest` :71, segment route :139 | NOT A MACHINE | High | Who may watch. Not a lifecycle. A native grant lasts the video's length plus 30 minutes (`NATIVE_GRANT_SLACK_SECONDS`, `packages/core/src/playback-grant.ts:104`), capped at 4 hours (`NATIVE_GRANT_MAX_SECONDS`, `:106`) by `nativeGrantTtlSeconds` (`:109`). The default browser grant is 300s (`apps/api/src/config.ts:17`, `apps/api/wrangler.jsonc:73`). The segment route calls `grantOf` (`playback.ts:140`), which only calls `verifyGrant` (`:34`), never `authorizeSubject`. A revoked share or a disabled staff member keeps fetching segments until the grant expires, up to 4 hours for native. Behaviour unchanged. |
 | 24 | Privacy erase | `apps/api/src/routes/admin-privacy.ts:36` | NOT A MACHINE | Low | One atomic batch. No lifecycle to guard. |
 
 ## OTP challenge
@@ -834,7 +834,13 @@ Recommended refactor, not done: a claim column that is not the done mark. It tou
 
 ## Server playback grant authorisation
 
-Not a machine. `authorizeSubject` and `authorizeManifest` are the security boundary: a user grant needs a user who exists and is not disabled; a viewer grant needs a live screening that still lists the video. A viewer grant with no share is refused. Segments do not call `authorizeSubject`. Characterization tests cover the disabled-user manifest and a viewer grant with no share. More of the boundary still needs tests. No reducer.
+Not a machine. High. `authorizeSubject` and `authorizeManifest` are the security boundary: a user grant needs a user who exists and is not disabled; a viewer grant needs a live screening that still lists the video. A viewer grant with no share is refused.
+
+A native grant lasts the video's length plus 30 minutes (`NATIVE_GRANT_SLACK_SECONDS` at `packages/core/src/playback-grant.ts:104`), capped at 4 hours (`NATIVE_GRANT_MAX_SECONDS` at `:106`). `nativeGrantTtlSeconds` (`:109`) is that calculation. The default browser grant is 300 seconds (`apps/api/src/config.ts:17`, `apps/api/wrangler.jsonc:73`).
+
+The segment route (`apps/api/src/routes/playback.ts:139`) calls `grantOf` (`:140`). `grantOf` (`:33`) calls `verifyGrant` (`:34`) and does not call `authorizeSubject` (`:50`). A revoked share or a disabled staff member keeps fetching segments until the grant expires. For native playback that window is the video's length plus 30 minutes, and never more than 4 hours. The browser grant is the 300 second default.
+
+`nativeGrantTtlSeconds` pins both bounds. The disabled-user case pins that the manifest closes and the current segment stays. A viewer grant with no share is refused. No reducer, and the lifetimes are unchanged.
 
 ## Privacy erase
 

@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { base64url } from './crypto.js';
 import {
+  NATIVE_GRANT_MAX_SECONDS,
+  NATIVE_GRANT_SLACK_SECONDS,
   nativeGrantTtlSeconds,
   signGrant,
   verifyGrant,
@@ -95,5 +97,14 @@ describe('nativeGrantTtlSeconds', () => {
     expect(nativeGrantTtlSeconds(3 * 3600 * 1000)).toBe(3 * 3600 + 1800);
     expect(nativeGrantTtlSeconds(4 * 3600 * 1000)).toBe(4 * 3600);
     expect(nativeGrantTtlSeconds(10 * 3600 * 1000)).toBe(4 * 3600);
+  });
+
+  it('pins both bounds: 30 minutes of slack, and 4 hours', () => {
+    expect(NATIVE_GRANT_SLACK_SECONDS).toBe(30 * 60);
+    expect(NATIVE_GRANT_MAX_SECONDS).toBe(4 * 60 * 60);
+    expect(nativeGrantTtlSeconds(0)).toBe(NATIVE_GRANT_SLACK_SECONDS);
+    const atCap = (NATIVE_GRANT_MAX_SECONDS - NATIVE_GRANT_SLACK_SECONDS) * 1000;
+    expect(nativeGrantTtlSeconds(atCap)).toBe(NATIVE_GRANT_MAX_SECONDS);
+    expect(nativeGrantTtlSeconds(atCap + 1)).toBe(NATIVE_GRANT_MAX_SECONDS);
   });
 });

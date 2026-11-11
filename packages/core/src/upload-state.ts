@@ -281,8 +281,13 @@ export function transitionUpload(
     );
   }
 
-  if (from !== 'error') {
-    return rejectTransition(MACHINE, from, event.type, 'only a failed upload can be retried');
+  if (event.type === 'retry') {
+    if (from !== 'error') {
+      return rejectTransition(MACHINE, from, event.type, 'only a failed upload can be retried');
+    }
+    return allowTransition(plain('queued'));
   }
-  return allowTransition(plain('queued'));
+
+  const _exhaustive: never = event;
+  return rejectTransition(MACHINE, from, 'unknown', `unknown upload event (${_exhaustive})`);
 }

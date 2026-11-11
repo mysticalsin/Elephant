@@ -10,6 +10,15 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import {
+  analyticsViewEvent,
+  applyTransition,
+  initialDataView,
+  transitionDataView,
+  type DataViewState,
+  type TransitionLog,
+} from '@vision/core';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { RankedList } from '@/components/admin/RankedList';
 import { When } from '@/components/share/When';
@@ -83,6 +92,10 @@ function tileCaption(kind: Tile['kind'], data: GlobalAnalytics | undefined): str
   return 'In this window';
 }
 
+const dataViewLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
+};
+
 function periodLabel(value: number): string {
   return PERIODS.find((period) => period.value === value)?.label ?? `${value} days`;
 }
@@ -116,6 +129,26 @@ export default function AnalyticsPage() {
   // Say so. The figures and their timestamps stay the response already on screen.
   const shownDays = data?.days;
   const switching = query.isPlaceholderData && shownDays !== undefined && shownDays !== days;
+  const [phase, setPhase] = useState<DataViewState>(initialDataView);
+  const event = analyticsViewEvent(
+    {
+      hasData: data !== undefined,
+      isError: query.isError,
+      message: query.error instanceof Error ? query.error.message : 'Analytics could not be loaded',
+      placeholder: query.isPlaceholderData,
+    },
+    phase,
+  );
+  const decided = applyTransition(phase, transitionDataView(phase, event), dataViewLog);
+  if (
+    decided.state.status !== phase.status ||
+    (decided.state.status === 'error' &&
+      phase.status === 'error' &&
+      decided.state.message !== phase.message)
+  ) {
+    setPhase(decided.state);
+  }
+  const shown = decided.state;
 
   return (
     <>
@@ -190,12 +223,12 @@ export default function AnalyticsPage() {
         </p>
       ) : null}
 
-      {query.isError && !data ? (
+      {shown.status === 'error' ? (
         <div role="alert">
           <EmptyState
             icon={ChartColumn}
             title="Analytics could not be loaded"
-            description={query.error.message}
+            description={shown.message}
             action={<Button onClick={() => void query.refetch()}>Try again</Button>}
           />
         </div>

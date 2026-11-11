@@ -27,7 +27,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 15 | Player engine | `apps/web/src/components/player/use-player-engine.ts:15`, `apps/web/src/components/player/use-player-engine.ts:74`, `apps/web/src/components/player/VisionPlayer.tsx:322` | FIX now | Medium | `phase` (`loading` / `ready` / `error`) and `error` are separate fields, so `ready` with a leftover error is representable. A fatal failure sets `phase: 'error'`, and a later `MANIFEST_PARSED` sets `phase: 'ready'` without clearing that (`use-player-engine.ts:127`). The overlay is shown only when both say error (`VisionPlayer.tsx:322`), so the failure disappears. Grant issuance (row 11) is not part of this fix. |
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
 | 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
-| 18 | Data-view phase | `apps/web/src/routes/admin/analytics.tsx:193`, `apps/web/src/routes/admin/analytics.tsx:267`, `apps/web/src/routes/screening-detail.tsx:223`, `apps/web/src/routes/admin/video-edit.tsx:412` | FIX now | Medium | Loading, error, empty and success are separate booleans (`isPending`, `isError`, presence of `data`). Analytics already keeps them apart: an error with no payload is an error (`analytics.tsx:193`); a loaded window whose lists are empty says so in the list (`analytics.tsx:267`) and is not an error. The reducer must keep that. Consent (row 4) is not this machine. |
+| 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Analytics takes its page phase from the reducer. A zero window stays success (empty copy stays in the lists). A failure with no payload is error, including when a newly selected window fails. Other screens are not switched. Consent (row 4) is not this machine. |
 | 19 | Playback watch-time tracker | `apps/web/src/components/player/events.ts:17` | FIX now | Medium | `started` and `since` encode "not started / playing / paused". `playing()` while already playing returns with no log (`events.ts:28`). Whether an event is sent is row 4 and is not changed here. |
 | 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
 
@@ -642,8 +642,8 @@ stateDiagram-v2
 ## Data-view phase
 
 - Purpose: one explicit phase for a data screen, so loading, error, empty and success cannot be combined.
-- Code: to be extracted. First consumer: `apps/web/src/routes/admin/analytics.tsx`. Other screens keep their current branches until a call site is switched in that commit; a call site whose empty-versus-error rule differs is not switched.
-- Persisted: no.
+- Code: `packages/core/src/data-view.ts`, tests: `packages/core/src/data-view.test.ts`. Consumer: `apps/web/src/routes/admin/analytics.tsx`. Other screens keep their current branches.
+- Persisted: no. Unknown stored values load as `loading`. A known versioned phase round-trips and is not written back.
 
 ### States
 
@@ -666,7 +666,16 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. Guard `retainPayload`: `settleStale` from `success` stays `success`, and from `empty` stays `empty`. Analytics uses `settleSuccess` for a loaded window even when every total is zero; the empty copy lives inside the lists (`analytics.tsx:225`). A zero window must not become `error` or a page-level `empty`.
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| any | settleLoading | none | loading | none |
+| any | settleError | none | error (message from the event) | none |
+| any | settleEmpty | none | empty | none |
+| any | settleSuccess | none | success | none |
+| success | settleStale | retainPayload | success | none |
+| empty | settleStale | retainPayload | empty | none |
+
+`settleStale` from `loading` or `error` is rejected and logged. Analytics uses `settleSuccess` for a loaded window even when every total is zero; the empty copy lives inside the lists. A zero window is not `error` and not a page-level `empty`. A selected window that fails with no payload is `settleError`, so the previous figures are not left up as if they were that window.
 
 ### Platform / flag differences
 

@@ -34,7 +34,7 @@ export function matchesUser(user: Pick<StaffRow, 'name' | 'email'>, query: strin
   return q === '' || user.name.toLowerCase().includes(q) || user.email.toLowerCase().includes(q);
 }
 
-function copyFor({ user, change }: Pending) {
+export function copyFor({ user, change }: Pending) {
   const who = user.name || user.email;
   if (change.kind === 'role' && change.to === 'admin')
     return {

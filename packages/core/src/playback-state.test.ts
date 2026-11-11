@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   initialPlayback,
-  loadPlayback,
   transitionPlayback,
   type PlaybackEvent,
   type PlaybackState,
@@ -191,15 +190,5 @@ describe('playback watch-time', () => {
       'state.illegal',
       expect.objectContaining({ machine: 'playback', event: 'play' }),
     );
-  });
-
-  it('round-trips a playing state and maps unknown storage to idle', () => {
-    const playing = sample('playing');
-    expect(loadPlayback(playing)).toEqual(playing);
-    expect(loadPlayback({ version: 1, status: 'playing', started: true })).toEqual(
-      initialPlayback(),
-    );
-    expect(loadPlayback({ version: 9, status: 'playing' })).toEqual(initialPlayback());
-    expect(loadPlayback('playing')).toEqual(initialPlayback());
   });
 });

@@ -30,28 +30,6 @@ export function initialMediaPoll(): MediaPollState {
   return { version: MEDIA_POLL_VERSION, status: 'polling', restarted: false, message: null };
 }
 
-/** Unknown stored values load as failed, so a corrupt poll is not treated as still running. */
-export function loadMediaPoll(stored: unknown): MediaPollState {
-  if (!stored || typeof stored !== 'object') {
-    return { version: MEDIA_POLL_VERSION, status: 'failed', restarted: false, message: null };
-  }
-  const record = stored as {
-    version?: unknown;
-    status?: unknown;
-    restarted?: unknown;
-    message?: unknown;
-  };
-  if (record.version !== MEDIA_POLL_VERSION) {
-    return { version: MEDIA_POLL_VERSION, status: 'failed', restarted: false, message: null };
-  }
-  const message = typeof record.message === 'string' ? record.message : null;
-  const restarted = record.restarted === true;
-  if (record.status === 'polling' || record.status === 'done' || record.status === 'failed') {
-    return { version: MEDIA_POLL_VERSION, status: record.status, restarted, message };
-  }
-  return { version: MEDIA_POLL_VERSION, status: 'failed', restarted: false, message: null };
-}
-
 export function mediaEventFromStatus(status: {
   state: string;
   phase?: string | undefined;

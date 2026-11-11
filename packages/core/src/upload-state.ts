@@ -84,32 +84,6 @@ function isPlain(value: unknown): value is Exclude<UploadStatus, 'rejected' | 'e
   return typeof value === 'string' && (PLAIN as readonly string[]).includes(value);
 }
 
-/**
- * A versioned phase, a legacy bare status, or `idle` for anything else.
- * `idle` sends nothing and claims nothing. The loader does not write the value back.
- */
-export function loadUploadPhase(stored: unknown): UploadPhase {
-  if (typeof stored === 'string') return phaseFromStatus(stored, '');
-  if (!stored || typeof stored !== 'object') return initialUploadPhase();
-  const record = stored as {
-    version?: unknown;
-    status?: unknown;
-    reason?: unknown;
-    message?: unknown;
-  };
-  if (record.version !== UPLOAD_PHASE_VERSION || typeof record.status !== 'string') {
-    return initialUploadPhase();
-  }
-  if (record.status === 'rejected' && typeof record.reason === 'string') {
-    return { version: UPLOAD_PHASE_VERSION, status: 'rejected', reason: record.reason };
-  }
-  if (record.status === 'error' && typeof record.message === 'string') {
-    return { version: UPLOAD_PHASE_VERSION, status: 'error', message: record.message };
-  }
-  if (isPlain(record.status)) return plain(record.status);
-  return initialUploadPhase();
-}
-
 /** A status string the queue already holds, with the reason or message it stored beside it. */
 export function uploadPhaseFromStatus(status: string, detail = ''): UploadPhase {
   return phaseFromStatus(status, detail);

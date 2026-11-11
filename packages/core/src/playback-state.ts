@@ -1,6 +1,6 @@
 import { allowTransition, rejectTransition, type TransitionResult } from './state-machine.js';
 
-/** Not persisted. Unknown stored values load as idle, so a corrupt value does not count watch time. */
+/** Not persisted. */
 export const PLAYBACK_STATE_VERSION = 1;
 
 /** The most one event may claim: a frozen tab must not report minutes of watching it did not do. */
@@ -33,36 +33,6 @@ const MACHINE = 'playback';
 
 export function initialPlayback(): PlaybackState {
   return { version: PLAYBACK_STATE_VERSION, status: 'idle' };
-}
-
-export function loadPlayback(stored: unknown): PlaybackState {
-  if (!stored || typeof stored !== 'object') return initialPlayback();
-  const record = stored as {
-    version?: unknown;
-    status?: unknown;
-    since?: unknown;
-    started?: unknown;
-  };
-  if (record.version !== PLAYBACK_STATE_VERSION) return initialPlayback();
-  if (record.status === 'idle') return { version: PLAYBACK_STATE_VERSION, status: 'idle' };
-  if (record.status === 'ended') return { version: PLAYBACK_STATE_VERSION, status: 'ended' };
-  if (record.status === 'paused' && typeof record.started === 'boolean') {
-    return { version: PLAYBACK_STATE_VERSION, status: 'paused', started: record.started };
-  }
-  if (
-    record.status === 'playing' &&
-    record.started === true &&
-    typeof record.since === 'number' &&
-    Number.isFinite(record.since)
-  ) {
-    return {
-      version: PLAYBACK_STATE_VERSION,
-      status: 'playing',
-      since: record.since,
-      started: true,
-    };
-  }
-  return initialPlayback();
 }
 
 function finitePosition(positionMs: number, now: number): boolean {

@@ -3,7 +3,6 @@ import {
   DATA_VIEW_STATUSES,
   analyticsViewEvent,
   initialDataView,
-  loadDataView,
   transitionDataView,
   type DataViewEvent,
   type DataViewState,
@@ -78,17 +77,6 @@ describe('data-view phase', () => {
       'state.illegal',
       expect.objectContaining({ machine: 'data-view', event: 'settleStale' }),
     );
-  });
-
-  it('round-trips known phases and maps unknown storage to loading', () => {
-    const success = at('success');
-    expect(loadDataView(success)).toEqual(success);
-    expect(loadDataView(at('error'))).toEqual(at('error'));
-    expect(loadDataView(at('empty'))).toEqual(at('empty'));
-    expect(loadDataView({ version: 1, status: 'error' })).toEqual(initialDataView());
-    expect(loadDataView({ version: 4, status: 'success' })).toEqual(initialDataView());
-    expect(loadDataView('ready')).toEqual(initialDataView());
-    expect(loadDataView(null)).toEqual(initialDataView());
   });
 
   it('regression: an analytics window of zeros is success, and a failure with no payload is an error', () => {

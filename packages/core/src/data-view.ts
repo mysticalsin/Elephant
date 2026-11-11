@@ -1,6 +1,6 @@
 import { allowTransition, rejectTransition, type TransitionResult } from './state-machine.js';
 
-/** Not persisted. Unknown stored values load as `loading` (nothing is shown as success). */
+/** Not persisted. */
 export const DATA_VIEW_VERSION = 1;
 
 export type DataViewState =
@@ -23,22 +23,6 @@ const MACHINE = 'data-view';
 
 export function initialDataView(): DataViewState {
   return { version: DATA_VIEW_VERSION, status: 'loading' };
-}
-
-/** Unknown or a newer version loads as loading. A known versioned state round-trips. Nothing is written back. */
-export function loadDataView(stored: unknown): DataViewState {
-  if (!stored || typeof stored !== 'object') return initialDataView();
-  const record = stored as { version?: unknown; status?: unknown; message?: unknown };
-  if (record.version !== DATA_VIEW_VERSION || typeof record.status !== 'string') {
-    return initialDataView();
-  }
-  if (record.status === 'loading') return { version: DATA_VIEW_VERSION, status: 'loading' };
-  if (record.status === 'empty') return { version: DATA_VIEW_VERSION, status: 'empty' };
-  if (record.status === 'success') return { version: DATA_VIEW_VERSION, status: 'success' };
-  if (record.status === 'error' && typeof record.message === 'string') {
-    return { version: DATA_VIEW_VERSION, status: 'error', message: record.message };
-  }
-  return initialDataView();
 }
 
 function named(status: DataViewStatus): string {

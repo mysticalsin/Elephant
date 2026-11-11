@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   initialMediaPoll,
-  loadMediaPoll,
   transitionMediaPoll,
   type MediaPollEvent,
   type MediaPollState,
@@ -123,13 +122,5 @@ describe('media job poll', () => {
       'state.illegal',
       expect.objectContaining({ machine: 'media-poll', from: 'done' }),
     );
-  });
-
-  it('round-trips a polling state and maps unknown storage to failed', () => {
-    const state = polling(true);
-    expect(loadMediaPoll(state)).toEqual(state);
-    expect(loadMediaPoll({ version: 4, status: 'polling' }).status).toBe('failed');
-    expect(loadMediaPoll('done').status).toBe('failed');
-    expect(loadMediaPoll(null).status).toBe('failed');
   });
 });

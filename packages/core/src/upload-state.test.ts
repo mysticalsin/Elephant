@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyTransition, type TransitionLog } from './state-machine.js';
 import {
   UPLOAD_STATUSES,
-  initialUploadPhase,
-  loadUploadPhase,
   loadUploadResume,
   transitionUpload,
   type UploadEvent,
@@ -161,19 +159,6 @@ describe('upload phase', () => {
     const again = transitionUpload(at('cancelled'), { type: 'cancel' });
     expect(again.ok).toBe(true);
     if (again.ok) expect(again.effects).toEqual([]);
-  });
-
-  it('loads a legacy status, keeps a versioned phase, and maps anything else to idle', () => {
-    expect(loadUploadPhase('uploading')).toEqual({ version: 1, status: 'uploading' });
-    expect(loadUploadPhase('draft')).toEqual(initialUploadPhase());
-    expect(loadUploadPhase({ version: 2, status: 'done' })).toEqual(initialUploadPhase());
-    for (const status of UPLOAD_STATUSES) {
-      const phase = at(status);
-      expect(loadUploadPhase(phase)).toEqual(phase);
-    }
-    const stored = { version: 2, status: 'done' };
-    loadUploadPhase(stored);
-    expect(stored).toEqual({ version: 2, status: 'done' });
   });
 });
 

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   PLAYER_ENGINE_STATUSES,
   initialPlayerEngine,
-  loadPlayerEngine,
   transitionPlayerEngine,
   type PlayerEngineEvent,
   type PlayerEngineState,
@@ -95,15 +94,5 @@ describe('player engine', () => {
     const retried = transitionPlayerEngine(failed.state, { type: 'reset' });
     expect(retried.ok).toBe(true);
     if (retried.ok) expect(retried.state.status).toBe('loading');
-  });
-
-  it('round-trips a ready engine and maps unknown storage to loading', () => {
-    const ready = at('ready');
-    expect(loadPlayerEngine(ready)).toEqual(ready);
-    expect(loadPlayerEngine({ version: 1, status: 'ready' })).toEqual(initialPlayerEngine());
-    expect(loadPlayerEngine({ version: 1, status: 'error', error: 'nope', levels: [] })).toEqual(
-      initialPlayerEngine(),
-    );
-    expect(loadPlayerEngine('ready')).toEqual(initialPlayerEngine());
   });
 });

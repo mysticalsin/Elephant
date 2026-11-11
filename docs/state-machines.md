@@ -1,0 +1,747 @@
+# State machines in Vision
+
+Last reviewed: 2026-11-11 at base `881df4c7fd11b9ba8187b2f2b69f5fc46659fc23` (inventory only; no machine code in this commit).
+
+Standard: Implicit state machine standard v1 (2026-11-11). No new dependency. High rows are not changed in this pass: auth/OTP/session, consent and analytics gating, and anything that grants or refuses access (including the domain lock and the uniform-202 code-request answer) stay as they are until this inventory is reviewed.
+
+Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may sign in, who may watch, whether optional analytics are recorded, or whether a customer-named story may go out.
+
+## Inventory
+
+| # | Machine | Location | Status | Risk | Notes |
+|---|---|---|---|---|---|
+| 1 | OTP challenge | `packages/core/src/otp.ts:51`, `packages/core/src/otp.ts:80`, `packages/db/src/otp-store.ts:31` | LATER | High | Auth. Issue, verify, expiry and lockout. `attempts`, `expiresAt` and `consumedAt` are written by separate store calls. Verify increments the attempt before comparing the code (`otp.ts:91`). HTTP callers must keep collapsing `invalid` / `expired` / `locked` into one external error. |
+| 2 | Staff session | `packages/core/src/sessions.ts:39`, `packages/core/src/sessions.ts:64` | LATER | High | Auth. Create, idle timeout (`SESSION_IDLE_MS`), absolute timeout (`expiresAt`), touch interval and revoke are ordered checks inside `resolveSession`, plus a delete on death. |
+| 3 | Viewer session | `packages/db/src/repos/viewers.ts:120`, `apps/api/src/routes/public-share.ts:191` | LATER | High | Auth. The cookie holds several screenings; each session expires on its own. Resolving a hash to a share is what lets a viewer open the reel. |
+| 4 | Viewer analytics consent | `packages/core/src/rooms.ts:145`, `apps/web/src/lib/viewer.ts:52`, `apps/web/src/routes/viewer/ScreeningRoom.tsx:199` | LATER | High | Consent and analytics gating. `analyticsAllowed` records optional watch events only when the current policy was allowed. No receipt, a refusal, or an older policy version fail closed. `analyticsOn` repeats the client half. The room returns before `sendViewerEvent` when this is off. |
+| 5 | Cookie banner | `apps/web/src/components/viewer/PrivacyNotice.tsx:113` | NOT A MACHINE | Low | The notice states both cookies are strictly necessary and that there is no tracking cookie and no banner. There is no banner lifecycle. Optional watch analytics are row 4. |
+| 6 | Domain lock and code-request answer | `packages/core/src/rooms.ts:119`, `apps/api/src/routes/public-share.ts:221` | LATER | High | Access control. `domainLockAllows` is a pure predicate (lock, address, invited). The request route still branches on that predicate, link liveness and `AUTH` provider, and every branch that answers does so with 202 and `VIEWER_CODE_REQUESTED`. Left unchanged, including uniform-202. |
+| 7 | Rights record | `packages/core/src/rooms.ts:65`, `packages/db/src/schema.ts:401` | LATER | High | Access control. Stored `status` plus audience, channels, expiry, review-due and the rights gate (`off` / `enforce`, unknown stored values fail closed to `enforce`) decide whether a story may be put on a new link. |
+| 8 | Screening link liveness | `packages/db/src/repos/shares.ts:162` | LATER | High | Access control. `revokedAt` and `expiresAt` combine into `active` / `expired` / `revoked`. Revoked wins over expired. This is derived, not a stored status column, and it gates open. |
+| 9 | Video catalog | `packages/db/src/repos/admin-videos.ts:402`, `packages/db/src/repos/admin-videos.ts:517`, `packages/db/src/repos/admin-videos.ts:528`, `packages/db/src/repos/admin-videos.ts:602` | LATER | High | Publish, archive, unarchive and tombstone change what the library and a screening can open. Archive/unarchive are already a guarded pair. Publish also writes the version's `ready` inside the same batch (`admin-videos.ts:441`). Not moved. |
+| 10 | Detection review | `packages/db/src/repos/detections.ts:55`, `packages/db/src/repos/detections.ts:40` | LATER | High | Confirm and dismiss are what clear the "no pending detection" rule for publish. A confirmed customer blocks Anonymised. That is the customer-identity gate, so it stays with the High review. |
+| 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. Not started: it authorises bytes. |
+| 12 | Version processing | `packages/core/src/pipeline.ts:106`, `packages/db/src/pipeline-store.ts:78`, `packages/db/src/pipeline-store.ts:218`, `packages/db/src/pipeline-store.ts:244`, `packages/db/src/repos/versions.ts:16` | FIX now | Medium | Version status (`uploading`, `processing`, `needs_review`, `ready`, `failed`) is assigned from more than one writer. `pipeline-store.markFailed` refuses anything other than `processing` or `failed` (`pipeline-store.ts:256`). `versions.markFailed` does not (`versions.ts:16`). `markReady` writes `needs_review` with no version-status guard (`pipeline-store.ts:227`). Publish's write of `ready` stays in row 9. |
+| 13 | Media job poll (fake provider included) | `packages/core/src/pipeline.ts:123`, `packages/cf/src/media/fake.ts:47`, `packages/cf/src/media/container.ts:96` | FIX now | Medium | A `restarted` boolean plus `running` / `done` / `failed` / `unknown`. Unknown restarts the job once, then fails. `MEDIA_PROVIDER=fake` reports `done` at once and never reads the source file (`fake.ts:20`). The flag belongs in a guard, not a hidden branch. |
+| 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
+| 15 | Player engine | `apps/web/src/components/player/use-player-engine.ts:15`, `apps/web/src/components/player/use-player-engine.ts:74`, `apps/web/src/components/player/VisionPlayer.tsx:322` | FIX now | Medium | `phase` (`loading` / `ready` / `error`) and `error` are separate fields, so `ready` with a leftover error is representable. A fatal failure sets `phase: 'error'`, and a later `MANIFEST_PARSED` sets `phase: 'ready'` without clearing that (`use-player-engine.ts:127`). The overlay is shown only when both say error (`VisionPlayer.tsx:322`), so the failure disappears. Grant issuance (row 11) is not part of this fix. |
+| 16 | Watermark position | `apps/web/src/components/player/Watermark.tsx:18` | FIX now | Low | Six positions, one timer step. An index outside that list is replaced with position 0 (`Watermark.tsx:27`). No access decision. |
+| 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
+| 18 | Data-view phase | `apps/web/src/routes/admin/analytics.tsx:193`, `apps/web/src/routes/admin/analytics.tsx:267`, `apps/web/src/routes/screening-detail.tsx:223`, `apps/web/src/routes/admin/video-edit.tsx:412` | FIX now | Medium | Loading, error, empty and success are separate booleans (`isPending`, `isError`, presence of `data`). Analytics already keeps them apart: an error with no payload is an error (`analytics.tsx:193`); a loaded window whose lists are empty says so in the list (`analytics.tsx:267`) and is not an error. The reducer must keep that. Consent (row 4) is not this machine. |
+| 19 | Playback watch-time tracker | `apps/web/src/components/player/events.ts:17` | FIX now | Medium | `started` and `since` encode "not started / playing / paused". `playing()` while already playing returns with no log (`events.ts:28`). Whether an event is sent is row 4 and is not changed here. |
+| 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
+
+## OTP challenge
+
+- Purpose: one emailed code, from issue through verify, expiry or lockout.
+- Code: not extracted (LATER). Today: `packages/core/src/otp.ts`, `packages/db/src/otp-store.ts`.
+- Persisted: yes, `otp_challenges` (`attempts`, `expires_at`, `consumed_at`). No version column. Not remapped in this pass.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| open | attempts, expiresAt | Newest code in the slot can still be tried |
+| locked | attempts ≥ 5 | Further tries fail, including the right code |
+| expired | expiresAt ≤ now | The code was issued but the window has passed |
+| consumed | consumedAt | Verified, or replaced by a newer issue |
+| absent | none | No open challenge; verify reports invalid |
+
+### Events
+
+| Event | Source (UI/IPC/timer/network) |
+|---|---|
+| issue | API `POST .../otp/request` (and the staff sign-in equivalent) |
+| submit | API verify |
+| clock | Expiry is checked at verify time, not by a sweeper in the reducer |
+
+### Transitions
+
+Not specified. High: do not change until this inventory is reviewed. Anything a future table omits must be rejected and logged. The external HTTP error for a failed verify stays one error.
+
+### Platform / flag differences
+
+`AUTH` provider `cloudflare-access` does not issue a Vision code (`public-share.ts:215`). That flag stays a guard on the route, which is also LATER.
+
+## Staff session
+
+- Purpose: a staff cookie from sign-in until idle timeout, absolute expiry, disable or sign-out.
+- Code: not extracted (LATER). Today: `packages/core/src/sessions.ts`.
+- Persisted: yes, `sessions` (`expires_at`, `last_seen_at`). No version column.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| active | expiresAt, lastSeenAt, user | Cookie resolves to the user |
+| idle | lastSeenAt older than 8h | Deleted on the next read |
+| absolute | expiresAt reached | Deleted on the next read |
+| revoked | row gone | Sign-out or an invalid read |
+
+### Events
+
+| Event | Source |
+|---|---|
+| create | Sign-in |
+| read | Each authenticated request |
+| revoke | Sign-out |
+
+### Transitions
+
+Not specified (High, LATER).
+
+### Platform / flag differences
+
+None in the session row itself. Cloudflare Access versus Vision OTP is row 1 / row 6.
+
+## Viewer session
+
+- Purpose: a per-screening session inside a multi-share cookie.
+- Code: not extracted (LATER). Today: `packages/db/src/repos/viewers.ts`, `apps/api/src/routes/public-share.ts`.
+- Persisted: yes, `viewer_sessions`. The cookie stores tokens; the database stores HMACs.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| live | shareId, expiresAt | This screening's reel is available |
+| expired | expiresAt ≤ now | Treated as no session |
+| absent | no matching hash | 401, not a guess about why |
+
+### Events
+
+| Event | Source |
+|---|---|
+| open | Successful verify |
+| read | Reel, events, questions |
+| drop | Screening ended, or the cookie entry is not this share |
+
+### Transitions
+
+Not specified (High, LATER).
+
+### Platform / flag differences
+
+None beyond row 6's auth provider.
+
+## Viewer analytics consent
+
+- Purpose: optional watch analytics are recorded only after Allow for the current policy wording.
+- Code: not extracted (LATER). Today: `analyticsAllowed` and `currentConsent` in `packages/core/src/rooms.ts`; `analyticsOn` in `apps/web/src/lib/viewer.ts`.
+- Persisted: yes, append-only `viewer_consents`. Latest row for the current `CONSENT_POLICY_VERSION` is the choice. An older version counts as no choice. Not rewritten.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| undecided | no current receipt | Do not record watch events |
+| allowed | analytics true, current policy | Record |
+| refused | analytics false, current policy | Do not record |
+
+### Events
+
+| Event | Source |
+|---|---|
+| allow | Viewer presses Allow |
+| refuse | Viewer presses the refusal |
+| policyBump | `CONSENT_POLICY_VERSION` changes; old receipts become undecided |
+
+### Transitions
+
+Not specified (High, LATER). Current fail-closed behaviour is the one to preserve: anything other than an explicit allow of the current policy does not record.
+
+### Platform / flag differences
+
+When consent is not required, the client helper `analyticsOn` is on. That rule is part of this High row and is not changed here.
+
+## Cookie banner
+
+- Purpose: none. There is no banner.
+- Code: `apps/web/src/components/viewer/PrivacyNotice.tsx`.
+- Persisted: no.
+
+Not a machine. Two strictly necessary cookies, no tracking cookie, no accept/reject lifecycle.
+
+### Platform / flag differences
+
+None.
+
+## Domain lock and code-request answer
+
+- Purpose: decide whether a code is mailed, without telling the asker which branch they hit.
+- Code: not extracted (LATER). Predicate: `domainLockAllows`. Route: `public-share.ts` `POST .../otp/request`.
+- Persisted: `shares.domain_lock` (list of exact domains, or empty/null for no lock).
+
+### States
+
+The predicate is not a lifecycle. The route's delivery choice is: mail, or do not mail. Both answers that this route returns are HTTP 202 with the same message.
+
+### Events
+
+| Event | Source |
+|---|---|
+| requestCode | `POST .../otp/request` |
+
+### Transitions
+
+Not specified (High, LATER). Uniform 202 stays.
+
+### Platform / flag differences
+
+`cloudflare-access` does not serve this route (404). `MEDIA` is unrelated.
+
+## Rights record
+
+- Purpose: whether a story may be added to a new screening.
+- Code: not extracted (LATER). Today: `rightsVerdict` in `packages/core/src/rooms.ts`.
+- Persisted: yes, `video_rights.status` plus audience, channels, expiry, review-due. Missing row loads as `unreviewed`.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| unreviewed | no row, or status unreviewed | Blocked only when the gate is `enforce` |
+| cleared | audience, channels, dates | Shareable unless a fact blocks it |
+| illustrative | same | Shareable, labelled as illustration |
+| revoked | status | Blocked |
+
+Blocks that are not statuses: `expired`, `stale`, `internal_only`, `channel_not_permitted`.
+
+### Events
+
+| Event | Source |
+|---|---|
+| record | Admin saves a rights decision |
+| judge | A new screening is composed, at `now`, under the stored gate |
+
+### Transitions
+
+Not specified (High, LATER).
+
+### Platform / flag differences
+
+The rights gate is a setting, not an OS flag. Unknown stored gate values already fail closed to `enforce` (`rooms.ts:97`). That stays.
+
+## Screening link liveness
+
+- Purpose: whether an existing link still opens.
+- Code: not extracted (LATER). Today: `statusCondition` in `packages/db/src/repos/shares.ts`.
+- Persisted: `revoked_at`, `expires_at`. No status column. Not rewritten.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| active | not revoked, and no expiry or expiry in the future | Opens |
+| expired | not revoked, expiry ≤ now | Does not open |
+| revoked | revokedAt set | Does not open, even if also expired |
+
+### Events
+
+| Event | Source |
+|---|---|
+| revoke | Staff revokes |
+| extend | Staff changes expiry |
+| clock | Read time passes `expiresAt` |
+
+### Transitions
+
+Not specified (High, LATER).
+
+### Platform / flag differences
+
+None.
+
+## Video catalog
+
+- Purpose: whether a video is in review, in the library, archived, or a tombstone.
+- Code: not extracted (LATER). Today: `publish`, `archive`, `unarchive`, `tombstone` in `packages/db/src/repos/admin-videos.ts`.
+- Persisted: `videos.status`.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| processing | no published version yet | Not in the library |
+| needs_review | pipeline handed it over | Not in the library |
+| published | section, publishedVersionId | Library and new screenings |
+| archived | archivedAt | Hidden, can return |
+| deleted | tombstone title | Screening items say it is gone |
+
+### Events
+
+| Event | Source |
+|---|---|
+| pipelineReady | Version processing (row 12's sibling, row 11) may move `processing` or `needs_review` to `needs_review` |
+| publish | Admin publish |
+| archive | Admin |
+| unarchive | Admin, only if a published version exists |
+| delete | Admin, confirmed by title |
+
+### Transitions
+
+Not specified (High, LATER). The publish batch's assignment of version status `ready` is part of this row, not row 12's change.
+
+### Platform / flag differences
+
+None.
+
+## Detection review
+
+- Purpose: accept or reject a customer-name detection before publish.
+- Code: not extracted (LATER). Today: `packages/db/src/repos/detections.ts`.
+- Persisted: `detections.status` (`pending`, `confirmed`, `dismissed`).
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| pending | text, source, times | Blocks publish |
+| confirmed | matched customer | Counts as a named customer |
+| dismissed | note | Does not |
+
+### Events
+
+| Event | Source |
+|---|---|
+| confirmExisting | Admin links a customer |
+| confirmNew | Admin creates a customer |
+| dismiss | Admin |
+| reopen | Where the current code allows it |
+
+### Transitions
+
+Not specified (High, LATER). The version must be `needs_review` or `ready` and must not be the published version (`detections.ts:40`). That guard stays.
+
+### Platform / flag differences
+
+None.
+
+## Playback grant refresh
+
+- Purpose: keep a short-lived playback grant current for HLS.
+- Code: not extracted (LATER). Today: `GrantManager` in `apps/web/src/components/player/grant-loader.ts`.
+- Persisted: no. The grant string is the capability.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| idle | none | `start()` has not finished |
+| current | grant, exp, lifetime | URLs are rewritten to this grant |
+| refreshing | inflight | One refresh at a time |
+| backingOff | expiredInARow | A grant that arrived already expired |
+| destroyed | flag | Timers cleared |
+
+### Events
+
+| Event | Source |
+|---|---|
+| start | Player mounts |
+| timer | Refresh lead (60s, or 25% of a short grant) |
+| forbidden | Segment returned 403; one retry |
+| visibility | Tab visible may refresh if due |
+| destroy | Player unmounts |
+
+### Transitions
+
+Not specified (High, LATER).
+
+### Platform / flag differences
+
+`native: true` (browser HLS, no Media Source Extensions) requests a grant that outlives the video and does not refresh. That flag must stay a guard.
+
+## Version processing
+
+- Purpose: one uploaded version moves through processing into review or failure, and a failed version can be reprocessed.
+- Code: to be extracted in the FIX now commit. Writers today: `pipeline-store.ts` `markProcessing`, `markReady`, `markFailed`; `versions.ts` `markFailed`; `admin-videos.ts` `beginReprocess`.
+- Persisted: `video_versions.status`. Column default is `uploading`. Rows created with a finished upload are inserted as `processing` (`videos.ts:159`). No version column on the row. Unknown stored values will be mapped in memory to a safe state and not rewritten unless a later migration says so.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| uploading | source not committed | Schema default; the pipeline refuses to start it (`pipeline.ts:111`) |
+| processing | sourceKey, error cleared | Workflow running |
+| needs_review | analysis saved | Handed to an admin. `markReady` is the name of this write |
+| ready | published cut | Written only by publish (row 9). Processing writers must not enter or leave it in this fix |
+| failed | error string | Can be reprocessed |
+
+### Events
+
+| Event | Source |
+|---|---|
+| startProcessing | Pipeline step `mark-processing`, or reprocess |
+| handToReview | Pipeline step `ready` (`store.markReady`) |
+| fail | `failPipeline`, or workflow start threw |
+| reprocess | Admin reprocess |
+
+### Transitions
+
+Specified in the FIX now commit. Observed defects to cover with a regression that fails on the old writer:
+
+1. `versions.markFailed` (`versions.ts:16`) sets `failed` with no status predicate. `pipeline-store.markFailed` refuses a version that is not `processing` or `failed`.
+2. `markReady` (`pipeline-store.ts:227`) sets `needs_review` with no version-status predicate, so a `ready` or `failed` version can be moved if the function is called. The pipeline only calls it after a start that itself requires `processing` or `failed`.
+
+Publish's `ready` write is out of scope (row 9).
+
+### Platform / flag differences
+
+`MEDIA_PROVIDER` affects row 13, not which version status is legal.
+
+```mermaid
+stateDiagram-v2
+  [*] --> uploading: column default
+  uploading --> processing: upload committed (insert, not a later update)
+  processing --> processing: startProcessing
+  failed --> processing: startProcessing or reprocess
+  processing --> needs_review: handToReview
+  needs_review --> needs_review: handToReview again
+  processing --> failed: fail
+  failed --> failed: fail again
+  needs_review --> ready: publish (row 9, not this fix)
+  ready --> ready: publish again (row 9, not this fix)
+```
+
+## Media job poll (fake provider included)
+
+- Purpose: wait for the media container, restart it once if it disappears, and fail on a second loss, a container failure, or the 90 minute cap.
+- Code: to be extracted. Today the loop is `packages/core/src/pipeline.ts:123`.
+- Persisted: no. The container (or the fake) is the source. Fake jobs are stateless and survive a Worker restart by being done already (`fake.ts:23`).
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| polling | restarted, polls | Still waiting |
+| done | none | Manifest may be read |
+| failed | message | Pipeline error text, already the admin-facing string |
+
+### Events
+
+| Event | Source |
+|---|---|
+| observeRunning | Container status |
+| observeDone | Container status, or fake |
+| observeFailed | Container status, optional phase |
+| observeUnknown | Container missing or unreachable |
+| timeExpired | `polls * 20s >= 90min`, checked after the observation and before sleep |
+
+### Transitions
+
+Specified in the FIX now commit. Side effect `restart` (call `media.start`) stays outside the reducer. Messages that must stay byte-for-byte: `Media processing failed`, `Media processing failed during ${phase}`, `Media processing was lost twice`, `Media processing timed out`.
+
+### Platform / flag differences
+
+`MEDIA_PROVIDER=fake`: the only legal observation is `done`. `unknown` must not take the restart branch, because there is no container to restart. `MEDIA_PROVIDER=container`: `unknown` once restarts, the second fails.
+
+```mermaid
+stateDiagram-v2
+  [*] --> polling
+  polling --> polling: observeRunning
+  polling --> done: observeDone
+  polling --> failed: observeFailed
+  polling --> polling: observeUnknown [not yet restarted, container provider]
+  polling --> failed: observeUnknown [already restarted]
+  polling --> failed: timeExpired
+```
+
+## Multipart upload
+
+- Purpose: send a file in parts, pause, resume, retry and cancel.
+- Code: to be extracted. Today: `apps/web/src/lib/multipart.ts` (`set` at line 443) and the queue in `apps/web/src/lib/use-uploads.ts`.
+- Persisted: resume record in `localStorage` (`uploadId`, `partSize`, kind, video id). Not a status column. A record that 404s, 409s or 410s is dropped; 401, 403, 408 and 429 keep it (`multipart.ts:256`).
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| queued | file | Waiting for a free slot (at most two files) |
+| rejected | reason | Type or size refused before any request |
+| idle | file | `MultipartUpload` constructed, `start` not called |
+| starting | resume record | Creating or finding the upload |
+| uploading | parts done | Parts in flight |
+| paused | parts done | In-flight parts abandoned; resume continues |
+| completing | uploadId | Complete call |
+| done | result | Server accepted the file |
+| error | message | Retryable from the queue by queueing again |
+| cancelled | none | Server abort requested |
+
+### Events
+
+| Event | Source |
+|---|---|
+| queue | File chosen |
+| reject | Validation |
+| start | Queue slot free |
+| partsSending | `sendParts` |
+| pause | User |
+| resume | User |
+| complete | All parts present |
+| succeed | Complete returned a result |
+| fail | Network or HTTP error |
+| cancel | User |
+| retry | User, from error |
+
+### Transitions
+
+Specified in the FIX now commit. `pause` outside `uploading` and `resume` outside `paused` are illegal: today they return with no log (`multipart.ts:209`, `multipart.ts:215`).
+
+### Platform / flag differences
+
+None.
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued: file accepted
+  [*] --> rejected: file refused
+  queued --> starting: slot free
+  starting --> uploading: parts to send
+  uploading --> paused: pause
+  paused --> uploading: resume
+  uploading --> completing: queue empty
+  completing --> done: server accepted
+  completing --> uploading: server listed missing parts
+  starting --> error: fail
+  uploading --> error: fail
+  completing --> error: fail
+  error --> queued: retry
+  queued --> cancelled: cancel
+  starting --> cancelled: cancel
+  uploading --> cancelled: cancel
+  paused --> cancelled: cancel
+```
+
+## Player engine
+
+- Purpose: show loading, a playable stream, or a failure, for one grant-backed HLS source.
+- Code: to be extracted. Today: `use-player-engine.ts`. Quality level and the chosen level stay as data on the state.
+- Persisted: no.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| loading | levels, chosen, active | Grant or manifest not ready |
+| ready | levels, chosen, active | Manifest parsed, or native metadata loaded |
+| error | kind: network, grant, unavailable, media, unsupported | Overlay. `kind` exists only in this state |
+
+### Events
+
+| Event | Source |
+|---|---|
+| reset | Retry, or a new `sourceKey` |
+| manifest | hls.js `MANIFEST_PARSED`, or native `loadedmetadata` |
+| level | `LEVEL_SWITCHED` |
+| choose | Viewer picks a rendition |
+| fail | Fatal HLS error, grant failure, element error |
+| unsupported | Neither hls.js nor native HLS |
+
+### Transitions
+
+Specified in the FIX now commit. Defect: `manifest` after `fail` currently sets `phase` to `ready` and the overlay hides, because the overlay requires `phase === 'error'`. That pair must be rejected and the state must stay `error`.
+
+### Platform / flag differences
+
+Native HLS (no Media Source Extensions) is a guard on which element events count as `manifest` and `fail`. It does not add a state. Grant refresh policy for native playback is row 11 and is not changed.
+
+```mermaid
+stateDiagram-v2
+  [*] --> loading
+  loading --> ready: manifest
+  loading --> error: fail
+  loading --> error: unsupported
+  ready --> error: fail
+  ready --> loading: reset
+  error --> loading: reset
+  ready --> ready: level
+  ready --> ready: choose
+```
+
+## Watermark position
+
+- Purpose: move the viewer's email through six on-picture positions.
+- Code: to be extracted. Today: `apps/web/src/components/player/Watermark.tsx`.
+- Persisted: no. Only the React index, which is not a versioned document. A value outside `0..5` is a legacy/corrupt load and maps to position 0 in memory.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| at | index 0..5 | `WATERMARK_POSITIONS[index]` |
+
+### Events
+
+| Event | Source |
+|---|---|
+| tick | 20s timer |
+| jump | Not produced by the UI. Present so a seek to an arbitrary index is rejected rather than healed |
+
+### Transitions
+
+Specified in the FIX now commit. Legal move is `at --tick--> (at + 1) mod 6`. `jump` is illegal from every position.
+
+### Platform / flag differences
+
+None. The mark is not shown when the screening has watermarking off; that boolean is the caller's and is not a second state of this cycle.
+
+```mermaid
+stateDiagram-v2
+  [*] --> at0
+  at0 --> at1: tick
+  at1 --> at2: tick
+  at2 --> at3: tick
+  at3 --> at4: tick
+  at4 --> at5: tick
+  at5 --> at0: tick
+```
+
+## Question thread
+
+- Purpose: a buyer's question, the seller's answer, and the buyer's confirmation that it is resolved.
+- Code: to be extracted. Today: status writes in `packages/db/src/repos/rooms.ts`.
+- Persisted: `share_questions.status`. Default `open`.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| open | body, no answer | Waiting for the seller |
+| answered | answer, answeredAt | Waiting for the buyer to confirm |
+| resolved | resolvedAt | Closed by the asking viewer |
+
+### Events
+
+| Event | Source |
+|---|---|
+| ask | Viewer posts |
+| answer | Staff |
+| resolve | Asking viewer |
+
+### Transitions
+
+Specified in the FIX now commit. Observed guards that must stay: answer is legal from `open` and from `answered` (a replacement answer) and illegal from `resolved` (`rooms.ts:163`); resolve is legal only from `answered` (`rooms.ts:197`). Who may resolve is a guard (the asking viewer), not a new state.
+
+### Platform / flag differences
+
+None.
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: ask
+  open --> answered: answer
+  answered --> answered: answer
+  answered --> resolved: resolve [asking viewer]
+```
+
+## Data-view phase
+
+- Purpose: one explicit phase for a data screen, so loading, error, empty and success cannot be combined.
+- Code: to be extracted. First consumer: `apps/web/src/routes/admin/analytics.tsx`. Other screens keep their current branches until a call site is switched in that commit; a call site whose empty-versus-error rule differs is not switched.
+- Persisted: no.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| loading | none | No payload yet |
+| error | message | The request failed and there is nothing to show |
+| empty | none | The request succeeded and the view's collection is empty |
+| success | none | The request succeeded and there is something to show |
+
+### Events
+
+| Event | Source |
+|---|---|
+| settleLoading | Query pending, no payload |
+| settleError | Query failed, no payload |
+| settleEmpty | Payload present, collection empty, no error |
+| settleSuccess | Payload present, collection not empty, no error |
+| settleStale | Payload present while a later request is in flight or has failed |
+
+### Transitions
+
+Specified in the FIX now commit. Guard `retainPayload`: `settleStale` from `success` stays `success`, and from `empty` stays `empty`. Analytics uses `settleSuccess` for a loaded window even when every total is zero; the empty copy lives inside the lists (`analytics.tsx:225`). A zero window must not become `error` or a page-level `empty`.
+
+### Platform / flag differences
+
+None.
+
+```mermaid
+stateDiagram-v2
+  [*] --> loading
+  loading --> loading: settleLoading
+  loading --> error: settleError
+  loading --> empty: settleEmpty
+  loading --> success: settleSuccess
+  error --> error: settleError
+  error --> success: settleSuccess
+  error --> empty: settleEmpty
+  success --> success: settleSuccess
+  success --> success: settleStale
+  empty --> empty: settleEmpty
+  empty --> empty: settleStale
+  success --> empty: settleEmpty
+  empty --> success: settleSuccess
+```
+
+## Playback watch-time tracker
+
+- Purpose: turn play, pause, stall and ended into `play`, `progress` and `complete`, counting only time the frames were actually moving.
+- Code: to be extracted. Today: `PlaybackTracker` in `apps/web/src/components/player/events.ts`.
+- Persisted: no. The room's session-storage ticks (`useWatched`) are a separate convenience and are not this machine.
+
+### States
+
+| State | Data carried | Meaning |
+|---|---|---|
+| idle | started false | No `play` sent for this view |
+| playing | since, started | Wall clock is running |
+| paused | started | Clock stopped; a later `playing` is the same view |
+| ended | started false again | `complete` sent; the next `playing` is a new view |
+
+### Events
+
+| Event | Source |
+|---|---|
+| play | Frames actually moving |
+| stop | Pause, stall, hidden tab, error |
+| end | Media ended |
+| flush | 10s heartbeat, or a hidden tab |
+| destroy | Unmount |
+
+### Transitions
+
+Specified in the FIX now commit. A second `play` while `playing` stays `playing` and does not emit another `play` (today the silent return at `events.ts:28`). That is a legal stay, not a second view. Sending the event remains the room's decision (row 4).
+
+### Platform / flag differences
+
+None inside the tracker. Native versus hls.js is row 15.
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> playing: play
+  playing --> playing: play
+  playing --> playing: flush
+  playing --> paused: stop
+  paused --> playing: play
+  playing --> ended: end
+  paused --> ended: end
+  ended --> playing: play
+```
+
+## Video element snapshot
+
+Not a machine. `useVideoState` copies the element on media events. Making a second reducer would fork the browser's own state.
+
+### Platform / flag differences
+
+None.
+
+## Known gaps (inventory)
+
+- High rows 1–4 and 6–11 are not implemented. No transition function, no writer change, no test that would lock in a new auth, consent, domain-lock or publish rule.
+- Row 12 does not take over the publish batch's `ready` assignment (row 9).
+- Row 18's first consumer is the analytics page. Screens that treat "no payload" as an error (`video-edit.tsx:413`) are a different guard and stay on their current branch unless the commit switches them with that guard named.
+- WebKit is not part of this inventory.

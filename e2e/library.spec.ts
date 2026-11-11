@@ -422,6 +422,31 @@ test.describe('video page', () => {
   });
 });
 
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('the featured poster play button does not cover the title', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeAttached();
+    const poster = page
+      .locator('a[aria-hidden="true"]')
+      .filter({ has: page.locator('img[alt^="Poster for"]') })
+      .first();
+    await expect(poster).toBeVisible();
+    const play = poster.locator('span.rounded-full');
+    const boxes = await Promise.all([poster.boundingBox(), play.boundingBox()]);
+    const [posterBox, playBox] = boxes;
+    expect(posterBox).not.toBeNull();
+    expect(playBox).not.toBeNull();
+    if (!posterBox || !playBox) return;
+    // The fixture poster draws "ACME Logistics" across the middle. The play control must sit outside that band.
+    const titleTop = posterBox.y + posterBox.height * 0.35;
+    const titleBottom = posterBox.y + posterBox.height * 0.65;
+    const overlaps = playBox.y < titleBottom && playBox.y + playBox.height > titleTop;
+    expect(overlaps).toBe(false);
+  });
+});
+
 test.describe('mobile', () => {
   test('choosing a navigation link closes the sheet and moves focus to the content', async ({
     page,

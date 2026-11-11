@@ -123,7 +123,7 @@ async function staffDetail(browser: Browser, shareId: string) {
 }
 
 test.describe('landing and verification', () => {
-  test('the landing shows who shared what, the message and the expiry, and no staff navigation', async ({
+  test('the landing shows who shared what and the expiry, and keeps the message off', async ({
     page,
   }) => {
     await page.goto(`/s/${main.token}`);
@@ -132,7 +132,7 @@ test.describe('landing and verification', () => {
       page.getByRole('heading', { level: 1, name: /shared 2 videos with you$/ }),
     ).toBeVisible();
     await expect(page.getByText(SHARE_TITLE)).toBeVisible();
-    await expect(page.getByText(MESSAGE)).toBeVisible();
+    await expect(page.getByText(MESSAGE)).toHaveCount(0);
     await expect(page.getByText(/^Available until \d{1,2} [A-Z][a-z]+ \d{4}$/)).toBeVisible();
     await expect(page.getByText(/6-digit code/)).toBeVisible();
     await expect(page.getByLabel('Email address')).toBeVisible();
@@ -208,6 +208,7 @@ test.describe('landing and verification', () => {
       'true',
     );
     const sender = page.getByRole('region', { name: 'Shared by' });
+    await expect(sender.getByText(MESSAGE)).toBeVisible();
     await expect(sender.getByRole('link', { name: 'Reply by email' })).toHaveAttribute(
       'href',
       /^mailto:[^?]+@[^?]+\?subject=Re%3A/,

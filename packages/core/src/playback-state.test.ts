@@ -51,8 +51,10 @@ function playbackOutcome(
     if (status !== 'playing') return { status, effects: [] };
     return { status: 'paused', effects: [PROGRESS, STOP_CLOCK] };
   }
-  if (status !== 'playing') return null;
-  return { status: 'ended', effects: [PROGRESS, STOP_CLOCK, COMPLETE] };
+  if (status === 'playing') return { status: 'ended', effects: [PROGRESS, STOP_CLOCK, COMPLETE] };
+  // The element pauses as it finishes, then fires ended. That still counts once.
+  if (status === 'paused') return { status: 'ended', effects: [COMPLETE] };
+  return null;
 }
 
 describe('playback watch-time', () => {

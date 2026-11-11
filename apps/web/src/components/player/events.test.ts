@@ -75,6 +75,15 @@ describe('PlaybackTracker', () => {
     expect(events.filter((e) => e.type === 'play')).toHaveLength(2);
   });
 
+  it('emits complete once when the element pauses and then ends', () => {
+    tracker.playing();
+    tracker.stopped();
+    tracker.ended(2_000);
+    expect(events.at(-1)).toMatchObject({ type: 'complete', positionMs: 2_000 });
+    tracker.ended(2_000);
+    expect(events.filter((e) => e.type === 'complete')).toHaveLength(1);
+  });
+
   it('flushes the remaining watch time before complete', async () => {
     tracker.playing();
     await play(2_500);

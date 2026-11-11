@@ -782,10 +782,10 @@ stateDiagram-v2
 | paused (already started) | play | nonNegativePosition | playing | start heartbeat |
 | ended | play | nonNegativePosition | playing | emit play, start heartbeat |
 | playing | stop, destroy, flush | nonNegativePosition | paused, or playing for flush | progress for the capped delta, stop heartbeat except on flush |
-| paused, idle, ended | stop, flush, destroy | nonNegativePosition | same | none |
-| any | end | nonNegativePosition | ended | progress if playing, then complete |
+| paused, idle, ended | stop, flush, destroy | — | same | none |
+| playing | end | nonNegativePosition | ended | progress, stop heartbeat, complete |
 
-A negative or non-finite position is rejected and logged from every state. Sending the event remains the room's decision (row 4).
+`stop`, `flush` and `destroy` outside `playing` stay, with no effects. The media element emits pause, waiting, error and emptied before the first frame and again after a stop, so refusing them would warn on ordinary playback. `end` from any other state is rejected, so `complete` is sent once. A negative or non-finite position is rejected for `play`, `flush` and `end`. `stop` and `destroy` clamp it and still stop the clock. Sending the event remains the room's decision (row 4).
 
 ### Platform / flag differences
 
@@ -800,7 +800,6 @@ stateDiagram-v2
   playing --> paused: stop
   paused --> playing: play
   playing --> ended: end
-  paused --> ended: end
   ended --> playing: play
 ```
 

@@ -91,7 +91,14 @@ export function transitionPlayback(
   state: PlaybackState,
   event: PlaybackEvent,
 ): TransitionResult<PlaybackState, PlaybackEffect> {
-  if (!finitePosition(event.positionMs, event.now)) {
+  // Stop and destroy must halt the clock even when the element reports a bad position.
+  // Play, flush and end still require a real position, so they cannot invent watch time.
+  let positionMs = event.positionMs;
+  let now = event.now;
+  if (event.type === 'stop' || event.type === 'destroy') {
+    if (!Number.isFinite(positionMs) || positionMs < 0) positionMs = 0;
+    if (!Number.isFinite(now)) now = state.status === 'playing' ? state.since : 0;
+  } else if (!finitePosition(positionMs, now)) {
     return rejectTransition(
       MACHINE,
       state.status,
@@ -99,7 +106,7 @@ export function transitionPlayback(
       'position and time must be finite and the position must not be negative',
     );
   }
-  const positionMs = Math.round(event.positionMs);
+  positionMs = Math.round(positionMs);
 
   if (event.type === 'play') {
     if (state.status === 'playing') return allowTransition(state);
@@ -109,32 +116,43 @@ export function transitionPlayback(
     }
     effects.push({ type: 'startHeartbeat' });
     return allowTransition(
-      { version: PLAYBACK_STATE_VERSION, status: 'playing', since: event.now, started: true },
+      { version: PLAYBACK_STATE_VERSION, status: 'playing', since: now, started: true },
       effects,
     );
   }
 
   if (event.type === 'flush') {
     if (state.status !== 'playing') return allowTransition(state);
-    const beat = progress(state.since, event.now, event.positionMs);
-    return allowTransition({ ...state, since: event.now }, beat ? [beat] : []);
+    const beat = progress(state.since, now, positionMs);
+    return allowTransition({ ...state, since: now }, beat ? [beat] : []);
   }
 
   if (event.type === 'stop' || event.type === 'destroy') {
     if (state.status !== 'playing') return allowTransition(state);
-    const beat = progress(state.since, event.now, event.positionMs);
+    const beat = progress(state.since, now, positionMs);
     return allowTransition({ version: PLAYBACK_STATE_VERSION, status: 'paused', started: true }, [
       ...(beat ? [beat] : []),
       { type: 'stopHeartbeat' },
     ]);
   }
 
-  const beat =
-    state.status === 'playing' ? progress(state.since, event.now, event.positionMs) : null;
-  const effects: PlaybackEffect[] = [
-    ...(beat ? [beat] : []),
-    ...(state.status === 'playing' ? [{ type: 'stopHeartbeat' as const }] : []),
-    { type: 'complete', positionMs },
-  ];
-  return allowTransition({ version: PLAYBACK_STATE_VERSION, status: 'ended' }, effects);
+  if (event.type === 'end') {
+    if (state.status !== 'playing') {
+      return rejectTransition(MACHINE, state.status, event.type, 'only a playing video can end');
+    }
+    const beat = progress(state.since, now, positionMs);
+    return allowTransition({ version: PLAYBACK_STATE_VERSION, status: 'ended' }, [
+      ...(beat ? [beat] : []),
+      { type: 'stopHeartbeat' },
+      { type: 'complete', positionMs },
+    ]);
+  }
+
+  const _exhaustive: never = event;
+  return rejectTransition(
+    MACHINE,
+    state.status,
+    'unknown',
+    `unknown playback event (${_exhaustive})`,
+  );
 }

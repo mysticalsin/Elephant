@@ -233,15 +233,33 @@ describe('GET /api/public/s/:token', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({
       state: 'active',
       sender: { name: 'Sender Name' },
       title: 'Q4 demo',
-      message: 'Have a look',
       itemCount: 1,
       expiresAt: START + 30 * DAY,
       access: { limited: false },
     });
+    expect(body).not.toHaveProperty('message');
+    expect(JSON.stringify(body)).not.toContain('Have a look');
+  });
+
+  it('keeps the message off the unverified landing and returns it only after verification', async () => {
+    const { ctx, share } = await standard();
+    const landing = (await (await req(ctx, 'GET', share.token, '')).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(landing).not.toHaveProperty('message');
+    expect(JSON.stringify(landing)).not.toContain('Have a look');
+
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const reel = (await (await req(ctx, 'GET', share.token, '/reel', { cookie })).json()) as {
+      message?: string;
+    };
+    expect(reel.message).toBe('Have a look');
   });
 
   it('answers unknown, malformed, revoked, expired and ended links with one identical body', async () => {
@@ -711,6 +729,7 @@ describe('GET /reel', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(await res.json()).toEqual({
       title: 'Q4 demo',
+      message: 'Have a look',
       expiresAt: START + 30 * DAY,
       sender: { name: 'Sender Name', email: 'sender.name@mantu.com' },
       viewerEmail: 'jane@client.com',

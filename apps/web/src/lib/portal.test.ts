@@ -78,7 +78,7 @@ describe('list filters', () => {
     expect(matchesUser(u, 'bob')).toBe(false);
   });
 
-  it('says a disabled account is signed out and its screenings end', () => {
+  it('says disabling stops their screenings, and nothing more', () => {
     const user = {
       id: 'u1',
       name: 'Ada Lovelace',
@@ -89,9 +89,8 @@ describe('list filters', () => {
       disabledAt: null,
     };
     const body = copyFor({ user, change: { kind: 'disabled', to: true } }).body;
-    // Disabling revokes live screenings. Enabling does not restore them, so the dialog must not say they keep working.
-    expect(body).toBe('They are signed out, and their screenings end.');
-    expect(body).not.toMatch(/keep working/i);
+    // One fact: disabling revokes live screenings. Enabling does not restore them.
+    expect(body).toBe('Their screenings stop.');
   });
 
   it('counts the accounts on a domain, not on a domain that merely ends the same way', () => {

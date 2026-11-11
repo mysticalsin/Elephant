@@ -1,6 +1,6 @@
 # State machines in Vision
 
-Last reviewed: 2026-11-11. The inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed on this branch. High rows are not.
+Last reviewed: 2026-11-11, round 2. The first inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed. High rows are not: no High reducer is implemented.
 
 Standard: Implicit state machine standard v1 (2026-11-11). No new dependency. High rows are not changed in this pass: auth/OTP/session, consent and analytics gating, and anything that grants or refuses access (including the domain lock and the uniform-202 code-request answer) stay as they are until this inventory is reviewed.
 
@@ -12,24 +12,28 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 |---|---|---|---|---|---|
 | 1 | OTP challenge | `packages/core/src/otp.ts:51`, `packages/core/src/otp.ts:80`, `packages/db/src/otp-store.ts:31` | LATER | High | Auth. Issue, verify, expiry and lockout. `attempts`, `expiresAt` and `consumedAt` are written by separate store calls. Verify increments the attempt before comparing the code (`otp.ts:91`). HTTP callers must keep collapsing `invalid` / `expired` / `locked` into one external error. |
 | 2 | Staff session | `packages/core/src/sessions.ts:39`, `packages/core/src/sessions.ts:64` | LATER | High | Auth. Create, idle timeout (`SESSION_IDLE_MS`), absolute timeout (`expiresAt`), touch interval and revoke are ordered checks inside `resolveSession`, plus a delete on death. |
-| 3 | Viewer session | `packages/db/src/repos/viewers.ts:120`, `apps/api/src/routes/public-share.ts:191` | LATER | High | Auth. The cookie holds several screenings; each session expires on its own. Resolving a hash to a share is what lets a viewer open the reel. |
+| 3 | Viewer session | `packages/db/src/repos/viewers.ts` `createSession` :121, `findSession` :138, `apps/api/src/routes/public-share.ts:191` | LATER | High | Auth. The cookie holds several screenings; each session expires on its own. `findSession` resolving a hash to a share is what lets a viewer open the reel. |
 | 4 | Viewer analytics consent | `packages/core/src/rooms.ts:145`, `apps/web/src/lib/viewer.ts:52`, `apps/web/src/routes/viewer/ScreeningRoom.tsx:199` | LATER | High | Consent and analytics gating. `analyticsAllowed` records optional watch events only when the current policy was allowed. No receipt, a refusal, or an older policy version fail closed. `analyticsOn` repeats the client half. The room returns before `sendViewerEvent` when this is off. |
 | 5 | Cookie banner | `apps/web/src/components/viewer/PrivacyNotice.tsx:113` | NOT A MACHINE | Low | The notice states both cookies are strictly necessary and that there is no tracking cookie and no banner. There is no banner lifecycle. Optional watch analytics are row 4. |
-| 6 | Domain lock and code-request answer | `packages/core/src/rooms.ts:119`, `apps/api/src/routes/public-share.ts:221` | LATER | High | Access control. `domainLockAllows` is a pure predicate (lock, address, invited). The request route still branches on that predicate, link liveness and `AUTH` provider, and every branch that answers does so with 202 and `VIEWER_CODE_REQUESTED`. Left unchanged, including uniform-202. |
+| 6 | Domain lock and code-request answer | `packages/core/src/rooms.ts:119`, `apps/api/src/routes/public-share.ts:221` | LATER | High | Access control. `domainLockAllows` is a pure predicate (lock, address, invited). Guards on the same route: link liveness, the `AUTH` provider, and mailer disabled (the route still returns 202 and sends no mail). Every branch that answers does so with 202 and `VIEWER_CODE_REQUESTED`. Left unchanged, including uniform-202. |
 | 7 | Rights record | `packages/core/src/rooms.ts:65`, `packages/db/src/schema.ts:401` | LATER | High | Access control. Stored `status` plus audience, channels, expiry, review-due and the rights gate (`off` / `enforce`, unknown stored values fail closed to `enforce`) decide whether a story may be put on a new link. |
-| 8 | Screening link liveness | `packages/db/src/repos/shares.ts:162` | LATER | High | Access control. `revokedAt` and `expiresAt` combine into `active` / `expired` / `revoked`. Revoked wins over expired. This is derived, not a stored status column, and it gates open. |
-| 9 | Video catalog | `packages/db/src/repos/admin-videos.ts:402`, `packages/db/src/repos/admin-videos.ts:517`, `packages/db/src/repos/admin-videos.ts:528`, `packages/db/src/repos/admin-videos.ts:602` | LATER | High | Publish, archive, unarchive and tombstone change what the library and a screening can open. Archive/unarchive are already a guarded pair. Publish also writes the version's `ready` inside the same batch (`admin-videos.ts:441`). Not moved. |
+| 8 | Screening link liveness | `packages/core/src/shares.ts` `shareState` :16, `packages/db/src/repos/shares.ts` `statusCondition` :162 | NOT A MACHINE | High | A derived predicate, not a stored status. Revoked beats expired. Characterization tests pin that. The guard is folded into rows 3 and 6. No reducer. |
+| 9 | Video catalog | `packages/db/src/repos/admin-videos.ts` `publish` :403, `archive` :518, `unarchive` :529, `tombstone` :611 | LATER | High | Publish, archive, unarchive and tombstone change what the library and a screening can open. Archive/unarchive are already a guarded pair. Publish also writes the version's `ready` inside the same batch (`admin-videos.ts:441`). `pipeline-store` `markReady` is a second writer: it sets `videos.status` to `needs_review` when the video is `processing` or `needs_review` (`pipeline-store.ts`, the video update beside the version compare-and-set). That write is unchanged. Not moved. |
 | 10 | Detection review | `packages/db/src/repos/detections.ts:55`, `packages/db/src/repos/detections.ts:40` | LATER | High | Confirm and dismiss are what clear the "no pending detection" rule for publish. A confirmed customer blocks Anonymised. That is the customer-identity gate, so it stays with the High review. |
-| 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. Not started: it authorises bytes. |
-| 12 | Version processing | `packages/core/src/version-status.ts`, `packages/db/src/pipeline-store.ts`, `packages/db/src/repos/versions.ts` | FIXED | Medium | Processing writers ask the table before writing. `versions.markFailed` no longer fails a version that is not processing or failed. `markReady` no longer moves `ready` or `failed` to review. Publish's write of `ready` stays in row 9. |
-| 13 | Media job poll (fake provider included) | `packages/core/src/media-poll.ts`, `packages/core/src/pipeline.ts`, `packages/cf/src/media/fake.ts` | FIXED | Medium | The poll is a table. Unknown restarts the container once. `MEDIA_PROVIDER=fake` may only report done, so it does not take the restart branch. |
-| 14 | Multipart upload | `packages/core/src/upload-state.ts`, `apps/web/src/lib/multipart.ts`, `apps/web/src/lib/use-uploads.ts` | FIXED | Medium | One phase table. Pause is legal only while parts are sending, so a pause during setup does not abort and does not become an error. Resume is legal only from paused. Cancel is refused for `done` and `rejected`. The queue cap is the `slotFree` guard. |
+| 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | Kept High for availability. The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. The access decision is server-side (row 23). Not started. |
+| 12 | Version processing | `packages/core/src/version-status.ts`, `packages/db/src/pipeline-store.ts`, `packages/db/src/repos/versions.ts` | FIXED | Medium | Processing writers ask the table before writing. `markReady` and `markFailed` compare-and-set on the status they read, and notify only when that write landed, so a publish in between is not overwritten. A rejected move logs the version id. Publish's write of `ready` stays in row 9. `markReady` also writes `videos.status` (row 9). |
+| 13 | Media job poll (fake provider included) | `packages/core/src/media-poll.ts`, `packages/core/src/pipeline.ts`, `packages/cf/src/media/fake.ts` | FIXED | Medium | The poll is a table. Unknown restarts the container once. `MEDIA_PROVIDER=fake` may only report done, so it does not take the restart branch. The outer step list in `pipeline.ts` (`mark-processing` through `ready`) is this row's workflow, not a second machine. |
+| 14 | Multipart upload | `packages/core/src/upload-state.ts`, `apps/web/src/lib/multipart.ts`, `apps/web/src/lib/use-uploads.ts` | FIXED | Medium | One phase table. Pause is legal only while parts are sending. Resume leaves `paused` for `uploading` once. Cancel from `idle` or `queued` asks for a remote delete; `done` and `rejected` are dismissed. The queue cap is `MAX_ACTIVE_FILES` in `use-uploads.ts` (2). The class passes `slotFree: true` after that admission. `UploadItem.state` mirrors the class phase. |
 | 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
-| 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
+| 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Borderline. Six positions and one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. Left as a machine. |
 | 17 | Question thread | `packages/core/src/question-state.ts`, `packages/db/src/repos/rooms.ts` | FIXED | Medium | Answer and resolve go through the table before the SQL write. A resolved question is not answered again. Only the asking viewer resolves, and only from answered. Not an access-control gate. |
-| 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Analytics takes its page phase from the reducer. A zero window stays success (empty copy stays in the lists). A failure with no payload is error, including when a newly selected window fails. Other screens are not switched. Consent (row 4) is not this machine. |
-| 19 | Playback watch-time tracker | `packages/core/src/playback-state.ts`, `apps/web/src/components/player/events.ts` | FIXED | Medium | `playing` while already playing stays playing and does not emit a second play. A negative position is rejected and logged. Whether an event is sent is still row 4, unchanged. |
+| 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Borderline. Analytics takes its page phase from the reducer. A zero window stays success. A failure with no payload is error. Other screens are not switched. Consent (row 4) is not this machine. Left as a machine. |
+| 19 | Playback watch-time tracker | `packages/core/src/playback-state.ts`, `apps/web/src/components/player/events.ts`, `apps/web/src/components/player/VisionPlayer.tsx` | FIXED | Medium | `playing` while already playing does not emit a second play. `end` counts `complete` once. `stop` and `destroy` clamp a bad position and still stop the clock. The player passes a logger. Whether an event is sent is still row 4. |
 | 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
+| 21 | Staff account lifecycle | `packages/db/src/repos/admin-users.ts` `changeUser` :62, `apps/api/src/routes/auth.ts` :51, :147, :170, `apps/api/src/routes/playback.ts` `authorizeSubject` :50 | LATER | High | Role and `disabledAt`. The last-admin guard is inside the update. Disable deletes sessions and revokes shares. Re-enable does not restore shares. Open question: is that intended? |
+| 22 | Server upload session | `apps/api/src/routes/admin-uploads.ts` :167, :301, `packages/db/src/repos/uploads.ts` `claimCompletion` :54, `releaseCompletion` :64, `packages/core/src/retention.ts` `listAbandonedUploads` :75 | LATER | Medium | `completedAt` is both the completion claim and the done mark. A crash between claim and release leaves the session stuck, and the purge only lists rows whose `completedAt` is unset. Not fixed this round: a separate claim column is a schema change across retention, delete and part writes. |
+| 23 | Server playback grant authorisation | `apps/api/src/routes/playback.ts` `authorizeSubject` :50, `authorizeManifest` :71 | NOT A MACHINE | High | The security boundary for who may watch. Not a lifecycle. It needs characterization tests. Segments check the grant signature only; a disabled user's current segment stays available until the grant expires. |
+| 24 | Privacy erase | `apps/api/src/routes/admin-privacy.ts:36` | NOT A MACHINE | Low | One atomic batch. No lifecycle to guard. |
 
 ## OTP challenge
 
@@ -174,7 +178,7 @@ None.
 
 ### States
 
-The predicate is not a lifecycle. The route's delivery choice is: mail, or do not mail. Both answers that this route returns are HTTP 202 with the same message.
+The predicate is not a lifecycle. The route's delivery choice is: mail, or do not mail. Mailer disabled is a guard on that choice: the route still returns HTTP 202 and sends nothing. Every answer this route returns is HTTP 202 with the same message.
 
 ### Events
 
@@ -224,8 +228,9 @@ The rights gate is a setting, not an OS flag. Unknown stored gate values already
 
 ## Screening link liveness
 
+Not a machine. `shareState` (`packages/core/src/shares.ts:16`) is the predicate: revoked beats expired, and `expiresAt = T` is expired from `now >= T`. `statusCondition` (`packages/db/src/repos/shares.ts:162`) is the same rule in SQL. Characterization tests pin it. Rows 3 and 6 use it as a guard. No reducer.
+
 - Purpose: whether an existing link still opens.
-- Code: not extracted (LATER). Today: `statusCondition` in `packages/db/src/repos/shares.ts`.
 - Persisted: `revoked_at`, `expires_at`. No status column. Not rewritten.
 
 ### States
@@ -246,7 +251,7 @@ The rights gate is a setting, not an OS flag. Unknown stored gate values already
 
 ### Transitions
 
-Not specified (High, LATER).
+There is no reducer. Revoke and expiry are writes; the predicate is read.
 
 ### Platform / flag differences
 
@@ -272,7 +277,7 @@ None.
 
 | Event | Source |
 |---|---|
-| pipelineReady | Version processing (row 12's sibling, row 11) may move `processing` or `needs_review` to `needs_review` |
+| pipelineReady | `markReady` (row 12) may set `videos.status` to `needs_review` while the video is `processing` or `needs_review`. Second writer. Behaviour unchanged. |
 | publish | Admin publish |
 | archive | Admin |
 | unarchive | Admin, only if a published version exists |
@@ -280,7 +285,7 @@ None.
 
 ### Transitions
 
-Not specified (High, LATER). The publish batch's assignment of version status `ready` is part of this row, not row 12's change.
+Not specified (High, LATER). The publish batch's assignment of version status `ready` is part of this row, not row 12's change. `markReady`'s update of `videos.status` is the other writer and stays as it is.
 
 ### Platform / flag differences
 
@@ -345,7 +350,7 @@ None.
 
 ### Transitions
 
-Not specified (High, LATER).
+Not specified (High, LATER). Kept High because a stuck refresh drops playback. Who may watch is decided on the server (row 23), not in this client.
 
 ### Platform / flag differences
 
@@ -409,8 +414,8 @@ stateDiagram-v2
 ## Media job poll (fake provider included)
 
 - Purpose: wait for the media container, restart it once if it disappears, and fail on a second loss, a container failure, or the 90 minute cap.
-- Code: `packages/core/src/media-poll.ts`, tests: `packages/core/src/media-poll.test.ts`. `runPipeline` performs the `restart` effect by calling `media.start`. `FakeMediaJobs` is unchanged and still reports done.
-- Persisted: no. Unknown stored values load as `failed`. A versioned polling, done or failed state round-trips.
+- Code: `packages/core/src/media-poll.ts`, tests: `packages/core/src/media-poll.test.ts`. `runPipeline` in `packages/core/src/pipeline.ts` is the step list around this poll (`mark-processing`, `media-start`, `media-poll-*`, `media-restart`, `load-media`, `transcribe-*`, `analyze`, `detect`, `index`, `ready`). The poll is the only reducer. `runPipeline` performs the `restart` effect by calling `media.start`. `FakeMediaJobs` is unchanged and still reports done.
+- Persisted: no. The poll value lives for one run.
 
 ### States
 
@@ -464,7 +469,7 @@ stateDiagram-v2
 
 - Purpose: send a file in parts, pause, resume, retry and cancel.
 - Code: `packages/core/src/upload-state.ts`, tests: `packages/core/src/upload-state.test.ts`. The class and the queue call that function; they do not assign a phase of their own.
-- Persisted: the phase is not stored. A bare status string loads as that phase, and anything unrecognised loads as `idle` (nothing is sent and nothing is claimed done). The loader does not write it back. The resume record in `localStorage` is separate: new records are version 1, a record with no version and the same fields is the legacy shape and is used as-is, and any other version is not a resume and is not deleted by the loader. A record that 404s, 409s or 410s is still dropped; 401, 403, 408 and 429 keep it.
+- Persisted: the phase is not stored. The queue holds `UploadItem.state` as a mirror of the class phase: the class reports it through `onProgress`, and the queue writes `queued` or `rejected` before a class exists. The resume record in `localStorage` is separate: new records are version 1, a record with no version and the same fields is the legacy shape and is used as-is, and any other version is not a resume and is not deleted by the loader. A record that 404s, 409s or 410s is still dropped; 401, 403, 408 and 429 keep it.
 
 ### States
 
@@ -519,7 +524,7 @@ Anything not in this table is illegal and is rejected and logged. `pause` while 
 
 ### Platform / flag differences
 
-No OS difference. `slotFree` is false once two files are already starting, uploading, paused or completing. The queue does not dispatch `start` in that case. A direct `start` with `slotFree: false` is rejected.
+No OS difference. The cap is `MAX_ACTIVE_FILES` (2) in `use-uploads.ts`: the queue does not call `start` once two files are starting, uploading, paused or completing. `MultipartUpload.start` then passes `slotFree: true`, because that file was already admitted. Passing `slotFree: false` into `start` would reject the upload instead of leaving it queued, so the cap stays in the queue. A direct `start` with `slotFree: false` is still rejected by the table.
 
 ```mermaid
 stateDiagram-v2
@@ -547,7 +552,7 @@ stateDiagram-v2
 
 - Purpose: show loading, a playable stream, or a failure, for one grant-backed HLS source.
 - Code: `packages/core/src/player-engine-state.ts`, tests: `packages/core/src/player-engine-state.test.ts`. The hook applies the result and keeps hls.js calls outside it.
-- Persisted: no. Unknown stored values load as `loading` (not ready). A versioned loading, ready, or error state round-trips.
+- Persisted: no.
 
 ### States
 
@@ -600,7 +605,7 @@ stateDiagram-v2
 
 ## Watermark position
 
-- Purpose: move the viewer's email through six on-picture positions.
+- Purpose: move the viewer's email through six on-picture positions. Borderline: it is one timer, and it stays a machine because an out-of-range index used to be healed at render.
 - Code: `packages/core/src/watermark-state.ts`, tests: `packages/core/src/watermark-state.test.ts`. The component only renders the position the machine returns.
 - Persisted: no. A versioned `{ version: 1, at }` or a legacy bare index in `0..5` loads as that position. Anything else loads as position 0 and is not written back.
 
@@ -690,9 +695,9 @@ stateDiagram-v2
 
 ## Data-view phase
 
-- Purpose: one explicit phase for a data screen, so loading, error, empty and success cannot be combined.
+- Purpose: one explicit phase for a data screen, so loading, error, empty and success cannot be combined. Borderline: one screen's query phase. Left as a machine so analytics cannot combine those four.
 - Code: `packages/core/src/data-view.ts`, tests: `packages/core/src/data-view.test.ts`. Consumer: `apps/web/src/routes/admin/analytics.tsx`. Other screens keep their current branches.
-- Persisted: no. Unknown stored values load as `loading`. A known versioned phase round-trips and is not written back.
+- Persisted: no.
 
 ### States
 
@@ -752,7 +757,7 @@ stateDiagram-v2
 
 - Purpose: turn play, pause, stall and ended into `play`, `progress` and `complete`, counting only time the frames were actually moving.
 - Code: `packages/core/src/playback-state.ts`, tests: `packages/core/src/playback-state.test.ts`. `PlaybackTracker` runs the effects (emit, heartbeat timer) and does not decide to send them.
-- Persisted: no. Unknown stored values load as `idle`, so a corrupt value does not count watch time. A well-formed versioned state round-trips.
+- Persisted: no.
 
 ### States
 
@@ -811,10 +816,48 @@ Not a machine. `useVideoState` copies the element on media events. Making a seco
 
 None.
 
+## Staff account lifecycle
+
+Not implemented (High, LATER). `changeUser` sets `role` and `disabledAt`. Demoting or disabling the last active admin is refused inside the update. Disable deletes that user's sessions and revokes their live shares. Re-enable does not restore those shares. Open question: is that intended?
+
+Checked again at sign-in (`auth.ts` `maySignIn` :51, OTP verify :147, admin link :170) and at playback (`authorizeSubject` :50).
+
+## Server upload session
+
+Not implemented. Medium, so a fix was allowed. It is not in this round.
+
+`claimCompletion` sets `completedAt` where it was null. `releaseCompletion` clears it only when completion throws. A crash after the claim and before the release leaves `completedAt` set, so a later part, delete and the retention purge (which lists only rows with `completedAt` unset) all skip it.
+
+Recommended refactor, not done: a claim column that is not the done mark. It touches the uploads schema, part writes, delete, completion and retention. Risk: in-flight uploads and the purge query.
+
+## Server playback grant authorisation
+
+Not a machine. `authorizeSubject` and `authorizeManifest` are the security boundary: a user grant needs a user who exists and is not disabled; a viewer grant needs a live screening that still lists the video. A viewer grant with no share is refused. Segments do not call `authorizeSubject`. Characterization tests cover the disabled-user manifest and a viewer grant with no share. More of the boundary still needs tests. No reducer.
+
+## Privacy erase
+
+Not a machine. `POST /api/admin/privacy/erase` runs one batch and returns. Staff accounts are refused before that batch.
+
+## Approved High order
+
+Do not start these until this order is the one in use. Each item is still LATER.
+
+1. Staff session (row 2) and the staff account lifecycle (row 21).
+2. OTP (row 1). `consume` (`otp-store.ts:58`) does not re-check expiry, and the attempt write and the consume write are separate.
+3. Viewer session (row 3), then the domain lock (row 6).
+4. Server grant (row 23), then client refresh (row 11).
+5. Link liveness (row 8): characterization tests and the guard only.
+6. Analytics consent (row 4).
+7. Catalog (row 9), after the version compare-and-set and the second writer are recorded.
+8. Detections (row 10).
+9. Rights (row 7).
+
 ## Known gaps (inventory)
 
-- High rows 1–4 and 6–11 are not implemented. No transition function, no writer change, no test that would lock in a new auth, consent, domain-lock or publish rule.
-- Row 12 does not take over the publish batch's `ready` assignment (row 9).
-- Row 14's phase is not stored. Dismiss removes a card from the list; it is not a transition. The server's part retry and the 401/403/408/429 resume-record rule are unchanged.
+- High rows 1–4, 6, 7, 9–11 and 21 are not implemented. No High reducer. Row 8 and row 23 are not machines.
+- Row 12 does not take over the publish batch's `ready` assignment (row 9). `markReady` remains a second writer of `videos.status`.
+- Row 14's phase is not stored. `UploadItem.state` mirrors it. Dismiss removes a card; it is not a transition. The server's part retry and the 401/403/408/429 resume-record rule are unchanged. The queue cap stays `MAX_ACTIVE_FILES`.
 - Row 18's first consumer is the analytics page. Screens that treat "no payload" as an error (`video-edit.tsx:413`) are a different guard and stay on their current branch unless the commit switches them with that guard named.
+- Row 22 is inventoried and not fixed. The claim column is the recommended refactor.
+- The in-memory `version` fields on playback, upload phase, media poll, data-view and the player engine are not loaded from storage. Removing them is a type-wide edit with nothing to migrate. Not done.
 - WebKit is not part of this inventory.

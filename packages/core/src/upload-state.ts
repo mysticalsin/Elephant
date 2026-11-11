@@ -152,7 +152,8 @@ const CANCEL_FROM: readonly UploadStatus[] = [
 const FAIL_FROM: readonly UploadStatus[] = ['starting', 'uploading', 'paused', 'completing'];
 
 /**
- * One file's phase. `slotFree` is the queue cap (two files). Pause only while parts are in flight:
+ * One file's phase. The queue admits a file before `start`, so this transition sees
+ * `slotFree: true` for a file that is already in. Pause only while parts are in flight:
  * pausing during setup used to abort the create call and surface as an error.
  */
 export function transitionUpload(

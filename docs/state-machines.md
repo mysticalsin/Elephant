@@ -1,6 +1,6 @@
 # State machines in Vision
 
-Last reviewed: 2026-11-11 at base `881df4c7fd11b9ba8187b2f2b69f5fc46659fc23` (inventory only; no machine code in this commit).
+Last reviewed: 2026-11-11. The inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed on this branch. High rows are not.
 
 Standard: Implicit state machine standard v1 (2026-11-11). No new dependency. High rows are not changed in this pass: auth/OTP/session, consent and analytics gating, and anything that grants or refuses access (including the domain lock and the uniform-202 code-request answer) stay as they are until this inventory is reviewed.
 

@@ -55,7 +55,7 @@ export function copyFor({ user, change }: Pending) {
   if (change.to)
     return {
       title: `Disable ${who}?`,
-      body: 'They are signed out, and their screenings end.',
+      body: 'Their screenings stop.',
       confirm: 'Disable account',
       danger: true,
       done: `${who} disabled`,

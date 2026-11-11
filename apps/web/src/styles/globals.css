@@ -28,6 +28,7 @@
 
 @layer base {
   html {
+    color-scheme: light;
     scrollbar-gutter: stable;
     font-family: var(--font-sans);
     background: var(--background);
@@ -36,6 +37,9 @@
     text-rendering: optimizeLegibility;
   }
   /* Set by src/lib/remove-scroll.tsx while a dialog, sheet or menu is open. */
+  html.dark {
+    color-scheme: dark;
+  }
   html.vx-scroll-locked {
     overflow: hidden;
   }

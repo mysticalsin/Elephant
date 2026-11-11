@@ -28,7 +28,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
 | 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
 | 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Analytics takes its page phase from the reducer. A zero window stays success (empty copy stays in the lists). A failure with no payload is error, including when a newly selected window fails. Other screens are not switched. Consent (row 4) is not this machine. |
-| 19 | Playback watch-time tracker | `apps/web/src/components/player/events.ts:17` | FIX now | Medium | `started` and `since` encode "not started / playing / paused". `playing()` while already playing returns with no log (`events.ts:28`). Whether an event is sent is row 4 and is not changed here. |
+| 19 | Playback watch-time tracker | `packages/core/src/playback-state.ts`, `apps/web/src/components/player/events.ts` | FIXED | Medium | `playing` while already playing stays playing and does not emit a second play. A negative position is rejected and logged. Whether an event is sent is still row 4, unchanged. |
 | 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
 
 ## OTP challenge
@@ -702,8 +702,8 @@ stateDiagram-v2
 ## Playback watch-time tracker
 
 - Purpose: turn play, pause, stall and ended into `play`, `progress` and `complete`, counting only time the frames were actually moving.
-- Code: to be extracted. Today: `PlaybackTracker` in `apps/web/src/components/player/events.ts`.
-- Persisted: no. The room's session-storage ticks (`useWatched`) are a separate convenience and are not this machine.
+- Code: `packages/core/src/playback-state.ts`, tests: `packages/core/src/playback-state.test.ts`. `PlaybackTracker` runs the effects (emit, heartbeat timer) and does not decide to send them.
+- Persisted: no. Unknown stored values load as `idle`, so a corrupt value does not count watch time. A well-formed versioned state round-trips.
 
 ### States
 
@@ -726,7 +726,17 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. A second `play` while `playing` stays `playing` and does not emit another `play` (today the silent return at `events.ts:28`). That is a legal stay, not a second view. Sending the event remains the room's decision (row 4).
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| idle | play | nonNegativePosition | playing | emit play, start heartbeat |
+| playing | play | nonNegativePosition | playing | none (not a second view) |
+| paused (already started) | play | nonNegativePosition | playing | start heartbeat |
+| ended | play | nonNegativePosition | playing | emit play, start heartbeat |
+| playing | stop, destroy, flush | nonNegativePosition | paused, or playing for flush | progress for the capped delta, stop heartbeat except on flush |
+| paused, idle, ended | stop, flush, destroy | nonNegativePosition | same | none |
+| any | end | nonNegativePosition | ended | progress if playing, then complete |
+
+A negative or non-finite position is rejected and logged from every state. Sending the event remains the room's decision (row 4).
 
 ### Platform / flag differences
 

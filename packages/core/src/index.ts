@@ -35,3 +35,4 @@ export * from './rooms.js';
 export * from './state-machine.js';
 export * from './watermark-state.js';
 export * from './data-view.js';
+export * from './playback-state.js';

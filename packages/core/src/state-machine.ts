@@ -11,14 +11,13 @@ export interface IllegalTransition {
   reason: string;
 }
 
-export interface AcceptedTransition<S, Effect extends string = never> {
+export interface AcceptedTransition<S, Effect = never> {
   ok: true;
   state: S;
   effects: readonly Effect[];
 }
 
-export type TransitionResult<S, Effect extends string = never> =
-  AcceptedTransition<S, Effect> | IllegalTransition;
+export type TransitionResult<S, Effect = never> = AcceptedTransition<S, Effect> | IllegalTransition;
 
 export type TransitionLog = (event: string, data: Record<string, unknown>) => void;
 
@@ -31,7 +30,7 @@ export function rejectTransition(
   return { ok: false, machine, from, event, reason };
 }
 
-export function allowTransition<S, Effect extends string = never>(
+export function allowTransition<S, Effect = never>(
   state: S,
   effects: readonly Effect[] = [],
 ): AcceptedTransition<S, Effect> {
@@ -52,7 +51,7 @@ export function logIllegal(log: TransitionLog | undefined, rejected: IllegalTran
  * Applies `result`. Rejections are logged and the previous state is kept, so an illegal move is
  * not silent and does not change status.
  */
-export function applyTransition<S, Effect extends string = never>(
+export function applyTransition<S, Effect = never>(
   previous: S,
   result: TransitionResult<S, Effect>,
   log?: TransitionLog,

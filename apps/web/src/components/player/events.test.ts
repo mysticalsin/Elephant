@@ -61,6 +61,20 @@ describe('PlaybackTracker', () => {
     expect(watched).toEqual([3_000, 2_000]);
   });
 
+  it('reports the playhead at the pause when a stall already stopped the clock', async () => {
+    tracker.playing();
+    await play(400);
+    tracker.stopped(); // `waiting` during a startup stall, at 400ms
+    // The element does not fire `playing` again, but the picture keeps moving.
+    position = 2_234;
+    tracker.stopped(); // the viewer's pause
+    const reported = events.at(-1)?.positionMs ?? 0;
+    expect(Math.abs(reported - position)).toBeLessThan(600);
+    expect(events.filter((e) => e.type === 'progress').map((e) => e.watchedDeltaMs)).toEqual([
+      400, 0,
+    ]);
+  });
+
   it('does not emit play again after a mere resume, but does after the video has ended', async () => {
     tracker.playing();
     await play(1_000);

@@ -28,15 +28,51 @@ const events: readonly PlaybackEvent[] = [
   { type: 'destroy', now: NOW, positionMs: AT },
 ];
 
+const PROGRESS = { type: 'progress' as const, positionMs: AT, watchedDeltaMs: 4_000 };
+const PLAY = { type: 'play' as const, positionMs: AT };
+const HEARTBEAT = { type: 'startHeartbeat' as const };
+const STOP_CLOCK = { type: 'stopHeartbeat' as const };
+const COMPLETE = { type: 'complete' as const, positionMs: AT };
+
+/** Legal rows only. `end` counts a view once, from playing. The element emits stop, flush and destroy outside playing; those stay put and do nothing. */
+function playbackOutcome(
+  status: PlaybackState['status'],
+  event: PlaybackEvent,
+): { status: PlaybackState['status']; effects: readonly object[] } | null {
+  if (event.type === 'play') {
+    if (status === 'playing') return { status: 'playing', effects: [] };
+    if (status === 'paused') return { status: 'playing', effects: [HEARTBEAT] };
+    return { status: 'playing', effects: [PLAY, HEARTBEAT] };
+  }
+  if (event.type === 'flush') {
+    if (status !== 'playing') return { status, effects: [] };
+    return { status: 'playing', effects: [PROGRESS] };
+  }
+  if (event.type === 'stop' || event.type === 'destroy') {
+    if (status !== 'playing') return { status, effects: [] };
+    return { status: 'paused', effects: [PROGRESS, STOP_CLOCK] };
+  }
+  if (status !== 'playing') return null;
+  return { status: 'ended', effects: [PROGRESS, STOP_CLOCK, COMPLETE] };
+}
+
 describe('playback watch-time', () => {
-  it('accepts every legal pair in the cross product', () => {
+  it('checks the landing state and the effects of every pair', () => {
     const statuses = ['idle', 'playing', 'paused', 'ended'] as const;
     let checked = 0;
     for (const status of statuses) {
       for (const event of events) {
         checked += 1;
         const result = transitionPlayback(sample(status), event);
-        expect(result.ok, `${status} + ${event.type}`).toBe(true);
+        const expected = playbackOutcome(status, event);
+        expect(result.ok, `${status} + ${event.type}`).toBe(expected !== null);
+        if (result.ok && expected) {
+          expect(result.state.status, `${status} + ${event.type}`).toBe(expected.status);
+          expect(result.effects, `${status} + ${event.type}`).toEqual(expected.effects);
+        } else if (!result.ok) {
+          expect(result.machine).toBe('playback');
+          expect(result.from).toBe(status);
+        }
       }
     }
     expect(checked).toBe(statuses.length * events.length);

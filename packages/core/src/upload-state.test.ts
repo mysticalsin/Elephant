@@ -56,6 +56,7 @@ function outcome(status: UploadStatus, event: UploadEvent): UploadOutcome | null
       : null;
   }
   if (event.type === 'partsSending') {
+    if (status === 'uploading') return { status: 'uploading', effects: [] };
     return status === 'starting' || status === 'paused' || status === 'completing'
       ? { status: 'uploading', effects: [] }
       : null;
@@ -64,7 +65,7 @@ function outcome(status: UploadStatus, event: UploadEvent): UploadOutcome | null
     return status === 'uploading' ? { status: 'paused', effects: ['abortPause'] } : null;
   }
   if (event.type === 'resume') {
-    return status === 'paused' ? { status: 'paused', effects: ['releasePause'] } : null;
+    return status === 'paused' ? { status: 'uploading', effects: ['releasePause'] } : null;
   }
   if (event.type === 'complete') {
     return status === 'uploading' ? { status: 'completing', effects: [] } : null;
@@ -144,14 +145,16 @@ describe('upload phase', () => {
     );
   });
 
-  it('resumes only from paused', () => {
+  it('resumes only from paused, once, and does not release the pause twice', () => {
     const allowed = transitionUpload(at('paused'), { type: 'resume' });
     expect(allowed.ok).toBe(true);
-    if (allowed.ok) {
-      expect(allowed.state.status).toBe('paused');
-      expect(allowed.effects).toEqual(['releasePause']);
-    }
-    expect(transitionUpload(at('uploading'), { type: 'resume' }).ok).toBe(false);
+    if (!allowed.ok) return;
+    expect(allowed.state.status).toBe('uploading');
+    expect(allowed.effects).toEqual(['releasePause']);
+    expect(transitionUpload(allowed.state, { type: 'resume' }).ok).toBe(false);
+    const again = transitionUpload(allowed.state, { type: 'partsSending' });
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.effects).toEqual([]);
   });
 
   it('does not cancel a second time with another delete', () => {

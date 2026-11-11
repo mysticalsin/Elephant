@@ -505,8 +505,9 @@ stateDiagram-v2
 | idle | reject | — | rejected | none |
 | idle, queued | start | slotFree | starting | none |
 | starting, paused, completing | partsSending | — | uploading | none |
+| uploading | partsSending | — | uploading | none |
 | uploading | pause | canPause | paused | abort the in-flight parts |
-| paused | resume | canResume | paused | new abort controller, wake the waiter |
+| paused | resume | canResume | uploading | new abort controller, wake the waiter |
 | uploading | complete | — | completing | none |
 | completing | succeed | — | done | forget the resume record |
 | starting, uploading, paused, completing | fail | — | error | none |
@@ -527,7 +528,7 @@ stateDiagram-v2
   queued --> starting: slot free
   starting --> uploading: parts to send
   uploading --> paused: pause
-  paused --> paused: resume
+  paused --> uploading: resume
   paused --> uploading: partsSending
   uploading --> completing: queue empty
   completing --> done: server accepted

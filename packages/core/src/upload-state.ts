@@ -212,6 +212,8 @@ export function transitionUpload(
   }
 
   if (event.type === 'partsSending') {
+    // The send loop asks again after resume, which has already moved paused to uploading.
+    if (from === 'uploading') return allowTransition(state);
     if (from === 'starting' || from === 'paused' || from === 'completing') {
       return allowTransition(plain('uploading'));
     }
@@ -239,7 +241,7 @@ export function transitionUpload(
     if (from !== 'paused') {
       return rejectTransition(MACHINE, from, event.type, 'only a paused upload can resume');
     }
-    return allowTransition(state, ['releasePause']);
+    return allowTransition(plain('uploading'), ['releasePause']);
   }
 
   if (event.type === 'complete') {

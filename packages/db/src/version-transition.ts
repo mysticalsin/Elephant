@@ -17,11 +17,16 @@ export type VersionDecision = { ok: true; status: VersionProcessingStatus } | { 
 export function decideVersion(
   status: string,
   type: VersionProcessingEvent['type'],
+  versionId?: string,
 ): VersionDecision {
   const current = loadVersionProcessing(status);
   const decision = transitionVersionProcessing(current, { type });
   if (!decision.ok || decision.state.status === 'unrecognized') {
-    if (!decision.ok) applyTransition(current, decision, versionLog);
+    if (!decision.ok) {
+      const log: TransitionLog = (event, data) =>
+        versionLog(event, versionId === undefined ? data : { ...data, versionId });
+      applyTransition(current, decision, log);
+    }
     return { ok: false };
   }
   return { ok: true, status: decision.state.status };

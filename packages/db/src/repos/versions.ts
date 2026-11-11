@@ -17,7 +17,7 @@ export async function setWorkflowId(db: Db, id: string, workflowId: string): Pro
 export async function markFailed(db: Db, id: string, error: string): Promise<void> {
   const row = await findById(db, id);
   if (!row) return;
-  const decision = decideVersion(row.status, 'fail');
+  const decision = decideVersion(row.status, 'fail', id);
   if (!decision.ok) return;
   await db
     .update(videoVersions)

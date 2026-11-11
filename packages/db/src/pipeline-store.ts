@@ -85,7 +85,7 @@ export function createPipelineStore(db: Db): PipelineStore {
         .where(eq(videoVersions.id, versionId))
         .limit(1);
       if (!row) return;
-      const decision = decideVersion(row.status, 'startProcessing');
+      const decision = decideVersion(row.status, 'startProcessing', versionId);
       if (!decision.ok) return;
       await db
         .update(videoVersions)
@@ -237,7 +237,7 @@ export function createPipelineStore(db: Db): PipelineStore {
         .where(eq(videoVersions.id, versionId))
         .limit(1);
       if (!version) return;
-      const decision = decideVersion(version.status, 'handToReview');
+      const decision = decideVersion(version.status, 'handToReview', version.id);
       if (!decision.ok) return;
       // Notify only when this batch's compare-and-set wrote the decided status. A publish
       // that committed after the read matches neither the update nor this guard.
@@ -273,7 +273,7 @@ export function createPipelineStore(db: Db): PipelineStore {
         .where(eq(videoVersions.id, versionId))
         .limit(1);
       if (!version) return;
-      const decision = decideVersion(version.status, 'fail');
+      const decision = decideVersion(version.status, 'fail', version.id);
       if (!decision.ok) return;
       // The workflow id is part of the dedupe key: a failure after a reprocess is a new run and notifies again.
       // The guard sees the status this batch wrote, so a lost race notifies nobody.

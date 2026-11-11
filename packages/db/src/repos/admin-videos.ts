@@ -579,7 +579,7 @@ export async function beginReprocess(
     .where(and(eq(videoVersions.id, versionId), eq(videoVersions.videoId, videoId)))
     .limit(1);
   if (!version) return false;
-  const decision = decideVersion(version.status, 'reprocess');
+  const decision = decideVersion(version.status, 'reprocess', versionId);
   if (!decision.ok) return false;
   const precondition = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${versionId}
     AND video_id = ${videoId} AND status = 'failed')`;

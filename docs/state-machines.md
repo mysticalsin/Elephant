@@ -26,7 +26,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
 | 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
-| 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
+| 17 | Question thread | `packages/core/src/question-state.ts`, `packages/db/src/repos/rooms.ts` | FIXED | Medium | Answer and resolve go through the table before the SQL write. A resolved question is not answered again. Only the asking viewer resolves, and only from answered. Not an access-control gate. |
 | 18 | Data-view phase | `packages/core/src/data-view.ts`, `apps/web/src/routes/admin/analytics.tsx` | FIXED | Medium | Analytics takes its page phase from the reducer. A zero window stays success (empty copy stays in the lists). A failure with no payload is error, including when a newly selected window fails. Other screens are not switched. Consent (row 4) is not this machine. |
 | 19 | Playback watch-time tracker | `packages/core/src/playback-state.ts`, `apps/web/src/components/player/events.ts` | FIXED | Medium | `playing` while already playing stays playing and does not emit a second play. A negative position is rejected and logged. Whether an event is sent is still row 4, unchanged. |
 | 20 | Video element snapshot | `apps/web/src/components/player/use-video-state.ts:18` | NOT A MACHINE | Low | `paused`, `ended` and `buffering` are read off the `<video>` element. `buffering` is derived (`!paused && !ended && readyState < 3`). The element is the source of truth; there is no second lifecycle to guard. |
@@ -613,8 +613,8 @@ stateDiagram-v2
 ## Question thread
 
 - Purpose: a buyer's question, the seller's answer, and the buyer's confirmation that it is resolved.
-- Code: to be extracted. Today: status writes in `packages/db/src/repos/rooms.ts`.
-- Persisted: `share_questions.status`. Default `open`.
+- Code: `packages/core/src/question-state.ts`, tests: `packages/core/src/question-state.test.ts`. Writers: `answerQuestion` and `resolveQuestion` in `packages/db/src/repos/rooms.ts`. The SQL predicates stay as the commit-time guard.
+- Persisted: `share_questions.status`. A known status or a versioned state loads as itself. Anything else loads as `resolved` (no further answer or resolve) and is not rewritten.
 
 ### States
 
@@ -634,7 +634,16 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. Observed guards that must stay: answer is legal from `open` and from `answered` (a replacement answer) and illegal from `resolved` (`rooms.ts:163`); resolve is legal only from `answered` (`rooms.ts:197`). Who may resolve is a guard (the asking viewer), not a new state.
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| open | answer | replaceAnswer | answered | SQL writes the answer |
+| answered | answer | replaceAnswer | answered | SQL replaces the answer |
+| answered | resolve | askingViewer | resolved | SQL sets resolvedAt |
+| resolved | answer | replaceAnswer denied | rejected | logged, no write |
+| open, resolved | resolve | only from answered | rejected | logged, no write |
+| answered | resolve | askingViewer denied | rejected | logged, no write |
+
+Anything not in this table is illegal and is rejected and logged.
 
 ### Platform / flag differences
 

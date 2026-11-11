@@ -1,9 +1,13 @@
 import {
+  applyTransition,
+  loadQuestionThread,
   newId,
   OPEN_QUESTIONS_PER_VIEWER,
+  transitionQuestionThread,
   type ConsentReceipt,
   type RightsChannel,
   type RightsFacts,
+  type TransitionLog,
 } from '@vision/core';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
@@ -17,6 +21,19 @@ import {
   viewers,
 } from '../schema.js';
 import { auditInsert, type AuditEntry } from './audit.js';
+
+const questionLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
+};
+
+async function questionRow(db: Db, shareId: string, questionId: string) {
+  const [row] = await db
+    .select({ status: shareQuestions.status, viewerId: shareQuestions.viewerId })
+    .from(shareQuestions)
+    .where(and(eq(shareQuestions.id, questionId), eq(shareQuestions.shareId, shareId)))
+    .limit(1);
+  return row ?? null;
+}
 
 // ---------------------------------------------------------------- rights
 
@@ -157,6 +174,14 @@ export async function answerQuestion(
     audit: AuditEntry;
   },
 ): Promise<boolean> {
+  const existing = await questionRow(db, input.shareId, input.questionId);
+  if (!existing) return false;
+  const current = loadQuestionThread(existing.status);
+  const decision = transitionQuestionThread(current, { type: 'answer' });
+  if (!decision.ok) {
+    applyTransition(current, decision, questionLog);
+    return false;
+  }
   const where = and(
     eq(shareQuestions.id, input.questionId),
     eq(shareQuestions.shareId, input.shareId),
@@ -166,7 +191,12 @@ export async function answerQuestion(
   const [updated] = await db.batch([
     db
       .update(shareQuestions)
-      .set({ answer: input.answer, status: 'answered', answeredBy: input.by, answeredAt: input.at })
+      .set({
+        answer: input.answer,
+        status: decision.state.status,
+        answeredBy: input.by,
+        answeredAt: input.at,
+      })
       .where(where)
       .returning({ id: shareQuestions.id }),
     // Written only when the update above took effect (same batch, so both or neither commit).
@@ -186,9 +216,20 @@ export async function resolveQuestion(
   db: Db,
   input: { shareId: string; viewerId: string; questionId: string; at: number },
 ): Promise<boolean> {
+  const existing = await questionRow(db, input.shareId, input.questionId);
+  if (!existing) return false;
+  const current = loadQuestionThread(existing.status);
+  const decision = transitionQuestionThread(current, {
+    type: 'resolve',
+    askingViewer: existing.viewerId === input.viewerId,
+  });
+  if (!decision.ok) {
+    applyTransition(current, decision, questionLog);
+    return false;
+  }
   const rows = await db
     .update(shareQuestions)
-    .set({ status: 'resolved', resolvedAt: input.at })
+    .set({ status: decision.state.status, resolvedAt: input.at })
     .where(
       and(
         eq(shareQuestions.id, input.questionId),

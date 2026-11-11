@@ -37,27 +37,58 @@ function label(event: UploadEvent): string {
   return event.type;
 }
 
-/** The table, written out so a change in the reducer has to match it on purpose. */
-function legal(status: UploadStatus, event: UploadEvent): boolean {
-  if (event.type === 'queue' || event.type === 'reject') return status === 'idle';
-  if (event.type === 'start') return event.slotFree && (status === 'idle' || status === 'queued');
-  if (event.type === 'partsSending') {
-    return status === 'starting' || status === 'paused' || status === 'completing';
+type UploadOutcome = {
+  status: UploadStatus;
+  effects: readonly string[];
+};
+
+/**
+ * Every legal row, including where it lands and what it asks the caller to do.
+ * A missing row is illegal.
+ */
+function outcome(status: UploadStatus, event: UploadEvent): UploadOutcome | null {
+  if (event.type === 'queue') return status === 'idle' ? { status: 'queued', effects: [] } : null;
+  if (event.type === 'reject')
+    return status === 'idle' ? { status: 'rejected', effects: [] } : null;
+  if (event.type === 'start') {
+    return event.slotFree && (status === 'idle' || status === 'queued')
+      ? { status: 'starting', effects: [] }
+      : null;
   }
-  if (event.type === 'pause') return status === 'uploading';
-  if (event.type === 'resume') return status === 'paused';
-  if (event.type === 'complete') return status === 'uploading';
-  if (event.type === 'succeed') return status === 'completing';
+  if (event.type === 'partsSending') {
+    return status === 'starting' || status === 'paused' || status === 'completing'
+      ? { status: 'uploading', effects: [] }
+      : null;
+  }
+  if (event.type === 'pause') {
+    return status === 'uploading' ? { status: 'paused', effects: ['abortPause'] } : null;
+  }
+  if (event.type === 'resume') {
+    return status === 'paused' ? { status: 'paused', effects: ['releasePause'] } : null;
+  }
+  if (event.type === 'complete') {
+    return status === 'uploading' ? { status: 'completing', effects: [] } : null;
+  }
+  if (event.type === 'succeed') {
+    return status === 'completing' ? { status: 'done', effects: ['forgetResume'] } : null;
+  }
   if (event.type === 'fail') {
-    return (
-      status === 'starting' ||
+    return status === 'starting' ||
       status === 'uploading' ||
       status === 'paused' ||
       status === 'completing'
-    );
+      ? { status: 'error', effects: [] }
+      : null;
   }
-  if (event.type === 'cancel') return status !== 'done' && status !== 'rejected';
-  return status === 'error';
+  if (event.type === 'cancel') {
+    if (status === 'done' || status === 'rejected') return null;
+    if (status === 'cancelled') return { status: 'cancelled', effects: [] };
+    return {
+      status: 'cancelled',
+      effects: ['abortCancel', 'forgetResume', 'deleteRemote'],
+    };
+  }
+  return status === 'error' ? { status: 'queued', effects: [] } : null;
 }
 
 describe('upload phase', () => {
@@ -67,10 +98,12 @@ describe('upload phase', () => {
       for (const event of EVENTS) {
         checked += 1;
         const result = transitionUpload(at(status), event);
-        expect(result.ok, `${status} + ${label(event)}`).toBe(legal(status, event));
-        if (result.ok) {
-          expect(result.state.version).toBe(1);
-        } else {
+        const expected = outcome(status, event);
+        expect(result.ok, `${status} + ${label(event)}`).toBe(expected !== null);
+        if (result.ok && expected) {
+          expect(result.state.status, `${status} + ${label(event)}`).toBe(expected.status);
+          expect(result.effects, `${status} + ${label(event)}`).toEqual(expected.effects);
+        } else if (!result.ok) {
           expect(result.machine).toBe('upload');
           expect(result.from).toBe(status);
         }

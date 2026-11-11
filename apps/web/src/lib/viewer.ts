@@ -11,7 +11,6 @@ export type Landing =
       state: 'active';
       sender: { name: string };
       title: string;
-      message: string | null;
       itemCount: number;
       /** `null`: the link never expires. */
       expiresAt: number | null;
@@ -40,6 +39,8 @@ export interface ViewerConsent {
 /** What a verified viewer gets: the playlist and who is watching. */
 export interface Reel {
   title: string;
+  /** The sender's note. Absent until the viewer is verified; null when they wrote none. */
+  message: string | null;
   expiresAt: number | null;
   sender: { name: string; email: string };
   viewerEmail: string;

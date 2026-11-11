@@ -15,7 +15,7 @@ export interface ScreeningLandingProps {
   onVerified: () => Promise<void>;
 }
 
-/** What a customer sees first: who shared what, their message, how long it lasts, and the way in. */
+/** What a customer sees first: who shared what, how long it lasts, and the way in. The note waits until they are verified. */
 export function ScreeningLanding({
   token,
   landing,
@@ -39,14 +39,6 @@ export function ScreeningLanding({
           </h1>
           {landing.title ? (
             <p className="text-xl font-medium text-white/90">{landing.title}</p>
-          ) : null}
-          {landing.message ? (
-            <figure className="max-w-xl border-l-2 border-purple-soft pl-5">
-              <blockquote className="whitespace-pre-line break-words text-lg leading-relaxed text-white/85">
-                {landing.message}
-              </blockquote>
-              <figcaption className="mt-2 text-sm text-white/70">{landing.sender.name}</figcaption>
-            </figure>
           ) : null}
           {landing.expiresAt !== null ? (
             <p className="flex items-center gap-2 text-sm text-white/75">

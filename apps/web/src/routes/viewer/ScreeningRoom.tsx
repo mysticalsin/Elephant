@@ -306,7 +306,12 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
               onSelect={select}
             />
           ) : null}
-          <SenderCard sender={reel.sender} title={reel.title} expiresAt={reel.expiresAt} />
+          <SenderCard
+            sender={reel.sender}
+            title={reel.title}
+            message={reel.message}
+            expiresAt={reel.expiresAt}
+          />
           <QuestionsPanel token={token} current={current} />
         </aside>
       </div>

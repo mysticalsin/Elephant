@@ -131,7 +131,6 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       state: 'active',
       sender: { name: share.senderName },
       title: share.title,
-      message: share.message,
       itemCount: share.itemCount,
       expiresAt: share.expiresAt,
       access: { limited: share.domainLock !== null && share.domainLock.length > 0 },
@@ -321,6 +320,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     ]);
     return c.json({
       title: share.title,
+      message: share.message,
       expiresAt: share.expiresAt,
       sender: { name: share.senderName, email: share.senderEmail },
       viewerEmail: session.email,

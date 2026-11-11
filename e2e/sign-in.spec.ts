@@ -280,3 +280,23 @@ test.describe('theme and layout', () => {
     await expect(page.locator('#main')).toBeFocused();
   });
 });
+
+test('sign-in applies the theme without an inline style the CSP would block', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener('securitypolicyviolation', (event) => {
+      w.__csp.push(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+  await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { name: 'Sign in to Vision' })).toBeVisible();
+  const report = await page.evaluate(() => ({
+    csp: (window as unknown as { __csp: string[] }).__csp,
+    style: document.documentElement.getAttribute('style') ?? '',
+    scheme: getComputedStyle(document.documentElement).colorScheme,
+  }));
+  expect(report.csp).toEqual([]);
+  expect(report.style).not.toMatch(/color-scheme/i);
+  expect(report.scheme === 'light' || report.scheme === 'dark').toBe(true);
+});

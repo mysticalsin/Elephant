@@ -14,7 +14,9 @@ function sample(status: PlaybackState['status']): PlaybackState {
   if (status === 'playing') {
     return { version: 1, status: 'playing', since: 1_000, started: true };
   }
-  if (status === 'paused') return { version: 1, status: 'paused', started: true };
+  if (status === 'paused') {
+    return { version: 1, status: 'paused', started: true, reportedMs: AT };
+  }
   if (status === 'ended') return { version: 1, status: 'ended' };
   return { version: 1, status: 'idle' };
 }
@@ -113,6 +115,29 @@ describe('playback watch-time', () => {
       expect(again.state).toBe(started.state);
       expect(again.effects).toEqual([]);
     }
+  });
+
+  it('a later stop reports a playhead that moved after the clock stopped', () => {
+    const playing = sample('playing');
+    const stalled = transitionPlayback(playing, { type: 'stop', now: NOW, positionMs: 400 });
+    expect(stalled.ok).toBe(true);
+    if (!stalled.ok) return;
+    const paused = transitionPlayback(stalled.state, {
+      type: 'stop',
+      now: NOW + 1_800,
+      positionMs: 2_234,
+    });
+    expect(paused.ok).toBe(true);
+    if (!paused.ok) return;
+    expect(paused.state.status).toBe('paused');
+    expect(paused.effects).toEqual([{ type: 'progress', positionMs: 2_234, watchedDeltaMs: 0 }]);
+    const same = transitionPlayback(paused.state, {
+      type: 'stop',
+      now: NOW + 1_801,
+      positionMs: 2_234,
+    });
+    expect(same.ok).toBe(true);
+    if (same.ok) expect(same.effects).toEqual([]);
   });
 
   it('does not emit play again on resume, and does after ended', () => {

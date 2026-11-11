@@ -366,6 +366,43 @@ describe('POST /otp/request', () => {
     expect((await rows('SELECT id FROM otp_challenges')).length).toBe(0);
   });
 
+  it('answers 202 for a refused lock, an inactive link, a disabled mailer, and an allowed address', async () => {
+    const body = { ok: true, message: VIEWER_CODE_REQUESTED };
+
+    const locked = await standard();
+    await env.DB.prepare('UPDATE shares SET domain_lock = ? WHERE id = ?')
+      .bind(JSON.stringify(['buyer.example']), locked.share.id)
+      .run();
+    const refused = await requestCode(locked.ctx, locked.share.token, 'stranger@other.com');
+    expect(refused.status).toBe(202);
+    expect(await refused.json()).toEqual(body);
+
+    const dead = await standard();
+    await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
+      .bind(START, dead.share.id)
+      .run();
+    const inactive = await requestCode(dead.ctx, dead.share.token, 'jane@client.com');
+    expect(inactive.status).toBe(202);
+    expect(await inactive.json()).toEqual(body);
+
+    const mailer: Mailer = { send: () => Promise.reject(new MailerDisabledError()) };
+    const quiet = { ...(await standard()).ctx, app: testApp(testDeps({ clock, mailer })) };
+    const open = await seedShare(quiet, [(await seedVideo(quiet)).videoId]);
+    const muted = await requestCode(quiet, open.token, 'jane@client.com');
+    expect(muted.status).toBe(202);
+    expect(await muted.json()).toEqual(body);
+
+    const live = await standard();
+    const allowed = await requestCode(live.ctx, live.share.token, 'ana@buyer.example');
+    expect(allowed.status).toBe(202);
+    expect(await allowed.json()).toEqual(body);
+
+    const mailed = (await outbox()).map((m) => m.to_email);
+    expect(mailed).toEqual(['ana@buyer.example']);
+    expect(mailed).not.toContain('stranger@other.com');
+    expect(mailed).not.toContain('jane@client.com');
+  });
+
   it('stays 202 when the mailer is switched off or fails, logging no address', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const failure of [new MailerDisabledError(), new Error('smtp down jane@client.com')]) {

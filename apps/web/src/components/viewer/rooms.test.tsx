@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { analyticsAllowed, CONSENT_POLICY_VERSION } from '@vision/core';
 import { analyticsOn, type ReelItem, type ViewerQuestion } from '@/lib/viewer';
 import { json, renderWithProviders } from '../../../test/helpers';
 import { ConsentChoice } from './ConsentChoice';
@@ -20,6 +21,21 @@ describe('analyticsOn', () => {
     expect(analyticsOn({ required: true, analytics: null, policyVersion: 'v' })).toBe(false);
     expect(analyticsOn({ required: true, analytics: false, policyVersion: 'v' })).toBe(false);
     expect(analyticsOn({ required: true, analytics: true, policyVersion: 'v' })).toBe(true);
+  });
+
+  it('lets the client report an older policy the server still refuses', () => {
+    const older = {
+      required: true as const,
+      analytics: true as const,
+      policyVersion: 'viewer-analytics-v0',
+    };
+    expect(analyticsOn(older)).toBe(true);
+    expect(analyticsAllowed({ analytics: true, policyVersion: older.policyVersion })).toBe(false);
+    expect(analyticsAllowed({ analytics: true, policyVersion: CONSENT_POLICY_VERSION })).toBe(true);
+    expect(analyticsAllowed(null)).toBe(false);
+    expect(analyticsAllowed({ analytics: false, policyVersion: CONSENT_POLICY_VERSION })).toBe(
+      false,
+    );
   });
 });
 

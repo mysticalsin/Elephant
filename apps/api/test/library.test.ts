@@ -896,6 +896,36 @@ describe('HLS manifests', () => {
     expect((await play(ctx, `/api/play/${body.grant}/720p/index.m3u8`)).status).toBe(403);
   });
 
+  it('characterization: disabling the user closes the manifest and leaves the current segment', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx);
+    const { body } = await grantFor(ctx, v.videoId);
+    const master = `/api/play/${body.grant}/master.m3u8`;
+    const segment = `/api/play/${body.grant}/720p/seg_00000.ts`;
+    expect((await play(ctx, master)).status).toBe(200);
+    expect((await play(ctx, segment)).status).toBe(200);
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?')
+      .bind(START, ctx.member.user.id)
+      .run();
+    expect((await play(ctx, master)).status).toBe(403);
+    expect((await play(ctx, segment)).status).toBe(200);
+  });
+
+  it('characterization: a viewer grant with no screening is refused', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx);
+    const grant = await signGrant(
+      {
+        sub: `viewer:${newId(START)}`,
+        videoId: v.videoId,
+        versionId: v.versionId,
+        exp: START + 60_000,
+      },
+      SECRET,
+    );
+    expect((await play(ctx, `/api/play/${grant}/master.m3u8`)).status).toBe(403);
+  });
+
   it('is 403 once the user is disabled or deleted', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx);

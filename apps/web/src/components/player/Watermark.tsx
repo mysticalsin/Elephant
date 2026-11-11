@@ -1,4 +1,14 @@
+import {
+  applyTransition,
+  loadWatermarkState,
+  transitionWatermark,
+  type TransitionLog,
+} from '@vision/core';
 import { useEffect, useState } from 'react';
+
+const watermarkLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
+};
 
 /** Where the mark sits, as top/left percentages of the player. Six spots, none under the control bar. */
 export const WATERMARK_POSITIONS = [
@@ -16,20 +26,27 @@ export const WATERMARK_MOVE_MS = 20_000;
  * in fullscreen, and takes no clicks.
  */
 export function Watermark({ text }: { text: string }) {
-  const [at, setAt] = useState(0);
+  const [mark, setMark] = useState(() => loadWatermarkState(0));
   useEffect(() => {
-    const timer = setInterval(
-      () => setAt((i) => (i + 1) % WATERMARK_POSITIONS.length),
-      WATERMARK_MOVE_MS,
-    );
+    const timer = setInterval(() => {
+      setMark((current) => {
+        const next = applyTransition(
+          current,
+          transitionWatermark(current, { type: 'tick' }),
+          watermarkLog,
+        );
+        return next.state;
+      });
+    }, WATERMARK_MOVE_MS);
     return () => clearInterval(timer);
   }, []);
-  const pos = WATERMARK_POSITIONS[at] ?? WATERMARK_POSITIONS[0];
+  const pos = WATERMARK_POSITIONS[mark.at];
+  if (!pos) return null;
   return (
     <div
       aria-hidden="true"
       data-testid="watermark"
-      data-position={at}
+      data-position={mark.at}
       className="pointer-events-none absolute z-10 select-none truncate text-sm font-medium tracking-wide text-white opacity-40 sm:text-base"
       style={{
         top: `${pos.top}%`,

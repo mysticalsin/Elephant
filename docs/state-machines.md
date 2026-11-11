@@ -25,7 +25,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 13 | Media job poll (fake provider included) | `packages/core/src/pipeline.ts:123`, `packages/cf/src/media/fake.ts:47`, `packages/cf/src/media/container.ts:96` | FIX now | Medium | A `restarted` boolean plus `running` / `done` / `failed` / `unknown`. Unknown restarts the job once, then fails. `MEDIA_PROVIDER=fake` reports `done` at once and never reads the source file (`fake.ts:20`). The flag belongs in a guard, not a hidden branch. |
 | 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
 | 15 | Player engine | `apps/web/src/components/player/use-player-engine.ts:15`, `apps/web/src/components/player/use-player-engine.ts:74`, `apps/web/src/components/player/VisionPlayer.tsx:322` | FIX now | Medium | `phase` (`loading` / `ready` / `error`) and `error` are separate fields, so `ready` with a leftover error is representable. A fatal failure sets `phase: 'error'`, and a later `MANIFEST_PARSED` sets `phase: 'ready'` without clearing that (`use-player-engine.ts:127`). The overlay is shown only when both say error (`VisionPlayer.tsx:322`), so the failure disappears. Grant issuance (row 11) is not part of this fix. |
-| 16 | Watermark position | `apps/web/src/components/player/Watermark.tsx:18` | FIX now | Low | Six positions, one timer step. An index outside that list is replaced with position 0 (`Watermark.tsx:27`). No access decision. |
+| 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
 | 17 | Question thread | `packages/core/src/rooms.ts:172`, `packages/db/src/repos/rooms.ts:149`, `packages/db/src/repos/rooms.ts:185` | FIX now | Medium | `open` → `answered` → `resolved`. Answer is refused once resolved; resolve only from `answered`, and only by the asking viewer. It does not grant or refuse access to a video. |
 | 18 | Data-view phase | `apps/web/src/routes/admin/analytics.tsx:193`, `apps/web/src/routes/admin/analytics.tsx:267`, `apps/web/src/routes/screening-detail.tsx:223`, `apps/web/src/routes/admin/video-edit.tsx:412` | FIX now | Medium | Loading, error, empty and success are separate booleans (`isPending`, `isError`, presence of `data`). Analytics already keeps them apart: an error with no payload is an error (`analytics.tsx:193`); a loaded window whose lists are empty says so in the list (`analytics.tsx:267`) and is not an error. The reducer must keep that. Consent (row 4) is not this machine. |
 | 19 | Playback watch-time tracker | `apps/web/src/components/player/events.ts:17` | FIX now | Medium | `started` and `since` encode "not started / playing / paused". `playing()` while already playing returns with no log (`events.ts:28`). Whether an event is sent is row 4 and is not changed here. |
@@ -561,8 +561,8 @@ stateDiagram-v2
 ## Watermark position
 
 - Purpose: move the viewer's email through six on-picture positions.
-- Code: to be extracted. Today: `apps/web/src/components/player/Watermark.tsx`.
-- Persisted: no. Only the React index, which is not a versioned document. A value outside `0..5` is a legacy/corrupt load and maps to position 0 in memory.
+- Code: `packages/core/src/watermark-state.ts`, tests: `packages/core/src/watermark-state.test.ts`. The component only renders the position the machine returns.
+- Persisted: no. A versioned `{ version: 1, at }` or a legacy bare index in `0..5` loads as that position. Anything else loads as position 0 and is not written back.
 
 ### States
 
@@ -579,7 +579,12 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. Legal move is `at --tick--> (at + 1) mod 6`. `jump` is illegal from every position.
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| at N | tick | advancesOne | at (N + 1) mod 6 | none |
+| at N | jump | advancesOne denied | rejected | logged, position unchanged |
+
+Anything not in this table is illegal and is rejected and logged.
 
 ### Platform / flag differences
 

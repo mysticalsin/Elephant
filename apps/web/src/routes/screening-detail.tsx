@@ -94,7 +94,8 @@ function DetailView({ data }: { data: ShareDetail }) {
   const { share, items, viewers, totals, timeline } = data;
   const heading = useRef<HTMLHeadingElement>(null);
   const live = share.status !== 'revoked';
-  const unseen = totals.viewers === 0 && timeline.length === 0;
+  // The count leaves out people who declined tracking. The list does not, so a lone decliner is not "nobody".
+  const unseen = viewers.length === 0 && timeline.length === 0;
   const flagged = share.flaggedAt !== null;
 
   return (

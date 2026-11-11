@@ -298,7 +298,8 @@ export async function viewersOf(db: Db, shareId: string, limit: number) {
       origin: viewers.origin,
       firstVerifiedAt: viewers.firstVerifiedAt,
       lastSeenAt: viewers.lastSeenAt,
-      analytics: latestAnalyticsSql(viewers.id),
+      // Qualified: an unqualified "id" inside the consent subquery binds to viewer_consents.id.
+      analytics: latestAnalyticsSql(sql`viewers.id`),
     })
     .from(viewers)
     .where(eq(viewers.shareId, shareId))

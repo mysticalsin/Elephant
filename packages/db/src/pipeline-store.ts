@@ -6,7 +6,7 @@ import {
   type PipelineMedia,
   type PipelineStore,
 } from '@vision/core';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Db } from './client.js';
 import { decideVersion } from './version-transition.js';
 import { insertOnce } from './repos/notifications.js';
@@ -43,6 +43,7 @@ export function createPipelineStore(db: Db): PipelineStore {
     version: { id: string; videoId: string },
     at: number,
     extra: Record<string, string> = {},
+    guard?: SQL,
   ) {
     const admins = await db
       .select({ id: users.id })
@@ -56,6 +57,7 @@ export function createPipelineStore(db: Db): PipelineStore {
         payload: { videoId: version.videoId, versionId: version.id, ...extra },
         at,
       })),
+      guard,
     );
   }
 
@@ -237,12 +239,15 @@ export function createPipelineStore(db: Db): PipelineStore {
       if (!version) return;
       const decision = decideVersion(version.status, 'handToReview');
       if (!decision.ok) return;
-      const inserts = await notifyAdmins('version_ready', version, at);
+      // Notify only when this batch's compare-and-set wrote the decided status. A publish
+      // that committed after the read matches neither the update nor this guard.
+      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
+      const inserts = await notifyAdmins('version_ready', version, at, {}, wroteThisStatus);
       await db.batch([
         db
           .update(videoVersions)
           .set({ status: decision.status, error: null })
-          .where(eq(videoVersions.id, versionId)),
+          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status))),
         db
           .update(videos)
           .set({ status: 'needs_review', updatedAt: at })
@@ -271,14 +276,20 @@ export function createPipelineStore(db: Db): PipelineStore {
       const decision = decideVersion(version.status, 'fail');
       if (!decision.ok) return;
       // The workflow id is part of the dedupe key: a failure after a reprocess is a new run and notifies again.
-      const inserts = await notifyAdmins('version_failed', version, at, {
-        workflowId: version.workflowId ?? '',
-      });
+      // The guard sees the status this batch wrote, so a lost race notifies nobody.
+      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
+      const inserts = await notifyAdmins(
+        'version_failed',
+        version,
+        at,
+        { workflowId: version.workflowId ?? '' },
+        wroteThisStatus,
+      );
       await db.batch([
         db
           .update(videoVersions)
           .set({ status: decision.status, error })
-          .where(eq(videoVersions.id, versionId)),
+          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status))),
         ...inserts,
       ]);
     },

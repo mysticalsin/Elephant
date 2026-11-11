@@ -38,3 +38,4 @@ export * from './data-view.js';
 export * from './playback-state.js';
 export * from './player-engine-state.js';
 export * from './question-state.js';
+export * from './media-poll.js';

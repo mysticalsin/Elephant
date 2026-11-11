@@ -22,7 +22,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 10 | Detection review | `packages/db/src/repos/detections.ts:55`, `packages/db/src/repos/detections.ts:40` | LATER | High | Confirm and dismiss are what clear the "no pending detection" rule for publish. A confirmed customer blocks Anonymised. That is the customer-identity gate, so it stays with the High review. |
 | 11 | Playback grant refresh | `apps/web/src/components/player/grant-loader.ts:58` | LATER | High | The grant is the capability in `/api/play/{grant}/`. Refresh, 403-retry-once, native (no refresh) and expired backoff are a lifecycle. Not started: it authorises bytes. |
 | 12 | Version processing | `packages/core/src/pipeline.ts:106`, `packages/db/src/pipeline-store.ts:78`, `packages/db/src/pipeline-store.ts:218`, `packages/db/src/pipeline-store.ts:244`, `packages/db/src/repos/versions.ts:16` | FIX now | Medium | Version status (`uploading`, `processing`, `needs_review`, `ready`, `failed`) is assigned from more than one writer. `pipeline-store.markFailed` refuses anything other than `processing` or `failed` (`pipeline-store.ts:256`). `versions.markFailed` does not (`versions.ts:16`). `markReady` writes `needs_review` with no version-status guard (`pipeline-store.ts:227`). Publish's write of `ready` stays in row 9. |
-| 13 | Media job poll (fake provider included) | `packages/core/src/pipeline.ts:123`, `packages/cf/src/media/fake.ts:47`, `packages/cf/src/media/container.ts:96` | FIX now | Medium | A `restarted` boolean plus `running` / `done` / `failed` / `unknown`. Unknown restarts the job once, then fails. `MEDIA_PROVIDER=fake` reports `done` at once and never reads the source file (`fake.ts:20`). The flag belongs in a guard, not a hidden branch. |
+| 13 | Media job poll (fake provider included) | `packages/core/src/media-poll.ts`, `packages/core/src/pipeline.ts`, `packages/cf/src/media/fake.ts` | FIXED | Medium | The poll is a table. Unknown restarts the container once. `MEDIA_PROVIDER=fake` may only report done, so it does not take the restart branch. |
 | 14 | Multipart upload | `apps/web/src/lib/multipart.ts:16`, `apps/web/src/lib/multipart.ts:206`, `apps/web/src/lib/use-uploads.ts:14` | FIX now | Medium | `idle`, `starting`, `uploading`, `paused`, `completing`, `done`, `error`, `cancelled`, plus the queue's `queued` and `rejected`. `pause` and `resume` return without a log when the state does not allow them (`multipart.ts:209`, `multipart.ts:215`). |
 | 15 | Player engine | `packages/core/src/player-engine-state.ts`, `apps/web/src/components/player/use-player-engine.ts` | FIXED | Medium | `phase` and `error` are one union. A manifest after a fatal error is rejected, so the overlay stays until retry. Grant issuance (row 11) is unchanged. |
 | 16 | Watermark position | `packages/core/src/watermark-state.ts`, `apps/web/src/components/player/Watermark.tsx` | FIXED | Low | Six positions, one timer step. An index outside that list used to be replaced with position 0 at render. `jump` is now rejected and logged. No access decision. |
@@ -406,8 +406,8 @@ stateDiagram-v2
 ## Media job poll (fake provider included)
 
 - Purpose: wait for the media container, restart it once if it disappears, and fail on a second loss, a container failure, or the 90 minute cap.
-- Code: to be extracted. Today the loop is `packages/core/src/pipeline.ts:123`.
-- Persisted: no. The container (or the fake) is the source. Fake jobs are stateless and survive a Worker restart by being done already (`fake.ts:23`).
+- Code: `packages/core/src/media-poll.ts`, tests: `packages/core/src/media-poll.test.ts`. `runPipeline` performs the `restart` effect by calling `media.start`. `FakeMediaJobs` is unchanged and still reports done.
+- Persisted: no. Unknown stored values load as `failed`. A versioned polling, done or failed state round-trips.
 
 ### States
 
@@ -429,7 +429,18 @@ stateDiagram-v2
 
 ### Transitions
 
-Specified in the FIX now commit. Side effect `restart` (call `media.start`) stays outside the reducer. Messages that must stay byte-for-byte: `Media processing failed`, `Media processing failed during ${phase}`, `Media processing was lost twice`, `Media processing timed out`.
+| From | Event | Guard | To | Side effects |
+|---|---|---|---|---|
+| polling | observeRunning | container, or not used by fake | polling | none |
+| polling | observeDone | either provider | done | none |
+| polling | observeFailed | container | failed | none. Phase is appended only when it is a short token |
+| polling, not restarted | observeUnknown | container, restartOnce | polling, restarted | restart (`media.start`) |
+| polling, restarted | observeUnknown | container, restartOnce denied | failed, "lost twice" | none |
+| polling | timeExpired | either provider | failed, "timed out" | none |
+| polling | observeRunning, observeFailed, observeUnknown | fakeProvider denied | rejected | logged. Fake has no container to restart |
+| done, failed | any | poll already finished | rejected | logged |
+
+Anything not in this table is illegal and is rejected and logged. The admin-facing strings stay `Media processing failed`, `Media processing failed during ${phase}`, `Media processing was lost twice`, and `Media processing timed out`.
 
 ### Platform / flag differences
 

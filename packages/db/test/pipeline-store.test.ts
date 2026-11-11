@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisRecord, NewChunk } from '@vision/core';
 import { createDb, createPipelineStore, schema, users, videos, type Db } from '../src/index.js';
 
@@ -369,6 +369,18 @@ describe('pipeline store: ready and failed', () => {
     await store.markReady(VERSION, NOW + 1);
     expect(await row('SELECT status FROM video_versions')).toEqual({ status: 'failed' });
     expect(await notified('version_ready')).toEqual([]);
+  });
+
+  it('logs the version id when a ready version cannot be handed to review', async () => {
+    await seedVideo();
+    await env.DB.prepare('UPDATE video_versions SET status = ?').bind('ready').run();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await store.markReady(VERSION, NOW);
+    expect(warn).toHaveBeenCalledWith(
+      'state.illegal',
+      expect.objectContaining({ machine: 'version-processing', versionId: VERSION }),
+    );
+    warn.mockRestore();
   });
 
   it('ignores an unknown version', async () => {

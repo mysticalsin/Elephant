@@ -1,5 +1,17 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
-import { newId } from '@vision/core';
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from 'drizzle-orm';
+import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
 import type { Db } from '../client.js';
 import {
   customers,
@@ -159,6 +171,19 @@ const publicShareColumns = {
 
 export type ShareStatusFilter = 'active' | 'expired' | 'revoked';
 
+/**
+ * Latest analytics bit under the current consent policy: 1, 0, or null when this viewer has no current receipt.
+ * An older policy is not a current choice.
+ */
+export function latestAnalyticsSql(viewerId: SQLWrapper): SQL {
+  return sql`(SELECT analytics FROM viewer_consents WHERE viewer_id = ${viewerId} AND policy_version = ${CONSENT_POLICY_VERSION} ORDER BY decided_at DESC, id DESC LIMIT 1)`;
+}
+
+/** A viewer counts unless they declined tracking. No receipt still counts. */
+export function countedViewerSql(viewerId: SQLWrapper): SQL {
+  return sql`COALESCE(${latestAnalyticsSql(viewerId)}, 1) = 1`;
+}
+
 function statusCondition(status: ShareStatusFilter, now: number): SQL | undefined {
   switch (status) {
     case 'revoked':
@@ -192,7 +217,7 @@ export async function list(
     .select({
       ...publicShareColumns,
       itemCount: sql<number>`(SELECT count(*) FROM share_items WHERE share_items.share_id = ${shares.id})`,
-      viewerCount: sql<number>`(SELECT count(*) FROM viewers WHERE viewers.share_id = ${shares.id})`,
+      viewerCount: sql<number>`(SELECT count(*) FROM viewers WHERE viewers.share_id = ${shares.id} AND ${countedViewerSql(sql`viewers.id`)})`,
       opens: sql<number>`(SELECT COALESCE(sum(opens), 0) FROM view_stats WHERE view_stats.share_id = ${shares.id})`,
       plays: sql<number>`(SELECT COALESCE(sum(plays), 0) FROM view_stats WHERE view_stats.share_id = ${shares.id})`,
     })
@@ -266,18 +291,27 @@ export async function itemsOf(db: Db, shareId: string) {
 
 /** The `limit` most recently seen viewers of a share (callers ask for one more than they show to detect truncation). */
 export async function viewersOf(db: Db, shareId: string, limit: number) {
-  return db
+  const rows = await db
     .select({
       id: viewers.id,
       email: viewers.email,
       origin: viewers.origin,
       firstVerifiedAt: viewers.firstVerifiedAt,
       lastSeenAt: viewers.lastSeenAt,
+      analytics: latestAnalyticsSql(viewers.id),
     })
     .from(viewers)
     .where(eq(viewers.shareId, shareId))
     .orderBy(desc(viewers.lastSeenAt), desc(viewers.id))
     .limit(limit);
+  return rows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    origin: row.origin,
+    firstVerifiedAt: row.firstVerifiedAt,
+    lastSeenAt: row.lastSeenAt,
+    analytics: row.analytics == null ? null : Number(row.analytics) === 1,
+  }));
 }
 
 /** View stats of the given viewers only (D1 caps bound parameters, so the id list goes in slices). */
@@ -324,7 +358,7 @@ export async function totalsOf(db: Db, shareId: string) {
         forwards: sql<number>`COALESCE(sum(${viewers.origin} = 'forward'), 0)`,
       })
       .from(viewers)
-      .where(eq(viewers.shareId, shareId)),
+      .where(and(eq(viewers.shareId, shareId), countedViewerSql(viewers.id))),
   ]);
   return {
     opens: Number(stats[0]?.opens ?? 0),

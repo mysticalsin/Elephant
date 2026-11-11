@@ -59,11 +59,12 @@ export interface VideoCompletionStat {
 export interface ShareViewer {
   email: string;
   origin: 'invited' | 'forward';
-  opens: number;
-  plays: number;
-  watchedMs: number;
-  /** Video id to 0..1. */
-  completionByVideo: Record<string, number>;
+  /** Null when the viewer declined tracking. */
+  opens: number | null;
+  plays: number | null;
+  watchedMs: number | null;
+  /** Video id to 0..1. Null when the viewer declined tracking. */
+  completionByVideo: Record<string, number> | null;
   firstSeen: number;
   lastSeen: number;
 }
@@ -404,7 +405,7 @@ export function completionPerVideo(
 ): VideoCompletion[] {
   return items.map(({ videoId }) => {
     const values = viewers.flatMap((v) => {
-      const c = v.completionByVideo[videoId];
+      const c = v.completionByVideo?.[videoId];
       return c === undefined ? [] : [c];
     });
     const sum = values.reduce((a, b) => a + b, 0);
@@ -418,7 +419,7 @@ export function completionPerVideo(
 
 /** Mean completion over every (viewer, video) pair that was started; null when nothing was. */
 export function averageCompletion(viewers: readonly ShareViewer[]): number | null {
-  const values = viewers.flatMap((v) => Object.values(v.completionByVideo));
+  const values = viewers.flatMap((v) => Object.values(v.completionByVideo ?? {}));
   if (values.length === 0) return null;
   return values.reduce((a, b) => a + b, 0) / values.length;
 }

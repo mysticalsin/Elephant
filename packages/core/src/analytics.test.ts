@@ -76,10 +76,14 @@ describe('summarizeViewers', () => {
   });
 
   it('blanks engagement for a viewer who declined tracking, and keeps the others', () => {
+    const withChoice = (
+      viewer: (typeof viewers)[number],
+      analytics: boolean | null,
+    ): (typeof viewers)[number] & { analytics: boolean | null } => ({ ...viewer, analytics });
     const rows = [
-      { ...viewers[0], analytics: false as boolean | null },
-      { ...viewers[1], analytics: true as boolean | null },
-      { ...viewers[2], analytics: null },
+      withChoice(viewers[0]!, false),
+      withChoice(viewers[1]!, true),
+      withChoice(viewers[2]!, null),
     ];
     const out = summarizeViewers(
       rows,

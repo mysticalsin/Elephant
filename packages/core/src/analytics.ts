@@ -17,6 +17,8 @@ export interface ViewerRow {
   origin: 'invited' | 'forward';
   firstVerifiedAt: number;
   lastSeenAt: number;
+  /** Current-policy choice. `false` is a decline; omitted and null are not. */
+  analytics?: boolean | null;
 }
 
 export interface ViewStatRow {
@@ -32,10 +34,11 @@ export interface ViewStatRow {
 export interface ViewerSummary {
   email: string;
   origin: 'invited' | 'forward';
-  opens: number;
-  plays: number;
-  watchedMs: number;
-  completionByVideo: Record<string, number>;
+  /** Null when the viewer declined tracking: the row stays, the figures do not. */
+  opens: number | null;
+  plays: number | null;
+  watchedMs: number | null;
+  completionByVideo: Record<string, number> | null;
   firstSeen: number;
   lastSeen: number;
 }
@@ -56,15 +59,26 @@ export function summarizeViewers(
     else byViewer.set(s.viewerId, [s]);
   }
   return viewers.map((v): ViewerSummary => {
-    const summary: ViewerSummary = {
+    const seen = { firstSeen: v.firstVerifiedAt, lastSeen: v.lastSeenAt };
+    if (v.analytics === false) {
+      return {
+        email: v.email,
+        origin: v.origin,
+        opens: null,
+        plays: null,
+        watchedMs: null,
+        completionByVideo: null,
+        ...seen,
+      };
+    }
+    const summary = {
       email: v.email,
       origin: v.origin,
       opens: 0,
       plays: 0,
       watchedMs: 0,
-      completionByVideo: {},
-      firstSeen: v.firstVerifiedAt,
-      lastSeen: v.lastSeenAt,
+      completionByVideo: {} as Record<string, number>,
+      ...seen,
     };
     for (const s of byViewer.get(v.id) ?? []) {
       summary.opens += s.opens;

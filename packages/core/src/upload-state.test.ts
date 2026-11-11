@@ -112,7 +112,9 @@ describe('upload phase', () => {
   });
 
   it('rejects an unknown event instead of retrying it', () => {
-    const result = transitionUpload(at('error'), { type: 'not-an-event' } as UploadEvent);
+    const result = transitionUpload(at('error'), {
+      type: 'not-an-event',
+    } as unknown as UploadEvent);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.event).toBe('unknown');
   });

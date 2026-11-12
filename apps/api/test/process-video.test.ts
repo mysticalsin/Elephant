@@ -126,10 +126,11 @@ describe('ProcessVideoWorkflow (Cloudflare Workflows engine)', () => {
   });
 
   // Workerd logs two uncaught exceptions for this negative case, and the suite still passes.
-  // The first is the mocked step error (Miniflare throws it inside the step). The second is the
-  // PipelineError `run` rethrows after `mark-failed`, which is what ends the instance as errored.
-  // Neither is an unhandled defect: the version is marked failed, the stored message is the safe
-  // pipeline sentence, and swallowing the rethrow would report the instance complete.
+  // The first is the mocked step error (Miniflare throws it inside the step, before our callback).
+  // The second is the error `run` throws after `mark-failed`, which ends the instance as errored.
+  // That thrown error is the step name and the error class only. Neither is an unhandled defect:
+  // the version is marked failed, the stored message is the safe pipeline sentence, and swallowing
+  // the rethrow would report the instance complete.
   it('marks the version failed and notifies admins when a step keeps failing after its retries', async () => {
     const admin = await seed();
     await using instances = await introspectWorkflow(env.PROCESS_VIDEO);
@@ -142,6 +143,11 @@ describe('ProcessVideoWorkflow (Cloudflare Workflows engine)', () => {
     await new CloudflareWorkflow(env.PROCESS_VIDEO).start(VERSION);
     const [instance] = await instances.get();
     await instance?.waitForStatus('errored');
+    if (!instance) throw new Error('missing workflow instance');
+    const failure = await instance.getError();
+    expect(failure).toEqual({ name: 'Error', message: 'analyze: Error' });
+    expect(JSON.stringify(failure)).not.toContain('secret-token-123');
+    expect(JSON.stringify(failure)).not.toContain('model said');
 
     expect(await first('SELECT status, error FROM video_versions')).toEqual({
       status: 'failed',

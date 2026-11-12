@@ -14,7 +14,14 @@ describe('problem staff controls', () => {
     renderWithProviders(
       <ProblemStaff
         videos={[{ videoId: 'v1', title: 'Synthetic story' }]}
-        viewers={[{ id: 'vw', email: 'buyer@example.test' }]}
+        briefs={[
+          {
+            viewerId: 'vw',
+            email: 'buyer@example.test',
+            status: 'draft',
+            body: 'Synthetic brief the buyer started',
+          },
+        ]}
         onApprove={approve}
         onBind={bind}
         onMarkSynthetic={mark}

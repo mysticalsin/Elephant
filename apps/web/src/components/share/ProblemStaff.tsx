@@ -6,28 +6,30 @@ export interface StaffVideo {
   title: string;
 }
 
-export interface StaffViewer {
-  id: string;
-  email: string;
-}
-
 export interface TemplateDraft {
   name: string;
   statement: string;
   assumptions: { id: string; name: string; unit: string; min: number; max: number }[];
 }
 
-/** Approve, bind, mark synthetic, and release. No client boolean. Sends nothing. */
+export interface StaffBrief {
+  viewerId: string;
+  email: string;
+  status: 'draft' | 'released';
+  body: string;
+}
+
+/** Approve, bind, mark synthetic, and release a draft the staff can see. No client boolean. Sends nothing. */
 export function ProblemStaff({
   videos,
-  viewers,
+  briefs = [],
   onApprove,
   onBind,
   onMarkSynthetic,
   onRelease,
 }: {
   videos: StaffVideo[];
-  viewers: StaffViewer[];
+  briefs?: StaffBrief[];
   onApprove: (input: TemplateDraft) => void;
   onBind: (videoId: string) => void;
   onMarkSynthetic: (videoId: string) => void;
@@ -137,10 +139,17 @@ export function ProblemStaff({
           </Button>
         </div>
       ) : null}
-      {viewers.map((viewer) => (
-        <Button key={viewer.id} type="button" onClick={() => onRelease(viewer.id)}>
-          Release
-        </Button>
+      {briefs.map((brief) => (
+        <div key={brief.viewerId} className="grid gap-1">
+          <p>{brief.email}</p>
+          <p>{brief.status}</p>
+          <p>{brief.body}</p>
+          {brief.status === 'draft' ? (
+            <Button type="button" className="w-fit" onClick={() => onRelease(brief.viewerId)}>
+              Release
+            </Button>
+          ) : null}
+        </div>
       ))}
     </section>
   );

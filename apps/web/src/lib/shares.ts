@@ -103,6 +103,7 @@ export interface ShareDetail {
   videoCompletion: VideoCompletionStat[];
   timeline: { email: string; type: TimelineType; videoId: string; at: number }[];
   problemMetric?: import('@/components/share/RoomMetric').RoomMetricData;
+  briefs?: import('@/components/share/ProblemStaff').StaffBrief[];
 }
 
 export interface CreateShareInput {

@@ -175,9 +175,7 @@ function DetailView({ data }: { data: ShareDetail }) {
         {live ? (
           <ProblemStaff
             videos={items.map((item) => ({ videoId: item.videoId, title: item.title }))}
-            viewers={viewers.flatMap((viewer) =>
-              viewer.id ? [{ id: viewer.id, email: viewer.email }] : [],
-            )}
+            briefs={data.briefs ?? []}
             onApprove={(input) => {
               void api(`/api/shares/${share.id}/problem-template`, {
                 method: 'POST',

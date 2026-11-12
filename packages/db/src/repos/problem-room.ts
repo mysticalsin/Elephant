@@ -9,6 +9,7 @@ import {
   proofBindings,
   shareItems,
   videos,
+  viewers,
 } from '../schema.js';
 import { factsOf, rightsOf } from './rooms.js';
 
@@ -411,6 +412,26 @@ export async function clockOf(db: Db, kind: string, key: string) {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Drafts and released briefs for staff who can already read the screening. */
+export async function briefsFor(db: Db, shareId: string) {
+  const rows = await db
+    .select({
+      viewerId: championBriefs.viewerId,
+      email: viewers.email,
+      status: championBriefs.status,
+      body: championBriefs.body,
+    })
+    .from(championBriefs)
+    .innerJoin(viewers, eq(viewers.id, championBriefs.viewerId))
+    .where(eq(championBriefs.shareId, shareId));
+  return rows.map((row) => ({
+    viewerId: row.viewerId,
+    email: row.email,
+    status: loadBriefStatus(row.status).status,
+    body: row.body,
+  }));
+}
 
 /** Counts rows that are still stored. A purged or erased row is already gone, so it is not counted. */
 export async function roomMetric(db: Db, shareId: string, now: number) {

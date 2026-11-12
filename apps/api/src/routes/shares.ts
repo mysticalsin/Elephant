@@ -360,6 +360,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       new Map(items.map((i) => [i.videoId, i.durationMs])),
     );
     const problemMetric = await problemRoom.roomMetric(db, share.id, clock.now());
+    const briefs = await problemRoom.briefsFor(db, share.id);
     return c.json({
       share: present(share),
       items: items.map((i) => {
@@ -382,6 +383,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         at: t.at,
       })),
       problemMetric,
+      briefs,
     });
   });
 

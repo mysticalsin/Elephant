@@ -11,7 +11,10 @@ What the screening room says and does about optional watch analytics. The code i
   leaves the browser and the server drops any event it receives (same 204 answer).
 - **Allow:** opens, plays, progress, pauses and completion are recorded and show in the screening's analytics.
 - **No, thanks:** nothing optional is recorded. Watching and questions work exactly the same.
-- The latest choice applies; each choice is kept as a receipt (`viewer_consents`).
+- They can withdraw or allow again at any time, from the room, in one click. Withdrawing stops tracking from that
+  moment. Each choice is a new receipt (`viewer_consents`). Past receipts are not edited. The latest one applies.
+- Posting the choice that is already the latest receipt does not add a row. `POST /consent` is limited to 30 posts
+  per viewer per hour; over that it answers 429 `rate_limited`, the same shape as the other viewer limits.
 - Essential records do not wait for the choice: who verified on the link and when (`viewers`, sessions,
   `viewer.verify` audit), playback grants and the questions a viewer sends.
 - The tab's own playlist ticks (`sessionStorage` key `vision.watched`) never leave the browser.
@@ -21,16 +24,16 @@ What the screening room says and does about optional watch analytics. The code i
 Heading: "Share how you watch?"
 
 Body: "With your permission, {sender} sees which videos you opened and how far you watched. Saying no changes nothing
-else: you can still watch every video and ask questions."
+else: you can still watch every video and ask questions. You can withdraw this at any time."
 
 Buttons, equal weight, nothing pre-selected: "No, thanks" and "Allow".
 
-If saving the choice fails: "Your choice was not saved. Nothing optional is recorded until it is."
+After a choice, the prompt is gone. One button remains and nothing else: "Withdraw" when they allowed, "Allow" when
+they refused. If that save fails: "Your choice was not saved."
+
+If saving the first choice fails: "Your choice was not saved. Nothing optional is recorded until it is."
 
 Privacy notice: "Viewing activity is recorded only after you allow it in the screening; your choice (allow or no) is
-kept as a record." and "Viewing activity is recorded on your permission, which you give or refuse in the screening;
-protecting access relies on our legitimate interest in sharing work securely with business contacts."
-
-## Not built yet
-
-- A control to change the choice after it was made (the API accepts a new choice; the room shows no button for it).
+kept as a record. You can withdraw that permission at any time." and "Viewing activity is recorded on your permission,
+which you give or refuse in the screening; protecting access relies on our legitimate interest in sharing work
+securely with business contacts."

@@ -66,7 +66,8 @@ export interface RightsVerdict {
 /**
  * Whether a story may be put on a NEW screening link at `now`. A missing record is `unreviewed`. Revoked, expired,
  * stale, internal-only, named-client-only and link-excluded stories are blocked whatever the gate: those are facts
- * an owner recorded. `unreviewed` is blocked only when the gate is `enforce`. Existing links are not re-judged here.
+ * an owner recorded. `unreviewed` is blocked only when the gate is `enforce`. An existing link uses this same
+ * verdict; there is no second rule for it.
  */
 export function rightsVerdict(
   facts: RightsFacts | null,

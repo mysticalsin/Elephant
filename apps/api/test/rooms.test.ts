@@ -414,6 +414,40 @@ describe('story rights and freshness', () => {
     };
     expect(reel.items.map((i) => i.illustrative)).toEqual([true]);
   });
+
+  it('follows the current rights verdict on an existing link', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    await putRights(ctx, videoId, { status: 'illustrative' });
+    const share = await seedShare(ctx, [videoId]);
+    const cookie = await verifyAs(ctx, share.token, BUYER);
+    const reel = async () =>
+      (
+        (await (await pub(ctx, 'GET', share.token, '/reel', { cookie })).json()) as {
+          items: { illustrative: boolean; available: boolean }[];
+        }
+      ).items[0];
+    const grant = () =>
+      pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie });
+
+    expect(await reel()).toMatchObject({ illustrative: true, available: true });
+    expect((await grant()).status).toBe(200);
+
+    await putRights(ctx, videoId, { status: 'revoked' });
+    expect(await reel()).toMatchObject({ illustrative: false, available: false });
+    expect((await grant()).status).toBe(404);
+
+    await putRights(ctx, videoId, { status: 'illustrative', audience: 'internal' });
+    expect(await reel()).toMatchObject({ illustrative: true, available: false });
+    expect((await grant()).status).toBe(404);
+
+    await putRights(ctx, videoId, { status: 'illustrative', expiresAt: START });
+    expect(await reel()).toMatchObject({ illustrative: true, available: false });
+
+    await putRights(ctx, videoId, { status: 'illustrative' });
+    expect(await reel()).toMatchObject({ illustrative: true, available: true });
+    expect((await grant()).status).toBe(200);
+  });
 });
 
 // ------------------------------------------------------------------ domain lock

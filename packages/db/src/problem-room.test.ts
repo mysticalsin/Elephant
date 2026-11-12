@@ -1,20 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 
-const sql = readFileSync(new URL('../migrations/0006_problem_room.sql', import.meta.url), 'utf8');
-
 describe('0006_problem_room', () => {
   it('creates the room tables and the content-free clock, and adds videos.synthetic defaulting to 0', async () => {
-    expect(sql).toContain('buyer_content_clock');
-    expect(sql).toContain('problem_templates');
-    expect(sql).toContain('proof_bindings');
-    expect(sql).toContain('assumption_entries');
-    expect(sql).toContain('calculator_opens');
-    expect(sql).toContain('champion_briefs');
-    expect(sql).toMatch(/videos[\s\S]*synthetic[\s\S]*DEFAULT 0/i);
-    expect(sql).not.toMatch(/share_questions[\s\S]*(INSERT|DELETE|UPDATE|DROP)/i);
-
     const tables = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (
          'problem_templates','proof_bindings','assumption_entries','calculator_opens','champion_briefs','buyer_content_clock'

@@ -33,4 +33,18 @@ describe('problem room metric', () => {
     const analytics = readFileSync('src/routes/admin/analytics.tsx', 'utf8');
     expect(analytics).not.toContain('no rooms in this window');
   });
+
+  it('shows a local date range, the day count, and saves of rooms', () => {
+    renderWithProviders(<RoomMetric metric={metric()} />);
+    expect(screen.getByText(/save of/)).toBeInTheDocument();
+    expect(screen.getByText('30 days')).toBeInTheDocument();
+    expect(screen.queryByText(/Opens/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d{4}-\d{2}-\d{2}T/)).not.toBeInTheDocument();
+    const start = new Date(asOf - 90 * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    expect(screen.getByText(new RegExp(start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+  });
 });

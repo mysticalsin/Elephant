@@ -170,6 +170,30 @@ describe('problem room', () => {
     expect(denied.status).toBe(404);
   });
 
+  it('records an open when the available room is read and stores no assumption', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const videoId = await seedVideo(1, 'cleared');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId },
+    });
+    const room = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(room.status).toBe(200);
+    const opens = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
+      n: number;
+    }>();
+    const entries = await env.DB.prepare(`SELECT COUNT(*) AS n FROM assumption_entries`).first<{
+      n: number;
+    }>();
+    expect(opens?.n).toBe(1);
+    expect(entries?.n).toBe(0);
+  });
+
   it('stores an in-range assumption for the session buyer only', async () => {
     const { staff, token, shareId } = await seedShare();
     const buyer = await viewerCookie(shareId);

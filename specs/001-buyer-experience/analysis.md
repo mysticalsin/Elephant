@@ -5,8 +5,8 @@
 **Plan**: plan.md
 **Tasks**: tasks.md
 **Constitution**: `.specify/memory/constitution.md` 1.0.0
-**Analyzed**: 2026-11-12
-**Mode**: read-only over the artifacts after Sentinel's ACCEPT WITH CONDITIONS at `7d096dc4`. This file is the saved report. Writing it did not change spec.md, plan.md, or tasks.md.
+**Analyzed**: 2026-11-12, again after the build on `cursor/vision-speckit-pilot`, against the code as well as the artifacts.
+**Mode**: The first report was read-only over the artifacts after Sentinel's ACCEPT WITH CONDITIONS at `7d096dc4`. This update checks the same requirements against the implementation. It does not change spec.md or plan.md. Deviations are listed in tasks.md.
 
 ## Specification Analysis Report
 
@@ -96,11 +96,17 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 - Critical Issues Count: 0
 - High Issues Count: 0
 - Medium Issues Count: 0
-- Low Issues Count: 0
+- Low Issues Count: 5 (recorded above; none changes the plan)
 
 ## Next Actions
 
-- Critical issues: none. High issues: none. Medium issues: none. Low issues: none.
-- Do not start implementation from this report. Sentinel has not reviewed this plan delta. Phase B waits for a later message.
-- Do not run `/speckit-implement`. This pilot does not include that command.
+- Critical issues: none. High issues: none. Medium issues: none.
+- Low residuals, recorded in tasks.md and not treated as a plan change:
+  - T034 covers the 400 path. A forced 500 is not asserted. `loggableError` strips failed-query parameter text.
+  - The Worker error-rate alert is not in `apps/api/wrangler.jsonc` or the CI workflows. The runbook says it must be on for `retention.overdue`. No alerter was added.
+  - Another member's screening returns the existing 404, which the test asserts. The Q&A said 403. The plan does not name the status.
+  - T035's red run is in the proof log. The committed test landed after the purge commit.
+  - The down-migration assertion is in `packages/core` because workerd cannot read `packages/db/down`. The SQL file is not applied.
+- The code matches the re-counted budget: buyer purge starts only when issued statements are still within 889, each concern is two deletes, one observation follows, and the hard stop stays at 898. Erasure is a separate batch and is not capped.
+- Do not merge. Do not deploy. Do not apply `0006` remotely. Do not run `/speckit-implement`.
 - Do not add a cron, a binding, an alerter, or other infrastructure. The overdue signal uses the log and the failure path `runRetention` already has.

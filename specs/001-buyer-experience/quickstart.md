@@ -1,54 +1,36 @@
 # Quickstart: proving the problem room
 
-Validation guide for a later writer. This phase does not run it. Status of every command below: NOT RUN.
-
-No production data. Use a synthetic story and a `.example` address, as `CONTRIBUTING.md` requires. Do not send mail. Do not deploy. Do not apply a remote migration.
+Validation record for the build on `cursor/vision-speckit-pilot`. No production data. Synthetic stories and `.example` addresses only. No mail was sent. Nothing was deployed. Migration `0006` was not applied remotely.
 
 ## Before
 
-The spec, plan and tasks in this directory are the contract. Tony authorized implementation on `cursor/vision-speckit-pilot`, not merged (card t892s3372). Sentinel has not reviewed plan.md "Security & data". Until that review is recorded, do not start an implementation task. This phase stops at the spec update.
+Tony authorized implementation on `cursor/vision-speckit-pilot`, not merged (card t892s3372). Sentinel accepted the plan at `206f5d63`.
 
 ## Setup
 
-From the repository root, the contributor setup in `CONTRIBUTING.md` is enough. No new package is installed. `apps/api/wrangler.jsonc` is not edited. The production cron stays `0 3 * * *`. Dev and e2e stay with an empty cron list. Tests call the retention function directly.
+No new package was installed. `package.json`, the lockfile, and `apps/api/wrangler.jsonc` are unchanged. The production cron stays `0 3 * * *`. Dev and e2e stay with an empty cron list. Tests call `runRetention` directly.
 
 ## Red, then green
 
-For each implementation task in [tasks.md](./tasks.md), run the test named on the preceding task and see it fail. Then make the change. Then see that test pass. The purge tests are among those tests. They are not optional.
+Each implementation task was preceded by a failing test, except the deviations recorded in [tasks.md](./tasks.md): T016 passed on first run because T013 already rendered unknown, and the T035 failing run was logged before the purge commit but committed after it.
 
-The suite command, when those tests exist, is:
-
-```bash
-npm test
-```
-
-The files a writer adds are listed in [plan.md](./plan.md). Filter `npm test` to the new file while it is red so a failure is the one under test.
-
-When the room UI changes, the browser suite is also required:
-
-```bash
-npm run e2e
-```
-
-That suite is not part of CI. `CONTRIBUTING.md` says the local run is the gate. Include the existing `e2e/rooms.spec.ts` journey so a private question still reaches an answer and a buyer confirmation.
+`npm test` passed after the build. Counts are in the PR body. `npm run e2e` is not what CI runs. The local Chromium and WebKit runs of `e2e/rooms.spec.ts`, `e2e/viewer.spec.ts`, `e2e/player.spec.ts`, and `e2e/share.spec.ts` are recorded on step 9.
 
 ## What a pass looks like
 
-Synthetic data only.
-
-1. With no template, a verified buyer opens the link and sees an unavailable room.
-2. Staff approve one synthetic template and bind one cleared synthetic proof. The buyer sees the problem, the proof and its caveats. A template or proof that is not synthetic is refused, and no counsel step appears.
-3. An illustrative proof is refused and is not shown as evidence.
-4. An in-range save returns, an out-of-range save does not change the stored value, and a blank assumption shows as unknown. Replacing the value does not move the first-stored time.
-5. A second verified buyer on the same link does not see the first buyer's value or brief.
-6. Releasing the brief does not add a dev-outbox row.
-7. The screening metric shows an error and no number when the count cannot be computed, and shows "no rooms in this window" with no rate when the test window has no opens.
-8. A save creates no watch event after the buyer refuses analytics.
-9. The existing private-question journey still passes.
-10. One retention function, given a question, a calculator entry, an open mark, and a brief each first stored more than 90 × 24 hours ago, deletes all four. A younger row of each kind remains. No object key remains. The log has counts only.
-11. An erasure before day 90 deletes that person's rows at once. A later purge does not recreate them. The audit entry has no question body, no answer, no assumption value, and no brief text.
-12. `docs/gdpr/retention.md` states the 90-day full delete for questions, calculator entries, and brief text.
+1. Pass. With no template, the buyer read is unavailable (`apps/api/test/problem-room.test.ts`). The component uses the existing unavailable room (`apps/web/src/components/viewer/problem-room.test.tsx`). A full browser walk of that link was NOT RUN.
+2. Pass. Staff approve and bind a cleared synthetic proof, and a non-synthetic record is refused (`apps/api/test/problem-room.test.ts`). The component shows the problem and the caveats. A full browser walk of approve-then-open was NOT RUN.
+3. Pass. An illustrative proof is refused by the assembly rules (`packages/core/src/problem-room.test.ts`).
+4. Pass. An in-range save is stored, an out-of-range save leaves the stored value, a blank assumption renders unknown, and a replace does not move the first-stored time (`apps/api/test/problem-room.test.ts`, `packages/db/src/repos/problem-room.test.ts`, `apps/web/src/components/viewer/problem-room.test.tsx`).
+5. Pass. A second buyer does not receive the first buyer's value or brief (`apps/api/test/problem-room.test.ts`).
+6. Pass. Release does not add a `dev_outbox` row or a notification row (`apps/api/test/problem-room.test.ts`).
+7. Pass. The metric shows an error and no number, and a window with no opens shows "no rooms in this window" (`apps/web/src/routes/room-metric.test.tsx`).
+8. Pass. A save writes no watch event (`apps/api/test/problem-room.test.ts`).
+9. Pass. `e2e/rooms.spec.ts` passed on Chromium and on WebKit, including the private question, the staff answer, and the buyer confirmation. `e2e/viewer.spec.ts` and `e2e/share.spec.ts` passed on both. `e2e/player.spec.ts` passed on Chromium. On WebKit, `offers no way to download the video` failed because `disablePictureInPicture` is undefined; the other player tests, run without that one, passed. Screenshot cases were skipped. A browser walk of the new problem-room screens was NOT RUN.
+10. Pass. One retention function deletes a question, a calculator entry, an open mark, and a brief first stored more than 90 × 24 hours ago, and a younger row of each kind remains (`apps/api/test/privacy.test.ts`, `packages/core/src/retention.test.ts`).
+11. Pass. Erasure before day 90 deletes that person's rows, a later purge does not recreate them, and the audit entry has no question body, answer, assumption value, or brief text (`apps/api/test/privacy.test.ts`).
+12. Pass. `docs/gdpr/retention.md` states the 90-day full delete (`packages/core/src/retention.test.ts`).
 
 ## After
 
-Do not deploy. An admin deploys, per `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`.
+Do not deploy. An admin deploys, per `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`. `0006` is not applied to a remote database.

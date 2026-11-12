@@ -67,7 +67,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   const { db, clock, config, storage } = deps;
   const base = '/api/public/s/:token';
 
-  // Responses depend on a cookie and on time: never cache them unless the route says otherwise (the poster) (the headers also set Referrer-Policy globally).
+  // Responses depend on a cookie and on time, so none of them are stored (Referrer-Policy is set globally).
   app.use('/api/public/*', async (c, next) => {
     await next();
     if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
@@ -387,7 +387,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       headers: {
         'Content-Type': 'image/jpeg',
         'Content-Length': String(poster.size),
-        'Cache-Control': 'private, max-age=300',
+        'Cache-Control': 'private, no-store',
       },
     });
   });

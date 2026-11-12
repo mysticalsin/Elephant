@@ -169,6 +169,7 @@ Facts behind the diagram:
 - A new email that verifies on a link and was not on the invite list is recorded as a **forward**. The creator gets an email notification.
 - Manifests and segments re-check the database on every fetch: share still live, video still in it, published version unchanged, viewer or user still valid. A revoked share, a disabled account or a lost admin role stops the next request, including a byte range of a segment. A segment also re-checks the story-rights verdict: revoked or expired stops that request the same way. The manifest does not.
 - Safari's native HLS cannot refresh a grant. Those players get a grant lasting the video's length plus 30 minutes, and never more than 4 hours. That longer lifetime does not skip either check.
+- A screening poster is private and not stored. After a rights block the image is not returned, and a cache cannot keep serving the earlier image. The staff library poster is a different response and stays privately cached for five minutes.
 - Tracking is client-reported. The server clamps each event (at most 15 s of watch time per event, 120 events per minute per session, completion only past 90%), but cannot prove playback. Numbers are indicative, not evidence.
 - The moving watermark with the viewer's email is on by default and can be switched off per screening.
 

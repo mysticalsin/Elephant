@@ -20,9 +20,9 @@
 
 **Independent Test**: Poster while allowed, then after a rights block.
 
-- [ ] T004 [US2] Add a failing test in `apps/api/test/public-share.test.ts` that an allowed public poster is `private, no-store`, and that a revoked story then returns no image and a response that is not stored. Commit this test before the fix.
-- [ ] T005 [US2] In `apps/api/src/routes/public-share.ts`, serve the poster with `private, no-store` and drop the comment that treats the poster as the cached exception. Do not change `recordConsent` or watch history.
-- [ ] T006 [US2] Point the architecture note at the public poster if it still says a poster may be cached for five minutes. The staff library poster stays as it is.
+- [x] T004 [US2] Add a failing test in `apps/api/test/public-share.test.ts` that an allowed public poster is `private, no-store`, and that a revoked story then returns no image and a response that is not stored. Commit this test before the fix.
+- [x] T005 [US2] In `apps/api/src/routes/public-share.ts`, serve the poster with `private, no-store` and drop the comment that treats the poster as the cached exception. Do not change `recordConsent` or watch history.
+- [x] T006 [US2] Point the architecture note at the public poster if it still says a poster may be cached for five minutes. The staff library poster stays as it is.
 
 ## Phase 3: Polish
 

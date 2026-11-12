@@ -201,6 +201,7 @@ These are recorded here. The plan was not rewritten.
 - The calculator-open mark is written by the assumption save. The room read does not write it. Phase 8 changes that: T049 and T050 record the open on the available room read as well.
 - T045 offered release for every viewer. T062 and T063 replace that with release only on a draft the staff can see.
 - T057 removes the open rows after the first batch instead of running the full 90-day purge. A full purge would also delete the assumption, so the save would stop before a second batch. The gap under test is that second batch.
+- T059 marks the story synthetic before the buyer opens the link. A buyer who has already verified is exposure under FR-038, so marking after that open would be refused. The videos-gone check still happens before approve and bind.
 
 ## Phase 8: Gate 8 screens
 
@@ -234,6 +235,6 @@ Gate 8 failed the screens on `d63528d2`. These tasks follow that failure. Each t
 
 Sentinel's delta on `95dcc00` is ACCEPT WITH RESIDUALS. R-C9-1 is low and is policy. The compare-and-set is chosen over setting the flag at story creation, because creation would replace the staff action and the upload path.
 
-- [ ] T066 Write a failing test that a story with a viewer, a story with a watch event, or a story on another screening cannot be marked synthetic. The flag stays unset. The refusal is generic and does not name the buyer or the blocking fact. (FR-038)
-- [ ] T067 Put that guard in the same D1 batch as the write, as one compare-and-set, after T066 has failed. (depends on T066)
+- [x] T066 Write a failing test that a story with a viewer, a story with a watch event, or a story on another screening cannot be marked synthetic. The flag stays unset. The refusal is generic and does not name the buyer or the blocking fact. (FR-038)
+- [x] T067 Put that guard in the same D1 batch as the write, as one compare-and-set, after T066 has failed. (depends on T066)
 

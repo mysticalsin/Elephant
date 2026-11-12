@@ -304,11 +304,43 @@ export async function bindProof(
   });
 }
 
-/** The server writes synthetic true. The caller has already been authorized. */
+/**
+ * The server writes synthetic true in the same statement that checks exposure.
+ * A later read only picks the status code. It never writes the flag.
+ */
 export async function markVideoSynthetic(
   db: Db,
   input: { shareId: string; videoId: string; actorId: string; mayWriteAny: boolean; at: number },
 ): Promise<void> {
+  const d1 = d1Of(db);
+  const [written] = await d1.batch([
+    d1
+      .prepare(
+        `UPDATE videos
+         SET synthetic = 1, updated_at = ?1
+         WHERE id = ?2
+           AND (?3 = 1 OR owner_user_id = ?4)
+           AND EXISTS (
+             SELECT 1 FROM share_items
+             WHERE share_id = ?5 AND video_id = videos.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM share_items si
+             JOIN viewers v ON v.share_id = si.share_id
+             WHERE si.video_id = videos.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM view_events e WHERE e.video_id = videos.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM share_items si
+             WHERE si.video_id = videos.id AND si.share_id <> ?5
+           )`,
+      )
+      .bind(input.at, input.videoId, input.mayWriteAny ? 1 : 0, input.actorId, input.shareId),
+  ]);
+  if ((written?.meta.changes ?? 0) > 0) return;
+
   const [video] = await db
     .select({ ownerUserId: videos.ownerUserId })
     .from(videos)
@@ -319,13 +351,7 @@ export async function markVideoSynthetic(
     .where(eq(videos.id, input.videoId))
     .limit(1);
   if (!video) throw new AppError('not_found', 'Screening not found');
-  if (video.ownerUserId !== input.actorId && !input.mayWriteAny) {
-    throw new AppError('forbidden', 'This story cannot be marked synthetic');
-  }
-  await db
-    .update(videos)
-    .set({ synthetic: true, updatedAt: input.at })
-    .where(eq(videos.id, input.videoId));
+  throw new AppError('forbidden', 'This story cannot be marked synthetic');
 }
 
 export async function roomFor(db: Db, input: { shareId: string; viewerId: string; at: number; gate: 'off' | 'enforce' }) {

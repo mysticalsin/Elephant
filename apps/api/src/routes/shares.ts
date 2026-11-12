@@ -583,6 +583,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const videoId = idParam(c, 'videoId');
     await parseJson(c, z.object({}));
     const now = clock.now();
+    c.header('Cache-Control', 'no-store');
     await problemRoom.markVideoSynthetic(db, {
       shareId: share.id,
       videoId,
@@ -600,7 +601,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         at: now,
       }),
     );
-    c.header('Cache-Control', 'no-store');
     return c.json({ synthetic: true });
   });
 

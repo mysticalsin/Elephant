@@ -100,14 +100,6 @@ test('a playing video stays up, then staff release a draft and send nothing', as
   const share = (await created.json()) as { id: string; url: string };
   const token = share.url.split('/s/')[1] ?? '';
 
-  await page.goto(`/s/${token}`);
-  await verify(page, BUYER);
-  await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
-  await expect(page.locator('video')).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'These videos are no longer available' }),
-  ).toHaveCount(0);
-
   const staff = await staffPage(browser, `/screenings/${share.id}`);
   const click = (name: string, path: string) =>
     Promise.all([
@@ -118,6 +110,15 @@ test('a playing video stays up, then staff release a draft and send nothing', as
     ]);
   const synthetic = await click('Mark synthetic', '/synthetic');
   expect(synthetic[0].ok(), await synthetic[0].text()).toBe(true);
+
+  await page.goto(`/s/${token}`);
+  await verify(page, BUYER);
+  await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
+  await expect(page.locator('video')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'These videos are no longer available' }),
+  ).toHaveCount(0);
+
   await staff.page.getByLabel('Name').fill('Invoice delay');
   await staff.page.getByLabel('Statement').fill('Invoices wait on a missing match.');
   await staff.page.getByLabel('Assumption').fill('Days');

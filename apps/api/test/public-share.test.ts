@@ -832,6 +832,41 @@ describe('GET /videos/:videoId/poster', () => {
       .run();
     expect((await req(ctx, 'GET', share.token, path, { cookie })).status).toBe(404);
   });
+
+  it('does not store the poster, so a rights block is not served from cache', async () => {
+    const { ctx, v, share } = await standard();
+    const path = `/videos/${v.videoId}/poster`;
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const putRights = (status: string, expiresAt: number | null) =>
+      env.DB.prepare(
+        `INSERT INTO video_rights (video_id, status, channels, expires_at, updated_at)
+         VALUES (?, ?, '[]', ?, ?)
+         ON CONFLICT(video_id) DO UPDATE SET
+           status = excluded.status,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      )
+        .bind(v.videoId, status, expiresAt, START)
+        .run();
+
+    const ok = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('private, no-store');
+    expect(new TextDecoder().decode(await ok.arrayBuffer())).toBe(`POSTER-${v.videoId}`);
+
+    await putRights('revoked', null);
+    const revoked = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(revoked.status).toBe(404);
+    expect(revoked.headers.get('cache-control')).toContain('no-store');
+    expect(revoked.headers.get('cache-control')).not.toContain('max-age');
+    expect(await revoked.text()).not.toContain(`POSTER-${v.videoId}`);
+
+    await putRights('cleared', START);
+    const expired = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(expired.status).toBe(404);
+    expect(expired.headers.get('cache-control')).toContain('no-store');
+    expect(await expired.text()).not.toContain(`POSTER-${v.videoId}`);
+  });
 });
 
 // ------------------------------------------------------------------ playback grants

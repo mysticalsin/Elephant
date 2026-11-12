@@ -157,7 +157,7 @@ sequenceDiagram
   W->>R: read manifest
   W-->>V: manifest rewritten, segment URLs carry the grant
   V->>W: GET /api/play/:grant/720p/seg_00001.ts
-  W->>R: stream segment (signature and expiry only)
+  W->>R: stream segment (same rights check as the manifest)
   loop every 10 s while playing
     V->>W: POST .../events (open, play, progress, complete)
   end
@@ -167,8 +167,8 @@ Facts behind the diagram:
 
 - The landing call and code requests need only the token. A link that is unknown, revoked or expired answers the same way, so a token reveals nothing about its screening.
 - A new email that verifies on a link and was not on the invite list is recorded as a **forward**. The creator gets an email notification.
-- Manifests re-check the database on every fetch: share still live, video still in it, published version unchanged, viewer or user still valid. Segments check only the signature and expiry. After a revoke, playback in progress ends when the grant expires (5 minutes by default).
-- Safari's native HLS cannot refresh a grant. Those players get a grant lasting the video's length plus 30 minutes. A revoke can take that long to bite.
+- Manifests and segments re-check the database on every fetch: share still live, video still in it, published version unchanged, viewer or user still valid. A revoke, a disabled account or a lost admin role stops the next request, including a byte range of a segment.
+- Safari's native HLS cannot refresh a grant. Those players get a grant lasting the video's length plus 30 minutes. The longer grant does not skip the check above.
 - Tracking is client-reported. The server clamps each event (at most 15 s of watch time per event, 120 events per minute per session, completion only past 90%), but cannot prove playback. Numbers are indicative, not evidence.
 - The moving watermark with the viewer's email is on by default and can be switched off per screening.
 

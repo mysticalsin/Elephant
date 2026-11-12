@@ -838,9 +838,9 @@ Not a machine. High. `authorizeSubject` and `authorizeManifest` are the security
 
 A native grant lasts the video's length plus 30 minutes (`NATIVE_GRANT_SLACK_SECONDS` at `packages/core/src/playback-grant.ts:104`), capped at 4 hours (`NATIVE_GRANT_MAX_SECONDS` at `:106`). `nativeGrantTtlSeconds` (`:109`) is that calculation. The default browser grant is 300 seconds (`apps/api/src/config.ts:17`, `apps/api/wrangler.jsonc:73`).
 
-The segment route (`apps/api/src/routes/playback.ts:139`) calls `grantOf` (`:140`). `grantOf` (`:33`) calls `verifyGrant` (`:34`) and does not call `authorizeSubject` (`:50`). A revoked share or a disabled staff member keeps fetching segments until the grant expires. For native playback that window is the video's length plus 30 minutes, and never more than 4 hours. The browser grant is the 300 second default.
+The segment route (`apps/api/src/routes/playback.ts`) calls `grantOf`, then `authorizeManifest`, before it reads the object. A revoked share, a disabled user, a lost admin role, or a video that is no longer published stops the next segment, including a byte range. The grant lifetime is unchanged.
 
-`nativeGrantTtlSeconds` pins both bounds. The disabled-user case pins that the manifest closes and the current segment stays. A viewer grant with no share is refused. No reducer, and the lifetimes are unchanged.
+`nativeGrantTtlSeconds` pins both bounds. The disabled-user case and the revoked native grant both close the manifest and the segment. A viewer grant with no share is refused. No reducer, and the lifetimes are unchanged.
 
 ## Privacy erase
 

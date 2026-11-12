@@ -328,6 +328,19 @@ describe('problem room', () => {
     expect(JSON.stringify(body)).not.toContain('14');
   });
 
+  it('returns the screening detail when the brief list fails', async () => {
+    const { staff, shareId } = await seedShare();
+    const spy = vi
+      .spyOn(problemRoom, 'briefsFor')
+      .mockRejectedValueOnce(new Error('brief text furlongs'));
+    const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
+    spy.mockRestore();
+    expect(detail.status).toBe(200);
+    const body = (await detail.json()) as { problemMetric?: { error?: boolean } };
+    expect(body.problemMetric).toEqual({ error: true });
+    expect(JSON.stringify(body)).not.toContain('furlongs');
+  });
+
   it('stores an in-range assumption for the session buyer only', async () => {
     const { staff, token, shareId } = await seedShare();
     const buyer = await viewerCookie(shareId);

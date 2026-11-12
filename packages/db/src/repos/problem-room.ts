@@ -13,6 +13,10 @@ import { factsOf, rightsOf } from './rooms.js';
 
 const ERASED = 'erased';
 
+function d1Of(db: Db): D1Database {
+  return (db as Db & { $client: D1Database }).$client;
+}
+
 export interface SavedAssumption {
   id: string;
   value: number;
@@ -48,7 +52,7 @@ export async function saveAssumption(
   const kind = 'entry';
   const key = entryKey(input.shareId, input.viewerId, input.assumptionId);
   const id = newId(input.at);
-  const d1 = db.$client;
+  const d1 = d1Of(db);
   await d1.batch([
     d1
       .prepare(
@@ -127,7 +131,7 @@ export async function markOpen(
 ): Promise<void> {
   const kind = 'open';
   const key = `${input.shareId}:${input.viewerId}`;
-  const d1 = db.$client;
+  const d1 = d1Of(db);
   await d1.batch([
     d1
       .prepare(
@@ -399,7 +403,7 @@ export async function saveBrief(
   const kind = 'brief';
   const key = `${input.shareId}:${input.viewerId}`;
   const id = newId(input.at);
-  const d1 = db.$client;
+  const d1 = d1Of(db);
   await d1.batch([
     d1
       .prepare(

@@ -10,6 +10,7 @@ import {
 } from '@/components/player/VisionPlayer';
 import { ConsentChoice } from '@/components/viewer/ConsentChoice';
 import { ProblemRoom, type ProblemRoomPayload } from '@/components/viewer/ProblemRoom';
+import { Playlist } from '@/components/viewer/Playlist';
 import { QuestionsPanel } from '@/components/viewer/QuestionsPanel';
 import { SenderCard } from '@/components/viewer/SenderCard';
 import { UP_NEXT_SECONDS, UpNext } from '@/components/viewer/UpNext';

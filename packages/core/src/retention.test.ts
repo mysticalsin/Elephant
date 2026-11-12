@@ -273,4 +273,88 @@ describe('buyer room purge', () => {
     expect(wrangler).toContain('0 3 * * *');
     expect(wrangler.match(/0 3 \* \* \*/g)).toHaveLength(1);
   });
+
+  it('keeps two deletes per concern when questions are full, and logs leftovers without content', async () => {
+    const secret = 'buyer-secret-body';
+    const { store } = fakeStore();
+    const calls: string[] = [];
+    const note = (name: string) => {
+      calls.push(name);
+      return Promise.resolve(name === 'questions' ? 500 : 1);
+    };
+    store.deleteDueQuestionClocks = () => note('question-clock');
+    store.deleteDueQuestions = () => note('questions');
+    store.deleteDueEntryClocks = () => note('entry-clock');
+    store.deleteDueEntries = () => note('entries');
+    store.deleteDueOpenClocks = () => note('open-clock');
+    store.deleteDueOpens = () => note('opens');
+    store.deleteDueBriefClocks = () => note('brief-clock');
+    store.deleteDueBriefs = () => note('briefs');
+    store.observeBuyerBacklog = () => {
+      calls.push('observe');
+      return Promise.resolve([
+        { concern: 'questions', leftover: 4, oldest: NOW - 10 * DAY },
+        { concern: 'entries', leftover: 1, oldest: NOW - 2 * DAY },
+        { concern: 'opens', leftover: 0, oldest: null },
+        { concern: 'briefs', leftover: 0, oldest: null },
+      ]);
+    };
+    const logs: [string, unknown][] = [];
+    await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
+    expect(calls.filter((c) => c === 'questions')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'entries')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'opens')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'briefs')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'observe')).toHaveLength(1);
+    const done = logs.find((l) => l[0] === 'retention.done');
+    expect(JSON.stringify(done)).toContain('"leftover":4');
+    expect(JSON.stringify(done)).not.toContain(secret);
+  });
+
+  it('fails the run when a leftover is older than 90 days plus one day', async () => {
+    const { store } = fakeStore();
+    store.observeBuyerBacklog = () =>
+      Promise.resolve([
+        { concern: 'briefs', leftover: 2, oldest: NOW - 90 * DAY - DAY - 1 },
+      ]);
+    const logs: [string, unknown][] = [];
+    await expect(
+      runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW),
+    ).rejects.toThrow(/retention failed/);
+    const overdue = logs.find((l) => l[0] === 'retention.overdue');
+    expect(overdue?.[1]).toMatchObject({ concern: 'briefs', leftover: 2 });
+    expect(JSON.stringify(logs)).not.toContain('brief-text');
+  });
+
+  it('does not start the buyer purge once 889 statements are already issued', async () => {
+    const { store, calls } = fakeStore();
+    const logs: [string, unknown][] = [];
+    await purgeBuyerRoomRecords(store, NOW, 890, (e, d) => logs.push([e, d]));
+    expect(calls.filter((c) => String(c.method).startsWith('deleteDue'))).toHaveLength(0);
+    expect(logs.map((l) => l[0])).toContain('retention.buyer_purge_skipped');
+  });
+
+  it('never starts a buyer statement that would pass 898', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    await runRetention({ store }, NOW);
+    const buyer = calls.filter(
+      (c) => c.method.startsWith('deleteDue') || c.method === 'observeBuyerBacklog',
+    );
+    expect(buyer).toHaveLength(9);
+    expect(calls.length).toBeLessThanOrEqual(898);
+  });
 });

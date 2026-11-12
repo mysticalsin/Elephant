@@ -1069,11 +1069,11 @@ describe('essential access and optional analytics', () => {
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
     const buyer = await verifyAs(ctx, share.token, BUYER);
-    // One millisecond apart, so each change is a later receipt. All of them stay inside the same hour.
+    // Identical allows still count. They stay inside the same hour and do not add rows.
     for (let i = 0; i < 30; i += 1) {
       clock.t = START + i;
-      const res = await choose(ctx, share.token, buyer, i % 2 === 0);
-      expect(res.status, `post ${i}`).toBe(200);
+      const res = await choose(ctx, share.token, buyer, true);
+      expect(res.status, `allow ${i}`).toBe(200);
     }
     clock.t = START + 30;
     const over = await choose(ctx, share.token, buyer, true);
@@ -1082,13 +1082,13 @@ describe('essential access and optional analytics', () => {
     expect(await over.json()).toMatchObject({
       error: { code: 'rate_limited', message: 'Too many requests' },
     });
-    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(30);
+    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(1);
 
     const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
     expect((await choose(ctx, share.token, colleague, true)).status).toBe(200);
 
     clock.t = START + 60 * 60 * 1000;
-    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+    expect((await choose(ctx, share.token, buyer, true)).status).toBe(200);
   });
 
   it('stores a withdrawal after the hourly allow limit is spent', async () => {

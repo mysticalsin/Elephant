@@ -13,8 +13,9 @@ What the screening room says and does about optional watch analytics. The code i
 - **No, thanks:** nothing optional is recorded. Watching and questions work exactly the same.
 - They can withdraw or allow again at any time, from the room, in one click. Withdrawing stops tracking from that
   moment. Each choice is a new receipt (`viewer_consents`). Past receipts are not edited. The latest one applies.
-- Posting the choice that is already the latest receipt does not add a row. `POST /consent` is limited to 30 posts
-  per viewer per hour; over that it answers 429 `rate_limited`, the same shape as the other viewer limits.
+- Posting the choice that is already the latest receipt does not add a row. Allow posts are limited to 30 per
+  viewer per hour; over that an allow answers 429 `rate_limited`, the same shape as the other viewer limits. A
+  withdrawal does not use that budget and is not refused by it.
 - Essential records do not wait for the choice: who verified on the link and when (`viewers`, sessions,
   `viewer.verify` audit), playback grants and the questions a viewer sends.
 - The tab's own playlist ticks (`sessionStorage` key `vision.watched`) never leave the browser.

@@ -169,10 +169,10 @@ export async function enforceQuestionLimit(limiter: RateLimiter, viewerId: strin
   }
 }
 
-/** Consent posts one viewer may make per hour, including a repeat of the choice they already made. */
+/** Allow posts one viewer may make per hour. A withdrawal is not counted. */
 export const CONSENT_POSTS_PER_HOUR = 30;
 
-/** Counts one consent post against the viewer's hourly limit; throws `rate_limited` (429) beyond it. */
+/** Counts one allow against the viewer's hourly limit; throws `rate_limited` (429) beyond it. */
 export async function enforceConsentLimit(limiter: RateLimiter, viewerId: string): Promise<void> {
   const r = await limiter.hit(
     `viewer:consent:${viewerId}`,

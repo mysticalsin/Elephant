@@ -1008,6 +1008,37 @@ describe('essential access and optional analytics', () => {
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
 
+  it('records a withdrawal as a new receipt and leaves the earlier one unchanged', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    await choose(ctx, share.token, buyer, true);
+    await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
+    const before = await env.DB.prepare(
+      'SELECT id, analytics, policy_version, decided_at FROM viewer_consents',
+    ).all<{ id: string; analytics: number; policy_version: string; decided_at: number }>();
+
+    clock.t = START + 1000;
+    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+    expect(
+      (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
+        .status,
+    ).toBe(204);
+    expect(await optional()).toEqual({ events: 1, stats: 1 });
+
+    const after = await env.DB.prepare(
+      'SELECT id, analytics, policy_version, decided_at FROM viewer_consents ORDER BY decided_at, id',
+    ).all<{ id: string; analytics: number; policy_version: string; decided_at: number }>();
+    expect(after.results).toHaveLength(2);
+    expect(after.results[0]).toEqual(before.results[0]);
+    expect(after.results[1]).toMatchObject({
+      analytics: 0,
+      policy_version: CONSENT_POLICY_VERSION,
+      decided_at: START + 1000,
+    });
+  });
+
   it('keeps one viewer’s Allow to that viewer', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);

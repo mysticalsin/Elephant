@@ -242,6 +242,43 @@ test.describe('landing and verification', () => {
     await staff.context.close();
   });
 
+  test('a viewer withdraws consent and can allow it again', async ({ page, browser }) => {
+    const share = await createShare([ids.one], `Withdrawal ${tag}`);
+    await enterRoom(page, share.token, share.invited);
+    await expect(page.getByText('You can withdraw this at any time.')).toBeVisible();
+    await allowAnalytics(page);
+
+    const withdraw = page.getByRole('button', { name: 'Withdraw' });
+    await expect(withdraw).toBeVisible();
+    await play(page);
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(1);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+    const staff = await staffDetail(browser, share.id);
+    await expect(async () => {
+      await staff.page.reload();
+      await expect(staff.kpi('Plays')).toHaveText('1', { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+
+    await withdraw.click();
+    await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(2);
+    await expect(async () => {
+      await staff.page.reload();
+      await expect(staff.kpi('Plays')).toHaveText('1', { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(async () => {
+      await staff.page.reload();
+      await expect(staff.kpi('Plays')).toHaveText('2', { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await staff.context.close();
+  });
+
   test('a forwarded email verifies and is recorded as forwarded', async ({ page, browser }) => {
     const colleague = uniqueEmail('colleague');
     await enterRoom(page, main.token, colleague);

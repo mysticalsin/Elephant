@@ -1,12 +1,12 @@
 # Data model: Problem room
 
-Source: `specs/001-buyer-experience/spec.md`. This is the model a later writer implements. It is not a migration, and this pilot does not apply one.
+Source: `specs/001-buyer-experience/spec.md`. This is the model a later writer implements. It is not a migration, and this phase does not apply one.
 
 Existing records this model references and does not redefine:
 
 - Screening link (`shares`) and verified viewer (`viewers`).
 - Story rights (`video_rights`) and `rightsVerdict` in `packages/core/src/rooms.ts`.
-- Question thread (`share_questions`). Not modified.
+- Question thread (`share_questions`). The columns stay as `0005_screening_rooms.sql` created them. `created_at` is the first-stored time. The purge deletes the row. It does not add a column.
 
 ## Problem template
 
@@ -16,20 +16,21 @@ Existing records this model references and does not redefine:
 | Name | Required to approve. Staff-facing. |
 | Problem statement | Required to approve. The words the buyer sees. No tagline beside it. |
 | Assumptions | One or more. Each has a name, a unit, and an inclusive minimum and maximum. The minimum is less than or equal to the maximum. A missing unit or range blocks approval. |
+| Synthetic | Required. A template that is not a synthetic test cannot be stored. |
 | Status | `draft` or `approved`. Only `approved` can be bound. |
 | Approved by / at | Staff actor and time, set when status becomes `approved`. |
 
-One approved template is the pilot mechanism. The model does not forbid later templates, and this slice's UI approves and binds one.
+One approved template is the pilot mechanism. The model does not forbid later templates, and this slice's UI approves and binds one. A template is staff content. The 90-day purge does not delete it.
 
 ## Proof binding
 
 | Field | Rule |
 | --- | --- |
 | Template | The approved template. One binding per template. |
-| Story | An existing story id. |
+| Story | An existing story id. The story must be a synthetic test. |
 | Bound by / at | Staff actor and time. |
 
-A bind is allowed only when `rightsVerdict` for that story, at that time, has no block and the status is `cleared`. Illustrative is not cleared. A later change that makes the verdict block means the room and the brief are no longer evidence (FR-012). The binding row can stay so staff can see why it stopped. It does not keep showing the proof as evidence.
+A bind is allowed only when `rightsVerdict` for that story, at that time, has no block and the status is `cleared`, and the story is a synthetic test. Illustrative is not cleared. A later change that makes the verdict block means the room and the brief are no longer evidence (FR-012). The binding row can stay so staff can see why it stopped. It does not keep showing the proof as evidence. The 90-day purge does not delete the binding. There is no counsel state.
 
 ## Assumption entry
 
@@ -40,13 +41,23 @@ A bind is allowed only when `rightsVerdict` for that story, at that time, has no
 | Assumption | One assumption on the bound template. |
 | Value | A number inside the inclusive range. |
 | Unit | Copied from the template at save time so a later template edit does not relabel a stored value silently. |
-| Saved at | Time of the latest accepted save. |
+| First stored at | Set when the row is created. A later in-range save does not move it. |
 
-Uniqueness: one row per link, buyer and assumption. A later in-range save replaces the value. No row means unknown. Two buyers do not share a row.
+Uniqueness: one row per link, buyer and assumption. A later in-range save replaces the value and the unit. No row means unknown. Two buyers do not share a row.
 
-No result field. No score field. No column for "6 6 6".
+No result field. No score field.
 
-Writes are refused, and no row is created, while calculator retention is OPEN (owner).
+The row is deleted fully 90 × 24 hours after `First stored at`, by the calculator concern of the one purge. Erasure of that buyer deletes it immediately.
+
+## Calculator open
+
+| Field | Rule |
+| --- | --- |
+| Link | The screening. |
+| Buyer | The verified viewer who opened the form. |
+| Opened at | First open. A later open does not move it. |
+
+It stores the link, the buyer, and the time. It stores no watch position and no assumption value. It exists so the metric has a denominator. It is buyer content, so the calculator concern deletes it on the same clock. Erasure of that buyer deletes it immediately.
 
 ## Champion brief
 
@@ -55,7 +66,8 @@ Writes are refused, and no row is created, while calculator retention is OPEN (o
 | Link | The screening. |
 | Buyer | The verified viewer who owns the draft. |
 | Status | `draft` or `released`. |
-| Body | Text the buyer edited. It may quote only that buyer's saved values, the unknowns, the problem statement and the proof's recorded caveats. |
+| Body | The derived brief text the buyer edited. It may quote only that buyer's saved values, the unknowns, the problem statement and the proof's recorded caveats. |
+| First stored at | Set when the row is created. An edit does not move it. |
 | Released by / at | Empty while `draft`. Staff actor and time when `released`. |
 
 ### States and events
@@ -68,11 +80,15 @@ One pure transition. An unknown stored status loads as `draft`. A second release
 
 There is no `unrelease` event in this slice. Rolling back a release is a product decision this spec does not add. Hiding the brief because rights no longer allow the proof (FR-012) is a read-time consequence of the rights verdict, not a second writer of the status.
 
-Writes of the body are refused, and no row is created, while brief retention is OPEN (owner).
+The row, including the body, is deleted fully 90 × 24 hours after `First stored at`, by the brief concern of the one purge. There is no second stored rendering. Erasure of that buyer deletes it immediately.
+
+## Buyer question
+
+The existing `share_questions` row. This model does not add a column. `created_at` is the first-stored time. An answer does not move it. The question concern deletes the whole row 90 × 24 hours after `created_at`: identifier, link, viewer, story, body, status, answer, who answered, and the times. The meeting brief is computed from these rows and is not a stored copy. Erasure already deletes the person's question rows immediately, and it keeps doing so.
 
 ## Saved-assumption metric
 
-Not a stored score. It is a reading over assumption entries and room opens.
+Not a stored score. It is a reading over assumption entries and calculator opens that have not yet been deleted.
 
 - A room counts as saved when at least one assumption entry exists on that link in the window.
 - The denominator is links where a verified buyer opened the calculator in the window.
@@ -80,12 +96,18 @@ Not a stored score. It is a reading over assumption entries and room opens.
 - Opens with no save stay in the denominator and out of the numerator.
 - Links that never opened are a separate count.
 - A failed read is an error, not a zero.
+- A row the purge or an erasure has deleted is not in the count.
 
-An "opened the calculator" mark is an explicit open of that form by a verified buyer. It is not a watch event and it is not optional analytics. It stores the link and the time, not a watch position. It is still a stored record, so it waits on the same retention answer as assumption entries. Until then the form does not record the open, and the metric shows the error state rather than a pretend zero. Staff see the error because the count cannot be computed, which matches SC-003.
+## What the purge removes, and what it does not
+
+One function, three concerns. For each due row: delete any object-store object the row points at, then delete the row. This slice stores no object key, so that object count is zero. No shared cache holds the body, the value, or the brief text.
+
+Not purged at 90 days: problem templates, proof bindings, viewer rows, consent receipts, and watch events. Those keep the rules they already have. Viewer anonymisation stays on the screening-ended clock. Watch events stay on `retentionMonths`.
 
 ## What is not in the model
 
 - A merged brief across buyers.
 - A send, a recipient, or an external message id.
 - A computed result or a return figure.
-- A change to `share_questions` or to question retention.
+- A counsel or legal-review state.
+- A schema change to `share_questions`.

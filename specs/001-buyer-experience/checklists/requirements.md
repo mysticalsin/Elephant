@@ -32,7 +32,5 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
-- 2026-11-12 specify pass: the checklist items above pass. Five owner questions are recorded under Clarifications as OPEN (owner). They are not `[NEEDS CLARIFICATION]` markers, and no answer was invented for them.
-- FR-009 states the behaviour until a retention rule exists (refuse the save, store nothing). The length of that rule stays OPEN (owner).
-- FR-016 states the behaviour until content and counsel are answered (no non-synthetic room). The names stay OPEN (owner).
-- "6 6 6" stays unknown.
+- 2026-11-12 specify pass: the checklist items above passed with five owner questions OPEN. No answer was invented then.
+- 2026-11-12 answer pass: those five questions are RESOLVED from card t892s3372, quoted in spec.md Clarifications. The standing sentence "Keep buyer questions for 90 days" is recorded with them. FR-009 and FR-016 through FR-020 state the one 90-day full purge. FR-015 refuses anything that is not a synthetic test and adds no counsel step. The typo is ignored and is not a requirement. No `[NEEDS CLARIFICATION]` marker was added.

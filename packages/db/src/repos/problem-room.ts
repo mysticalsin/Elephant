@@ -433,7 +433,7 @@ export async function briefsFor(db: Db, shareId: string) {
   }));
 }
 
-/** Counts rows that are still stored. A purged or erased row is already gone, so it is not counted. */
+/** Counts buyers who saved, and rooms that opened. A purged or erased row is already gone. */
 export async function roomMetric(db: Db, shareId: string, now: number) {
   const since30 = now - 30 * DAY_MS;
   const since90 = now - 90 * DAY_MS;
@@ -446,9 +446,9 @@ export async function roomMetric(db: Db, shareId: string, now: number) {
   }>(sql`
     SELECT
       (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS opens30,
-      (SELECT COUNT(*) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS saves30,
+      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS saves30,
       (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS opens90,
-      (SELECT COUNT(*) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS saves90,
+      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS saves90,
       (SELECT COUNT(*) FROM viewers v WHERE v.share_id = ${shareId} AND NOT EXISTS (
         SELECT 1 FROM calculator_opens o WHERE o.share_id = v.share_id AND o.viewer_id = v.id
       )) AS neverOpened

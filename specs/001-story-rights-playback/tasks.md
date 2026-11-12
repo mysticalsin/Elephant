@@ -10,9 +10,9 @@
 
 **Independent Test**: Native grant, segment and byte range, then revoked, then expired.
 
-- [ ] T001 [US1] Add a failing test in `apps/api/test/public-share.test.ts` that a native grant still inside its lifetime serves a segment and a byte range (`private, no-store`) while the story may be shared, including when a non-blocking rights record exists, and refuses both once rights are revoked and once they are expired. Commit this test before the fix.
-- [ ] T002 [US1] In `apps/api/src/routes/playback.ts`, after `authorizeManifest` and before any object read, call `rightsVerdict` and refuse `revoked` and `expired`. Keep `authorizeManifest` and `Cache-Control: private, no-store`. Fix the comment that calls `authorizeManifest` the rights check.
-- [ ] T003 [US1] Update the current-behaviour sentences in `docs/architecture.md`, `docs/runbook.md`, `docs/state-machines.md`, and a superseding note in `docs/security/pentest-report.md`. Leave R-02, R-03, and inventory row 23 as they are.
+- [x] T001 [US1] Add a failing test in `apps/api/test/public-share.test.ts` that a native grant still inside its lifetime serves a segment and a byte range (`private, no-store`) while the story may be shared, including when a non-blocking rights record exists, and refuses both once rights are revoked and once they are expired. Commit this test before the fix.
+- [x] T002 [US1] In `apps/api/src/routes/playback.ts`, after `authorizeManifest` and before any object read, call `rightsVerdict` and refuse `revoked` and `expired`. Keep `authorizeManifest` and `Cache-Control: private, no-store`. Fix the comment that calls `authorizeManifest` the rights check.
+- [x] T003 [US1] Update the current-behaviour sentences in `docs/architecture.md`, `docs/runbook.md`, `docs/state-machines.md`, and a superseding note in `docs/security/pentest-report.md`. Leave R-02, R-03, and inventory row 23 as they are.
 
 ## Phase 2: Public poster (User Story 2)
 

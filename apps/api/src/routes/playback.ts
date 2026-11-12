@@ -3,10 +3,13 @@ import {
   rewriteManifest,
   verifyGrant,
   readObjectBytes,
+  resolveRightsGate,
+  rightsVerdict,
+  ROOM_SETTING_KEYS,
   shareState,
   type GrantClaims,
 } from '@vision/core';
-import { adminVideos, library, users, viewers } from '@vision/db';
+import { adminVideos, library, rooms, settingsRepo, users, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { resolveRange } from '../http-range.js';
@@ -22,9 +25,10 @@ const hlsBase = (claims: GrantClaims) =>
 
 /**
  * HLS playback through the Worker. Authentication is the grant in the URL alone (no cookie), so staff and the
- * external viewers of Screenings use the same routes. Manifests and segments re-check the database on every
- * fetch, so a revoke, a disabled account or a lost admin role stops playback on the next request, including a
- * byte range of a segment already in flight.
+ * external viewers of Screenings use the same routes. Manifests and segments re-check who may watch on every
+ * fetch, so a revoked share, a disabled account or a lost admin role stops playback on the next request,
+ * including a byte range of a segment already in flight. Segments also re-check the story-rights verdict, so
+ * a revoked or expired story stops the next segment the same way.
  */
 export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -95,6 +99,25 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     }
   }
 
+  /**
+   * Story rights, after `authorizeManifest` and before any object read. `rightsVerdict` is the only rule.
+   * Revoked and expired refuse the segment. Any other outcome is unchanged.
+   */
+  async function authorizeStoryRights(claims: GrantClaims): Promise<void> {
+    const [row, gateValue] = await Promise.all([
+      rooms.rightsOf(db, claims.videoId),
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
+    ]);
+    const verdict = rightsVerdict(
+      row ? rooms.factsOf(row) : null,
+      resolveRightsGate(gateValue),
+      clock.now(),
+    );
+    if (verdict.block === 'revoked' || verdict.block === 'expired') {
+      throw new AppError('forbidden', 'Playback is no longer available');
+    }
+  }
+
   async function serveManifest(
     c: Context<AppEnv>,
     claims: GrantClaims,
@@ -144,8 +167,10 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
       throw new AppError('validation', 'Invalid segment path');
     }
     await authorizeManifest(claims);
+    await authorizeStoryRights(claims);
     const key = `${hlsBase(claims)}${rendition}/${segment}`;
-    // The rights check above runs on every request, so a cache must not keep the bytes after a revoke.
+    // Revoked or expired story rights were re-checked above, including a byte range, so a cache must not
+    // keep the bytes. `authorizeManifest` is the subject and publication check, not that verdict.
     const headers = {
       'Content-Type': 'video/mp2t',
       'Cache-Control': 'private, no-store',

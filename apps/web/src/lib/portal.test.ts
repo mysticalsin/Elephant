@@ -8,7 +8,7 @@ import { accountsOn } from '@/components/admin/settings/DomainsTab';
 import { parseMonths } from '@/components/admin/settings/RetentionTab';
 import { positionChanges } from '@/components/admin/settings/TaxonomyTab';
 import { confirmsEmail, normalisedEmail } from '@/routes/admin/privacy';
-import { matchesUser } from '@/routes/admin/users';
+import { copyFor, matchesUser } from '@/routes/admin/users';
 import { isErasedViewer } from './shares';
 
 describe('positionChanges', () => {
@@ -76,6 +76,21 @@ describe('list filters', () => {
     expect(matchesUser(u, 'DOE')).toBe(true);
     expect(matchesUser(u, 'mantu.com')).toBe(true);
     expect(matchesUser(u, 'bob')).toBe(false);
+  });
+
+  it('says disabling stops their screenings, and nothing more', () => {
+    const user = {
+      id: 'u1',
+      name: 'Ada Lovelace',
+      email: 'ada@mantu.com',
+      role: 'member' as const,
+      createdAt: 0,
+      lastLoginAt: null,
+      disabledAt: null,
+    };
+    const body = copyFor({ user, change: { kind: 'disabled', to: true } }).body;
+    // One fact: disabling revokes live screenings. Enabling does not restore them.
+    expect(body).toBe('Their screenings stop.');
   });
 
   it('counts the accounts on a domain, not on a domain that merely ends the same way', () => {

@@ -1,3 +1,11 @@
+import {
+  applyTransition,
+  initialUploadPhase,
+  transitionUpload,
+  uploadPhaseFromStatus,
+  type TransitionLog,
+  type UploadPhase,
+} from '@vision/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api';
@@ -22,6 +30,14 @@ export interface UploadItem {
 
 /** At most this many files send at once (each already sends three parts at a time). */
 const MAX_ACTIVE_FILES = 2;
+
+const uploadLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
+};
+
+function phaseOf(item: UploadItem): UploadPhase {
+  return uploadPhaseFromStatus(item.state, item.error ?? '');
+}
 
 /**
  * The state of a list of uploads: add files (invalid ones are listed with the reason), start them two at a time,
@@ -59,14 +75,14 @@ export function useUploads(options: {
       uploads.current.set(item.id, upload);
       upload.start().then(
         (result) => {
-          patch(item.id, { state: 'done', result });
+          // `done` was already reported by the upload. This only keeps the id the server returned.
+          patch(item.id, { result });
           void invalidateAdmin(client);
           onDone.current?.(result, item.file);
         },
         (err: unknown) => {
           if (err instanceof DOMException && err.name === 'AbortError') return;
           patch(item.id, {
-            state: 'error',
             error:
               err instanceof ApiError ? err.message : 'The upload stopped. Try again to continue.',
           });
@@ -99,9 +115,18 @@ export function useUploads(options: {
           counter.current += 1;
           const id = `u${counter.current}`;
           const problem = validateFile(file, kind);
-          return problem
-            ? { id, file, state: 'rejected', progress: null, error: problem }
-            : { id, file, state: 'queued', progress: null };
+          const decision = transitionUpload(
+            initialUploadPhase(),
+            problem ? { type: 'reject', reason: problem } : { type: 'queue' },
+          );
+          const applied = applyTransition(initialUploadPhase(), decision, uploadLog);
+          return {
+            id,
+            file,
+            state: applied.state.status,
+            progress: null,
+            ...(applied.state.status === 'rejected' ? { error: applied.state.reason } : {}),
+          };
         }),
       ]);
     },
@@ -121,15 +146,29 @@ export function useUploads(options: {
     resume: (id: string) => uploads.current.get(id)?.resume(),
     cancel: (id: string) => {
       const upload = uploads.current.get(id);
-      if (upload) void upload.cancel();
+      if (upload) {
+        void upload.cancel();
+        forget(id);
+        return;
+      }
+      const item = items.find((i) => i.id === id);
+      if (!item) return;
+      const current = phaseOf(item);
+      const decision = transitionUpload(current, { type: 'cancel' });
+      applyTransition(current, decision, uploadLog);
+      if (!decision.ok) return;
       forget(id);
     },
     retry: (id: string) => {
       const item = items.find((i) => i.id === id);
       if (!item) return;
+      const current = phaseOf(item);
+      const decision = transitionUpload(current, { type: 'retry' });
+      const applied = applyTransition(current, decision, uploadLog);
+      if (!decision.ok) return;
       started.current.delete(id);
       uploads.current.delete(id);
-      patch(id, { state: 'queued', error: '' });
+      patch(id, { state: applied.state.status, error: '' });
     },
     dismiss: forget,
   };

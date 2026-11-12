@@ -9,7 +9,13 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
-import type { Role } from '@vision/core';
+import {
+  QUESTION_STATUSES,
+  RIGHTS_AUDIENCES,
+  RIGHTS_STATUSES,
+  type RightsChannel,
+  type Role,
+} from '@vision/core';
 import {
   ACTOR_TYPES,
   CHUNK_KINDS,
@@ -349,6 +355,8 @@ export const shares = sqliteTable(
     watermark: integer('watermark', { mode: 'boolean' }).notNull().default(true),
     namedAckAt: integer('named_ack_at'),
     flaggedAt: integer('flagged_at'),
+    /** Exact viewer domains (JSON array); null = anyone with the link. Invited recipients are always let in. */
+    domainLock: text('domain_lock', { mode: 'json' }).$type<string[]>(),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('idx_shares_created_by_created_at').on(t.createdBy, t.createdAt)],
@@ -382,6 +390,32 @@ export const shareRecipients = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.shareId, t.email] })],
 );
+
+// ---------------------------------------------------------------- screening rooms
+
+/** The rights and freshness record an owner keeps per story. No row = `unreviewed`; nothing here is inferred. */
+export const videoRights = sqliteTable('video_rights', {
+  videoId: text('video_id')
+    .primaryKey()
+    .references(() => videos.id, { onDelete: 'cascade' }),
+  status: text('status', { enum: RIGHTS_STATUSES }).notNull().default('unreviewed'),
+  audience: text('audience', { enum: RIGHTS_AUDIENCES }),
+  channels: text('channels', { mode: 'json' })
+    .$type<RightsChannel[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  evidenceSource: text('evidence_source'),
+  evidenceDate: integer('evidence_date'),
+  caveats: text('caveats'),
+  approvedVersionId: text('approved_version_id').references(() => videoVersions.id, {
+    onDelete: 'set null',
+  }),
+  reviewDueAt: integer('review_due_at'),
+  expiresAt: integer('expires_at'),
+  ownerRole: text('owner_role'),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: text('updated_by'),
+});
 
 export const viewers = sqliteTable(
   'viewers',
@@ -444,6 +478,47 @@ export const viewEvents = sqliteTable(
     index('idx_view_events_video_id').on(t.videoId),
     index('idx_view_events_created_at').on(t.createdAt),
   ],
+);
+
+/** A buyer's question on one link: private to the asking viewer and the link's staff. */
+export const shareQuestions = sqliteTable(
+  'share_questions',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shares.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => viewers.id, { onDelete: 'cascade' }),
+    videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+    body: text('body').notNull(),
+    status: text('status', { enum: QUESTION_STATUSES }).notNull().default('open'),
+    answer: text('answer'),
+    answeredBy: text('answered_by').references(() => users.id, { onDelete: 'set null' }),
+    answeredAt: integer('answered_at'),
+    resolvedAt: integer('resolved_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_share_questions_share_id_created_at').on(t.shareId, t.createdAt),
+    index('idx_share_questions_viewer_id').on(t.viewerId),
+  ],
+);
+
+/** Append-only consent receipts; the latest one for the current policy version is the viewer's choice. */
+export const viewerConsents = sqliteTable(
+  'viewer_consents',
+  {
+    id: id(),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => viewers.id, { onDelete: 'cascade' }),
+    analytics: integer('analytics', { mode: 'boolean' }).notNull(),
+    policyVersion: text('policy_version').notNull(),
+    decidedAt: integer('decided_at').notNull(),
+  },
+  (t) => [index('idx_viewer_consents_viewer_id_decided_at').on(t.viewerId, t.decidedAt)],
 );
 
 export const viewStats = sqliteTable(

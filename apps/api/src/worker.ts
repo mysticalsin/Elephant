@@ -79,6 +79,7 @@ export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
       ai: createAi(env, config),
       search: createSearch(env, config),
       store: createPipelineStore(db),
+      mediaProvider: config.mediaProvider,
       log: (event, data) => console.error(event, JSON.stringify(data)),
     };
   }

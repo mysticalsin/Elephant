@@ -87,9 +87,13 @@ export function Hero({ video }: { video: VideoCard }) {
           className="group/card relative order-1 block overflow-hidden rounded-2xl shadow-pop ring-1 ring-white/15 lg:order-2"
         >
           <Poster src={video.posterUrl} title={video.title} eager className="rounded-2xl" />
-          <span className="absolute inset-0 grid place-items-center bg-black/10 transition-colors duration-200 group-hover/card:bg-black/25 motion-reduce:transition-none">
-            <span className="grid size-16 place-items-center rounded-full bg-purple/90 text-white shadow-pop backdrop-blur sm:size-20">
-              <Play className="ml-1 size-8 sm:size-9" fill="currentColor" aria-hidden="true" />
+          <span className="absolute inset-0 bg-black/10 transition-colors duration-200 group-hover/card:bg-black/25 motion-reduce:transition-none">
+            <span className="absolute bottom-2 left-2 grid size-10 place-items-center rounded-full bg-purple/90 text-white shadow-pop backdrop-blur sm:bottom-4 sm:left-4 sm:size-14">
+              <Play
+                className="ml-0.5 size-5 sm:ml-1 sm:size-7"
+                fill="currentColor"
+                aria-hidden="true"
+              />
             </span>
           </span>
         </Link>

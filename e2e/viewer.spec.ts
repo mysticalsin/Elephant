@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
+import type { APIRequestContext, Browser, Page, Request } from '@playwright/test';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -19,6 +19,8 @@ const SHARE_TITLE = `Automation stories ${tag}`;
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+/** Creates and revokes this spec's screenings: a member of its own, so the per-user hourly limit is not shared. */
+let owner: APIRequestContext;
 let baseURL = '';
 
 interface Screening {
@@ -31,7 +33,7 @@ const mixed = {} as Screening;
 
 async function createShare(videoIds: string[], title: string): Promise<Screening> {
   const invited = uniqueEmail('customer');
-  const res = await admin.post('/api/shares', {
+  const res = await owner.post('/api/shares', {
     data: {
       videoIds,
       recipients: [invited],
@@ -60,6 +62,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
       'CF-Connecting-IP': '10.250.250.1',
     },
   });
+  owner = (await signInNewMember(playwright, baseURL)).context;
   for (const key of Object.keys(TITLES) as (keyof typeof TITLES)[]) {
     ids[key] = await seedPublishedVideo(admin, { title: TITLES[key], section: 'customers' });
   }
@@ -70,6 +73,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
   expect(archived.ok(), await archived.text()).toBe(true);
 });
 test.afterAll(async () => {
+  await owner.dispose();
   await admin.dispose();
 });
 
@@ -92,6 +96,13 @@ async function enterRoom(page: Page, token: string, email: string, title = TITLE
   await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
 }
 
+/** Optional watch analytics wait for the viewer's choice: tests that read reported events choose Allow. */
+async function allowAnalytics(page: Page) {
+  const ask = page.getByRole('region', { name: 'Share how you watch?' });
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(ask).toBeHidden();
+}
+
 const play = async (page: Page) => {
   const button = page.getByRole('button', { name: 'Play', exact: true });
   await expect(button).toBeVisible({ timeout: 20_000 });
@@ -112,7 +123,7 @@ async function staffDetail(browser: Browser, shareId: string) {
 }
 
 test.describe('landing and verification', () => {
-  test('the landing shows who shared what, the message and the expiry, and no staff navigation', async ({
+  test('the landing shows who shared what and the expiry, and keeps the message off', async ({
     page,
   }) => {
     await page.goto(`/s/${main.token}`);
@@ -121,7 +132,7 @@ test.describe('landing and verification', () => {
       page.getByRole('heading', { level: 1, name: /shared 2 videos with you$/ }),
     ).toBeVisible();
     await expect(page.getByText(SHARE_TITLE)).toBeVisible();
-    await expect(page.getByText(MESSAGE)).toBeVisible();
+    await expect(page.getByText(MESSAGE)).toHaveCount(0);
     await expect(page.getByText(/^Available until \d{1,2} [A-Z][a-z]+ \d{4}$/)).toBeVisible();
     await expect(page.getByText(/6-digit code/)).toBeVisible();
     await expect(page.getByLabel('Email address')).toBeVisible();
@@ -184,6 +195,7 @@ test.describe('landing and verification', () => {
     browser,
   }) => {
     await enterRoom(page, main.token, main.invited);
+    await allowAnalytics(page);
 
     // The watermark is the viewer's own email, over the picture.
     await expect(page.getByTestId('watermark')).toHaveText(main.invited);
@@ -196,6 +208,7 @@ test.describe('landing and verification', () => {
       'true',
     );
     const sender = page.getByRole('region', { name: 'Shared by' });
+    await expect(sender.getByText(MESSAGE)).toBeVisible();
     await expect(sender.getByRole('link', { name: 'Reply by email' })).toHaveAttribute(
       'href',
       /^mailto:[^?]+@[^?]+\?subject=Re%3A/,
@@ -251,6 +264,7 @@ test.describe('the room', () => {
       }
     });
     await enterRoom(page, mixed.token, uniqueEmail('customer'));
+    await allowAnalytics(page);
 
     // The archived video keeps its place, greyed, and cannot be chosen.
     const playlist = page.getByRole('region', { name: `Mixed ${tag}` });
@@ -304,6 +318,7 @@ test.describe('the room', () => {
       }
     });
     await enterRoom(page, main.token, uniqueEmail('customer'));
+    await allowAnalytics(page);
     const player = page.getByRole('group', { name: /video player/i });
     await page.getByRole('button', { name: 'Fullscreen' }).click();
     await expect(player).toHaveAttribute('data-fullscreen', 'true');
@@ -368,7 +383,7 @@ test.describe('the room', () => {
   test('a screening revoked while it is open ends on the next action', async ({ page }) => {
     const revocable = await createShare([ids.one, ids.two], `Revocable ${tag}`);
     await enterRoom(page, revocable.token, revocable.invited);
-    const revoked = await admin.post(`/api/shares/${revocable.id}/revoke`);
+    const revoked = await owner.post(`/api/shares/${revocable.id}/revoke`);
     expect(revoked.ok(), await revoked.text()).toBe(true);
 
     // The next action is picking another video. The player's own refresh may get there first (the page is already
@@ -419,10 +434,11 @@ test.describe('the room', () => {
   });
 
   test('no request from a screening page carries a Referer', async ({ page }) => {
-    const seen: Promise<{ url: string; referer: string | undefined }>[] = [];
-    page.on('request', (r) =>
-      seen.push(r.allHeaders().then((h) => ({ url: r.url(), referer: h['referer'] }))),
-    );
+    // The listener only records requests. Their headers are read after it is removed, so every header read is awaited
+    // before the test ends; a read started from the listener would race the end of the test (`Test ended`).
+    const seen: Request[] = [];
+    const record = (r: Request) => seen.push(r);
+    page.on('request', record);
     const landing = await page.goto(`/s/${main.token}`);
     expect(landing?.headers()['referrer-policy']).toBe('no-referrer');
     await typeCode(page, await requestCode(page, uniqueEmail('customer')));
@@ -432,8 +448,11 @@ test.describe('the room', () => {
     const privacy = await page.goto(`/s/${main.token}/privacy`);
     expect(privacy?.headers()['referrer-policy']).toBe('no-referrer');
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
+    page.off('request', record);
 
-    const requests = await Promise.all(seen);
+    const requests = await Promise.all(
+      seen.map(async (r) => ({ url: r.url(), referer: (await r.allHeaders())['referer'] })),
+    );
     expect(requests.length).toBeGreaterThan(10);
     expect(requests.some((r) => r.url.includes('/api/public/s/'))).toBe(true);
     expect(requests.some((r) => r.url.includes('/api/play/'))).toBe(true);
@@ -473,7 +492,7 @@ test.describe('ended', () => {
 
   test('a revoked link shows the same page on a fresh visit', async ({ page }) => {
     const gone = await createShare([ids.one], `Withdrawn ${tag}`);
-    const revoked = await admin.post(`/api/shares/${gone.id}/revoke`);
+    const revoked = await owner.post(`/api/shares/${gone.id}/revoke`);
     expect(revoked.ok()).toBe(true);
     await page.goto(`/s/${gone.token}`);
     await expect(

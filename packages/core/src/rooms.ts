@@ -1,0 +1,225 @@
+import { AppError } from './errors.js';
+import { emailDomain } from './ids.js';
+import type { RateLimiter } from './ports.js';
+
+/**
+ * Screening rooms: what a story may be shared under (rights and freshness), who may open a link (domain lock),
+ * what a viewer agreed to (consent) and what is still open with a buyer (questions, meeting brief).
+ * Pure rules; storage and routes live in @vision/db and the API.
+ */
+
+/** `settings` keys of the room policy (admin-editable). */
+export const ROOM_SETTING_KEYS = {
+  rightsGate: 'rightsGate',
+} as const;
+
+// ---------------------------------------------------------------- rights and freshness
+
+/**
+ * `unreviewed`: nobody has recorded a rights decision (the state of every story until an owner does).
+ * `cleared`: the owner recorded client permission for the audience and channels below.
+ * `illustrative`: shareable only as an explicitly labelled, non-confidential illustration.
+ * `revoked`: must not be shared again.
+ */
+export const RIGHTS_STATUSES = ['unreviewed', 'cleared', 'illustrative', 'revoked'] as const;
+export type RightsStatus = (typeof RIGHTS_STATUSES)[number];
+
+/** Who the recorded permission covers. `internal` stories never go out on a screening link. */
+export const RIGHTS_AUDIENCES = ['internal', 'named_client', 'external'] as const;
+export type RightsAudience = (typeof RIGHTS_AUDIENCES)[number];
+
+export const RIGHTS_CHANNELS = ['link', 'email', 'meeting'] as const;
+export type RightsChannel = (typeof RIGHTS_CHANNELS)[number];
+
+/** `off`: only explicit negative facts block a share. `enforce`: a story also needs a cleared or illustrative record. */
+export const RIGHTS_GATES = ['off', 'enforce'] as const;
+export type RightsGate = (typeof RIGHTS_GATES)[number];
+
+export interface RightsFacts {
+  status: RightsStatus;
+  audience: RightsAudience | null;
+  /** Empty means the owner did not restrict channels. */
+  channels: readonly RightsChannel[];
+  /** Epoch ms after which the permission no longer holds. */
+  expiresAt: number | null;
+  /** Epoch ms by which the evidence must be reviewed again; past it the story is stale. */
+  reviewDueAt: number | null;
+}
+
+export type RightsBlock =
+  'revoked' | 'expired' | 'stale' | 'internal_only' | 'channel_not_permitted' | 'unreviewed';
+
+export interface RightsVerdict {
+  status: RightsStatus;
+  /** Null when the story may go on a new screening link. */
+  block: RightsBlock | null;
+  /** Shown to viewers as an illustration, never as client evidence. */
+  illustrative: boolean;
+}
+
+/**
+ * Whether a story may be put on a NEW screening link at `now`. A missing record is `unreviewed`. Revoked, expired,
+ * stale, internal-only and link-excluded stories are blocked whatever the gate: those are facts an owner recorded.
+ * `unreviewed` is blocked only when the gate is `enforce`. Existing links are not re-judged here.
+ */
+export function rightsVerdict(
+  facts: RightsFacts | null,
+  gate: RightsGate,
+  now: number,
+): RightsVerdict {
+  const status = facts?.status ?? 'unreviewed';
+  const verdict = (block: RightsBlock | null): RightsVerdict => ({
+    status,
+    block,
+    illustrative: status === 'illustrative',
+  });
+  if (status === 'revoked') return verdict('revoked');
+  if (facts) {
+    if (facts.expiresAt !== null && facts.expiresAt <= now) return verdict('expired');
+    if (facts.reviewDueAt !== null && facts.reviewDueAt <= now) return verdict('stale');
+    if (facts.audience === 'internal') return verdict('internal_only');
+    if (facts.channels.length > 0 && !facts.channels.includes('link')) {
+      return verdict('channel_not_permitted');
+    }
+  }
+  if (status === 'unreviewed' && gate === 'enforce') return verdict('unreviewed');
+  return verdict(null);
+}
+
+/** A gate as typed or stored: case and surrounding space do not matter. Anything that is not text stays as it is. */
+export function normalizeRightsGate(value: unknown): unknown {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+/**
+ * The gate in force. Never set: `off`, the default. A known value in any case: that value. Anything else (a
+ * hand-edited or corrupted setting) fails closed to `enforce`, so a bad value can only make sharing stricter.
+ */
+export function resolveRightsGate(stored: unknown): RightsGate {
+  if (stored === undefined) return 'off';
+  const value = normalizeRightsGate(stored);
+  return value === 'off' ? 'off' : 'enforce';
+}
+
+// ---------------------------------------------------------------- domain lock
+
+export const DOMAIN_LOCK_MAX = 20;
+
+/** `details.reason` on the 403 for an address the lock keeps out, so it is never confused with other refusals. */
+export const ACCESS_LIMITED = 'access_limited';
+
+/** The one answer to a viewer code request, for an allowed address and a refused one alike. */
+export const VIEWER_CODE_REQUESTED =
+  'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.';
+
+/**
+ * Whether `email` may verify on a link with `lock`. No lock: anyone with the link. With a lock: an exact domain
+ * match (no wildcards, no subdomains), or an address the creator invited by name (an individual exception).
+ */
+export function domainLockAllows(
+  lock: readonly string[] | null,
+  email: string,
+  invited: boolean,
+): boolean {
+  if (lock === null || lock.length === 0) return true;
+  if (invited) return true;
+  const domain = emailDomain(email);
+  return domain !== '' && lock.includes(domain);
+}
+
+// ---------------------------------------------------------------- consent
+
+/** Bumped whenever the optional-analytics wording changes; an older receipt then counts as no choice. */
+export const CONSENT_POLICY_VERSION = 'viewer-analytics-v1';
+
+export interface ConsentReceipt {
+  analytics: boolean;
+  policyVersion: string;
+}
+
+/**
+ * Optional watch analytics (which videos a viewer opened, played and how far) are recorded only after the viewer
+ * allowed them under the current policy. No receipt, a refusal or a receipt for an older policy all mean "do not
+ * record". Access records (who verified, when, from which link) are essential and do not depend on it.
+ */
+export function analyticsAllowed(receipt: ConsentReceipt | null): boolean {
+  return receipt?.analytics === true && receipt.policyVersion === CONSENT_POLICY_VERSION;
+}
+
+/** What the viewer's choice is under the current policy: null until they chose (unknown is not "no"). */
+export function currentConsent(receipt: ConsentReceipt | null): boolean | null {
+  return receipt && receipt.policyVersion === CONSENT_POLICY_VERSION ? receipt.analytics : null;
+}
+
+// ---------------------------------------------------------------- questions and meeting memory
+
+export const QUESTION_MAX = 2000;
+export const ANSWER_MAX = 4000;
+/** Open questions one viewer may have on one link at a time. */
+export const OPEN_QUESTIONS_PER_VIEWER = 20;
+
+/** Questions (and resolutions) one viewer session may post per hour. */
+export const QUESTIONS_PER_HOUR = 30;
+
+/** Counts one question post against the viewer's hourly limit; throws `rate_limited` (429) beyond it. */
+export async function enforceQuestionLimit(limiter: RateLimiter, viewerId: string): Promise<void> {
+  const r = await limiter.hit(`viewer:questions:${viewerId}`, QUESTIONS_PER_HOUR, 60 * 60 * 1000);
+  if (!r.allowed) {
+    throw new AppError('rate_limited', 'Too many requests', { retryAfterMs: r.retryAfterMs });
+  }
+}
+
+export const QUESTION_STATUSES = ['open', 'answered', 'resolved'] as const;
+export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
+
+export interface BriefQuestion {
+  id: string;
+  askedBy: string;
+  videoTitle: string | null;
+  body: string;
+  status: QuestionStatus;
+  answer: string | null;
+  createdAt: number;
+}
+
+export interface MeetingBrief {
+  /** Nobody answered yet. */
+  open: BriefQuestion[];
+  /** Answered, the buyer has not confirmed it resolved. */
+  awaitingConfirmation: BriefQuestion[];
+  resolved: BriefQuestion[];
+}
+
+/** Questions grouped for the next meeting, oldest first within each group. */
+export function meetingBrief(questions: readonly BriefQuestion[]): MeetingBrief {
+  const sorted = [...questions].sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  );
+  return {
+    open: sorted.filter((q) => q.status === 'open'),
+    awaitingConfirmation: sorted.filter((q) => q.status === 'answered'),
+    resolved: sorted.filter((q) => q.status === 'resolved'),
+  };
+}
+
+/** Plain text for pasting into meeting notes. Lists what is still unresolved; resolved items are only counted. */
+export function meetingBriefText(title: string, brief: MeetingBrief): string {
+  const line = (q: BriefQuestion) =>
+    `- ${q.askedBy}${q.videoTitle ? ` (${q.videoTitle})` : ''}: ${q.body.replace(/\s+/g, ' ').trim()}`;
+  const lines = [`Meeting brief: ${title}`, ''];
+  lines.push(`Open questions (${brief.open.length})`);
+  lines.push(...(brief.open.length > 0 ? brief.open.map(line) : ['- None']));
+  lines.push('');
+  lines.push(`Answered, awaiting buyer confirmation (${brief.awaitingConfirmation.length})`);
+  lines.push(
+    ...(brief.awaitingConfirmation.length > 0
+      ? brief.awaitingConfirmation.flatMap((q) => [
+          line(q),
+          `  Answer: ${(q.answer ?? '').replace(/\s+/g, ' ').trim()}`,
+        ])
+      : ['- None']),
+  );
+  lines.push('');
+  lines.push(`Resolved: ${brief.resolved.length}`);
+  return lines.join('\n');
+}

@@ -1,6 +1,15 @@
 import {
+  ACCESS_LIMITED,
+  VIEWER_CODE_REQUESTED,
+  analyticsAllowed,
   AppError,
+  CONSENT_POLICY_VERSION,
+  currentConsent,
+  domainLockAllows,
   emailDomain,
+  enforceQuestionLimit,
+  ViewerConsentBody,
+  ViewerQuestionBody,
   enforceOtpVerifyLimit,
   enforceViewerEventLimit,
   enforceViewerOtpRequestLimits,
@@ -28,7 +37,7 @@ import {
   withNewViewerToken,
   type OtpDeps,
 } from '@vision/core';
-import { recordAudit, viewers } from '@vision/db';
+import { recordAudit, rooms, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
@@ -90,8 +99,23 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     );
     const session = await viewers.findSession(db, hashes, share.id, clock.now());
     if (!session) throw new AppError('unauthenticated', 'Verify your email to continue');
+    if (!(await mayOpen(share, session.email))) throw accessLimited();
     return { share, session };
   }
+
+  /** The domain lock (if any) checked server-side: an exact domain, or an address the creator invited by name. */
+  async function mayOpen(share: PublicShare, email: string): Promise<boolean> {
+    if (share.domainLock === null || share.domainLock.length === 0) return true;
+    return domainLockAllows(share.domainLock, email, await rooms.isInvited(db, share.id, email));
+  }
+
+  /** One neutral answer for any address the lock keeps out; it names no allowed domain. */
+  const accessLimited = () =>
+    new AppError(
+      'forbidden',
+      'This screening is limited to invited people. Ask the sender for access.',
+      { reason: ACCESS_LIMITED },
+    );
 
   // ------------------------------------------------------------ landing
 
@@ -107,9 +131,9 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       state: 'active',
       sender: { name: share.senderName },
       title: share.title,
-      message: share.message,
       itemCount: share.itemCount,
       expiresAt: share.expiresAt,
+      access: { limited: share.domainLock !== null && share.domainLock.length > 0 },
     });
   });
 
@@ -196,14 +220,28 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post(`${base}/otp/request`, async (c) => {
     const { email } = await parseJson(c, ViewerRequestOtpBody);
     const { tokenHash, share } = await lookup(c);
+    const shareKey = share?.id ?? `x:${tokenHash}`;
     // Counted for every link, live or not (a dead link's stand-in key is its token hash), before anything is sent.
     await enforceViewerOtpRequestLimits(deps.rateLimiter, {
-      shareKey: share?.id ?? `x:${tokenHash}`,
+      shareKey,
       email,
       ip: c.req.header('CF-Connecting-IP'),
     });
-    // Decided here, not after the response; beyond the per-screening ceiling nothing is sent, silently.
-    if (isActive(share) && (await viewerSendAllowed(deps.rateLimiter, share.id))) {
+    // One answer whoever asks: an address outside the lock, or any address on an ended or unknown link, is not told
+    // so. Every path does the same counted work (one lock check, one send-ceiling hit), so there is no early return
+    // to time; only the delivery, which runs after the response, is skipped. Refused hits count on their own key, so
+    // they cannot use up the ceiling that invited people's codes depend on.
+    const opens =
+      share !== null
+        ? await mayOpen(share, email)
+        : await rooms.isInvited(db, shareKey, email).then(() => false);
+    const allowed = isActive(share) && opens;
+    const withinCeiling = await viewerSendAllowed(
+      deps.rateLimiter,
+      allowed ? shareKey : `refused:${shareKey}`,
+    );
+    // Beyond the per-screening ceiling nothing is sent, silently.
+    if (isActive(share) && allowed && withinCeiling) {
       await afterResponse(c, 'viewer code delivery', async () => {
         const { code } = await issueOtp(otpDeps(), {
           purpose: 'viewer',
@@ -216,7 +254,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
         });
       });
     }
-    return c.json({ ok: true }, 202);
+    return c.json({ ok: true, message: VIEWER_CODE_REQUESTED }, 202);
   });
 
   app.post(`${base}/otp/verify`, async (c) => {
@@ -233,6 +271,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     ) {
       throw invalidCode();
     }
+    if (!(await mayOpen(share, email))) throw accessLimited();
 
     await establishViewerSession(c, share, email);
     return c.json({ ok: true });
@@ -260,6 +299,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       if (!isActive(share)) return c.redirect(page, 302);
       const email = await accessEmail(c, deps, audViewer);
       if (email === null) return failed();
+      if (!(await mayOpen(share, email))) return c.redirect(`${page}?error=access`, 302);
       await establishViewerSession(c, share, email);
       return c.redirect(page, 302);
     });
@@ -271,12 +311,25 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     const { share, session } = await viewerContext(c);
     const token = c.req.param('token');
     const items = await viewers.reelOf(db, share.id);
+    const [rights, receipt] = await Promise.all([
+      rooms.rightsFor(
+        db,
+        items.map((i) => i.videoId),
+      ),
+      rooms.latestConsent(db, session.viewerId),
+    ]);
     return c.json({
       title: share.title,
+      message: share.message,
       expiresAt: share.expiresAt,
       sender: { name: share.senderName, email: share.senderEmail },
       viewerEmail: session.email,
       watermark: share.watermark,
+      consent: {
+        required: true,
+        analytics: currentConsent(receipt),
+        policyVersion: CONSENT_POLICY_VERSION,
+      },
       items: items.map((i) => {
         // Re-checked on every read: the create-time check was not atomic and videos are archived or deleted later.
         const available = i.status === 'published' && i.durationMs !== null;
@@ -286,6 +339,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
           durationMs: available ? i.durationMs : null,
           posterUrl: available ? `/api/public/s/${token}/videos/${i.videoId}/poster` : null,
           chapters: available ? (i.chapters ?? []) : [],
+          illustrative: rights.get(i.videoId)?.status === 'illustrative',
           available,
         };
       }),
@@ -354,6 +408,10 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     // The id must be one of the share's available videos before anything is stored for it.
     const item = await playableItem(share.id, body.videoId);
     const event = normalizeEvent(body, item.durationMs);
+    // Optional analytics: nothing is stored without an accepted receipt for the current policy; the answer is the same.
+    if (!analyticsAllowed(await rooms.latestConsent(db, session.viewerId))) {
+      return c.body(null, 204);
+    }
     await viewers.recordEvent(db, {
       shareId: share.id,
       viewerId: session.viewerId,
@@ -365,6 +423,76 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       at: clock.now(),
     });
     return c.body(null, 204);
+  });
+
+  // ------------------------------------------------------------ consent
+
+  /** Records the viewer's choice about optional analytics. Watching and questions never depend on it. */
+  app.post(`${base}/consent`, async (c) => {
+    const { session } = await viewerContext(c);
+    const body = await parseJson(c, ViewerConsentBody);
+    await rooms.recordConsent(db, {
+      viewerId: session.viewerId,
+      analytics: body.analytics,
+      policyVersion: body.policyVersion,
+      at: clock.now(),
+    });
+    return c.json({ analytics: body.analytics, policyVersion: body.policyVersion });
+  });
+
+  // ------------------------------------------------------------ questions
+
+  const presentQuestion = (q: Awaited<ReturnType<typeof rooms.questionsOfViewer>>[number]) => ({
+    id: q.id,
+    videoId: q.videoId,
+    videoTitle: q.videoTitle,
+    body: q.body,
+    status: q.status,
+    answer: q.answer,
+    answeredAt: q.answeredAt,
+    resolvedAt: q.resolvedAt,
+    createdAt: q.createdAt,
+  });
+
+  /** The viewer's own questions on this link: other viewers of the same link never see them. */
+  app.get(`${base}/questions`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    const items = await rooms.questionsOfViewer(db, share.id, session.viewerId);
+    return c.json({ items: items.map(presentQuestion) });
+  });
+
+  app.post(`${base}/questions`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    await enforceQuestionLimit(deps.rateLimiter, session.viewerId);
+    const body = await parseJson(c, ViewerQuestionBody);
+    if (body.videoId !== undefined && !(await viewers.itemOf(db, share.id, body.videoId))) {
+      throw new AppError('validation', 'That video is not in this screening');
+    }
+    const id = await rooms.askQuestion(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      videoId: body.videoId ?? null,
+      body: body.body,
+      at: clock.now(),
+    });
+    if (id === null) {
+      throw new AppError('conflict', 'You have many open questions here. Wait for answers first.');
+    }
+    return c.json({ id }, 201);
+  });
+
+  /** The asking viewer confirms an answered question is resolved. */
+  app.post(`${base}/questions/:questionId/resolve`, async (c) => {
+    const { share, session } = await viewerContext(c);
+    await enforceQuestionLimit(deps.rateLimiter, session.viewerId);
+    const resolved = await rooms.resolveQuestion(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      questionId: idParam(c, 'questionId'),
+      at: clock.now(),
+    });
+    if (!resolved) throw new AppError('not_found', 'No answered question to resolve');
+    return c.json({ id: idParam(c, 'questionId'), status: 'resolved' });
   });
 
   return app;

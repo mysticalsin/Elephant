@@ -293,6 +293,7 @@ const ACTION_LABEL: Record<string, string> = {
   'detection.confirm': 'confirmed a customer name',
   'detection.dismiss': 'dismissed a detection',
   'video.customer_flag': 'flagged a video for a newly added customer name',
+  'video.rights_update': 'changed the sharing rights of a video',
   'upload.complete': 'uploaded a file',
   'upload.abort': 'cancelled an upload',
   'source.download': 'downloaded a source file',
@@ -302,6 +303,7 @@ const ACTION_LABEL: Record<string, string> = {
   'share.revoke': 'revoked a screening',
   'share.extend': 'extended a screening',
   'share.link_view': 'copied a screening link',
+  'share.question_answer': 'answered a viewer question',
   'viewer.verify': 'verified a viewer',
   'staff.signin': 'signed in',
   'taxonomy.create': 'added a taxonomy term',
@@ -319,6 +321,7 @@ const ACTION_LABEL: Record<string, string> = {
   'allowed_domain.create': 'allowed a sign-in domain',
   'allowed_domain.delete': 'removed a sign-in domain',
   'settings.update': 'changed a setting',
+  'settings.rooms_update': 'changed the screening room policy',
   'privacy.export': 'exported personal data',
   'privacy.erase': 'erased personal data',
 };

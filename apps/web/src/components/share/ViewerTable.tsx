@@ -12,7 +12,7 @@ function MiniBars({ items, viewer }: { items: readonly ShareItem[]; viewer: Shar
   return (
     <div className="flex items-center gap-1.5">
       {items.map((item) => {
-        const value = viewer.completionByVideo[item.videoId];
+        const value = viewer.completionByVideo?.[item.videoId];
         return (
           <div
             key={item.videoId}
@@ -108,11 +108,13 @@ export function ViewerTable({
                     </>
                   )}
                 </th>
-                <td className={num}>{formatNumber(v.opens)}</td>
-                <td className={num}>{formatNumber(v.plays)}</td>
-                <td className={cn(num, 'whitespace-nowrap')}>{formatWatchTime(v.watchedMs)}</td>
+                <td className={num}>{v.opens === null ? '—' : formatNumber(v.opens)}</td>
+                <td className={num}>{v.plays === null ? '—' : formatNumber(v.plays)}</td>
+                <td className={cn(num, 'whitespace-nowrap')}>
+                  {v.watchedMs === null ? '—' : formatWatchTime(v.watchedMs)}
+                </td>
                 <td className="px-4 py-4">
-                  <MiniBars items={items} viewer={v} />
+                  {v.completionByVideo === null ? '—' : <MiniBars items={items} viewer={v} />}
                 </td>
                 <td className="whitespace-nowrap px-4 py-4 text-muted-foreground">
                   <When ms={v.firstSeen} />

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CursorSchema } from './admin.js';
 import { EmailSchema, IdSchema } from './common.js';
+import { DomainLockSchema } from './rooms.js';
 
 export const ShareExpiry = z.discriminatedUnion('kind', [
   z.object({
@@ -25,6 +26,8 @@ export const CreateShareBody = z.object({
   title: z.string().max(200).optional(),
   watermark: z.boolean().default(true),
   acknowledgeNamedCustomers: z.boolean().optional(),
+  /** Exact viewer domains; invited recipients may open it whatever their domain. Absent or empty: no lock. */
+  domainLock: DomainLockSchema.optional(),
 });
 export type CreateShareBody = z.infer<typeof CreateShareBody>;
 

@@ -15,6 +15,14 @@ import type {
 } from './ports.js';
 import { analysisKey } from './storage-keys.js';
 import { readObjectBytes, toArrayBuffer } from './storage-read.js';
+import { applyTransition } from './state-machine.js';
+import {
+  initialMediaPoll,
+  mediaEventFromStatus,
+  transitionMediaPoll,
+  type MediaProviderFlag,
+} from './media-poll.js';
+import { loadVersionProcessing, transitionVersionProcessing } from './version-status.js';
 
 /**
  * Runs durable steps. The Cloudflare adapter maps `do` to `step.do` (retries, backoff, timeout) and `sleep` to
@@ -33,6 +41,11 @@ export interface PipelineDeps {
   ai: Ai;
   search: SearchIndex;
   store: PipelineStore;
+  /**
+   * `fake` copies a fixture and is done at once. `container` is the default used when a caller
+   * does not say: unknown then means the container was lost and may be restarted once.
+   */
+  mediaProvider?: MediaProviderFlag;
   /** Server-side diagnostics only; never shown to users. */
   log?: (event: string, data: Record<string, unknown>) => void;
 }
@@ -50,8 +63,6 @@ export class NonRetryableStepError extends Error {
 export const MEDIA_POLL_INTERVAL_MS = 20_000;
 export const MEDIA_MAX_WAIT_MS = 90 * 60_000;
 export const MAX_ANALYSIS_FRAMES = 4;
-
-const PHASE = /^[A-Za-z0-9_-]{1,40}$/;
 
 const outputPrefixOf = (videoId: string, versionId: string) =>
   `videos/${videoId}/versions/${versionId}/`;
@@ -107,8 +118,11 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
     const found = await store.getVersion(versionId);
     if (!found) throw new NonRetryableStepError('Video version not found');
     if (!found.sourceKey) throw new NonRetryableStepError('Video version has no uploaded source');
-    // A duplicate or stale start must not reset a version that is already reviewable or published.
-    if (found.status !== 'processing' && found.status !== 'failed') {
+    const starting = transitionVersionProcessing(loadVersionProcessing(found.status), {
+      type: 'startProcessing',
+    });
+    if (!starting.ok) {
+      applyTransition(loadVersionProcessing(found.status), starting, deps.log);
       throw new NonRetryableStepError('Video version is not waiting to be processed');
     }
     await store.markProcessing(versionId);
@@ -121,22 +135,39 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
   await step.do('media-start', () => media.start(job));
 
   // Poll until the container is done. A lost container (`unknown`) is restarted once: finished phases are
-  // checkpointed in storage, so the new run resumes.
-  let restarted = false;
+  // checkpointed in storage, so the new run resumes. The fake provider never takes that branch.
+  let poll = initialMediaPoll();
+  const provider = deps.mediaProvider ?? 'container';
   for (let n = 1; ; n++) {
     const status = await step.do(`media-poll-${n}`, () => media.status(job.jobId));
-    if (status.state === 'done') break;
-    if (status.state === 'failed') {
-      const phase = status.phase && PHASE.test(status.phase) ? ` during ${status.phase}` : '';
-      throw new PipelineError(`Media processing failed${phase}`);
+    const event = mediaEventFromStatus(status);
+    const result = event
+      ? transitionMediaPoll(poll, event, { provider })
+      : {
+          ok: false as const,
+          machine: 'media-poll',
+          from: poll.status,
+          event: 'status',
+          reason: 'unrecognised media status',
+        };
+    const applied = applyTransition(poll, result, deps.log);
+    if (!result.ok) throw new PipelineError('Media processing failed');
+    for (const effect of applied.effects) {
+      if (effect === 'restart') await step.do('media-restart', () => media.start(job));
     }
-    if (status.state === 'unknown') {
-      if (restarted) throw new PipelineError('Media processing was lost twice');
-      restarted = true;
-      await step.do('media-restart', () => media.start(job));
+    poll = applied.state;
+    if (poll.status === 'done') break;
+    if (poll.status === 'failed') {
+      throw new PipelineError(poll.message ?? 'Media processing failed');
     }
     if (n * MEDIA_POLL_INTERVAL_MS >= MEDIA_MAX_WAIT_MS) {
-      throw new PipelineError('Media processing timed out');
+      const expired = transitionMediaPoll(poll, { type: 'timeExpired' }, { provider });
+      const timed = applyTransition(poll, expired, deps.log);
+      throw new PipelineError(
+        timed.state.status === 'failed'
+          ? (timed.state.message ?? 'Media processing timed out')
+          : 'Media processing timed out',
+      );
     }
     await step.sleep(`media-wait-${n}`, MEDIA_POLL_INTERVAL_MS);
   }

@@ -5,12 +5,14 @@ import { formatLongDate, initialsOf } from '@/lib/format';
 export interface SenderCardProps {
   sender: { name: string; email: string };
   title: string;
+  /** The sender's note. Nothing is shown when they wrote none. */
+  message: string | null;
   /** `null`: the link never expires, so there is nothing to say. */
   expiresAt: number | null;
 }
 
 /** Who shared the screening, a way to answer them, and when the link stops working. */
-export function SenderCard({ sender, title, expiresAt }: SenderCardProps) {
+export function SenderCard({ sender, title, message, expiresAt }: SenderCardProps) {
   const subject = encodeURIComponent(title ? `Re: ${title}` : 'Re: your screening');
   return (
     <section
@@ -30,6 +32,11 @@ export function SenderCard({ sender, title, expiresAt }: SenderCardProps) {
           <p className="truncate text-sm text-white/75">{sender.email}</p>
         </div>
       </div>
+      {message ? (
+        <blockquote className="whitespace-pre-line break-words border-l-2 border-purple-soft pl-4 text-sm leading-relaxed text-white/85">
+          {message}
+        </blockquote>
+      ) : null}
       <Button asChild variant="secondary">
         <a href={`mailto:${sender.email}?subject=${subject}`}>
           <Mail aria-hidden="true" /> Reply by email

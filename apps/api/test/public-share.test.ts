@@ -1,11 +1,13 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CONSENT_POLICY_VERSION,
   MailerDisabledError,
   newId,
   newShareToken,
   signGrant,
   verifyGrant,
+  VIEWER_CODE_REQUESTED,
   type Mailer,
   type RateLimiter,
 } from '@vision/core';
@@ -183,6 +185,17 @@ async function verifyAs(ctx: Ctx, token: string, email: string, existing?: strin
   return { res, cookie: cookieOf(res) };
 }
 
+/** Like `verifyAs`, then the viewer chooses Allow: optional watch analytics are recorded only after it. */
+async function allowedAs(ctx: Ctx, token: string, email: string, existing?: string) {
+  const verified = await verifyAs(ctx, token, email, existing);
+  const res = await req(ctx, 'POST', token, '/consent', {
+    json: { analytics: true, policyVersion: CONSENT_POLICY_VERSION },
+    cookie: verified.cookie,
+  });
+  expect(res.status).toBe(200);
+  return verified;
+}
+
 const rows = async <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) =>
   (
     await env.DB.prepare(sql)
@@ -220,14 +233,33 @@ describe('GET /api/public/s/:token', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(await res.json()).toEqual({
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({
       state: 'active',
       sender: { name: 'Sender Name' },
       title: 'Q4 demo',
-      message: 'Have a look',
       itemCount: 1,
       expiresAt: START + 30 * DAY,
+      access: { limited: false },
     });
+    expect(body).not.toHaveProperty('message');
+    expect(JSON.stringify(body)).not.toContain('Have a look');
+  });
+
+  it('keeps the message off the unverified landing and returns it only after verification', async () => {
+    const { ctx, share } = await standard();
+    const landing = (await (await req(ctx, 'GET', share.token, '')).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(landing).not.toHaveProperty('message');
+    expect(JSON.stringify(landing)).not.toContain('Have a look');
+
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const reel = (await (await req(ctx, 'GET', share.token, '/reel', { cookie })).json()) as {
+      message?: string;
+    };
+    expect(reel.message).toBe('Have a look');
   });
 
   it('answers unknown, malformed, revoked, expired and ended links with one identical body', async () => {
@@ -281,7 +313,7 @@ describe('POST /otp/request', () => {
     const { ctx, share } = await standard();
     const res = await requestCode(ctx, share.token, '  Stranger@Other.COM ');
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, message: VIEWER_CODE_REQUESTED });
     const mail = await outbox();
     expect(mail.map((m) => m.to_email)).toEqual(['stranger@other.com']);
     expect(mail[0]?.subject).toContain('Q4 demo');
@@ -350,6 +382,43 @@ describe('POST /otp/request', () => {
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBe('61');
     expect((await rows('SELECT id FROM otp_challenges')).length).toBe(0);
+  });
+
+  it('answers 202 for a refused lock, an inactive link, a disabled mailer, and an allowed address', async () => {
+    const body = { ok: true, message: VIEWER_CODE_REQUESTED };
+
+    const locked = await standard();
+    await env.DB.prepare('UPDATE shares SET domain_lock = ? WHERE id = ?')
+      .bind(JSON.stringify(['buyer.example']), locked.share.id)
+      .run();
+    const refused = await requestCode(locked.ctx, locked.share.token, 'stranger@other.com');
+    expect(refused.status).toBe(202);
+    expect(await refused.json()).toEqual(body);
+
+    const dead = await standard();
+    await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
+      .bind(START, dead.share.id)
+      .run();
+    const inactive = await requestCode(dead.ctx, dead.share.token, 'jane@client.com');
+    expect(inactive.status).toBe(202);
+    expect(await inactive.json()).toEqual(body);
+
+    const mailer: Mailer = { send: () => Promise.reject(new MailerDisabledError()) };
+    const quiet = { ...(await standard()).ctx, app: testApp(testDeps({ clock, mailer })) };
+    const open = await seedShare(quiet, [(await seedVideo(quiet)).videoId]);
+    const muted = await requestCode(quiet, open.token, 'jane@client.com');
+    expect(muted.status).toBe(202);
+    expect(await muted.json()).toEqual(body);
+
+    const live = await standard();
+    const allowed = await requestCode(live.ctx, live.share.token, 'ana@buyer.example');
+    expect(allowed.status).toBe(202);
+    expect(await allowed.json()).toEqual(body);
+
+    const mailed = (await outbox()).map((m) => m.to_email);
+    expect(mailed).toEqual(['ana@buyer.example']);
+    expect(mailed).not.toContain('stranger@other.com');
+    expect(mailed).not.toContain('jane@client.com');
   });
 
   it('stays 202 when the mailer is switched off or fails, logging no address', async () => {
@@ -660,10 +729,12 @@ describe('GET /reel', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(await res.json()).toEqual({
       title: 'Q4 demo',
+      message: 'Have a look',
       expiresAt: START + 30 * DAY,
       sender: { name: 'Sender Name', email: 'sender.name@mantu.com' },
       viewerEmail: 'jane@client.com',
       watermark: false,
+      consent: { required: true, analytics: null, policyVersion: 'viewer-analytics-v1' },
       items: [
         {
           videoId: two.videoId,
@@ -671,6 +742,7 @@ describe('GET /reel', () => {
           durationMs: 30_000,
           posterUrl: `/api/public/s/${share.token}/videos/${two.videoId}/poster`,
           chapters: [],
+          illustrative: false,
           available: true,
         },
         {
@@ -679,6 +751,7 @@ describe('GET /reel', () => {
           durationMs: 60_000,
           posterUrl: `/api/public/s/${share.token}/videos/${one.videoId}/poster`,
           chapters: [{ startMs: 0, title: 'Intro' }],
+          illustrative: false,
           available: true,
         },
       ],
@@ -911,7 +984,7 @@ describe('POST /events', () => {
 
   it('folds open, play, progress and complete into one aggregate and appends every event', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     const send = (type: string, positionMs: number, watchedDeltaMs: number) =>
       event(ctx, share.token, cookie, { videoId: v.videoId, type, positionMs, watchedDeltaMs });
 
@@ -956,7 +1029,7 @@ describe('POST /events', () => {
 
   it('clamps watchedDeltaMs 60000 to 15000 (stored in both the event and the aggregate)', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     const res = await event(ctx, share.token, cookie, {
       videoId: v.videoId,
       type: 'progress',
@@ -972,7 +1045,7 @@ describe('POST /events', () => {
 
   it('clamps positionMs into [0, duration]', async () => {
     const { ctx, v, share } = await standard(); // 90 s video
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     await event(ctx, share.token, cookie, {
       videoId: v.videoId,
       type: 'progress',
@@ -984,7 +1057,7 @@ describe('POST /events', () => {
 
   it('rejects malformed bodies with 400 and unknown types', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     for (const bad of [
       { videoId: v.videoId, type: 'seek', positionMs: 0, watchedDeltaMs: 0 },
       { videoId: v.videoId, type: 'play', positionMs: -1, watchedDeltaMs: 0 },
@@ -999,7 +1072,7 @@ describe('POST /events', () => {
 
   it('404s a video that is not in the share, or no longer available, and stores nothing', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     const foreign = await seedVideo(ctx);
     const body = { type: 'play', positionMs: 0, watchedDeltaMs: 0 };
     expect(
@@ -1020,9 +1093,9 @@ describe('POST /events', () => {
     const body = { videoId: v.videoId, type: 'play', positionMs: 0, watchedDeltaMs: 0 };
     expect((await event(ctx, share.token, undefined, body)).status).toBe(401);
     const other = await seedShare(ctx, [v.videoId]);
-    const { cookie } = await verifyAs(ctx, other.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, other.token, 'jane@client.com');
     expect((await event(ctx, share.token, cookie, body)).status).toBe(401);
-    const mine = (await verifyAs(ctx, share.token, 'jane@client.com', cookie)).cookie;
+    const mine = (await allowedAs(ctx, share.token, 'jane@client.com', cookie)).cookie;
     expect((await event(ctx, share.token, mine, body)).status).toBe(204);
     await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
       .bind(START, share.id)
@@ -1033,7 +1106,7 @@ describe('POST /events', () => {
 
   it('allows 120 events a minute per viewer session; the 121st is 429', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     const body = { videoId: v.videoId, type: 'progress', positionMs: 1000, watchedDeltaMs: 1 };
     for (let i = 1; i <= 120; i++) {
       expect((await event(ctx, share.token, cookie, body)).status, `event ${i}`).toBe(204);
@@ -1043,7 +1116,7 @@ describe('POST /events', () => {
     expect(over.headers.get('retry-after')).toBe('60');
     expect((await stats())[0]?.watched_ms).toBe(120);
     // Another viewer's session has its own budget; the window also resets.
-    const other = (await verifyAs(ctx, share.token, 'bob@client.com')).cookie;
+    const other = (await allowedAs(ctx, share.token, 'bob@client.com')).cookie;
     expect((await event(ctx, share.token, other, body)).status).toBe(204);
     clock.t += MIN;
     expect((await event(ctx, share.token, cookie, body)).status).toBe(204);
@@ -1051,8 +1124,8 @@ describe('POST /events', () => {
 
   it('keeps each viewer’s numbers apart', async () => {
     const { ctx, v, share } = await standard();
-    const jane = (await verifyAs(ctx, share.token, 'jane@client.com')).cookie;
-    const bob = (await verifyAs(ctx, share.token, 'bob@client.com')).cookie;
+    const jane = (await allowedAs(ctx, share.token, 'jane@client.com')).cookie;
+    const bob = (await allowedAs(ctx, share.token, 'bob@client.com')).cookie;
     const body = { videoId: v.videoId, type: 'progress', positionMs: 1000, watchedDeltaMs: 1000 };
     await event(ctx, share.token, jane, body);
     await event(ctx, share.token, jane, body);
@@ -1164,7 +1237,7 @@ describe('per-screening send ceiling', () => {
 describe('videos without a known duration', () => {
   it('are unavailable to grants, posters and events, as in the reel', async () => {
     const { ctx, v, share } = await standard();
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     await env.DB.prepare('UPDATE video_versions SET duration_ms = NULL WHERE id = ?')
       .bind(v.versionId)
       .run();
@@ -1187,7 +1260,7 @@ describe('videos without a known duration', () => {
 describe('complete events', () => {
   it('latch completion only from 90% of the duration; earlier they count as progress', async () => {
     const { ctx, v, share } = await standard(); // 90 s
-    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
     const send = (positionMs: number) =>
       req(ctx, 'POST', share.token, '/events', {
         json: { videoId: v.videoId, type: 'complete', positionMs, watchedDeltaMs: 1000 },

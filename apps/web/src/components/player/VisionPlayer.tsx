@@ -146,6 +146,7 @@ export function VisionPlayer({
         );
       },
       () => el.currentTime * 1000,
+      (event, data) => console.warn(event, data),
     );
     const stop = () => tracker.stopped();
     const onPlaying = () => tracker.playing();

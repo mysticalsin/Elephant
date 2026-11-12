@@ -35,7 +35,6 @@ function applyTheme(theme: Theme): boolean {
   const dark = theme === 'dark' || (theme === 'system' && systemQuery().matches);
   const root = document.documentElement;
   root.classList.toggle('dark', dark);
-  root.style.colorScheme = dark ? 'dark' : 'light';
   return dark;
 }
 

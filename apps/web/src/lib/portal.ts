@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import type { RightsBlock, RightsStatus } from '@vision/core';
 import { useEffect } from 'react';
 import { api } from './api';
 import { useAdminMutation } from './admin';
@@ -132,6 +133,7 @@ export function useDomainActions() {
 
 export interface PlatformSettings {
   retentionMonths: number;
+  rightsGate?: 'off' | 'enforce';
   aiProvider: string;
   demoAiBanner: boolean;
 }
@@ -145,6 +147,51 @@ export const useSettings = () =>
 export const useSaveRetention = () =>
   useAdminMutation((retentionMonths: number) =>
     api<PlatformSettings>('/api/admin/settings', { method: 'PUT', body: { retentionMonths } }),
+  );
+
+export interface RoomPolicy {
+  rightsGate: 'off' | 'enforce';
+}
+
+export const useSaveRoomPolicy = () =>
+  useAdminMutation((policy: RoomPolicy) =>
+    api<PlatformSettings>('/api/admin/settings/rooms', { method: 'PUT', body: policy }),
+  );
+
+// ------------------------------------------------------------------ story rights
+
+export interface VideoRights {
+  status: RightsStatus;
+  audience: 'internal' | 'named_client' | 'external' | null;
+  channels: ('link' | 'email' | 'meeting')[];
+  evidenceSource: string | null;
+  evidenceDate: number | null;
+  caveats: string | null;
+  approvedVersionId: string | null;
+  reviewDueAt: number | null;
+  expiresAt: number | null;
+  ownerRole: string | null;
+}
+
+export interface VideoRightsView {
+  rights: (VideoRights & { updatedAt: number; updatedBy: string | null }) | null;
+  gate: 'off' | 'enforce';
+  verdict: { status: RightsStatus; block: RightsBlock | null; illustrative: boolean };
+}
+
+export const useVideoRights = (videoId: string) =>
+  useQuery({
+    queryKey: ['admin', 'videos', videoId, 'rights'],
+    queryFn: ({ signal }) =>
+      api<VideoRightsView>(`/api/admin/videos/${encodeURIComponent(videoId)}/rights`, { signal }),
+  });
+
+export const useSaveVideoRights = (videoId: string) =>
+  useAdminMutation((rights: VideoRights) =>
+    api<VideoRightsView>(`/api/admin/videos/${encodeURIComponent(videoId)}/rights`, {
+      method: 'PUT',
+      body: rights,
+    }),
   );
 
 // ------------------------------------------------------------------ users

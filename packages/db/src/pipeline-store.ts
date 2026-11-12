@@ -6,8 +6,9 @@ import {
   type PipelineMedia,
   type PipelineStore,
 } from '@vision/core';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Db } from './client.js';
+import { decideVersion } from './version-transition.js';
 import { insertOnce } from './repos/notifications.js';
 import {
   customers,
@@ -42,6 +43,7 @@ export function createPipelineStore(db: Db): PipelineStore {
     version: { id: string; videoId: string },
     at: number,
     extra: Record<string, string> = {},
+    guard?: SQL,
   ) {
     const admins = await db
       .select({ id: users.id })
@@ -55,6 +57,7 @@ export function createPipelineStore(db: Db): PipelineStore {
         payload: { videoId: version.videoId, versionId: version.id, ...extra },
         at,
       })),
+      guard,
     );
   }
 
@@ -76,10 +79,18 @@ export function createPipelineStore(db: Db): PipelineStore {
     },
 
     async markProcessing(versionId) {
+      const [row] = await db
+        .select({ status: videoVersions.status })
+        .from(videoVersions)
+        .where(eq(videoVersions.id, versionId))
+        .limit(1);
+      if (!row) return;
+      const decision = decideVersion(row.status, 'startProcessing', versionId);
+      if (!decision.ok) return;
       await db
         .update(videoVersions)
-        .set({ status: 'processing', error: null })
-        .where(eq(videoVersions.id, versionId));
+        .set({ status: decision.status, error: null })
+        .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, row.status)));
     },
 
     async saveMedia(versionId, media: PipelineMedia) {
@@ -217,17 +228,26 @@ export function createPipelineStore(db: Db): PipelineStore {
 
     async markReady(versionId, at) {
       const [version] = await db
-        .select({ id: videoVersions.id, videoId: videoVersions.videoId })
+        .select({
+          id: videoVersions.id,
+          videoId: videoVersions.videoId,
+          status: videoVersions.status,
+        })
         .from(videoVersions)
         .where(eq(videoVersions.id, versionId))
         .limit(1);
       if (!version) return;
-      const inserts = await notifyAdmins('version_ready', version, at);
+      const decision = decideVersion(version.status, 'handToReview', version.id);
+      if (!decision.ok) return;
+      // Notify only when this batch's compare-and-set wrote the decided status. A publish
+      // that committed after the read matches neither the update nor this guard.
+      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
+      const inserts = await notifyAdmins('version_ready', version, at, {}, wroteThisStatus);
       await db.batch([
         db
           .update(videoVersions)
-          .set({ status: 'needs_review', error: null })
-          .where(eq(videoVersions.id, versionId)),
+          .set({ status: decision.status, error: null })
+          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status))),
         db
           .update(videos)
           .set({ status: 'needs_review', updatedAt: at })
@@ -252,17 +272,24 @@ export function createPipelineStore(db: Db): PipelineStore {
         .from(videoVersions)
         .where(eq(videoVersions.id, versionId))
         .limit(1);
-      // A refused (duplicate) start must not turn a reviewable or published version into a failed one.
-      if (!version || (version.status !== 'processing' && version.status !== 'failed')) return;
+      if (!version) return;
+      const decision = decideVersion(version.status, 'fail', version.id);
+      if (!decision.ok) return;
       // The workflow id is part of the dedupe key: a failure after a reprocess is a new run and notifies again.
-      const inserts = await notifyAdmins('version_failed', version, at, {
-        workflowId: version.workflowId ?? '',
-      });
+      // The guard sees the status this batch wrote, so a lost race notifies nobody.
+      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
+      const inserts = await notifyAdmins(
+        'version_failed',
+        version,
+        at,
+        { workflowId: version.workflowId ?? '' },
+        wroteThisStatus,
+      );
       await db.batch([
         db
           .update(videoVersions)
-          .set({ status: 'failed', error })
-          .where(eq(videoVersions.id, versionId)),
+          .set({ status: decision.status, error })
+          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status))),
         ...inserts,
       ]);
     },

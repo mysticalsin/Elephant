@@ -211,7 +211,9 @@ describe('GET /auth/staff', () => {
   });
 });
 
-async function seedShare(o: { expiresAt?: number | null; recipients?: string[] } = {}) {
+async function seedShare(
+  o: { expiresAt?: number | null; recipients?: string[]; domainLock?: string[] } = {},
+) {
   const creator = await users.create(db, {
     email: 'sender.name@mantu.com',
     name: 'Sender Name',
@@ -241,6 +243,7 @@ async function seedShare(o: { expiresAt?: number | null; recipients?: string[] }
     createdAt: START,
     videoIds: [videoId],
     recipients: o.recipients ?? ['jane@client.com'],
+    domainLock: o.domainLock ?? null,
     audits: [],
   });
   return { id, token, creator };
@@ -295,6 +298,33 @@ describe('GET /auth/s/:token', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(await count('viewer_sessions')).toBe(0);
     expect(await count('viewers')).toBe(0);
+  });
+
+  it('applies the domain lock to an Access sign-in: the domain and invited exceptions in, others back with an access error', async () => {
+    const { token } = await seedShare({
+      recipients: ['adviser@partner.example'],
+      domainLock: ['client.example'],
+    });
+    const app = accessApp();
+
+    const refused = await get(app, `/auth/s/${token}`, {
+      'Cf-Access-Jwt-Assertion': viewerToken('Stranger@Other.example'),
+    });
+    expect(refused.status).toBe(302);
+    expect(refused.headers.get('location')).toBe(`/s/${token}?error=access`);
+    expect(refused.headers.get('set-cookie')).toBeNull();
+    expect(await count('viewers')).toBe(0);
+    expect(await count('viewer_sessions')).toBe(0);
+    expect(await count('notifications')).toBe(0);
+
+    for (const email of ['Jane@Client.example', 'adviser@partner.example']) {
+      const res = await get(app, `/auth/s/${token}`, {
+        'Cf-Access-Jwt-Assertion': viewerToken(email),
+      });
+      expect(res.headers.get('location'), email).toBe(`/s/${token}`);
+      expect(res.headers.get('set-cookie'), email).toMatch(new RegExp(`^${VIEWER}=`));
+    }
+    expect(await count('viewer_sessions')).toBe(2);
   });
 
   it('sends an unknown token to its page without a session', async () => {

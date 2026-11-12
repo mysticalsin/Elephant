@@ -4,6 +4,7 @@ import { CustomersTab } from '@/components/admin/settings/CustomersTab';
 import { DomainsTab } from '@/components/admin/settings/DomainsTab';
 import { IgnoredTab } from '@/components/admin/settings/IgnoredTab';
 import { RetentionTab } from '@/components/admin/settings/RetentionTab';
+import { RoomPolicyTab } from '@/components/admin/settings/RoomPolicyTab';
 import { TaxonomyTab } from '@/components/admin/settings/TaxonomyTab';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -15,6 +16,7 @@ const TABS = [
   { value: 'customers', label: 'Customers' },
   { value: 'not-a-customer', label: 'Not a customer' },
   { value: 'domains', label: 'Sign-in domains' },
+  { value: 'rooms', label: 'Screening rooms' },
   { value: 'retention', label: 'Retention' },
   { value: 'ai', label: 'AI provider' },
 ] as const;
@@ -85,6 +87,9 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="domains">
           <DomainsTab />
+        </TabsContent>
+        <TabsContent value="rooms">
+          <RoomPolicyTab />
         </TabsContent>
         <TabsContent value="retention">
           <RetentionTab />

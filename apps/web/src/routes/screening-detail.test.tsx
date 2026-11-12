@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
-import type { ShareDetail } from '@/lib/shares';
+import type { ShareDetail, ShareQuestions } from '@/lib/shares';
 import { json, renderRoutes } from '../../test/helpers';
 import ScreeningDetailPage from './screening-detail';
 
@@ -64,6 +64,14 @@ const emptyDetail: ShareDetail = {
   timeline: [],
 };
 
+const noQuestions: ShareQuestions = {
+  items: [],
+  truncated: false,
+  brief: { open: 0, awaitingConfirmation: 0, resolved: 0, text: '' },
+};
+/** The questions panel's request: these tests are about the screening itself, so it answers with an empty queue. */
+const isQuestions = (input: RequestInfo | URL) => String(input).endsWith('/questions');
+
 function renderDetail() {
   return renderRoutes(
     [{ path: '/screenings/:id', element: <ScreeningDetailPage /> }],
@@ -83,7 +91,9 @@ describe('screening detail states', () => {
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => gate),
+      vi.fn((input: RequestInfo | URL) =>
+        isQuestions(input) ? Promise.resolve(json(noQuestions)) : gate,
+      ),
     );
     renderDetail();
     expect(await screen.findByRole('status')).toHaveTextContent('Loading screening');
@@ -98,10 +108,47 @@ describe('screening detail states', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('lists a viewer who declined tracking instead of the empty state', async () => {
+    const declined: ShareDetail = {
+      ...emptyDetail,
+      viewers: [
+        {
+          email: 'viewer5@vision-test.test',
+          origin: 'invited',
+          opens: null,
+          plays: null,
+          watchedMs: null,
+          completionByVideo: null,
+          firstSeen: NOW,
+          lastSeen: NOW,
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input) ? json(noQuestions) : json(declined),
+      ),
+    );
+    renderDetail();
+    const table = await screen.findByRole('table', { name: 'Viewers' });
+    expect(screen.queryByText('No views yet')).toBeNull();
+    expect(screen.getByTestId('kpi-Viewers')).toHaveTextContent('0');
+    const row = within(table).getByRole('row', { name: /viewer5@vision-test.test/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .slice(0, 4)
+        .map((cell) => cell.textContent),
+    ).toEqual(['—', '—', '—', '—']);
+  });
+
   it('shows the empty copy when nobody has viewed it', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json(emptyDetail)),
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input) ? json(noQuestions) : json(emptyDetail),
+      ),
     );
     renderDetail();
     expect(await screen.findByText('No views yet')).toBeInTheDocument();
@@ -119,10 +166,15 @@ describe('screening detail states', () => {
     let fail = true;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        fail
-          ? json({ error: { code: 'unavailable', message: 'The screening service is down.' } }, 400)
-          : json(detail),
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input)
+          ? json(noQuestions)
+          : fail
+            ? json(
+                { error: { code: 'unavailable', message: 'The screening service is down.' } },
+                400,
+              )
+            : json(detail),
       ),
     );
     const user = userEvent.setup();
@@ -162,10 +214,15 @@ describe('screening detail states', () => {
     let fail = false;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        fail
-          ? json({ error: { code: 'unavailable', message: 'The screening service is down.' } }, 400)
-          : json(detail),
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input)
+          ? json(noQuestions)
+          : fail
+            ? json(
+                { error: { code: 'unavailable', message: 'The screening service is down.' } },
+                400,
+              )
+            : json(detail),
       ),
     );
     const user = userEvent.setup();
@@ -205,8 +262,10 @@ describe('screening detail states', () => {
   it('sends a missing screening back to the list, without a retry alert', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        json({ error: { code: 'not_found', message: 'Screening not found' } }, 404),
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input)
+          ? json(noQuestions)
+          : json({ error: { code: 'not_found', message: 'Screening not found' } }, 404),
       ),
     );
     renderDetail();
@@ -236,6 +295,7 @@ describe('expiry toast placement', () => {
           });
         }
         if (url.startsWith('/api/notifications')) return json({ items: [], nextCursor: null });
+        if (isQuestions(url)) return json(noQuestions);
         if (url.startsWith('/api/shares/s1') && method === 'PATCH') {
           patched = true;
           return json({ id: 's1', expiresAt: Date.now() + 30 * 86_400_000 });
@@ -280,5 +340,80 @@ describe('expiry toast placement', () => {
     expect(notice.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh this screening.');
     expect(within(notice).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+  });
+});
+
+describe('viewer questions', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists open questions first, sends an answer and copies the meeting brief', async () => {
+    const answered: { url: string; body: unknown }[] = [];
+    const queue: ShareQuestions = {
+      items: [
+        {
+          id: 'q2',
+          videoId: null,
+          videoTitle: null,
+          askedBy: 'ben@buyer.example',
+          body: 'Already answered question',
+          status: 'resolved',
+          answer: 'Yes',
+          answeredAt: NOW,
+          resolvedAt: NOW,
+          createdAt: NOW - 2000,
+        },
+        {
+          id: 'q1',
+          videoId: 'v1',
+          videoTitle: 'Demo',
+          askedBy: 'ana@buyer.example',
+          body: 'What does onboarding cost?',
+          status: 'open',
+          answer: null,
+          answeredAt: null,
+          resolvedAt: null,
+          createdAt: NOW - 1000,
+        },
+      ],
+      truncated: false,
+      brief: { open: 1, awaitingConfirmation: 0, resolved: 1, text: 'Meeting brief: Synthetic' },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/answer')) {
+          answered.push({ url, body: JSON.parse(String(init?.body)) });
+          return json({ id: 'q1', status: 'answered', answeredAt: NOW });
+        }
+        return isQuestions(url) ? json(queue) : json(detail);
+      }),
+    );
+    const user = userEvent.setup();
+    // After setup: user-event installs its own clipboard stub.
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderDetail();
+
+    const list = await screen.findByRole('list', { name: 'Questions' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('What does onboarding cost?');
+    expect(items[0]).toHaveTextContent('Needs an answer · Demo');
+    expect(items[1]).toHaveTextContent('Resolved by the viewer');
+    expect(within(items[1]!).queryByRole('textbox')).toBeNull();
+
+    await user.type(within(items[0]!).getByRole('textbox', { name: 'Answer' }), 'About 40k');
+    await user.click(within(items[0]!).getByRole('button', { name: 'Send answer' }));
+    await waitFor(() => expect(answered).toHaveLength(1));
+    expect(answered[0]).toEqual({
+      url: '/api/shares/s1/questions/q1/answer',
+      body: { answer: 'About 40k' },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Copy meeting brief' }));
+    expect(writeText).toHaveBeenCalledWith('Meeting brief: Synthetic');
+    expect(await screen.findByText('Meeting brief copied.')).toBeInTheDocument();
   });
 });

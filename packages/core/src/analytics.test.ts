@@ -74,4 +74,32 @@ describe('summarizeViewers', () => {
     });
     expect(out[2]).toMatchObject({ email: 'c@c.com', opens: 0, completionByVideo: {} });
   });
+
+  it('blanks engagement for a viewer who declined tracking, and keeps the others', () => {
+    const withChoice = (
+      viewer: (typeof viewers)[number],
+      analytics: boolean | null,
+    ): (typeof viewers)[number] & { analytics: boolean | null } => ({ ...viewer, analytics });
+    const rows = [
+      withChoice(viewers[0]!, false),
+      withChoice(viewers[1]!, true),
+      withChoice(viewers[2]!, null),
+    ];
+    const out = summarizeViewers(
+      rows,
+      [stat('v1', 'x', { opens: 4, plays: 2, watchedMs: 9_000, maxPositionMs: 45_000 })],
+      new Map([['x', 90_000]]),
+    );
+    expect(out[0]).toMatchObject({
+      email: 'a@c.com',
+      opens: null,
+      plays: null,
+      watchedMs: null,
+      completionByVideo: null,
+      firstSeen: 10,
+      lastSeen: 50,
+    });
+    expect(out[1]).toMatchObject({ email: 'b@c.com', opens: 0, completionByVideo: {} });
+    expect(out[2]).toMatchObject({ email: 'c@c.com', opens: 0, completionByVideo: {} });
+  });
 });

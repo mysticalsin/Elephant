@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
 import {
+  adminAnalytics,
   createDb,
   isForeignKeyViolation,
   isUniqueViolation,
@@ -23,6 +24,7 @@ beforeEach(async () => {
   await env.DB.batch(
     [
       'view_stats',
+      'viewer_consents',
       'viewers',
       'share_items',
       'shares',
@@ -285,6 +287,65 @@ describe('shares.findByTokenHash', () => {
     const base = { tokenHash: 'same', createdBy: owner.id, expiresAt: null, createdAt: tick() };
     await shares.create(db, base);
     expect(isUniqueViolation(await rejection(shares.create(db, base)))).toBe(true);
+  });
+});
+
+describe('viewer counts', () => {
+  it('excludes a viewer who declined tracking, and still counts everyone else', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'count',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const declined = CONSENT_POLICY_VERSION;
+    const older = 'viewer-analytics-v0';
+    async function person(
+      email: string,
+      receipts: readonly { analytics: boolean; policy: string }[] = [],
+    ) {
+      const at = tick();
+      const id = newId(at);
+      await db.insert(schema.viewers).values({
+        id,
+        shareId: share.id,
+        email,
+        domain: 'client.com',
+        origin: 'invited',
+        firstVerifiedAt: at,
+        lastSeenAt: at,
+      });
+      for (const receipt of receipts) {
+        const decidedAt = tick();
+        await db.insert(schema.viewerConsents).values({
+          id: newId(decidedAt),
+          viewerId: id,
+          analytics: receipt.analytics,
+          policyVersion: receipt.policy,
+          decidedAt,
+        });
+      }
+    }
+    await person('none@client.com');
+    await person('no@client.com', [{ analytics: false, policy: declined }]);
+    await person('yes@client.com', [{ analytics: true, policy: declined }]);
+    await person('old@client.com', [{ analytics: false, policy: older }]);
+    await person('changed@client.com', [
+      { analytics: false, policy: declined },
+      { analytics: true, policy: declined },
+    ]);
+    await person('revoked@client.com', [
+      { analytics: true, policy: declined },
+      { analytics: false, policy: declined },
+    ]);
+
+    const now = tick();
+    const page = await shares.list(db, { limit: 10, now });
+    expect(page.items.map((item) => item.viewerCount)).toEqual([4]);
+    expect((await shares.totalsOf(db, share.id)).viewers).toBe(4);
+    expect((await adminAnalytics.globalAnalytics(db, { since: 0, now })).totals.viewers).toBe(4);
   });
 });
 

@@ -69,8 +69,14 @@ async function enterRoom(page: Page, token: string, email: string, title: string
   await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
 }
 
-/** Presses play, waits until the player has reported it, then pauses so the 10 s clip cannot end and move on. */
+/**
+ * Chooses Allow (optional watch analytics wait for it), presses play, waits until the player has reported it, then
+ * pauses so the 10 s clip cannot end and move on.
+ */
 async function playAndWatch(page: Page) {
+  const ask = page.getByRole('region', { name: 'Share how you watch?' });
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(ask).toBeHidden();
   const play = page.getByRole('button', { name: 'Play', exact: true });
   await expect(play).toBeVisible({ timeout: 20_000 });
   const reported = page.waitForRequest(

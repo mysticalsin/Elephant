@@ -7,7 +7,9 @@ import {
   type PlayerEvent,
   type PlayerHandle,
 } from '@/components/player/VisionPlayer';
+import { ConsentChoice } from '@/components/viewer/ConsentChoice';
 import { Playlist } from '@/components/viewer/Playlist';
+import { QuestionsPanel } from '@/components/viewer/QuestionsPanel';
 import { SenderCard } from '@/components/viewer/SenderCard';
 import { UP_NEXT_SECONDS, UpNext } from '@/components/viewer/UpNext';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
@@ -15,6 +17,7 @@ import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDuration } from '@/lib/format';
 import {
+  analyticsOn,
   firstAvailable,
   nextAvailable,
   sendViewerEvent,
@@ -152,6 +155,11 @@ function Stage({
         <h1 className="text-balance text-3xl font-bold tracking-tight text-white sm:text-4xl">
           {item.title}
         </h1>
+        {item.illustrative ? (
+          <p className="justify-self-start rounded-full border border-yellow/50 px-3 py-1 text-xs font-medium text-yellow">
+            Illustration: not evidence from a named client
+          </p>
+        ) : null}
         <p className="text-sm tabular-nums text-white/75">
           {total > 1 ? `Video ${position} of ${total}` : null}
           {total > 1 && item.durationMs !== null ? ' · ' : null}
@@ -188,20 +196,23 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     },
     [onGone, onSessionLost],
   );
+  // Optional analytics leave the browser only when allowed (the server drops them otherwise anyway).
+  const reporting = analyticsOn(reel.consent);
   const report = useCallback(
     (videoId: string, event: Parameters<typeof sendViewerEvent>[2]) => {
+      if (!reporting) return;
       void sendViewerEvent(token, videoId, event).then(lost);
     },
-    [token, lost],
+    [token, lost, reporting],
   );
 
   // One "open" per page load for the first video and one per video picked afterwards.
   const opened = useRef<string | null>(null);
   useEffect(() => {
-    if (!current || opened.current === current.videoId) return;
+    if (!reporting || !current || opened.current === current.videoId) return;
     opened.current = current.videoId;
     report(current.videoId, { type: 'open', positionMs: 0, watchedDeltaMs: 0 });
-  }, [current, report]);
+  }, [current, report, reporting]);
 
   const select = useCallback((videoId: string) => {
     setAutoplayId(videoId);
@@ -280,9 +291,12 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
         )}
 
         <aside
-          aria-label="Playlist and sender"
+          aria-label="Playlist, sender and questions"
           className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6"
         >
+          {reel.consent ? (
+            <ConsentChoice token={token} consent={reel.consent} senderName={reel.sender.name} />
+          ) : null}
           {total > 1 ? (
             <Playlist
               title={reel.title}
@@ -292,7 +306,13 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
               onSelect={select}
             />
           ) : null}
-          <SenderCard sender={reel.sender} title={reel.title} expiresAt={reel.expiresAt} />
+          <SenderCard
+            sender={reel.sender}
+            title={reel.title}
+            message={reel.message}
+            expiresAt={reel.expiresAt}
+          />
+          <QuestionsPanel token={token} current={current} />
         </aside>
       </div>
     </ViewerShell>

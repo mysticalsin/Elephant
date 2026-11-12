@@ -1,4 +1,4 @@
-import { CircleAlert, Clock, Film } from 'lucide-react';
+import { CircleAlert, Clock, Film, Lock } from 'lucide-react';
 import { Capsule } from '@/components/ui/capsule';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
 import { formatLongDate } from '@/lib/format';
@@ -15,7 +15,7 @@ export interface ScreeningLandingProps {
   onVerified: () => Promise<void>;
 }
 
-/** What a customer sees first: who shared what, their message, how long it lasts, and the way in. */
+/** What a customer sees first: who shared what, how long it lasts, and the way in. The note waits until they are verified. */
 export function ScreeningLanding({
   token,
   landing,
@@ -40,18 +40,16 @@ export function ScreeningLanding({
           {landing.title ? (
             <p className="text-xl font-medium text-white/90">{landing.title}</p>
           ) : null}
-          {landing.message ? (
-            <figure className="max-w-xl border-l-2 border-purple-soft pl-5">
-              <blockquote className="whitespace-pre-line break-words text-lg leading-relaxed text-white/85">
-                {landing.message}
-              </blockquote>
-              <figcaption className="mt-2 text-sm text-white/70">{landing.sender.name}</figcaption>
-            </figure>
-          ) : null}
           {landing.expiresAt !== null ? (
             <p className="flex items-center gap-2 text-sm text-white/75">
               <Clock className="size-4 shrink-0" aria-hidden="true" />
               Available until {formatLongDate(landing.expiresAt)}
+            </p>
+          ) : null}
+          {landing.access?.limited ? (
+            <p className="flex items-center gap-2 text-sm text-white/75">
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              Limited to invited people and the organisations {landing.sender.name} chose
             </p>
           ) : null}
         </div>

@@ -1532,7 +1532,12 @@ describe('settings', () => {
     const ctx = await setup();
     const get = async () =>
       json(await call(ctx.app, 'GET', '/api/admin/settings', { cookie: ctx.admin.cookie }));
-    expect(await get()).toEqual({ retentionMonths: 24, aiProvider: 'fake', demoAiBanner: false });
+    expect(await get()).toEqual({
+      retentionMonths: 24,
+      rightsGate: 'off',
+      aiProvider: 'fake',
+      demoAiBanner: false,
+    });
 
     const put = await call(ctx.app, 'PUT', '/api/admin/settings', {
       cookie: ctx.admin.cookie,

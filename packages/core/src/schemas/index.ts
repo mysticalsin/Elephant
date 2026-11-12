@@ -8,3 +8,4 @@ export * from './events.js';
 export * from './upload.js';
 export * from './admin.js';
 export * from './library.js';
+export * from './rooms.js';

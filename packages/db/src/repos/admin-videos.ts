@@ -19,6 +19,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { Db } from '../client.js';
+import { decideVersion } from '../version-transition.js';
 import {
   auditLog,
   detections,
@@ -572,13 +573,21 @@ export async function beginReprocess(
   at: number,
   audit: AuditEntry,
 ): Promise<boolean> {
+  const [version] = await db
+    .select({ status: videoVersions.status })
+    .from(videoVersions)
+    .where(and(eq(videoVersions.id, versionId), eq(videoVersions.videoId, videoId)))
+    .limit(1);
+  if (!version) return false;
+  const decision = decideVersion(version.status, 'reprocess', versionId);
+  if (!decision.ok) return false;
   const precondition = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${versionId}
     AND video_id = ${videoId} AND status = 'failed')`;
   const [, moved] = await db.batch([
     auditInsertIf(db, audit, precondition),
     db
       .update(videoVersions)
-      .set({ status: 'processing', error: null, workflowId: null })
+      .set({ status: decision.status, error: null, workflowId: null })
       .where(
         and(
           eq(videoVersions.id, versionId),

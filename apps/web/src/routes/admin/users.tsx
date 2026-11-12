@@ -34,7 +34,7 @@ export function matchesUser(user: Pick<StaffRow, 'name' | 'email'>, query: strin
   return q === '' || user.name.toLowerCase().includes(q) || user.email.toLowerCase().includes(q);
 }
 
-function copyFor({ user, change }: Pending) {
+export function copyFor({ user, change }: Pending) {
   const who = user.name || user.email;
   if (change.kind === 'role' && change.to === 'admin')
     return {
@@ -55,7 +55,7 @@ function copyFor({ user, change }: Pending) {
   if (change.to)
     return {
       title: `Disable ${who}?`,
-      body: 'They are signed out everywhere and cannot sign in again until you enable the account. Their screenings keep working.',
+      body: 'Their screenings stop.',
       confirm: 'Disable account',
       danger: true,
       done: `${who} disabled`,

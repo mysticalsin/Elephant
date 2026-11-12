@@ -56,6 +56,14 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
             Your viewing activity: when you open the screening, which videos you play, how long you
             watch, how far you get and when you were last here.
           </li>
+          <li>
+            Viewing activity is recorded only after you allow it in the screening; your choice
+            (allow or no) is kept as a record.
+          </li>
+          <li>
+            Questions you ask in the screening and the answers you receive. Only you, the people who
+            shared the screening and the Mantu staff who run Vision see them.
+          </li>
           <li>A shortened IP address (its last part is removed), for security.</li>
           <li>
             Whether you were invited directly or opened a link that was forwarded to you. If you
@@ -77,8 +85,9 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
         <p className={body}>
           So the person who shared the screening can see that the videos were seen, and by whom, and
           so that we can protect access to the videos: codes sent to your email, limits on repeated
-          attempts, and spotting misuse. Our lawful basis is legitimate interest in sharing work
-          with business contacts and knowing whether it was watched. If the sender switched the
+          attempts, and spotting misuse. Viewing activity is recorded on your permission, which you
+          give or refuse in the screening; protecting access relies on our legitimate interest in
+          sharing work securely with business contacts. If the sender switched the
           watermark on, your email address also appears faintly over the picture, so a leaked
           recording can be traced.
         </p>
@@ -94,7 +103,8 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
-          Viewing activity is deleted after {RETENTION}. Sign-in codes are deleted after 24 hours.
+          Viewing activity is deleted after {RETENTION}. Questions and answers are kept with the
+          screening until you ask us to delete them. Sign-in codes are deleted after 24 hours.
           Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
           control; ask us if you want it erased. Your session ends when the screening does, or after
           7 days.

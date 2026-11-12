@@ -27,6 +27,7 @@ export async function findShareByTokenHash(db: Db, tokenHash: string) {
       expiresAt: shares.expiresAt,
       revokedAt: shares.revokedAt,
       watermark: shares.watermark,
+      domainLock: shares.domainLock,
       createdBy: shares.createdBy,
       senderName: sql<string>`COALESCE(${users.name}, ${users.email})`,
       senderEmail: users.email,

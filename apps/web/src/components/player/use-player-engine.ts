@@ -1,34 +1,45 @@
+import {
+  applyTransition,
+  initialPlayerEngine,
+  transitionPlayerEngine,
+  type PlayerEngineEvent,
+  type PlayerEngineState,
+  type PlayerErrorKind,
+  type PlayerLevel,
+  type TransitionLog,
+} from '@vision/core';
 import Hls, { type Level } from 'hls.js';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError } from '@/lib/api';
 import { GrantManager, createGrantLoader, type GrantSource } from './grant-loader';
 
-export type PlayerErrorKind = 'network' | 'grant' | 'unavailable' | 'media' | 'unsupported';
+export type { PlayerErrorKind };
 
-export interface QualityLevel {
-  /** Index into hls.js's level list. */
-  index: number;
-  height: number;
-  bitrate: number;
-}
+export type QualityLevel = PlayerLevel;
 
 export interface EngineState {
-  phase: 'loading' | 'ready' | 'error';
+  phase: PlayerEngineState['status'];
   error: PlayerErrorKind | null;
-  levels: QualityLevel[];
+  levels: readonly QualityLevel[];
   /** The level the viewer chose; -1 is Auto. */
   chosen: number;
   /** The level playing now. */
   active: number;
 }
 
-const INITIAL: EngineState = {
-  phase: 'loading',
-  error: null,
-  levels: [],
-  chosen: -1,
-  active: -1,
+const playerLog: TransitionLog = (event, data) => {
+  console.warn(event, data);
 };
+
+function toView(state: PlayerEngineState): EngineState {
+  return {
+    phase: state.status,
+    error: state.status === 'error' ? state.error : null,
+    levels: state.levels,
+    chosen: state.chosen,
+    active: state.active,
+  };
+}
 
 const NATIVE_HLS = 'application/vnd.apple.mpegurl';
 
@@ -50,9 +61,11 @@ export function usePlayerEngine(
   startAtMs = 0,
   sourceKey = '',
 ) {
-  const [state, setState] = useState<EngineState>(INITIAL);
+  const [machine, setMachine] = useState<PlayerEngineState>(initialPlayerEngine);
   const [attempt, setAttempt] = useState(0);
   const hlsRef = useRef<Hls | null>(null);
+  const machineRef = useRef(machine);
+  machineRef.current = machine;
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const resumeAt = useRef(Math.max(0, startAtMs) / 1000);
@@ -69,19 +82,30 @@ export function usePlayerEngine(
     let cancelled = false;
     let manager: GrantManager | null = null;
     let hls: Hls | null = null;
-    setState(INITIAL);
+    const apply = (event: PlayerEngineEvent) => {
+      setMachine((current) => {
+        const next = applyTransition(
+          current,
+          transitionPlayerEngine(current, event),
+          playerLog,
+        ).state;
+        machineRef.current = next;
+        return next;
+      });
+    };
+    apply({ type: 'reset' });
 
     const fail = (error: PlayerErrorKind) => {
       if (cancelled) return;
       resumeAt.current = el.currentTime || resumeAt.current;
       hls?.stopLoad();
-      setState((s) => ({ ...s, phase: 'error', error }));
+      apply({ type: 'fail', error });
     };
 
     const useHls = Hls.isSupported();
     const native = !useHls && el.canPlayType(NATIVE_HLS) !== '';
     if (!useHls && !native) {
-      setState({ ...INITIAL, phase: 'error', error: 'unsupported' });
+      apply({ type: 'unsupported' });
       return;
     }
 
@@ -109,7 +133,7 @@ export function usePlayerEngine(
             'loadedmetadata',
             () => {
               if (start > 0) el.currentTime = start;
-              if (!cancelled) setState((s) => ({ ...s, phase: 'ready' }));
+              if (!cancelled) apply({ type: 'manifest', levels: [] });
             },
             { once: true },
           );
@@ -131,10 +155,10 @@ export function usePlayerEngine(
             height: l.height,
             bitrate: l.bitrate,
           }));
-          setState((s) => ({ ...s, phase: 'ready', levels }));
+          apply({ type: 'manifest', levels });
         });
         hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
-          if (!cancelled) setState((s) => ({ ...s, active: data.level }));
+          if (!cancelled) apply({ type: 'level', active: data.level });
         });
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
@@ -171,9 +195,14 @@ export function usePlayerEngine(
   const setQuality = useCallback((index: number) => {
     const hls = hlsRef.current;
     if (!hls) return;
+    const current = machineRef.current;
+    const result = transitionPlayerEngine(current, { type: 'choose', chosen: index });
+    const applied = applyTransition(current, result, playerLog);
+    if (!result.ok) return;
     hls.nextLevel = index;
-    setState((s) => ({ ...s, chosen: index }));
+    machineRef.current = applied.state;
+    setMachine(applied.state);
   }, []);
 
-  return { ...state, retry, setQuality };
+  return { ...toView(machine), retry, setQuality };
 }

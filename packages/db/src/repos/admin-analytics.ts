@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
+import { countedViewerSql } from './shares.js';
 
 const TOP = 10;
 const RECENT_FORWARDS = 10;
@@ -30,7 +31,7 @@ export async function globalAnalytics(db: Db, { since, now }: AnalyticsPeriod) {
         (SELECT count(*) FROM videos WHERE status = 'published') AS publishedVideos,
         (SELECT count(*) FROM shares WHERE created_at BETWEEN ${since} AND ${now}) AS screeningsCreated,
         (SELECT count(*) FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})) AS activeScreenings,
-        (SELECT count(*) FROM viewers WHERE first_verified_at BETWEEN ${since} AND ${now}) AS viewers,
+        (SELECT count(*) FROM viewers WHERE first_verified_at BETWEEN ${since} AND ${now} AND ${countedViewerSql(sql`viewers.id`)}) AS viewers,
         (SELECT count(*) FROM viewers WHERE origin = 'forward' AND first_verified_at BETWEEN ${since} AND ${now}) AS forwards`),
     db.all<{ opens: number; plays: number; watchedMs: number }>(sql`
       SELECT COALESCE(sum(type = 'open'), 0) AS opens, COALESCE(sum(type = 'play'), 0) AS plays,

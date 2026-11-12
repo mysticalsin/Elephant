@@ -243,6 +243,6 @@ Sentinel's delta on `95dcc00` is ACCEPT WITH RESIDUALS. R-C9-1 is low and is pol
 
 Devin's review of `62e2c24`. A throw from the brief list must not take down the screening detail.
 
-- [ ] T068 Write a failing test that a brief-list failure leaves the screening detail successful, with the metric error state and no brief text. (FR-034)
-- [ ] T069 Move that read into the same guard as the metric after T068 has failed. (depends on T068)
+- [x] T068 Write a failing test that a brief-list failure leaves the screening detail successful, with the metric error state and no brief text. (FR-034)
+- [x] T069 Move that read into the same guard as the metric after T068 has failed. (depends on T068)
 

@@ -360,12 +360,13 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       new Map(items.map((i) => [i.videoId, i.durationMs])),
     );
     let problemMetric: { error: true } | Awaited<ReturnType<typeof problemRoom.roomMetric>>;
+    let briefs: Awaited<ReturnType<typeof problemRoom.briefsFor>> = [];
     try {
       problemMetric = await problemRoom.roomMetric(db, share.id, clock.now());
+      briefs = await problemRoom.briefsFor(db, share.id);
     } catch {
       problemMetric = { error: true };
     }
-    const briefs = await problemRoom.briefsFor(db, share.id);
     return c.json({
       share: present(share),
       items: items.map((i) => {

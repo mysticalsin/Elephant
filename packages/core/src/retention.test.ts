@@ -374,4 +374,13 @@ describe('buyer retention notes', () => {
     expect(notice).toContain('90 days');
     expect(notice).toContain('30 days');
   });
+
+  it('says a restore is not served until the buyer purge and erasures are applied again', () => {
+    const page = readFileSync(new URL('../../../docs/runbook.md', import.meta.url), 'utf8');
+    expect(page).toContain('30 days');
+    expect(page).toContain('buyer-content purge');
+    expect(page).toContain('before the restored database is served');
+    expect(page).toContain('retention.overdue');
+    expect(page).toContain('Worker error-rate alert must be on');
+  });
 });

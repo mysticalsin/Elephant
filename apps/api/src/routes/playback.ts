@@ -22,9 +22,9 @@ const hlsBase = (claims: GrantClaims) =>
 
 /**
  * HLS playback through the Worker. Authentication is the grant in the URL alone (no cookie), so staff and the
- * external viewers of Screenings use the same routes. Manifests re-check the database on every fetch (they are
- * fetched once per grant refresh, so revoking access takes effect within one grant lifetime); segments, the hot
- * path, check only the signature and expiry.
+ * external viewers of Screenings use the same routes. Manifests and segments re-check the database on every
+ * fetch, so a revoke, a disabled account or a lost admin role stops playback on the next request, including a
+ * byte range of a segment already in flight.
  */
 export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -43,9 +43,8 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   /**
    * Who may keep playing. User grants need a user who still exists and is not disabled. Viewer grants need their
    * Screening to be live (it exists, is not revoked, has not expired) and still to list this video, and the viewer
-   * to belong to it; the published-version check is `authorizeManifest`'s. A viewer grant without a share is
-   * never honoured. Segments are not checked here: after a revoke or expiry, playback already under way ends
-   * when the grant expires (at most `PLAYBACK_GRANT_TTL_SECONDS`, 5 minutes by default; longer for native HLS).
+   * to belong to it. A viewer grant without a share is never honoured. Manifests and segments both call this,
+   * through `authorizeManifest`, before any object is read.
    */
   async function authorizeSubject(claims: GrantClaims): Promise<void> {
     const [kind, subjectId] = claims.sub.split(':');
@@ -144,6 +143,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!RENDITION.test(rendition) || !SEGMENT.test(segment)) {
       throw new AppError('validation', 'Invalid segment path');
     }
+    await authorizeManifest(claims);
     const key = `${hlsBase(claims)}${rendition}/${segment}`;
     const headers = {
       'Content-Type': 'video/mp2t',

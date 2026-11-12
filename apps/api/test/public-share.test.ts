@@ -917,6 +917,27 @@ describe('POST /videos/:videoId/playback-grant', () => {
     expect((await play(ctx, grant)).status).toBe(403);
   });
 
+  it('cuts a native grant segment the moment the screening is revoked', async () => {
+    const { ctx, v, share } = await standard();
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { grant, exp } = (await (
+      await grantOf(ctx, share.token, v.videoId, cookie, { native: true })
+    ).json()) as { grant: string; exp: number };
+    expect(exp).toBeGreaterThan(START);
+    const segment = `${ORIGIN}/api/play/${grant}/720p/seg_00000.ts`;
+    await env.BUCKET.put(
+      `videos/${v.videoId}/versions/${v.versionId}/hls/720p/seg_00000.ts`,
+      'SEG',
+    );
+    expect((await ctx.app.request(segment)).status).toBe(200);
+    await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
+      .bind(START + 1, share.id)
+      .run();
+    expect((await ctx.app.request(`${ORIGIN}/api/play/${grant}/master.m3u8`)).status).toBe(403);
+    expect((await ctx.app.request(segment)).status).toBe(403);
+    expect((await ctx.app.request(segment, { headers: { Range: 'bytes=0-1' } })).status).toBe(403);
+  });
+
   it('stops honouring a grant when the share no longer lists the video', async () => {
     const { ctx, v, share } = await standard();
     const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');

@@ -137,7 +137,7 @@ class FailingWorkflow extends ProcessVideoWorkflowBase<Record<string, never>> {
           this.stored = message;
         },
       },
-    } as PipelineDeps;
+    } as unknown as PipelineDeps;
   }
 }
 

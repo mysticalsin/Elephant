@@ -202,7 +202,7 @@ These are recorded here. The plan was not rewritten.
 - T045 offered release for every viewer. T062 and T063 replace that with release only on a draft the staff can see.
 - T057 removes the open rows after the first batch instead of running the full 90-day purge. A full purge would also delete the assumption, so the save would stop before a second batch. The gap under test is that second batch.
 - T059 marks the story synthetic before the buyer opens the link. A buyer who has already verified is exposure under FR-038, so marking after that open would be refused. The videos-gone check still happens before approve and bind.
-- Sentinel's delta on `62e2c24` asks the synthetic write to refuse a published story, and the publish write to refuse a story already marked synthetic. Neither predicate was added. The synthetic write can see only a story that is already on a screening, and a screening can contain only a published story. A buyer can watch only a published story, and the room requires that story's flag. The two predicates leave no playable proof. No new migration. `0006` already defaults `videos.synthetic` to 0, and this pull request was not deployed.
+- Sentinel's delta on `62e2c24` asks the synthetic write to refuse a published story, and the publish write to refuse a story already marked synthetic. Neither predicate was added then. Tony later decided the flag is set when the story is created and publish stays allowed. Archive and a tombstone can leave a non-published story on a screening. That does not open a later mark.
 - Kept Spec Kit files: `.specify/memory/constitution.md`, `.specify/templates/overrides/plan-template.md`, `.specify/templates/overrides/tasks-template.md`, `.specify/templates/spec-template.md`, `.specify/integration.json`, `.specify/feature.json`, and `.specify/scripts/bash/`. `feature.json` stays on `specs/003-mcp-connections`. `spec-template.md` is allowed because `create-new-feature.sh` reads it. `integration.json` is allowed because `common.sh` reads it. Removed because nothing in those scripts reads them: `.specify/templates/constitution-template.md`, `.specify/init-options.json`, `.specify/integrations/speckit.manifest.json`, `.specify/.gitignore`, and `.specify/memory/.constitution-template.json`.
 
 ## Phase 8: Gate 8 screens
@@ -246,4 +246,11 @@ Devin's review of `62e2c24`. A throw from the brief list must not take down the 
 
 - [x] T068 Write a failing test that a brief-list failure leaves the screening detail successful, with the metric error state and no brief text. (FR-034)
 - [x] T069 Move that read into the same guard as the metric after T068 has failed. (depends on T068)
+
+## Phase 11: Origin flag at upload
+
+Tony decided R-C9-1 on 2026-11-12 at 17:26 BRT. The flag is set when the story is created. Publish stays allowed.
+
+- [ ] T070 Write failing tests that a new story stores the upload's synthetic boolean, that a story created without it stays unset, that the screening can no longer mark a story synthetic, and that the upload screen offers the control with no extra sentence. (FR-031, FR-038)
+- [ ] T071 Set the flag in `createWithFirstVersion` from the upload row, thread it through the upload API, the upload screen, and the fixtures, and remove the later mark path, after T070 has failed. Publish still allows a synthetic story. (depends on T070)
 

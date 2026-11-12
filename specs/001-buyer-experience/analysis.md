@@ -64,8 +64,8 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 | FR-028 | Yes | T027, T028, T038, T039 | Indexes, no FTS for this text, 30-day backup residual |
 | FR-029 | Yes | T020, T021, T040, T045, T046 | No outbox, notification, or email row |
 | FR-030 | Yes | T045, T046 | Approve and bind on the screening page |
-| FR-031 | Yes | T043, T044, T066, T067 | Server-set synthetic flag, owner or video.write, no exposed story |
-| FR-038 | Yes | T066, T067 | Compare-and-set refuses buyer exposure |
+| FR-031 | Yes | T070, T071 | Synthetic flag set on the upload that creates the story |
+| FR-038 | Yes | T070, T071 | No later write can mark a real story synthetic |
 | FR-032 | Yes | T062, T063 | Staff see a draft and release only that draft |
 | FR-033 | Yes | T047, T048 | A buyer can start a draft; status is separate |
 | FR-034 | Yes | T049, T050, T064, T065, T068, T069 | Local range, distinct buyers, isolated metric and brief-list error |
@@ -98,7 +98,7 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 **Metrics:**
 
 - Total Requirements: 38 functional requirements, plus 8 success criteria (46 keys in the table)
-- Total Tasks: 69 (T001–T069)
+- Total Tasks: 71 (T001–T071)
 - Coverage % (requirements with at least one task): 100 (38/38 FR, 8/8 SC)
 - Ambiguity Count: 0
 - Duplication Count: 0

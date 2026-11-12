@@ -286,6 +286,48 @@ describe('problem room', () => {
     ]);
   });
 
+  it('counts one buyer once across three assumptions', async () => {
+    const { staff, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    await run(
+      `INSERT INTO calculator_opens (share_id, viewer_id, first_stored_at) VALUES (?, ?, ?)`,
+      shareId,
+      buyer.viewerId,
+      NOW,
+    );
+    for (const [index, assumptionId] of ['days', 'hours', 'cost'].entries()) {
+      await run(
+        `INSERT INTO assumption_entries (id, share_id, viewer_id, assumption_id, value, unit, first_stored_at) VALUES (?, ?, ?, ?, 1, 'days', ?)`,
+        newId(NOW + index + 1),
+        shareId,
+        buyer.viewerId,
+        assumptionId,
+        NOW,
+      );
+    }
+    const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
+    expect(detail.status).toBe(200);
+    const body = (await detail.json()) as {
+      problemMetric: { days30: { saves: number; opens: number }; days90: { saves: number; opens: number } };
+    };
+    expect(body.problemMetric.days30).toEqual({ saves: 1, opens: 1 });
+    expect(body.problemMetric.days90).toEqual({ saves: 1, opens: 1 });
+  });
+
+  it('returns the screening detail when the metric query fails', async () => {
+    const { staff, shareId } = await seedShare();
+    const spy = vi
+      .spyOn(problemRoom, 'roomMetric')
+      .mockRejectedValueOnce(new Error('value 14 furlongs'));
+    const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
+    spy.mockRestore();
+    expect(detail.status).toBe(200);
+    const body = (await detail.json()) as { problemMetric?: { error?: boolean } };
+    expect(body.problemMetric).toEqual({ error: true });
+    expect(JSON.stringify(body)).not.toContain('furlongs');
+    expect(JSON.stringify(body)).not.toContain('14');
+  });
+
   it('stores an in-range assumption for the session buyer only', async () => {
     const { staff, token, shareId } = await seedShare();
     const buyer = await viewerCookie(shareId);

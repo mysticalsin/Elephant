@@ -1039,6 +1039,55 @@ describe('essential access and optional analytics', () => {
     });
   });
 
+  it('does not store another receipt when the same choice is posted again', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    const first = await choose(ctx, share.token, buyer, true);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+    });
+
+    clock.t = START + 1000;
+    const again = await choose(ctx, share.token, buyer, true);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+    });
+    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(1);
+    expect(
+      await env.DB.prepare('SELECT decided_at FROM viewer_consents').first<{ decided_at: number }>(),
+    ).toEqual({ decided_at: START });
+  });
+
+  it('limits consent posts per viewer and keeps the usual rate-limit response', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    for (let i = 0; i < 30; i += 1) {
+      const res = await choose(ctx, share.token, buyer, i % 2 === 0);
+      expect(res.status, `post ${i}`).toBe(200);
+    }
+    const over = await choose(ctx, share.token, buyer, true);
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBe('3600');
+    expect(await over.json()).toMatchObject({
+      error: { code: 'rate_limited', message: 'Too many requests' },
+    });
+    expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(30);
+
+    const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
+    expect((await choose(ctx, share.token, colleague, true)).status).toBe(200);
+
+    clock.t = START + 60 * 60 * 1000;
+    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+  });
+
   it('keeps one viewer’s Allow to that viewer', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);

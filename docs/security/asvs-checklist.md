@@ -122,7 +122,7 @@ Vision has no passwords. Staff and customers prove an email address with a one-t
 | 8.3.2 | Users can get and delete their data | Pass | Privacy export and erase (admin-run DSAR, `docs/gdpr/dsar-procedure.md`). |
 | 8.3.3 | Clear statement of how personal data is used | Fixed | F-06: the notice claimed a browser type that is not stored and omitted the forwarded-link record and sender notice. Regression: `viewer-components.test.tsx`. |
 | 8.3.4 | Sensitive data classified and protected | Pass | `docs/gdpr/` (records, retention, processors). |
-| 8.3.5 | Access to sensitive data audited | Pass | `source.download`, `share.link_view`, `privacy.export`, `privacy.erase`, `viewer.verify`. |
+| 8.3.5 | Access to sensitive data audited | Pass | `source.download`, `share.link_view`, `privacy.export`, `privacy.erase`, `viewer.verify`, `viewer.watch_erasure` (viewer id hash, deleted counts, time). |
 | 8.3.7 | Sensitive data encrypted or hashed with approved algorithms | Pass | Screening links sealed with AES-GCM (random IV); codes and session ids as HMAC-SHA256. Tokens hashed with SHA-256 for lookup. |
 | 8.3.8 | Retention and purge of personal data | Fixed | F-05: viewers and invite lists outlived the 24-month promise. Daily job now anonymises and deletes them (`privacy.test.ts`, `retention.test.ts`). |
 

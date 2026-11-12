@@ -305,6 +305,7 @@ const ACTION_LABEL: Record<string, string> = {
   'share.link_view': 'copied a screening link',
   'share.question_answer': 'answered a viewer question',
   'viewer.verify': 'verified a viewer',
+  'viewer.watch_erasure': "erased a viewer's watch history",
   'staff.signin': 'signed in',
   'taxonomy.create': 'added a taxonomy term',
   'taxonomy.update': 'changed a taxonomy term',

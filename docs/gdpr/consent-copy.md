@@ -15,7 +15,11 @@ What the screening room says and does about optional watch analytics. The code i
   events and the per-video totals). Another viewer's history on the same screening stays.
 - They can withdraw or allow again at any time, from the room, in one click. Withdrawing stops future tracking and
   erases that viewer's past watch history on that screening. Each choice is a new receipt (`viewer_consents`). Past
-  receipts are not edited. The latest one applies. The erasure and the new receipt are saved together.
+  receipts are not edited. The latest one applies. The erasure, the new receipt, and one audit row are saved
+  together, receipt first. The audit row (`viewer.watch_erasure`) stores a SHA-256 hash of the viewer id, how many
+  watch events and totals were removed, and the time. It does not store the email or the viewer id. If that audit
+  row cannot be written, the denial is not saved and the history stays until a later denial succeeds. Allow does
+  not write this row. Posting the same denial again does not write it again.
 - Posting the choice that is already the latest receipt does not add a row. Allow posts are limited to 30 per
   viewer per hour; over that an allow answers 429 `rate_limited`, the same shape as the other viewer limits. A
   withdrawal does not use that budget and is not refused by it.
@@ -39,6 +43,8 @@ If saving the first choice fails: "Your choice was not saved. Nothing optional i
 
 Privacy notice: "Viewing activity is recorded only after you allow it in the screening. If you withdraw that
 permission, we erase the viewing activity already stored for you on that screening. Your choice (allow or no) is
-kept as a record. You can withdraw that permission at any time." and "Viewing activity is recorded on your permission,
+kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing
+rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission
+at any time." and "Viewing activity is recorded on your permission,
 which you give or refuse in the screening; protecting access relies on our legitimate interest in sharing work
 securely with business contacts."

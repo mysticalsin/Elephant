@@ -140,7 +140,7 @@ None beyond row 6's auth provider.
 |---|---|---|
 | undecided | no current receipt | Do not record watch events |
 | allowed | analytics true, current policy | Record |
-| refused | analytics false, current policy | Do not record, and erase that viewer's existing watch history on that screening |
+| refused | analytics false, current policy | Do not record, and erase that viewer's existing watch history on that screening. The same save records the erasure as a hash of the viewer id, the deleted counts, and the time. If that record cannot be written, the refusal is not saved and the history stays. |
 
 ### Events
 

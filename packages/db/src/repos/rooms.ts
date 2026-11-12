@@ -2,6 +2,7 @@ import {
   applyTransition,
   loadQuestionThread,
   newId,
+  sha256Hex,
   OPEN_QUESTIONS_PER_VIEWER,
   transitionQuestionThread,
   type ConsentReceipt,
@@ -271,14 +272,30 @@ export async function recordConsent(
     policyVersion: input.policyVersion,
     decidedAt: input.at,
   });
-  // Allow only appends the receipt. A denial appends it and erases this viewer's watch history
-  // in the same batch, receipt first, so an in-flight event cannot write those rows back.
+  // Allow only appends the receipt. A denial appends it, records the erasure, and deletes this
+  // viewer's watch history in the same batch. The receipt is first, so a play in the gap cannot
+  // write those rows back. The audit insert is in that batch: if it fails, the receipt and the
+  // deletes roll back with it, and a retry is not treated as a repeat.
   if (input.analytics) {
     await receipt;
     return;
   }
+  const viewerIdHash = await sha256Hex(input.viewerId);
   await db.batch([
     receipt,
+    auditInsert(db, {
+      actorType: 'viewer',
+      actorId: viewerIdHash,
+      action: 'viewer.watch_erasure',
+      targetType: 'viewer',
+      targetId: viewerIdHash,
+      metadataSql: sql`(SELECT json_object(
+        'viewerIdHash', ${viewerIdHash},
+        'viewEvents', (SELECT COUNT(*) FROM view_events WHERE viewer_id = ${input.viewerId}),
+        'viewStats', (SELECT COUNT(*) FROM view_stats WHERE viewer_id = ${input.viewerId})
+      ))`,
+      at: input.at,
+    }),
     db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
     db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
   ]);

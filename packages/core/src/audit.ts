@@ -36,6 +36,7 @@ export const AUDIT_ACTIONS = [
   'share.link_view',
   'share.question_answer',
   'viewer.verify',
+  'viewer.watch_erasure',
   'staff.signin',
   'privacy.export',
   'privacy.erase',

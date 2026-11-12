@@ -7,6 +7,7 @@ import {
   currentConsent,
   domainLockAllows,
   emailDomain,
+  enforceConsentLimit,
   enforceQuestionLimit,
   ViewerConsentBody,
   ViewerQuestionBody,
@@ -430,6 +431,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   /** Records the viewer's choice about optional analytics. Watching and questions never depend on it. */
   app.post(`${base}/consent`, async (c) => {
     const { session } = await viewerContext(c);
+    await enforceConsentLimit(deps.rateLimiter, session.viewerId);
     const body = await parseJson(c, ViewerConsentBody);
     await rooms.recordConsent(db, {
       viewerId: session.viewerId,

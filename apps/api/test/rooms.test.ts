@@ -1069,10 +1069,13 @@ describe('essential access and optional analytics', () => {
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
     const buyer = await verifyAs(ctx, share.token, BUYER);
+    // One millisecond apart, so each change is a later receipt. All of them stay inside the same hour.
     for (let i = 0; i < 30; i += 1) {
+      clock.t = START + i;
       const res = await choose(ctx, share.token, buyer, i % 2 === 0);
       expect(res.status, `post ${i}`).toBe(200);
     }
+    clock.t = START + 30;
     const over = await choose(ctx, share.token, buyer, true);
     expect(over.status).toBe(429);
     expect(over.headers.get('retry-after')).toBe('3600');

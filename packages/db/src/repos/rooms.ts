@@ -258,6 +258,9 @@ export async function recordConsent(
   db: Db,
   input: { viewerId: string; analytics: boolean; policyVersion: string; at: number },
 ): Promise<void> {
+  const current = await latestConsent(db, input.viewerId);
+  // A repeat of the current receipt is not a new decision. Past rows are never updated.
+  if (current?.policyVersion === input.policyVersion && current.analytics === input.analytics) return;
   await db.insert(viewerConsents).values({
     id: newId(input.at),
     viewerId: input.viewerId,

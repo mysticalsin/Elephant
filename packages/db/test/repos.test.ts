@@ -353,6 +353,11 @@ describe('viewer counts', () => {
 });
 
 describe('stats.upsertViewStat', () => {
+  it('requires the consent predicate on both upsert functions', () => {
+    expect(stats.viewStatUpsert.length).toBe(4);
+    expect(stats.upsertViewStat.length).toBe(4);
+  });
+
   async function fixture() {
     const owner = await seedUser();
     const videoId = await seedVideo();

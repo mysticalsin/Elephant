@@ -1,72 +1,133 @@
-# Feature Specification: Consent gate inside the watch-event batch
+# Feature Specification: Consent and watch-history erasure
 
 **Feature Branch**: `cursor/vision-consent-withdrawal`
-
-**Spec directory**: `specs/002-event-consent-batch`
 
 **Created**: 2026-11-12
 
 **Status**: Draft
 
-**Input**: Sentinel finding F-RT-2. `POST /events` and `recordEvent` read the latest consent receipt, then insert the watch event in a later D1 batch. A withdrawal that commits in that gap is still stored. PR #7 re-reads the receipt (`packages/db/src/repos/viewers.ts`) and still does it before `db.batch`.
+**Input**: User description: "Vision Q4: B, erase that viewer's past watch history too." A denial, or a withdrawal of consent, stops all future tracking for that viewer and erases that viewer's past watch history on that screening. An allow records the choice as it does today. Keep the existing protections: identical choices are not stored twice, a denial is exempt from the allow limit, a watch already being saved is re-checked against the latest choice before it is stored, and a watch total cannot be written without that check.
 
-## Why this slice
+## Clarifications
 
-A viewer who withdraws optional watch analytics must not have a later play, progress, or open stored. The latest `viewer_consents` row for `viewer-analytics-v1` is already the choice. This slice does not add a rule, a column, or a migration, and it does not delete events that were stored while analytics were allowed.
+### Session 2026-11-12
 
-## User Scenarios & Testing *(mandatory)*
+- Q: When a viewer denies or withdraws watch analytics, what happens to watch history already stored for them? → A: Erase that viewer's past watch history too (rule B).
 
-### User Story 1 - A withdrawal that lands before the insert is not stored (Priority: P1)
+## User Scenarios & Testing _(mandatory)_
 
-A verified viewer has allowed watch analytics, and one play from that period is already stored. They withdraw. An event write that already passed the earlier consent read must not add a `view_events` row, must not increase `view_stats`, and must not move `last_seen_at`. The earlier play stays.
+### User Story 1 - A denial erases that viewer's watch history (Priority: P1)
 
-**Why this priority**: The gap is the only way a withdrawn viewer's watching still lands after the receipt says no.
+A verified viewer allows watch analytics and a play is stored. They later deny, or they withdraw an earlier allow. The play and its totals disappear. A watch after that choice is not stored. The earlier allow and the new denial are both kept as choice records. If they had not watched anything yet, the denial is still recorded and there is still nothing to show.
 
-**Independent Test**: Allow, store one play, then call `recordEvent` on a database whose batch commits a withdrawal before the statements run. The play from the allowed period is the only event, and its stat is unchanged.
+**Why this priority**: The owner chose rule B. Leaving the earlier play in place is the behaviour this slice replaces.
 
-**Acceptance Scenarios**:
-
-1. **Given** the latest current-policy receipt is allow, **When** `recordEvent` runs and no withdrawal commits first, **Then** the event, the stat upsert, and the last-seen update all proceed.
-2. **Given** the latest current-policy receipt is allow at the read, **When** a withdrawal commits before the insert batch, **Then** the batch inserts no event, does not change `view_stats`, and does not move `last_seen_at`.
-3. **Given** a play stored while allowed, **When** a later event is refused, **Then** that earlier play and its stat remain.
-4. **Given** no current-policy receipt, or a receipt for an older policy, **When** `recordEvent` runs, **Then** nothing is stored.
-
-## Requirements
-
-- **FR-001**: The event insert, the stat upsert, and the last-seen update are one D1 batch. Each statement runs only when the latest `viewer_consents` row for the current policy is allow.
-- **FR-002**: The predicate reuses `latestAnalyticsSql`. Allow is that value equal to 1. No new consent rule.
-- **FR-003**: Past rows are not updated or deleted. Refusal of a new event is not erasure.
-
-## Amendment 2026-11-12
-
-Sentinel residuals R-7-3 and R-7-2 on head `6fb3c076`. No new consent rule and no schema change.
-
-### User Story 2 - A withdrawal is not blocked by the allow limit (Priority: P1)
-
-Allow posts share a budget of 30 per viewer per hour. Spending that budget must not stop a withdrawal. A post that sets analytics to deny does not consume the budget and is not refused by it. Allow posts stay limited. The body still has to name the current policy version. Posting the choice already on the latest receipt still adds no row.
-
-**Why this priority**: A viewer who has hit the limit would otherwise be unable to withdraw, which is the right the limit must not take away.
-
-**Independent Test**: Post allow 30 times, then post deny. The deny answers 200 and is stored. Another allow in the same hour is still refused.
+**Independent Test**: Allow, store one play, then deny. The play and its totals are gone, both choice records remain, and a later play is not stored. Deny again with no history and the choice is stored with nothing to erase.
 
 **Acceptance Scenarios**:
 
-1. **Given** 30 allow posts in the hour, **When** the viewer posts deny, **Then** the answer is 200 and a new receipt with analytics deny is stored.
-2. **Given** that same hour, **When** the viewer posts allow again, **Then** the answer is 429 `rate_limited`.
-3. **Given** the latest receipt is already the posted choice, **When** it is posted again, **Then** no new row is stored.
+1. **Given** a play stored while analytics were allowed, **When** the viewer denies or withdraws, **Then** that viewer's watch events and per-video totals on that screening are gone, the denial is stored as a new choice, and the earlier allow is unchanged.
+2. **Given** the latest choice is a denial, **When** the viewer watches again, **Then** nothing new is stored.
+3. **Given** the viewer has no watch history, **When** they deny, **Then** the denial is stored and the watch history stays empty.
+4. **Given** the latest choice is already the posted choice, **When** they post it again, **Then** no new choice record is stored and nothing further is erased.
+5. **Given** an allow, **When** it is recorded, **Then** the choice is stored and existing watch history is not erased.
 
-### User Story 3 - A stat upsert cannot omit the predicate (Priority: P1)
+---
 
-`viewStatUpsert` takes the consent predicate as an optional argument, and `upsertViewStat` calls it without one. The cleaner fix is to make that argument required. A test that only lists today's callers would miss the next one. A required `SQL` parameter is a compile error when it is left out. Tests of counter math pass `sql\`1\`` because they are not a consent decision. `recordEvent` passes the current-allow predicate.
+### User Story 2 - Another viewer's history stays (Priority: P1)
 
-**Why this priority**: An optional parameter is how a write skips the guard.
+Two viewers watch the same screening. One withdraws. Only that viewer's watch history is erased. The other viewer's plays and totals stay. Questions and the viewer's own access record are not watch history and stay as well.
 
-**Independent Test**: The arity of both functions is 4, and a call without the predicate does not typecheck.
+**Why this priority**: Erasure that reached the wrong person would destroy someone else's record of the screening.
+
+**Independent Test**: Two viewers each allow and store a play. One denies. The other viewer's play and totals are unchanged, and a question the denying viewer asked is still there.
 
 **Acceptance Scenarios**:
 
-1. **Given** a call to `viewStatUpsert` or `upsertViewStat`, **When** the predicate is omitted, **Then** the program does not typecheck.
-2. **Given** `recordEvent`, **When** it upserts stats, **Then** the predicate is the latest current-policy receipt being allow.
+1. **Given** two viewers on one screening each have a stored play, **When** one denies, **Then** only that viewer's events and totals are removed.
+2. **Given** the denying viewer asked a question before the denial, **When** the denial is recorded, **Then** the question remains.
 
-- **FR-004**: A consent post with `analytics: false` does not consume `CONSENT_POSTS_PER_HOUR` and is not refused by it. A post with `analytics: true` still counts. The policy-version lock and the identical-choice dedupe stay.
-- **FR-005**: `viewStatUpsert` and `upsertViewStat` require the predicate. There is no overload that omits it.
+---
+
+### User Story 3 - A watch in flight cannot come back (Priority: P1)
+
+A viewer has allowed analytics, and a play from that period is stored. A further play has already been accepted as allowed, but it has not been saved yet. The viewer withdraws before that save finishes. Afterwards the earlier play is gone, the in-flight play is not stored, and nothing that was erased is written again.
+
+**Why this priority**: A save that finishes after the erasure would put the watch history back.
+
+**Independent Test**: Store a play while allowed. Start another play that has already passed the allow check. Record the withdrawal before that play is saved, including when the play is attempted in the gap between erasure and the choice record if those are not one save. The viewer has no watch events and no totals. The in-flight play does not move the access timestamp.
+
+**Acceptance Scenarios**:
+
+1. **Given** a play stored while allowed, and another play that has passed the allow check but is not saved yet, **When** the withdrawal is recorded before that save, **Then** neither play is present afterwards.
+2. **Given** that in-flight play, **When** the withdrawal finishes, **Then** the viewer's access timestamp does not move to the in-flight play.
+
+---
+
+### User Story 4 - Allow and the allow limit stay as they are (Priority: P2)
+
+Allow still only records the choice. Posting allow thirty times in an hour still stops further allows. A denial in that same hour is still accepted and does not use that budget. The body still has to name the current policy wording.
+
+**Why this priority**: Rule B must not take away the withdrawal right the limit was already forbidden to block, and it must not change what Allow means.
+
+**Independent Test**: Post allow thirty times, then deny. The denial is accepted and stored. Another allow in that hour is still refused.
+
+**Acceptance Scenarios**:
+
+1. **Given** thirty allows in the hour, **When** the viewer denies, **Then** the denial is accepted and stored.
+2. **Given** that same hour, **When** the viewer allows again, **Then** the allow is refused.
+3. **Given** a watch total is written, **When** the latest choice is not allow, **Then** the total is not written.
+
+### Edge Cases
+
+- A denial with no stored plays still records the choice and leaves the empty history empty.
+- Posting the same denial again does not add a choice record and does not run a second erasure.
+- Allow, then deny, then allow again: the history from the first allow stays gone, and watches after the new allow can be stored.
+- The same email address on a different screening is a different viewer. Their history is not this viewer's history.
+- A question, the fact that the person opened the link, and the choice records themselves are not erased.
+- A watch that arrives after the denial is not stored, including one that was already in flight when the denial was recorded.
+
+## Requirements _(mandatory)_
+
+### Functional Requirements
+
+- **FR-001**: A denial, including a withdrawal of an earlier allow, MUST record that choice and MUST erase that viewer's past watch history on that screening. Watch history is the stored watches and the per-video totals for that viewer.
+- **FR-002**: After the latest choice is a denial, the system MUST NOT store a later watch for that viewer.
+- **FR-003**: An allow MUST record the choice as it does today and MUST NOT erase watch history.
+- **FR-004**: Posting the choice that is already the latest choice MUST add no choice record and MUST NOT erase again.
+- **FR-005**: A denial MUST NOT consume the budget of 30 allows per viewer per hour and MUST NOT be refused by it. An allow still counts toward that budget. The posted choice still has to name the current policy wording.
+- **FR-006**: Choice records are append-only. A denial MUST NOT edit or delete an earlier choice record.
+- **FR-007**: Erasure MUST be limited to the denying viewer's watch history. Every other viewer's watches and totals on that screening stay.
+- **FR-008**: The denial and the erasure MUST take effect together, or the denial MUST be recorded before the erasure, so that a watch in flight cannot be present after the erasure. A watch that has already passed an earlier allow check is included.
+- **FR-009**: A denial when the viewer has no watch history MUST still record the choice.
+- **FR-010**: A denial MUST NOT erase the viewer's access record, questions, or choice records, and MUST NOT move the access timestamp backward or forward to an in-flight watch.
+- **FR-011**: A watch total MUST be written only when the latest choice for the current policy wording is allow. There is no way to write that total while skipping the check.
+
+### Key Entities
+
+- **Viewer**: One person on one screening. The access record (who opened the link, and when they were last here) is not watch history.
+- **Choice record**: An allow or a denial for a policy wording, kept in order. The latest one for the current wording is the choice. Older records are not edited.
+- **Watch event**: One stored watch (open, play, progress, or completion) for a viewer on a screening.
+- **Watch total**: The per-video totals (opens, plays, time watched, furthest point, completion) for one viewer on one screening.
+- **Question**: Something the viewer asked on the screening. Not watch history.
+
+## Success Criteria _(mandatory)_
+
+### Measurable Outcomes
+
+- **SC-001**: After a denial, that viewer has no stored watches and no per-video totals on that screening, and a later watch adds none.
+- **SC-002**: After one viewer on a screening denies, every other viewer's stored watches and totals on that screening are unchanged.
+- **SC-003**: A watch that was already being saved when the viewer denied is not present afterwards, and neither is any watch stored before the denial.
+- **SC-004**: An allow still stores the choice, leaves existing watch history in place, and watches after a new allow can be stored.
+- **SC-005**: A viewer who has allowed 30 times in an hour can still deny in that hour, and a further allow in that hour is still refused.
+
+## Assumptions
+
+- Rule B is the owner's decision for this product. The previous rule, which kept watches stored during an earlier allow, is withdrawn.
+- Watch history means watch events and per-video totals for that viewer on that screening. It does not include the access record, questions, choice records, or sign-in records.
+- "When they were last here" lives on the access record. A denial does not rewrite it. An in-flight watch must not move it either.
+- One viewer is one person on one screening. The same email on another screening is a different viewer and is out of this erasure.
+- A repeated identical denial does not erase again, because no new choice is recorded and watches cannot be stored while the latest choice is a denial.
+- The hourly allow budget, the identical-choice rule, the re-check of a watch before it is saved, and the rule that a total cannot skip that check are already shipped and stay.
+- No new stored field is added. Admin erasure of a person's whole record is a different action and is unchanged.
+- This slice does not change the words on the Allow and No thanks buttons. The privacy notice is updated where it describes what a withdrawal does to stored viewing activity.

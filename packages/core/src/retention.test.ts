@@ -360,3 +360,14 @@ describe('buyer room purge', () => {
     expect(calls.length).toBeLessThanOrEqual(898);
   });
 });
+
+describe('buyer retention notes', () => {
+  it('states the 90-day full delete for questions, calculator entries, and brief text', () => {
+    const page = readFileSync(new URL('../../../docs/gdpr/retention.md', import.meta.url), 'utf8');
+    expect(page).toContain('buyer questions');
+    expect(page).toContain('calculator entries');
+    expect(page).toContain('champion-brief text');
+    expect(page).toContain('90 × 24 hours');
+    expect(page).toContain('deleted fully');
+  });
+});

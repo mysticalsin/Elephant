@@ -62,14 +62,11 @@ describe('problem staff controls', () => {
       onMarkSynthetic: vi.fn(),
       onRelease: release,
     };
-    renderWithProviders(
-      <ProblemStaff {...props} viewers={[{ id: 'vw', email: 'buyer@example.test' }]} briefs={[]} />,
-    );
+    renderWithProviders(<ProblemStaff {...props} briefs={[]} />);
     expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument();
     renderWithProviders(
       <ProblemStaff
         {...props}
-        viewers={[]}
         briefs={[
           {
             viewerId: 'vw',

@@ -242,43 +242,40 @@ test.describe('landing and verification', () => {
     await staff.context.close();
   });
 
-  test('a viewer withdraws consent and can allow it again', async ({ page, browser }) => {
+  test('a viewer withdraws consent and can allow it again', async ({ page }) => {
     test.setTimeout(120_000);
+    const sent: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith('/events')) sent.push(r.postData() ?? '');
+    });
     const share = await createShare([ids.one], `Withdrawal ${tag}`);
     await enterRoom(page, share.token, share.invited);
     await expect(page.getByText('You can withdraw this at any time.')).toBeVisible();
+    expect(sent).toEqual([]);
     await allowAnalytics(page);
 
-    const withdraw = page.getByRole('button', { name: 'Withdraw' });
-    await expect(withdraw).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible();
     await play(page);
     await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(1);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(() => sent.some((body) => body.includes('"play"'))).toBe(true);
+    const recorded = sent.length;
 
-    const staff = await staffDetail(browser, share.id);
-    await expect(async () => {
-      await staff.page.reload();
-      await expect(staff.kpi('Plays')).toHaveText('1', { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
-
-    await withdraw.click();
+    // A resume is not a new play, so this watches the request log: nothing leaves while withdrawn.
+    await page.getByRole('button', { name: 'Withdraw' }).click();
     await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
     await play(page);
     await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(2);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect(async () => {
-      await staff.page.reload();
-      await expect(staff.kpi('Plays')).toHaveText('1', { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
+    expect(sent).toHaveLength(recorded);
 
     await page.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+    const mark = time(page);
     await play(page);
-    await expect(async () => {
-      await staff.page.reload();
-      await expect(staff.kpi('Plays')).toHaveText('2', { timeout: 2_000 });
-    }).toPass({ timeout: 20_000 });
-    await staff.context.close();
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(await mark);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(() => sent.length).toBeGreaterThan(recorded);
   });
 
   test('a forwarded email verifies and is recorded as forwarded', async ({ page, browser }) => {

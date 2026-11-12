@@ -135,64 +135,80 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
+  /** A room failure stays generic. Buyer content never reaches the log. */
+  async function roomResult<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new Error('room failed');
+    }
+  }
+
   app.get(`${base}/room`, async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const { share, session } = await viewerContext(c);
-    if (session.email === 'erased' || session.email.startsWith('erased:')) {
-      throw new AppError('forbidden', 'This screening is unavailable');
-    }
-    const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
-    const room = await problemRoom.roomFor(db, {
-      shareId: share.id,
-      viewerId: session.viewerId,
-      at: clock.now(),
-      gate,
-    });
-    if (room.available) {
-      await problemRoom.markOpen(db, {
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
+      const room = await problemRoom.roomFor(db, {
         shareId: share.id,
         viewerId: session.viewerId,
         at: clock.now(),
+        gate,
       });
-    }
-    return c.json(room);
+      if (room.available) {
+        await problemRoom.markOpen(db, {
+          shareId: share.id,
+          viewerId: session.viewerId,
+          at: clock.now(),
+        });
+      }
+      return c.json(room);
+    });
   });
 
   app.post(`${base}/room/assumptions`, async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const { share, session } = await viewerContext(c);
-    if (session.email === 'erased' || session.email.startsWith('erased:')) {
-      throw new AppError('forbidden', 'This screening is unavailable');
-    }
-    const body = await parseJson(
-      c,
-      z.object({ assumptionId: z.string(), value: z.number(), unit: z.string() }),
-    );
-    await problemRoom.saveRoomAssumption(db, {
-      shareId: share.id,
-      viewerId: session.viewerId,
-      assumptionId: body.assumptionId,
-      value: body.value,
-      unit: body.unit,
-      at: clock.now(),
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      const body = await parseJson(
+        c,
+        z.object({ assumptionId: z.string(), value: z.number(), unit: z.string() }),
+      );
+      await problemRoom.saveRoomAssumption(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        assumptionId: body.assumptionId,
+        value: body.value,
+        unit: body.unit,
+        at: clock.now(),
+      });
+      return c.json({ stored: true });
     });
-    return c.json({ stored: true });
   });
 
   app.post(`${base}/room/brief`, async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const { share, session } = await viewerContext(c);
-    if (session.email === 'erased' || session.email.startsWith('erased:')) {
-      throw new AppError('forbidden', 'This screening is unavailable');
-    }
-    const body = await parseJson(c, z.object({ body: z.string().min(1).max(4000) }));
-    await problemRoom.saveBrief(db, {
-      shareId: share.id,
-      viewerId: session.viewerId,
-      body: body.body,
-      at: clock.now(),
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      const body = await parseJson(c, z.object({ body: z.string().min(1).max(4000) }));
+      await problemRoom.saveBrief(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        body: body.body,
+        at: clock.now(),
+      });
+      return c.json({ stored: true });
     });
-    return c.json({ stored: true });
   });
 
   app.get(base, async (c) => {

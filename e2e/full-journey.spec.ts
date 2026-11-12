@@ -10,6 +10,7 @@ import {
   toastText,
   uniqueEmail,
 } from './fixtures';
+import { skipIfLibraryVideoCannotPlay } from './helpers/playback-capability';
 
 // The whole product in one story, through the real interface wherever there is one: an admin uploads two videos,
 // reviews them (detection evidence, customer confirmation, dismissal) and publishes one to Customers and one to
@@ -77,6 +78,7 @@ async function playAndWatch(page: Page) {
   const ask = page.getByRole('region', { name: 'Share how you watch?' });
   await ask.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(ask).toBeHidden();
+  await skipIfLibraryVideoCannotPlay(page);
   const play = page.getByRole('button', { name: 'Play', exact: true });
   await expect(play).toBeVisible({ timeout: 20_000 });
   const reported = page.waitForRequest(

@@ -3,6 +3,10 @@ import type { APIRequestContext, Browser, Page, Request } from '@playwright/test
 import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
+import {
+  playControlOrUnsupported,
+  skipIfLibraryVideoCannotPlay,
+} from './helpers/playback-capability';
 
 // The customer's side of a screening, end to end: landing, email, code, room, ended page. The e2e Worker issues
 // 10 s playback grants and every video is the same 10 s clip, so a full playback also lives through a grant refresh.
@@ -104,6 +108,7 @@ async function allowAnalytics(page: Page) {
 }
 
 const play = async (page: Page) => {
+  await skipIfLibraryVideoCannotPlay(page);
   const button = page.getByRole('button', { name: 'Play', exact: true });
   await expect(button).toBeVisible({ timeout: 20_000 });
   await button.click();
@@ -381,6 +386,8 @@ test.describe('the room', () => {
   });
 
   test('a screening revoked while it is open ends on the next action', async ({ page }) => {
+    // The open room learns the link is dead from the next playback grant. This browser never asks for one.
+    await skipIfLibraryVideoCannotPlay(page);
     const revocable = await createShare([ids.one, ids.two], `Revocable ${tag}`);
     await enterRoom(page, revocable.token, revocable.invited);
     const revoked = await owner.post(`/api/shares/${revocable.id}/revoke`);
@@ -403,6 +410,8 @@ test.describe('the room', () => {
   test('a lost session goes back to the email step with a notice, and verifying again returns', async ({
     page,
   }) => {
+    // Clearing the cookie is noticed when the next video asks for a grant. This browser never asks.
+    await skipIfLibraryVideoCannotPlay(page);
     const email = uniqueEmail('customer');
     await enterRoom(page, main.token, email);
     await page.context().clearCookies();
@@ -560,9 +569,7 @@ test.describe('accessibility', () => {
 
     await typeCode(page, code);
     await expect(page.getByRole('heading', { level: 1, name: TITLES.one })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(playControlOrUnsupported(page)).toBeVisible({ timeout: 20_000 });
     await page.waitForLoadState('networkidle');
     await expectNoSeriousViolations(page);
 

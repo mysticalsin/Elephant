@@ -3,6 +3,10 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, signInThroughUi, test, uniqueEmail } from './fixtures';
 import { DATA_AI_SERVICE_LINE, seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
+import {
+  playControlOrUnsupported,
+  skipIfLibraryVideoCannotPlay,
+} from './helpers/playback-capability';
 
 // Four published videos (two sections, two languages) and one that is still in review. The fake AI gives every
 // video the same transcript, "This demo shows how ACME Logistics automated invoice matching.", and a 10 s clip.
@@ -79,9 +83,7 @@ async function card(id: string): Promise<Card> {
 async function openVideo(page: Page, path: string) {
   await page.goto(path);
   await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({
-    timeout: 20_000,
-  });
+  await expect(playControlOrUnsupported(page)).toBeVisible({ timeout: 20_000 });
 }
 const playhead = (page: Page) =>
   page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime);
@@ -260,6 +262,7 @@ test.describe('search', () => {
       .click();
     await expect(page).toHaveURL(`/videos/${ids.customer}?t=4000`);
     await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
+    await skipIfLibraryVideoCannotPlay(page);
     await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({
       timeout: 20_000,
     });
@@ -306,6 +309,7 @@ test.describe('video page', () => {
   test('chapters and transcript lines seek the player, and the playing line is highlighted', async ({
     page,
   }) => {
+    await skipIfLibraryVideoCannotPlay(page);
     await page.route(`**/api/videos/${ids.customer}`, async (route) => {
       const res = await route.fetch();
       const body = (await res.json()) as object;
@@ -363,6 +367,7 @@ test.describe('video page', () => {
     test(`the playing transcript line stays in view in a long transcript on ${label}`, async ({
       page,
     }) => {
+      await skipIfLibraryVideoCannotPlay(page);
       await page.setViewportSize(size);
       await page.route(`**/api/videos/${ids.customer}`, async (route) => {
         const res = await route.fetch();

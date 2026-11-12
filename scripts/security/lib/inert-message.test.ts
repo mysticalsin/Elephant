@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screeningMessageIsInert } from './inert-message.ts';
+import { screeningMessageIsInert, screeningMessageWithheld } from './inert-message.ts';
 
 const headers = {
   'content-type': 'application/json; charset=utf-8',
@@ -36,5 +36,12 @@ describe('screeningMessageIsInert', () => {
         json: { message: '<img src=x onerror="window.__xss=1">' },
       }),
     ).toBe(false);
+    expect(screeningMessageIsInert({ headers, json: null })).toBe(false);
+  });
+
+  it('treats an absent message field as withheld', () => {
+    expect(screeningMessageWithheld({ state: 'active', title: 'x' })).toBe(true);
+    expect(screeningMessageWithheld({ message: '<img src=x' })).toBe(false);
+    expect(screeningMessageWithheld(null)).toBe(false);
   });
 });

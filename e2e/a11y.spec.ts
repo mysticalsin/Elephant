@@ -11,6 +11,7 @@ import {
   uniqueEmail,
 } from './fixtures';
 import { expectNoSeriousViolations, expectTheme } from './helpers/a11y';
+import { playControlOrUnsupported } from './helpers/playback-capability';
 import { seedPublishedVideo } from './helpers/seed';
 
 // axe (WCAG 2.0, 2.1 and 2.2, levels A and AA) on every route of the product, in the light and the dark theme:
@@ -106,7 +107,7 @@ interface Route {
 }
 const heading = (name: string) => (page: Page) =>
   page.getByRole('heading', { level: 1, name, exact: true });
-const player = (page: Page) => page.getByRole('button', { name: 'Play', exact: true });
+const player = (page: Page) => playControlOrUnsupported(page);
 
 const staffRoutes: Route[] = [
   { name: 'library', path: () => '/', ready: heading('Library') },

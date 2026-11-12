@@ -16,6 +16,7 @@ import {
 import type { ViewerEventType } from '@vision/core';
 import { insertOnce } from './notifications.js';
 import { latestConsent } from './rooms.js';
+import { latestAnalyticsSql } from './shares.js';
 import { viewStatUpsert, type ViewStatDelta } from './stats.js';
 
 /** Everything the public Screening pages show of a share. The token hash is not among the columns. */
@@ -224,6 +225,11 @@ export async function grantContext(
   return row ?? null;
 }
 
+/** Latest current-policy receipt is allow. Same lookup the counts use; 1 is the stored allow bit. */
+function currentAllowSql(viewerId: string) {
+  return sql`${latestAnalyticsSql(sql`${viewerId}`)} = 1`;
+}
+
 /** Appends the event, folds it into the (share, viewer, video) aggregate and moves `last_seen_at`, in one batch. */
 export async function recordEvent(
   db: Db,
@@ -239,24 +245,20 @@ export async function recordEvent(
   },
 ): Promise<void> {
   const { shareId, viewerId, videoId, at } = input;
-  // Re-read at the write. A withdrawal that committed after the route's check must not be recorded.
+  // Fast path. The batch predicate below is the gate a withdrawal can still pass if it commits after this read.
   if (!analyticsAllowed(await latestConsent(db, viewerId))) return;
+  const eventId = newId(at);
   await db.batch([
-    viewStatUpsert(db, { shareId, viewerId, videoId }, { ...input.delta, at }),
-    db.insert(viewEvents).values({
-      id: newId(at),
-      shareId,
-      viewerId,
-      videoId,
-      type: input.type,
-      positionMs: input.positionMs,
-      watchedMs: input.watchedMs,
-      createdAt: at,
-    }),
+    viewStatUpsert(db, { shareId, viewerId, videoId }, { ...input.delta, at }, currentAllowSql(viewerId)),
+    db.insert(viewEvents).select(sql`
+      select ${eventId}, ${shareId}, ${viewerId}, ${videoId}, ${input.type},
+        ${input.positionMs}, ${input.watchedMs}, ${at}
+      where ${currentAllowSql(viewerId)}
+    `),
     db
       .update(viewers)
       .set({ lastSeenAt: sql`max(${viewers.lastSeenAt}, ${at})` })
-      .where(eq(viewers.id, viewerId)),
+      .where(and(eq(viewers.id, viewerId), currentAllowSql(viewerId))),
   ]);
 }
 

@@ -171,4 +171,80 @@ describe('problem room', () => {
     });
     expect(denied.status).toBe(404);
   });
+
+  it('stores an in-range assumption for the session buyer only', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const other = await viewerCookie(shareId, 'other@example.test');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const videoId = await seedVideo(1, 'cleared');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId },
+    });
+    const questionsBefore = await env.DB.prepare(`SELECT COUNT(*) AS n FROM share_questions`).first<{
+      n: number;
+    }>();
+
+    const saved = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 10, unit: 'days', viewerId: other.viewerId },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get('cache-control')).toBe('private, no-store');
+    const again = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 12, unit: 'days' },
+    });
+    expect(again.status).toBe(200);
+    const rows = await env.DB.prepare(
+      `SELECT viewer_id, value, first_stored_at FROM assumption_entries`,
+    ).all<{ viewer_id: string; value: number; first_stored_at: number }>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({ viewer_id: buyer.viewerId, value: 12 });
+
+    const refused = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 200, unit: 'furlongs' },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).not.toContain('200');
+    expect(JSON.stringify(await refused.json())).not.toContain('furlongs');
+    expect(refused.headers.get('cache-control')).toBe('private, no-store');
+    const kept = await env.DB.prepare(`SELECT value, unit FROM assumption_entries`).first<{
+      value: number;
+      unit: string;
+    }>();
+    expect(kept).toEqual({ value: 12, unit: 'days' });
+
+    const theirs = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: other.cookie });
+    expect(JSON.stringify(await theirs.json())).not.toContain('12');
+    const events = await env.DB.prepare(`SELECT COUNT(*) AS n FROM view_events`).first<{ n: number }>();
+    expect(events?.n).toBe(0);
+    const questionsAfter = await env.DB.prepare(`SELECT COUNT(*) AS n FROM share_questions`).first<{
+      n: number;
+    }>();
+    expect(questionsAfter?.n).toBe(questionsBefore?.n);
+
+    const anonymous = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      json: { assumptionId: 'days', value: 10, unit: 'days' },
+    });
+    expect(anonymous.status).toBe(401);
+
+    await run(`UPDATE shares SET revoked_at = ? WHERE id = ?`, NOW, shareId);
+    const revoked = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 11, unit: 'days' },
+    });
+    expect(revoked.status).toBe(410);
+
+    const fresh = await call(app, 'GET', `/api/public/s/${token}/room`, {
+      cookie: buyer.cookie,
+    });
+    expect(fresh.status).not.toBe(304);
+    expect(fresh.headers.get('cache-control')).toBe('private, no-store');
+  });
 });

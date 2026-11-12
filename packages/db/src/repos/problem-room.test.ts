@@ -124,3 +124,37 @@ describe('assumption entries', () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe('buyer content clock', () => {
+  it('reuses first_stored_at after a content delete that is not a purge', async () => {
+    const { shareId, viewerId } = await seed();
+    await saveAssumption(db, {
+      shareId,
+      viewerId,
+      assumptionId: 'days',
+      value: 10,
+      unit: 'days',
+      min: 0,
+      max: 90,
+      at: 1_000,
+    });
+    await db.delete(schema.assumptionEntries);
+    const clock = await db.select().from(schema.buyerContentClock);
+    expect(clock).toHaveLength(1);
+    expect(clock[0]?.firstStoredAt).toBe(1_000);
+    expect(Object.keys(clock[0] ?? {}).sort()).toEqual(['firstStoredAt', 'key', 'kind']);
+
+    const again = await saveAssumption(db, {
+      shareId,
+      viewerId,
+      assumptionId: 'days',
+      value: 11,
+      unit: 'days',
+      min: 0,
+      max: 90,
+      at: 50_000,
+    });
+    expect(again.firstStoredAt).toBe(1_000);
+    expect(again.value).toBe(11);
+  });
+});

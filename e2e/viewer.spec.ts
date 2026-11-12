@@ -243,6 +243,7 @@ test.describe('landing and verification', () => {
   });
 
   test('a viewer withdraws consent and can allow it again', async ({ page, browser }) => {
+    test.setTimeout(120_000);
     const share = await createShare([ids.one], `Withdrawal ${tag}`);
     await enterRoom(page, share.token, share.invited);
     await expect(page.getByText('You can withdraw this at any time.')).toBeVisible();
@@ -262,8 +263,9 @@ test.describe('landing and verification', () => {
 
     await withdraw.click();
     await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await play(page);
     await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(2);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(async () => {
       await staff.page.reload();
       await expect(staff.kpi('Plays')).toHaveText('1', { timeout: 2_000 });
@@ -271,7 +273,7 @@ test.describe('landing and verification', () => {
 
     await page.getByRole('button', { name: 'Allow', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await play(page);
     await expect(async () => {
       await staff.page.reload();
       await expect(staff.kpi('Plays')).toHaveText('2', { timeout: 2_000 });

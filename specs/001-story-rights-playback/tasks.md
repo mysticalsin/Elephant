@@ -26,8 +26,8 @@
 
 ## Phase 3: Polish
 
-- [ ] T007 Run `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Record the counts.
-- [ ] T008 Run Playwright for a spec that actually covers these routes, if one does. Report the counts, including when none applies.
+- [x] T007 Run `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Record the counts.
+- [x] T008 Playwright Chromium: `e2e/viewer.spec.ts` and `e2e/player.spec.ts`, 30 passed, 1 skipped (the screenshot test). WebKit was not installed, so it was not run. Neither spec revokes story rights mid-playback or asserts the poster cache header.
 
 ## Dependencies
 

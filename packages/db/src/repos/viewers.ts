@@ -249,7 +249,12 @@ export async function recordEvent(
   if (!analyticsAllowed(await latestConsent(db, viewerId))) return;
   const eventId = newId(at);
   await db.batch([
-    viewStatUpsert(db, { shareId, viewerId, videoId }, { ...input.delta, at }, currentAllowSql(viewerId)),
+    viewStatUpsert(
+      db,
+      { shareId, viewerId, videoId },
+      { ...input.delta, at },
+      currentAllowSql(viewerId),
+    ),
     db.insert(viewEvents).select(sql`
       select ${eventId}, ${shareId}, ${viewerId}, ${videoId}, ${input.type},
         ${input.positionMs}, ${input.watchedMs}, ${at}

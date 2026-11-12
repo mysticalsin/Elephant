@@ -18,7 +18,7 @@
 
 **Purpose**: Confirm the slice does not grow the schema
 
-- [ ] T001 Confirm `packages/db/src/schema.ts` needs no new table or column for rule B, and add no file under `packages/db/migrations/`
+- [x] T001 Confirm `packages/db/src/schema.ts` needs no new table or column for rule B, and add no file under `packages/db/migrations/`
 
 ---
 
@@ -26,7 +26,7 @@
 
 **Purpose**: Keep one writer. No user story starts a second consent function.
 
-- [ ] T002 Keep the denial's receipt and its erasure inside `recordConsent` in `packages/db/src/repos/rooms.ts`. Do not add a function, and do not delete watch history from `apps/api/src/routes/public-share.ts` or `packages/db/src/repos/privacy.ts`
+- [x] T002 Keep the denial's receipt and its erasure inside `recordConsent` in `packages/db/src/repos/rooms.ts`. Do not add a function, and do not delete watch history from `apps/api/src/routes/public-share.ts` or `packages/db/src/repos/privacy.ts`
 
 **Checkpoint**: The route stays a caller of `recordConsent`. Admin privacy erase stays a different operation.
 
@@ -40,9 +40,9 @@
 
 ### Tests for User Story 1
 
-- [ ] T003 [US1] Rewrite the withdrawal test in `packages/db/test/repos.test.ts` so the play stored while allowed is gone after the denial, and add the no-history denial test in the same file, including a second identical denial that adds no choice record. The erasure assertions fail while `recordConsent` only inserts.
-- [ ] T004 [P] [US1] Rewrite `follows the latest choice` and `records a withdrawal as a new receipt` in `apps/api/test/rooms.test.ts` so watch events and totals are 0 after the denial, while both choice records remain and the earlier one is unchanged.
-- [ ] T005 [US1] Add a regression in `packages/db/test/repos.test.ts`: an allow, a stored play, and the same allow again leave that play and its total in place and do not add a second choice record.
+- [x] T003 [US1] Rewrite the withdrawal test in `packages/db/test/repos.test.ts` so the play stored while allowed is gone after the denial, and add the no-history denial test in the same file, including a second identical denial that adds no choice record. The erasure assertions fail while `recordConsent` only inserts.
+- [x] T004 [P] [US1] Rewrite `follows the latest choice` and `records a withdrawal as a new receipt` in `apps/api/test/rooms.test.ts` so watch events and totals are 0 after the denial, while both choice records remain and the earlier one is unchanged.
+- [x] T005 [US1] Add a regression in `packages/db/test/repos.test.ts`: an allow, a stored play, and the same allow again leave that play and its total in place and do not add a second choice record.
 
 ### Implementation for User Story 1
 
@@ -60,8 +60,8 @@ US1, US2, and US3 share one production change. That change is T009, after the fa
 
 ### Tests for User Story 2
 
-- [ ] T006 [US2] Add a test in `packages/db/test/repos.test.ts` that a denial erases only the denying viewer's events and totals; the other viewer on the same share keeps one play and a total of 1.
-- [ ] T007 [P] [US2] Add a test in `apps/api/test/rooms.test.ts` that the buyer's events and totals are 0 after withdrawal, the colleague's stay at 1, and the buyer's question row remains.
+- [x] T006 [US2] Add a test in `packages/db/test/repos.test.ts` that a denial erases only the denying viewer's events and totals; the other viewer on the same share keeps one play and a total of 1.
+- [x] T007 [P] [US2] Add a test in `apps/api/test/rooms.test.ts` that the buyer's events and totals are 0 after withdrawal, the colleague's stay at 1, and the buyer's question row remains.
 
 ### Implementation for User Story 2
 
@@ -79,7 +79,7 @@ T009 covers this story. The deletes use `viewer_id` only, which is one person on
 
 ### Tests for User Story 3
 
-- [ ] T008 [US3] Rewrite the in-flight withdrawal test in `packages/db/test/repos.test.ts` so the earlier play and the racing play are both absent, `last_seen_at` stays at the allowed play's time, and a play attempted after a standalone `view_events` delete cannot remain when the receipt is not yet stored.
+- [x] T008 [US3] Rewrite the in-flight withdrawal test in `packages/db/test/repos.test.ts` so the earlier play and the racing play are both absent, `last_seen_at` stays at the allowed play's time, and a play attempted after a standalone `view_events` delete cannot remain when the receipt is not yet stored.
 
 ### Implementation for User Story 3
 
@@ -93,7 +93,7 @@ T009, next, covers this story. One batch, receipt first, plus the existing `late
 
 **Purpose**: One rule in one function, after the failing tests exist.
 
-- [ ] T009 [US1] In `packages/db/src/repos/rooms.ts`, on a new denial, insert the `viewer_consents` row and delete that `viewer_id` from `view_events` and `view_stats` in one `db.batch`, receipt statement first. A new allow stays a single insert. The identical-choice return stays before either write. Depends on T003, T004, T006, T007, and T008 failing first. This is also the implementation for US2 and US3.
+- [x] T009 [US1] In `packages/db/src/repos/rooms.ts`, on a new denial, insert the `viewer_consents` row and delete that `viewer_id` from `view_events` and `view_stats` in one `db.batch`, receipt statement first. A new allow stays a single insert. The identical-choice return stays before either write. Depends on T003, T004, T006, T007, and T008 failing first. This is also the implementation for US2 and US3.
 
 **Checkpoint**: US1, US2, and US3 pass. `apps/api/src/routes/public-share.ts` is unchanged.
 
@@ -107,7 +107,7 @@ T009, next, covers this story. One batch, receipt first, plus the existing `late
 
 ### Tests for User Story 4
 
-- [ ] T010 [US4] After T009, re-run the existing cases in `apps/api/test/rooms.test.ts` (`stores a withdrawal after the hourly allow limit is spent`, `does not store another receipt when the same choice is posted again`) and the arity case in `packages/db/test/repos.test.ts` (`requires the consent predicate on both upsert functions`). Do not edit `apps/api/src/routes/public-share.ts` or `packages/db/src/repos/stats.ts`.
+- [x] T010 [US4] After T009, re-run the existing cases in `apps/api/test/rooms.test.ts` (`stores a withdrawal after the hourly allow limit is spent`, `does not store another receipt when the same choice is posted again`) and the arity case in `packages/db/test/repos.test.ts` (`requires the consent predicate on both upsert functions`). Do not edit `apps/api/src/routes/public-share.ts` or `packages/db/src/repos/stats.ts`.
 
 **Checkpoint**: The shipped guards still fail closed.
 
@@ -117,9 +117,9 @@ T009, next, covers this story. One batch, receipt first, plus the existing `late
 
 **Purpose**: The notes that describe a denial say that stored viewing activity is erased.
 
-- [ ] T011 [P] Update `docs/gdpr/consent-copy.md`, `docs/gdpr/privacy-notice.md`, and `apps/web/src/components/viewer/PrivacyNotice.tsx` so a withdrawal erases viewing activity already stored for that viewer on that screening. Update the matching expectation in `apps/web/test/viewer-components.test.tsx`.
-- [ ] T012 [P] Update the refused state in `docs/state-machines.md` so a refusal erases that viewer's existing watch history on that screening.
-- [ ] T013 Run the commands in `specs/002-event-consent-batch/quickstart.md` and record the real counts in the pull request.
+- [x] T011 [P] Update `docs/gdpr/consent-copy.md`, `docs/gdpr/privacy-notice.md`, and `apps/web/src/components/viewer/PrivacyNotice.tsx` so a withdrawal erases viewing activity already stored for that viewer on that screening. Update the matching expectation in `apps/web/test/viewer-components.test.tsx`.
+- [x] T012 [P] Update the refused state in `docs/state-machines.md` so a refusal erases that viewer's existing watch history on that screening.
+- [x] T013 Run the commands in `specs/002-event-consent-batch/quickstart.md` and record the real counts in the pull request.
 
 ---
 

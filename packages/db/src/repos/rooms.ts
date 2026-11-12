@@ -17,6 +17,8 @@ import {
   shareRecipients,
   videoRights,
   videos,
+  viewEvents,
+  viewStats,
   viewerConsents,
   viewers,
 } from '../schema.js';
@@ -260,12 +262,24 @@ export async function recordConsent(
 ): Promise<void> {
   const current = await latestConsent(db, input.viewerId);
   // A repeat of the current receipt is not a new decision. Past rows are never updated.
-  if (current?.policyVersion === input.policyVersion && current.analytics === input.analytics) return;
-  await db.insert(viewerConsents).values({
+  if (current?.policyVersion === input.policyVersion && current.analytics === input.analytics)
+    return;
+  const receipt = db.insert(viewerConsents).values({
     id: newId(input.at),
     viewerId: input.viewerId,
     analytics: input.analytics,
     policyVersion: input.policyVersion,
     decidedAt: input.at,
   });
+  // Allow only appends the receipt. A denial appends it and erases this viewer's watch history
+  // in the same batch, receipt first, so an in-flight event cannot write those rows back.
+  if (input.analytics) {
+    await receipt;
+    return;
+  }
+  await db.batch([
+    receipt,
+    db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
+    db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
+  ]);
 }

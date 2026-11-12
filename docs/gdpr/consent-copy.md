@@ -10,9 +10,12 @@ What the screening room says and does about optional watch analytics. The code i
 - Every verified viewer is asked once per policy version (`viewer-analytics-v1`). Until they choose, nothing optional
   leaves the browser and the server drops any event it receives (same 204 answer).
 - **Allow:** opens, plays, progress, pauses and completion are recorded and show in the screening's analytics.
-- **No, thanks:** nothing optional is recorded. Watching and questions work exactly the same.
-- They can withdraw or allow again at any time, from the room, in one click. Withdrawing stops tracking from that
-  moment. Each choice is a new receipt (`viewer_consents`). Past receipts are not edited. The latest one applies.
+- **No, thanks:** nothing optional is recorded. Watching and questions work exactly the same. If this denial follows
+  an earlier allow, the viewing activity already stored for this viewer on this screening is erased (the watch
+  events and the per-video totals). Another viewer's history on the same screening stays.
+- They can withdraw or allow again at any time, from the room, in one click. Withdrawing stops future tracking and
+  erases that viewer's past watch history on that screening. Each choice is a new receipt (`viewer_consents`). Past
+  receipts are not edited. The latest one applies. The erasure and the new receipt are saved together.
 - Posting the choice that is already the latest receipt does not add a row. Allow posts are limited to 30 per
   viewer per hour; over that an allow answers 429 `rate_limited`, the same shape as the other viewer limits. A
   withdrawal does not use that budget and is not refused by it.
@@ -34,7 +37,8 @@ they refused. If that save fails: "Your choice was not saved."
 
 If saving the first choice fails: "Your choice was not saved. Nothing optional is recorded until it is."
 
-Privacy notice: "Viewing activity is recorded only after you allow it in the screening; your choice (allow or no) is
+Privacy notice: "Viewing activity is recorded only after you allow it in the screening. If you withdraw that
+permission, we erase the viewing activity already stored for you on that screening. Your choice (allow or no) is
 kept as a record. You can withdraw that permission at any time." and "Viewing activity is recorded on your permission,
 which you give or refuse in the screening; protecting access relies on our legitimate interest in sharing work
 securely with business contacts."

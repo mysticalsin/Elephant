@@ -130,7 +130,7 @@ None beyond row 6's auth provider.
 
 ## Viewer analytics consent
 
-- Purpose: optional watch analytics are recorded only after Allow for the current policy wording.
+- Purpose: optional watch analytics are recorded only after Allow for the current policy wording. A refusal erases that viewer's existing watch history on that screening.
 - Code: not extracted (LATER). Today: `analyticsAllowed` and `currentConsent` in `packages/core/src/rooms.ts`; `analyticsOn` in `apps/web/src/lib/viewer.ts`.
 - Persisted: yes, append-only `viewer_consents`. Latest row for the current `CONSENT_POLICY_VERSION` is the choice. An older version counts as no choice. Not rewritten.
 
@@ -140,7 +140,7 @@ None beyond row 6's auth provider.
 |---|---|---|
 | undecided | no current receipt | Do not record watch events |
 | allowed | analytics true, current policy | Record |
-| refused | analytics false, current policy | Do not record |
+| refused | analytics false, current policy | Do not record, and erase that viewer's existing watch history on that screening |
 
 ### Events
 

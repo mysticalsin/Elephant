@@ -322,3 +322,66 @@ describe('problem room', () => {
     expect(JSON.stringify(await blocked.json())).not.toContain(text);
   });
 });
+
+describe('mark a story synthetic', () => {
+  it('sets the flag on the server for the owner or a video writer and ignores a client boolean', async () => {
+    const { staff, shareId } = await seedShare();
+    const videoId = await seedVideo(0, 'cleared');
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      shareId,
+      videoId,
+    );
+
+    const refused = await call(app, 'POST', `/api/shares/${shareId}/videos/${videoId}/synthetic`, {
+      cookie: staff.cookie,
+      json: { synthetic: false },
+    });
+    expect(refused.status).toBe(403);
+
+    await run(`UPDATE videos SET owner_user_id = ? WHERE id = ?`, staff.user.id, videoId);
+    const marked = await call(app, 'POST', `/api/shares/${shareId}/videos/${videoId}/synthetic`, {
+      cookie: staff.cookie,
+      json: { synthetic: false },
+    });
+    expect(marked.status).toBe(200);
+    expect(marked.headers.get('cache-control')).toBe('no-store');
+    const row = await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
+      .bind(videoId)
+      .first<{ synthetic: number }>();
+    expect(row?.synthetic).toBe(1);
+    const audit = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'problem.synthetic'`,
+    ).all<{ metadata: string }>();
+    const metadata = JSON.stringify(audit.results);
+    expect(metadata).toContain(videoId);
+    expect(metadata).toContain(shareId);
+    expect(metadata).not.toContain('false');
+
+    const stranger = await seedVideo(0, 'cleared');
+    const absent = await call(app, 'POST', `/api/shares/${shareId}/videos/${stranger}/synthetic`, {
+      cookie: staff.cookie,
+      json: {},
+    });
+    expect(absent.status).toBe(404);
+
+    const admin = await signedIn(deps, 'admin');
+    const ownedByNoOne = await seedVideo(0, 'cleared');
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 1)`,
+      shareId,
+      ownedByNoOne,
+    );
+    const byWriter = await call(
+      app,
+      'POST',
+      `/api/shares/${shareId}/videos/${ownedByNoOne}/synthetic`,
+      { cookie: admin.cookie, json: { synthetic: false } },
+    );
+    expect(byWriter.status).toBe(200);
+    const written = await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
+      .bind(ownedByNoOne)
+      .first<{ synthetic: number }>();
+    expect(written?.synthetic).toBe(1);
+  });
+});

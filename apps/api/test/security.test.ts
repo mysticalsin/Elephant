@@ -432,7 +432,7 @@ describe('Cache-Control on /api', () => {
     }
   });
 
-  it('keeps a policy a route set itself (posters and segments are cached privately on purpose)', async () => {
+  it('keeps a policy a route set itself (a poster sets its own private cache)', async () => {
     const app = testApp();
     app.get('/api/own', (c) => c.json({}, 200, { 'Cache-Control': 'private, max-age=300' }));
     expect((await app.request(`${ORIGIN}/api/own`)).headers.get('cache-control')).toBe(

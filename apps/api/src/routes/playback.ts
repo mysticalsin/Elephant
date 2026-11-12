@@ -145,9 +145,10 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     await authorizeManifest(claims);
     const key = `${hlsBase(claims)}${rendition}/${segment}`;
+    // The rights check above runs on every request, so a cache must not keep the bytes after a revoke.
     const headers = {
       'Content-Type': 'video/mp2t',
-      'Cache-Control': 'private, max-age=60',
+      'Cache-Control': 'private, no-store',
       'Accept-Ranges': 'bytes',
     };
 

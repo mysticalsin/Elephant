@@ -993,14 +993,14 @@ describe('HLS segments', () => {
   const segment = (grant: string, name = 'seg_00000.ts', rendition = '720p') =>
     `/api/play/${grant}/${rendition}/${name}`;
 
-  it('serves the whole segment with video/mp2t and a one minute private cache', async () => {
+  it('serves the whole segment with video/mp2t and does not store it', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx, { title: 'Alpha' });
     const { body } = await grantFor(ctx, v.videoId);
     const res = await play(ctx, segment(body.grant));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('video/mp2t');
-    expect(res.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(res.headers.get('accept-ranges')).toBe('bytes');
     expect(res.headers.get('content-length')).toBe(String('SEG-Alpha-0123456789'.length));
     expect(await textOf(res)).toBe('SEG-Alpha-0123456789');
@@ -1020,7 +1020,7 @@ describe('HLS segments', () => {
     expect(r.res.headers.get('content-range')).toBe('bytes 4-8/20');
     expect(r.res.headers.get('content-length')).toBe('5');
     expect(r.res.headers.get('content-type')).toBe('video/mp2t');
-    expect(r.res.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(r.res.headers.get('cache-control')).toBe('private, no-store');
     expect(r.text).toBe('Alpha');
 
     r = await ranged('bytes=10-');
@@ -1041,6 +1041,18 @@ describe('HLS segments', () => {
     expect(r.res.status).toBe(206);
     expect(r.res.headers.get('content-range')).toBe('bytes 0-19/20');
     expect(r.text).toBe('SEG-Alpha-0123456789');
+  });
+
+  it('tells caches not to store a segment, including a byte range', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { title: 'Alpha' });
+    const { body } = await grantFor(ctx, v.videoId);
+    const whole = await play(ctx, segment(body.grant));
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get('cache-control')).toBe('private, no-store');
+    const partial = await play(ctx, segment(body.grant), { Range: 'bytes=0-3' });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('answers 416 with the object size when the range cannot be satisfied', async () => {

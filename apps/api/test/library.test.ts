@@ -1148,14 +1148,15 @@ describe('HLS segments', () => {
     }
   });
 
-  it('serves segments on the grant alone, without a database check', async () => {
+  it('stops a segment when the video is archived, and an expired grant stays closed', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx, { title: 'Alpha' });
     const { body } = await grantFor(ctx, v.videoId);
+    expect((await play(ctx, segment(body.grant))).status).toBe(200);
     await env.DB.prepare(`UPDATE videos SET status = 'archived' WHERE id = ?`)
       .bind(v.videoId)
       .run();
-    expect((await play(ctx, segment(body.grant))).status).toBe(200);
+    expect((await play(ctx, segment(body.grant))).status).toBe(403);
     clock.t = START + 301_000;
     expect((await play(ctx, segment(body.grant))).status).toBe(403);
   });

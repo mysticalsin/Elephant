@@ -100,12 +100,15 @@ async function viewerCookie(shareId: string, email = 'buyer@example.test') {
   return { viewerId, cookie: `__Host-vision_viewer=${session.token}` };
 }
 
+/** Lower case and a hyphen: a ULID is Crockford base32, and a timestamp is digits. */
+const LEAK_SENTINEL = 'leak-sentinel';
+
 const templateBody = {
   name: 'Invoice delay',
   statement: 'Invoices wait on a missing match.',
   assumptions: [{ id: 'days', name: 'Days', unit: 'days', min: 0, max: 90 }],
   synthetic: false,
-  value: 14,
+  value: LEAK_SENTINEL,
 };
 
 describe('problem room', () => {
@@ -170,6 +173,7 @@ describe('problem room', () => {
     expect(metadata).toHaveLength(2);
     expect(metadata).toContainEqual({ shareId });
     expect(metadata).toContainEqual({ shareId, videoId });
+    expect(JSON.stringify(audit.results)).not.toContain(LEAK_SENTINEL);
     expect(JSON.stringify(audit.results)).not.toContain('counsel');
 
     await run(`UPDATE videos SET synthetic = 0 WHERE id = ?`, videoId);
@@ -338,13 +342,13 @@ describe('problem room', () => {
     const { staff, shareId } = await seedShare();
     const spy = vi
       .spyOn(problemRoom, 'roomMetric')
-      .mockRejectedValueOnce(new Error('value 14 furlongs'));
+      .mockRejectedValueOnce(new Error(`value ${LEAK_SENTINEL} furlongs`));
     const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
     spy.mockRestore();
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { problemMetric?: { error?: boolean } };
     expect(body.problemMetric).toEqual({ error: true });
-    expect(JSON.stringify(body.problemMetric)).not.toContain('14');
+    expect(JSON.stringify(body)).not.toContain(LEAK_SENTINEL);
     expect(JSON.stringify(body)).not.toContain('furlongs');
   });
 

@@ -259,3 +259,4 @@ Tony decided R-C9-1 on 2026-11-12 at 17:26 BRT. The flag is set when the story i
 Devin's pre-merge run on `0dc02790` failed because two problem-room checks rejected the substring `14` anywhere in JSON. An id can contain those characters. The client value stays absent from the stored fields.
 
 - [x] T072 Assert the problem-room audit metadata and the metric error on their own fields. The client value `14` stays absent. An id may contain those characters. Test only.
+- [x] T073 Keep those field checks, and also reject a client sentinel that no id or timestamp can contain (`leak-sentinel`) anywhere in the serialized audit rows and anywhere in the screening detail. Devin's review of `f39f689`. Test only.

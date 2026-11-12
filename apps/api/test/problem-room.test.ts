@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newId, newShareToken, newViewerSessionToken } from '@vision/core';
-import { problemRoom } from '@vision/db';
+import { problemRoom, createDb } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
 const NOW = 1_700_000_000_000;
@@ -215,6 +215,42 @@ describe('problem room', () => {
     expect(logged).not.toContain('14');
     expect(logged).not.toContain('furlongs');
     expect(logged).not.toContain('Synthetic brief text');
+  });
+
+  it('writes the open in the same batch as the assumption', async () => {
+    const { staff, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const db = createDb(env.DB);
+    const lengths: number[] = [];
+    const original = env.DB.batch.bind(env.DB);
+    const spy = vi.spyOn(env.DB, 'batch').mockImplementation(async (stmts) => {
+      lengths.push(stmts.length);
+      const result = await original(stmts);
+      if (lengths.length === 1) {
+        await env.DB.prepare(`DELETE FROM calculator_opens`).run();
+        await env.DB.prepare(`DELETE FROM buyer_content_clock WHERE kind = 'open'`).run();
+      }
+      return result;
+    });
+    await problemRoom.saveRoomAssumption(db, {
+      shareId,
+      viewerId: buyer.viewerId,
+      assumptionId: 'days',
+      value: 12,
+      unit: 'days',
+      at: NOW,
+    });
+    spy.mockRestore();
+    expect(lengths[0]).toBeGreaterThanOrEqual(4);
+    expect(lengths).toHaveLength(1);
+    const opens = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
+      n: number;
+    }>();
+    expect(opens?.n).toBe(0);
   });
 
   it('stores an in-range assumption for the session buyer only', async () => {

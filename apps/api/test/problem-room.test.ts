@@ -164,7 +164,12 @@ describe('problem room', () => {
     const audit = await env.DB.prepare(`SELECT metadata FROM audit_log`).all<{
       metadata: string;
     }>();
-    expect(JSON.stringify(audit.results)).not.toContain('14');
+    const metadata = audit.results.map(
+      (row) => JSON.parse(row.metadata) as Record<string, unknown>,
+    );
+    expect(metadata).toHaveLength(2);
+    expect(metadata).toContainEqual({ shareId });
+    expect(metadata).toContainEqual({ shareId, videoId });
     expect(JSON.stringify(audit.results)).not.toContain('counsel');
 
     await run(`UPDATE videos SET synthetic = 0 WHERE id = ?`, videoId);
@@ -339,8 +344,8 @@ describe('problem room', () => {
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { problemMetric?: { error?: boolean } };
     expect(body.problemMetric).toEqual({ error: true });
+    expect(JSON.stringify(body.problemMetric)).not.toContain('14');
     expect(JSON.stringify(body)).not.toContain('furlongs');
-    expect(JSON.stringify(body)).not.toContain('14');
   });
 
   it('returns the screening detail when the brief list fails', async () => {

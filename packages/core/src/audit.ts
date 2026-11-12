@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = [
   'problem.approve',
   'problem.bind',
   'problem.release',
+  'problem.synthetic',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

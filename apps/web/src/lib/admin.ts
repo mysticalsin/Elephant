@@ -338,6 +338,7 @@ const ACTION_LABEL: Record<string, string> = {
   'problem.approve': 'approved a problem template',
   'problem.bind': 'bound a proof to a problem',
   'problem.release': 'released a champion brief',
+  'problem.synthetic': 'marked a story synthetic',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */

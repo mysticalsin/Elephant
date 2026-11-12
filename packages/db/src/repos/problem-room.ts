@@ -7,6 +7,7 @@ import {
   championBriefs,
   problemTemplates,
   proofBindings,
+  shareItems,
   videos,
 } from '../schema.js';
 import { factsOf, rightsOf } from './rooms.js';
@@ -281,6 +282,30 @@ export async function bindProof(
     boundAt: input.at,
     firstStoredAt: input.at,
   });
+}
+
+/** The server writes synthetic true. The caller has already been authorized. */
+export async function markVideoSynthetic(
+  db: Db,
+  input: { shareId: string; videoId: string; actorId: string; mayWriteAny: boolean; at: number },
+): Promise<void> {
+  const [video] = await db
+    .select({ ownerUserId: videos.ownerUserId })
+    .from(videos)
+    .innerJoin(
+      shareItems,
+      and(eq(shareItems.videoId, videos.id), eq(shareItems.shareId, input.shareId)),
+    )
+    .where(eq(videos.id, input.videoId))
+    .limit(1);
+  if (!video) throw new AppError('not_found', 'Screening not found');
+  if (video.ownerUserId !== input.actorId && !input.mayWriteAny) {
+    throw new AppError('forbidden', 'This story cannot be marked synthetic');
+  }
+  await db
+    .update(videos)
+    .set({ synthetic: true, updatedAt: input.at })
+    .where(eq(videos.id, input.videoId));
 }
 
 export async function roomFor(db: Db, input: { shareId: string; viewerId: string; at: number; gate: 'off' | 'enforce' }) {

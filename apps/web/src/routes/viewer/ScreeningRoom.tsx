@@ -280,7 +280,7 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
         className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-4 pb-12 sm:px-8 lg:grid-cols-[minmax(0,1200px)_minmax(19rem,23rem)] lg:justify-center lg:gap-10 xl:px-12"
       >
         {problem.data ? (
-          <div className="lg:col-span-2">
+          <div className="order-1 lg:col-span-2">
             <ProblemRoom
               room={problem.data}
               onSaveAssumption={(input) => saveAssumption.mutate(input)}
@@ -288,10 +288,37 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
             />
           </div>
         ) : problem.isError ? (
-          <div className="lg:col-span-2">
+          <div className="order-1 lg:col-span-2">
             <ProblemRoom room={{ available: false }} />
           </div>
         ) : null}
+
+        <aside
+          aria-label="Playlist, sender and questions"
+          className="order-3 grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6 lg:col-start-2 lg:row-start-2"
+        >
+          {reel.consent ? (
+            <ConsentChoice token={token} consent={reel.consent} senderName={reel.sender.name} />
+          ) : null}
+          {total > 1 ? (
+            <Playlist
+              title={reel.title}
+              items={items}
+              currentId={current?.videoId ?? null}
+              watched={watched}
+              onSelect={select}
+            />
+          ) : null}
+          <SenderCard
+            sender={reel.sender}
+            title={reel.title}
+            message={reel.message}
+            expiresAt={reel.expiresAt}
+          />
+          <QuestionsPanel token={token} current={current} />
+        </aside>
+
+        <div className="order-2 lg:col-start-1 lg:row-start-2">
         {current ? (
           <Stage
             token={token}
@@ -328,31 +355,7 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
             <p className="text-white/75">Ask {reel.sender.name} for an updated screening.</p>
           </div>
         )}
-
-        <aside
-          aria-label="Playlist, sender and questions"
-          className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6"
-        >
-          {reel.consent ? (
-            <ConsentChoice token={token} consent={reel.consent} senderName={reel.sender.name} />
-          ) : null}
-          {total > 1 ? (
-            <Playlist
-              title={reel.title}
-              items={items}
-              currentId={current?.videoId ?? null}
-              watched={watched}
-              onSelect={select}
-            />
-          ) : null}
-          <SenderCard
-            sender={reel.sender}
-            title={reel.title}
-            message={reel.message}
-            expiresAt={reel.expiresAt}
-          />
-          <QuestionsPanel token={token} current={current} />
-        </aside>
+        </div>
       </div>
     </ViewerShell>
   );

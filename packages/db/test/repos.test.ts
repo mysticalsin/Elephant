@@ -10,9 +10,11 @@ import {
   schema,
   sessions,
   shares,
+  rooms,
   stats,
   users,
   videos,
+  viewers,
   type Db,
   type VideoStatus,
 } from '../src/index.js';
@@ -23,6 +25,7 @@ const db: Db = createDb(env.DB);
 beforeEach(async () => {
   await env.DB.batch(
     [
+      'view_events',
       'view_stats',
       'viewer_consents',
       'viewers',
@@ -468,5 +471,76 @@ describe('search_fts (FTS5)', () => {
       .where(eq(schema.searchChunks.id, b));
     expect(await match('invoice')).toEqual([b]);
     expect(await match('contract')).toEqual([]);
+  });
+});
+
+describe('recordEvent', () => {
+  async function viewerOn(shareId: string, email: string) {
+    const at = tick();
+    const id = newId(at);
+    await db.insert(schema.viewers).values({
+      id,
+      shareId,
+      email,
+      domain: 'client.com',
+      origin: 'invited',
+      firstVerifiedAt: at,
+      lastSeenAt: at,
+    });
+    return id;
+  }
+
+  const play = (shareId: string, viewerId: string, videoId: string, at: number) =>
+    viewers.recordEvent(db, {
+      shareId,
+      viewerId,
+      videoId,
+      type: 'play',
+      positionMs: 10,
+      watchedMs: 0,
+      delta: { plays: 1, positionMs: 10 },
+      at,
+    });
+
+  it('writes an event while analytics are allowed, and not one dated after a withdrawal', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'events',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada@client.example');
+    const allowedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: allowedAt,
+    });
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+
+    const withdrawnAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: withdrawnAt,
+    });
+    await play(share.id, viewerId, videoId, tick());
+
+    const silent = await viewerOn(share.id, 'no.choice@client.example');
+    await play(share.id, silent, videoId, tick());
+
+    const events = await db
+      .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
+      .from(schema.viewEvents);
+    expect(events).toEqual([{ createdAt: watchedAt, viewerId }]);
+    const stat = await stats.get(db, { shareId: share.id, viewerId, videoId });
+    expect(stat?.plays).toBe(1);
+    expect(await stats.get(db, { shareId: share.id, viewerId: silent, videoId })).toBeNull();
   });
 });

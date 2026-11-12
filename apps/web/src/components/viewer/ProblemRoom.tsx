@@ -91,32 +91,32 @@ export function ProblemRoom({
           ) : null}
         </form>
       ) : null}
-      {room.brief ? (
+      {onSaveBrief && (!room.brief || room.brief.status === 'draft') ? (
+        <form
+          className="grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const body = String(new FormData(event.currentTarget).get('body') ?? '').trim();
+            if (body) onSaveBrief(body);
+          }}
+        >
+          {room.brief ? <p>{room.brief.status}</p> : null}
+          <textarea
+            name="body"
+            aria-label="Champion brief"
+            defaultValue={room.brief?.body ?? ''}
+            className="min-h-24 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-white"
+          />
+          <button type="submit" className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink">
+            Save brief
+          </button>
+        </form>
+      ) : room.brief ? (
         <div className="grid gap-2">
+          <p>{room.brief.status}</p>
           <p>
-            <span className="text-white/60">{room.brief.status}</span>{' '}
-            {room.brief.status === 'released' || !onSaveBrief ? <span>{room.brief.body}</span> : null}
+            <span>{room.brief.body}</span>
           </p>
-          {room.brief.status === 'draft' && onSaveBrief ? (
-            <form
-              className="grid gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const body = String(new FormData(event.currentTarget).get('body') ?? '').trim();
-                if (body) onSaveBrief(body);
-              }}
-            >
-              <textarea
-                name="body"
-                aria-label="Champion brief"
-                defaultValue={room.brief.body}
-                className="min-h-24 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-white"
-              />
-              <button type="submit" className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink">
-                Save brief
-              </button>
-            </form>
-          ) : null}
         </div>
       ) : null}
     </section>

@@ -1,4 +1,4 @@
-import { newId } from '@vision/core';
+import { analyticsAllowed, newId } from '@vision/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../schema.js';
 import type { ViewerEventType } from '@vision/core';
 import { insertOnce } from './notifications.js';
+import { latestConsent } from './rooms.js';
 import { viewStatUpsert, type ViewStatDelta } from './stats.js';
 
 /** Everything the public Screening pages show of a share. The token hash is not among the columns. */
@@ -238,6 +239,8 @@ export async function recordEvent(
   },
 ): Promise<void> {
   const { shareId, viewerId, videoId, at } = input;
+  // Re-read at the write. A withdrawal that committed after the route's check must not be recorded.
+  if (!analyticsAllowed(await latestConsent(db, viewerId))) return;
   await db.batch([
     viewStatUpsert(db, { shareId, viewerId, videoId }, { ...input.delta, at }),
     db.insert(viewEvents).values({

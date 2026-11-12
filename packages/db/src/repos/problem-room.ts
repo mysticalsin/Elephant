@@ -1,9 +1,10 @@
-import { AppError, assumptionInRange, assembleRoom, newId, rightsVerdict, type RoomAssumption } from '@vision/core';
+import { AppError, assumptionInRange, assembleRoom, loadBriefStatus, newId, rightsVerdict, transitionBrief, type RoomAssumption } from '@vision/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   assumptionEntries,
   buyerContentClock,
+  championBriefs,
   problemTemplates,
   proofBindings,
   videos,
@@ -323,6 +324,11 @@ export async function roomFor(db: Db, input: { shareId: string; viewerId: string
     .where(
       and(eq(assumptionEntries.shareId, input.shareId), eq(assumptionEntries.viewerId, input.viewerId)),
     );
+  const [brief] = await db
+    .select({ status: championBriefs.status, body: championBriefs.body })
+    .from(championBriefs)
+    .where(and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)))
+    .limit(1);
   return {
     available: true as const,
     evidence: true as const,
@@ -333,6 +339,7 @@ export async function roomFor(db: Db, input: { shareId: string; viewerId: string
       value: saved.find((row) => row.assumptionId === item.id)?.value ?? null,
       savedUnit: saved.find((row) => row.assumptionId === item.id)?.unit ?? null,
     })),
+    brief: brief ? { status: loadBriefStatus(brief.status).status, body: brief.body } : null,
   };
 }
 
@@ -353,4 +360,59 @@ export async function clockOf(db: Db, kind: string, key: string) {
     .where(and(eq(buyerContentClock.kind, kind), eq(buyerContentClock.key, key)))
     .limit(1);
   return row ?? null;
+}
+
+export async function saveBrief(
+  db: Db,
+  input: { shareId: string; viewerId: string; body: string; at: number },
+): Promise<void> {
+  const kind = 'brief';
+  const key = `${input.shareId}:${input.viewerId}`;
+  const id = newId(input.at);
+  const d1 = db.$client;
+  await d1.batch([
+    d1
+      .prepare(
+        `INSERT INTO buyer_content_clock (kind, key, first_stored_at)
+         SELECT ?1, ?2, ?3 FROM viewers
+         WHERE id = ?4 AND email <> 'erased' AND email NOT LIKE 'erased:%'
+         ON CONFLICT (kind, key) DO NOTHING`,
+      )
+      .bind(kind, key, input.at, input.viewerId),
+    d1
+      .prepare(
+        `INSERT INTO champion_briefs (id, share_id, viewer_id, status, body, first_stored_at)
+         SELECT ?1, ?2, ?3, 'draft', ?4, c.first_stored_at
+         FROM buyer_content_clock c
+         JOIN viewers v ON v.id = ?3
+         WHERE c.kind = ?5 AND c.key = ?6
+           AND v.email <> 'erased' AND v.email NOT LIKE 'erased:%'
+         ON CONFLICT (share_id, viewer_id) DO UPDATE SET body = excluded.body
+           WHERE champion_briefs.status = 'draft'`,
+      )
+      .bind(id, input.shareId, input.viewerId, input.body, kind, key),
+  ]);
+}
+
+export async function releaseBrief(
+  db: Db,
+  input: { shareId: string; viewerId: string; by: string; at: number },
+): Promise<void> {
+  const [row] = await db
+    .select({ status: championBriefs.status })
+    .from(championBriefs)
+    .where(and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)))
+    .limit(1);
+  const transition = transitionBrief(loadBriefStatus(row?.status), { type: 'release', actor: 'staff' });
+  if (!row || !transition.ok) throw new AppError('validation', 'brief was not released');
+  await db
+    .update(championBriefs)
+    .set({ status: 'released', releasedBy: input.by, releasedAt: input.at })
+    .where(
+      and(
+        eq(championBriefs.shareId, input.shareId),
+        eq(championBriefs.viewerId, input.viewerId),
+        eq(championBriefs.status, 'draft'),
+      ),
+    );
 }

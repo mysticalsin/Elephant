@@ -568,5 +568,29 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ bound: true });
   });
 
+  app.post('/api/shares/:id/briefs/:viewerId/release', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const viewerId = idParam(c, 'viewerId');
+    const now = clock.now();
+    await problemRoom.releaseBrief(db, {
+      shareId: share.id,
+      viewerId,
+      by: user.id,
+      at: now,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.release',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id, viewerId },
+        at: now,
+      }),
+    );
+    return c.json({ released: true });
+  });
+
   return app;
 }

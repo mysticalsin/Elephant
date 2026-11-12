@@ -172,6 +172,22 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ stored: true });
   });
 
+  app.post(`${base}/room/brief`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const { share, session } = await viewerContext(c);
+    if (session.email === 'erased' || session.email.startsWith('erased:')) {
+      throw new AppError('forbidden', 'This screening is unavailable');
+    }
+    const body = await parseJson(c, z.object({ body: z.string().min(1).max(4000) }));
+    await problemRoom.saveBrief(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      body: body.body,
+      at: clock.now(),
+    });
+    return c.json({ stored: true });
+  });
+
   app.get(base, async (c) => {
     const { share } = await lookup(c);
     if (!isActive(share)) return c.json({ state: 'ended' });

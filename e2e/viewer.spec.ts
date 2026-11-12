@@ -258,7 +258,7 @@ test.describe('landing and verification', () => {
     await play(page);
     await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(1);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect.poll(() => sent.some((body) => body.includes('"play"'))).toBe(true);
+    await expect.poll(() => sent.some((body) => body.includes('"progress"'))).toBe(true);
     const recorded = sent.length;
 
     // A resume is not a new play, so this watches the request log: nothing leaves while withdrawn.

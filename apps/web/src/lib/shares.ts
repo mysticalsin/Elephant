@@ -101,6 +101,7 @@ export interface ShareDetail {
   /** One entry per item, in the same order. Covers every viewer, not only `viewers`. */
   videoCompletion: VideoCompletionStat[];
   timeline: { email: string; type: TimelineType; videoId: string; at: number }[];
+  problemMetric?: import('@/components/share/RoomMetric').RoomMetricData;
 }
 
 export interface CreateShareInput {

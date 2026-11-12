@@ -1,5 +1,5 @@
 import { AppError, assumptionInRange, assembleRoom, loadBriefStatus, newId, rightsVerdict, transitionBrief, type RoomAssumption } from '@vision/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   assumptionEntries,
@@ -360,6 +360,36 @@ export async function clockOf(db: Db, kind: string, key: string) {
     .where(and(eq(buyerContentClock.kind, kind), eq(buyerContentClock.key, key)))
     .limit(1);
   return row ?? null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Counts rows that are still stored. A purged or erased row is already gone, so it is not counted. */
+export async function roomMetric(db: Db, shareId: string, now: number) {
+  const since30 = now - 30 * DAY_MS;
+  const since90 = now - 90 * DAY_MS;
+  const [row] = await db.all<{
+    opens30: number;
+    saves30: number;
+    opens90: number;
+    saves90: number;
+    neverOpened: number;
+  }>(sql`
+    SELECT
+      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS opens30,
+      (SELECT COUNT(*) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS saves30,
+      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS opens90,
+      (SELECT COUNT(*) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS saves90,
+      (SELECT COUNT(*) FROM viewers v WHERE v.share_id = ${shareId} AND NOT EXISTS (
+        SELECT 1 FROM calculator_opens o WHERE o.share_id = v.share_id AND o.viewer_id = v.id
+      )) AS neverOpened
+  `);
+  return {
+    asOf: now,
+    days30: { opens: Number(row?.opens30 ?? 0), saves: Number(row?.saves30 ?? 0) },
+    days90: { opens: Number(row?.opens90 ?? 0), saves: Number(row?.saves90 ?? 0) },
+    neverOpened: Number(row?.neverOpened ?? 0),
+  };
 }
 
 export async function saveBrief(

@@ -5,6 +5,7 @@ import { CopyShareLink } from '@/components/share/CopyLink';
 import { QuestionQueue } from '@/components/share/QuestionQueue';
 import { ExtendMenu, RevokeButton } from '@/components/share/ShareActions';
 import { ShareStats } from '@/components/share/ShareStats';
+import { RoomMetric } from '@/components/share/RoomMetric';
 import { FlaggedBadge, StatusBadge } from '@/components/share/StatusBadge';
 import { Timeline } from '@/components/share/Timeline';
 import { VideoCompletion } from '@/components/share/VideoCompletion';
@@ -169,6 +170,7 @@ function DetailView({ data }: { data: ShareDetail }) {
 
       <div className="grid grid-cols-1 gap-10">
         <ShareStats totals={totals} completion={totals.averageCompletion} />
+        {data.problemMetric ? <RoomMetric metric={data.problemMetric} /> : null}
 
         {share.message ? (
           <Panel title="Message">

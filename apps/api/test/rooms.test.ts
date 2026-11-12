@@ -202,9 +202,9 @@ describe('story rights and freshness', () => {
       audience: 'external',
       channels: ['link', 'meeting'],
       evidenceSource: 'Synthetic release form #1',
-      evidenceDate: START - DAY,
+      evidenceDate: '2023-11-13',
       approvedVersionId: versionId,
-      reviewDueAt: START + 90 * DAY,
+      reviewDueAt: '2024-02-12',
       ownerRole: 'Proof librarian',
     });
     expect(ok.status).toBe(200);
@@ -212,6 +212,8 @@ describe('story rights and freshness', () => {
     expect(body.rights).toMatchObject({
       status: 'cleared',
       channels: ['link', 'meeting'],
+      evidenceDate: Date.parse('2023-11-13T23:59:59.000Z'),
+      reviewDueAt: Date.parse('2024-02-12T23:59:59.000Z'),
       updatedBy: ctx.admin.user.id,
       updatedAt: START,
     });
@@ -228,8 +230,8 @@ describe('story rights and freshness', () => {
     const ctx = await setup();
     const cases = [
       [{ status: 'revoked' }, 'revoked'],
-      [{ status: 'illustrative', expiresAt: START }, 'expired'],
-      [{ status: 'illustrative', reviewDueAt: START - 1 }, 'stale'],
+      [{ status: 'illustrative', expiresAt: '2000-01-01' }, 'expired'],
+      [{ status: 'illustrative', reviewDueAt: '2000-01-01' }, 'stale'],
       [{ status: 'illustrative', audience: 'internal' }, 'internal_only'],
       [
         {
@@ -441,7 +443,7 @@ describe('story rights and freshness', () => {
     expect(await reel()).toMatchObject({ illustrative: true, available: false });
     expect((await grant()).status).toBe(404);
 
-    await putRights(ctx, videoId, { status: 'illustrative', expiresAt: START });
+    await putRights(ctx, videoId, { status: 'illustrative', expiresAt: '2000-01-01' });
     expect(await reel()).toMatchObject({ illustrative: true, available: false });
 
     await putRights(ctx, videoId, { status: 'illustrative' });

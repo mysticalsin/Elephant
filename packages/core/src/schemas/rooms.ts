@@ -9,6 +9,7 @@ import {
   RIGHTS_CHANNELS,
   RIGHTS_GATES,
   RIGHTS_STATUSES,
+  utcEndOfCalendarDay,
 } from '../rooms.js';
 import { IdSchema } from './common.js';
 
@@ -22,7 +23,17 @@ export const DomainLockSchema = z
   .max(DOMAIN_LOCK_MAX)
   .transform((domains) => [...new Set(domains)]);
 
-const epochMs = z.number().int().min(0);
+/** A calendar date the owner picked. Stored as 23:59:59 UTC that day; a clock instant is not accepted. */
+const calendarDate = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    if (utcEndOfCalendarDay(value) === null) {
+      ctx.addIssue({ code: 'custom', message: 'Use a calendar date (YYYY-MM-DD)' });
+    }
+  })
+  .transform((value) => utcEndOfCalendarDay(value) as number);
+
 const optionalText = (max: number) =>
   z
     .string()
@@ -41,11 +52,11 @@ export const PutVideoRightsBody = z
       .max(RIGHTS_CHANNELS.length)
       .transform((c) => [...new Set(c)]),
     evidenceSource: optionalText(500),
-    evidenceDate: epochMs.nullable(),
+    evidenceDate: calendarDate.nullable(),
     caveats: optionalText(2000),
     approvedVersionId: IdSchema.nullable(),
-    reviewDueAt: epochMs.nullable(),
-    expiresAt: epochMs.nullable(),
+    reviewDueAt: calendarDate.nullable(),
+    expiresAt: calendarDate.nullable(),
     ownerRole: optionalText(100),
   })
   .superRefine((body, ctx) => {

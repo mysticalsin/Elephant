@@ -40,10 +40,39 @@ export interface RightsFacts {
   audience: RightsAudience | null;
   /** Empty means the owner did not restrict channels. */
   channels: readonly RightsChannel[];
-  /** Epoch ms after which the permission no longer holds. */
+  /** UTC end of the calendar day after which the permission no longer holds. */
   expiresAt: number | null;
-  /** Epoch ms by which the evidence must be reviewed again; past it the story is stale. */
+  /** UTC end of the calendar day by which the evidence must be reviewed again; past it the story is stale. */
   reviewDueAt: number | null;
+}
+
+const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * 23:59:59.000 UTC on the calendar date `YYYY-MM-DD`, or null when that is not a real date.
+ * The form sends the date the owner picked; the server is the only place that turns it into an instant.
+ */
+export function utcEndOfCalendarDay(value: string): number | null {
+  const match = CALENDAR_DATE.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const at = Date.UTC(year, month - 1, day, 23, 59, 59);
+  const back = new Date(at);
+  if (
+    back.getUTCFullYear() !== year ||
+    back.getUTCMonth() !== month - 1 ||
+    back.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return at;
+}
+
+/** The UTC calendar date of an instant, `YYYY-MM-DD`. Display uses this so a saved date does not shift a day. */
+export function calendarDateText(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 export type RightsBlock =

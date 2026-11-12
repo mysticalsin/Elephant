@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { calendarDateText } from '@vision/core';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,7 +12,7 @@ import {
   type VideoRights,
   type VideoRightsView,
 } from '@/lib/portal';
-import { endOfDay, RIGHTS_BLOCK_TEXT, toDateInput } from '@/lib/shares';
+import { RIGHTS_BLOCK_TEXT } from '@/lib/shares';
 
 const STATUS_OPTIONS: { value: VideoRights['status']; label: string; hint: string }[] = [
   { value: 'unreviewed', label: 'Not reviewed', hint: 'Nobody has recorded a rights decision.' },
@@ -41,8 +42,8 @@ const CHANNEL_OPTIONS: { value: VideoRights['channels'][number]; label: string }
   { value: 'meeting', label: 'Live meeting' },
 ];
 
-const dateText = (ms: number | null) => (ms === null ? '' : toDateInput(new Date(ms)));
-const dateValue = (text: string) => (text ? endOfDay(text) : null);
+const dateText = (ms: number | null) => (ms === null ? '' : calendarDateText(ms));
+const dateOrNull = (text: string) => (text === '' ? null : text);
 
 function Choice({ legend, children }: { legend: string; children: ReactNode }) {
   return (
@@ -96,11 +97,11 @@ function RightsForm({
         audience,
         channels,
         evidenceSource: evidenceSource.trim() || null,
-        evidenceDate: dateValue(evidenceDate),
+        evidenceDate: dateOrNull(evidenceDate),
         caveats: caveats.trim() || null,
         approvedVersionId: approvedVersionId || null,
-        reviewDueAt: dateValue(reviewDue),
-        expiresAt: dateValue(expires),
+        reviewDueAt: dateOrNull(reviewDue),
+        expiresAt: dateOrNull(expires),
         ownerRole: ownerRole.trim() || null,
       },
       {

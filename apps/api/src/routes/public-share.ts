@@ -19,6 +19,8 @@ import {
   normalizeEvent,
   parseViewerCookie,
   PlaybackGrantBody,
+  resolveRightsGate,
+  ROOM_SETTING_KEYS,
   serializeViewerCookie,
   sessionIdHash,
   sha256Hex,
@@ -39,7 +41,7 @@ import {
   withNewViewerToken,
   type OtpDeps,
 } from '@vision/core';
-import { recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
+import { problemRoom, recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
@@ -130,6 +132,22 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       authProvider: config.auth.provider,
       retentionMonths: resolveRetentionMonths(stored),
     });
+  });
+
+  app.get(`${base}/room`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const { share, session } = await viewerContext(c);
+    if (session.email === 'erased' || session.email.startsWith('erased:')) {
+      throw new AppError('forbidden', 'This screening is unavailable');
+    }
+    const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
+    const room = await problemRoom.roomFor(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      at: clock.now(),
+      gate,
+    });
+    return c.json(room);
   });
 
   app.get(base, async (c) => {

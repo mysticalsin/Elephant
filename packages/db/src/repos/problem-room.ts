@@ -1,7 +1,14 @@
-import { AppError, assumptionInRange, newId } from '@vision/core';
+import { AppError, assumptionInRange, assembleRoom, newId, rightsVerdict, type RoomAssumption } from '@vision/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../client.js';
-import { assumptionEntries, buyerContentClock } from '../schema.js';
+import {
+  assumptionEntries,
+  buyerContentClock,
+  problemTemplates,
+  proofBindings,
+  videos,
+} from '../schema.js';
+import { factsOf, rightsOf } from './rooms.js';
 
 const ERASED = 'erased';
 
@@ -93,6 +100,201 @@ export async function saveAssumption(
     .limit(1);
   if (!row) throw new AppError('forbidden', 'assumption was not stored');
   return row;
+}
+
+export interface TemplateAssumption {
+  id: string;
+  name: string;
+  unit: string;
+  min: number;
+  max: number;
+}
+
+/** Server sets synthetic. A client boolean is not an argument. */
+export async function approveTemplate(
+  db: Db,
+  input: {
+    shareId: string;
+    name: string;
+    statement: string;
+    assumptions: readonly TemplateAssumption[];
+    by: string;
+    at: number;
+  },
+): Promise<void> {
+  const name = input.name.trim();
+  const statement = input.statement.trim();
+  if (name.length === 0 || statement.length === 0 || input.assumptions.length === 0) {
+    throw new AppError('validation', 'template is incomplete');
+  }
+  for (const item of input.assumptions) {
+    if (
+      item.id.trim().length === 0 ||
+      item.unit.trim().length === 0 ||
+      !Number.isFinite(item.min) ||
+      !Number.isFinite(item.max) ||
+      item.min > item.max
+    ) {
+      throw new AppError('validation', 'template is incomplete');
+    }
+  }
+  const assumptions = JSON.stringify(
+    input.assumptions.map((item) => ({
+      id: item.id.trim(),
+      name: item.name.trim(),
+      unit: item.unit.trim(),
+      min: item.min,
+      max: item.max,
+    })),
+  );
+  await db
+    .insert(problemTemplates)
+    .values({
+      id: newId(input.at),
+      shareId: input.shareId,
+      name,
+      problemStatement: statement,
+      assumptions,
+      synthetic: true,
+      status: 'approved',
+      approvedBy: input.by,
+      approvedAt: input.at,
+      firstStoredAt: input.at,
+    })
+    .onConflictDoUpdate({
+      target: problemTemplates.shareId,
+      set: {
+        name,
+        problemStatement: statement,
+        assumptions,
+        synthetic: true,
+        status: 'approved',
+        approvedBy: input.by,
+        approvedAt: input.at,
+      },
+    });
+}
+
+export async function bindProof(
+  db: Db,
+  input: { shareId: string; videoId: string; by: string; at: number; gate: 'off' | 'enforce' },
+): Promise<void> {
+  const [template] = await db
+    .select()
+    .from(problemTemplates)
+    .where(eq(problemTemplates.shareId, input.shareId))
+    .limit(1);
+  const [video] = await db
+    .select({ synthetic: videos.synthetic })
+    .from(videos)
+    .where(eq(videos.id, input.videoId))
+    .limit(1);
+  const rights = await rightsOf(db, input.videoId);
+  const verdict = rights ? factsOf(rights) : null;
+  const assembled = assembleRoom(
+    template
+      ? {
+          name: template.name,
+          statement: template.problemStatement,
+          synthetic: template.synthetic,
+          status: template.status,
+          assumptions: [],
+        }
+      : null,
+    video
+      ? {
+          videoId: input.videoId,
+          synthetic: video.synthetic,
+          caveats: rights?.caveats ?? null,
+          verdict: rightsVerdict(verdict, input.gate, input.at),
+        }
+      : null,
+  );
+  if (!assembled.available || !template) throw new AppError('validation', 'proof is not cleared synthetic');
+  const [existing] = await db
+    .select()
+    .from(proofBindings)
+    .where(eq(proofBindings.templateId, template.id))
+    .limit(1);
+  if (existing && existing.videoId !== input.videoId) {
+    throw new AppError('conflict', 'a proof is already bound');
+  }
+  if (existing) return;
+  await db.insert(proofBindings).values({
+    id: newId(input.at),
+    templateId: template.id,
+    videoId: input.videoId,
+    boundBy: input.by,
+    boundAt: input.at,
+    firstStoredAt: input.at,
+  });
+}
+
+export async function roomFor(db: Db, input: { shareId: string; viewerId: string; at: number; gate: 'off' | 'enforce' }) {
+  const [template] = await db
+    .select()
+    .from(problemTemplates)
+    .where(eq(problemTemplates.shareId, input.shareId))
+    .limit(1);
+  const [binding] = template
+    ? await db
+        .select({ videoId: proofBindings.videoId, synthetic: videos.synthetic })
+        .from(proofBindings)
+        .innerJoin(videos, eq(videos.id, proofBindings.videoId))
+        .where(eq(proofBindings.templateId, template.id))
+        .limit(1)
+    : [];
+  const rights = binding ? await rightsOf(db, binding.videoId) : null;
+  const assembled = assembleRoom(
+    template
+      ? {
+          name: template.name,
+          statement: template.problemStatement,
+          synthetic: template.synthetic,
+          status: template.status,
+          assumptions: parseAssumptions(template.assumptions),
+        }
+      : null,
+    binding
+      ? {
+          videoId: binding.videoId,
+          synthetic: binding.synthetic,
+          caveats: rights?.caveats ?? null,
+          verdict: rightsVerdict(rights ? factsOf(rights) : null, input.gate, input.at),
+        }
+      : null,
+  );
+  if (!assembled.available) return { available: false as const, evidence: false as const };
+  const saved = await db
+    .select({
+      assumptionId: assumptionEntries.assumptionId,
+      value: assumptionEntries.value,
+      unit: assumptionEntries.unit,
+    })
+    .from(assumptionEntries)
+    .where(
+      and(eq(assumptionEntries.shareId, input.shareId), eq(assumptionEntries.viewerId, input.viewerId)),
+    );
+  return {
+    available: true as const,
+    evidence: true as const,
+    statement: assembled.statement,
+    caveats: assembled.caveats,
+    assumptions: assembled.assumptions.map((item) => ({
+      ...item,
+      value: saved.find((row) => row.assumptionId === item.id)?.value ?? null,
+      savedUnit: saved.find((row) => row.assumptionId === item.id)?.unit ?? null,
+    })),
+  };
+}
+
+function parseAssumptions(raw: string): RoomAssumption[] {
+  try {
+    const parsed = JSON.parse(raw) as RoomAssumption[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The clock row for a key, if one exists. Used by purge tests to show a content delete leaves it. */

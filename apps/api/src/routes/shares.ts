@@ -24,7 +24,7 @@ import {
   shareState,
   summarizeViewers,
 } from '@vision/core';
-import { library, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
+import { library, problemRoom, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
@@ -500,6 +500,72 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     if (!applied) throw new AppError('not_found', 'No open question to answer');
     return c.json({ id: questionId, status: 'answered', answeredAt: now });
+  });
+
+  const TemplateBody = z.object({
+    name: z.string(),
+    statement: z.string(),
+    assumptions: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        unit: z.string(),
+        min: z.number(),
+        max: z.number(),
+      }),
+    ),
+  });
+
+  app.post('/api/shares/:id/problem-template', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const body = await parseJson(c, TemplateBody);
+    const now = clock.now();
+    await problemRoom.approveTemplate(db, {
+      shareId: share.id,
+      name: body.name,
+      statement: body.statement,
+      assumptions: body.assumptions,
+      by: user.id,
+      at: now,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.approve',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id },
+        at: now,
+      }),
+    );
+    return c.json({ approved: true });
+  });
+
+  app.post('/api/shares/:id/problem-proof', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const body = await parseJson(c, z.object({ videoId: IdSchema }));
+    const now = clock.now();
+    const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
+    await problemRoom.bindProof(db, {
+      shareId: share.id,
+      videoId: body.videoId,
+      by: user.id,
+      at: now,
+      gate,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.bind',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id, videoId: body.videoId },
+        at: now,
+      }),
+    );
+    return c.json({ bound: true });
   });
 
   return app;

@@ -36,3 +36,37 @@ A verified viewer has allowed watch analytics, and one play from that period is 
 - **FR-001**: The event insert, the stat upsert, and the last-seen update are one D1 batch. Each statement runs only when the latest `viewer_consents` row for the current policy is allow.
 - **FR-002**: The predicate reuses `latestAnalyticsSql`. Allow is that value equal to 1. No new consent rule.
 - **FR-003**: Past rows are not updated or deleted. Refusal of a new event is not erasure.
+
+## Amendment 2026-11-12
+
+Sentinel residuals R-7-3 and R-7-2 on head `6fb3c076`. No new consent rule and no schema change.
+
+### User Story 2 - A withdrawal is not blocked by the allow limit (Priority: P1)
+
+Allow posts share a budget of 30 per viewer per hour. Spending that budget must not stop a withdrawal. A post that sets analytics to deny does not consume the budget and is not refused by it. Allow posts stay limited. The body still has to name the current policy version. Posting the choice already on the latest receipt still adds no row.
+
+**Why this priority**: A viewer who has hit the limit would otherwise be unable to withdraw, which is the right the limit must not take away.
+
+**Independent Test**: Post allow 30 times, then post deny. The deny answers 200 and is stored. Another allow in the same hour is still refused.
+
+**Acceptance Scenarios**:
+
+1. **Given** 30 allow posts in the hour, **When** the viewer posts deny, **Then** the answer is 200 and a new receipt with analytics deny is stored.
+2. **Given** that same hour, **When** the viewer posts allow again, **Then** the answer is 429 `rate_limited`.
+3. **Given** the latest receipt is already the posted choice, **When** it is posted again, **Then** no new row is stored.
+
+### User Story 3 - A stat upsert cannot omit the predicate (Priority: P1)
+
+`viewStatUpsert` takes the consent predicate as an optional argument, and `upsertViewStat` calls it without one. The cleaner fix is to make that argument required. A test that only lists today's callers would miss the next one. A required `SQL` parameter is a compile error when it is left out. Tests of counter math pass `sql\`1\`` because they are not a consent decision. `recordEvent` passes the current-allow predicate.
+
+**Why this priority**: An optional parameter is how a write skips the guard.
+
+**Independent Test**: The arity of both functions is 4, and a call without the predicate does not typecheck.
+
+**Acceptance Scenarios**:
+
+1. **Given** a call to `viewStatUpsert` or `upsertViewStat`, **When** the predicate is omitted, **Then** the program does not typecheck.
+2. **Given** `recordEvent`, **When** it upserts stats, **Then** the predicate is the latest current-policy receipt being allow.
+
+- **FR-004**: A consent post with `analytics: false` does not consume `CONSENT_POSTS_PER_HOUR` and is not refused by it. A post with `analytics: true` still counts. The policy-version lock and the identical-choice dedupe stay.
+- **FR-005**: `viewStatUpsert` and `upsertViewStat` require the predicate. There is no overload that omits it.

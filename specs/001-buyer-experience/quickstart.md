@@ -18,15 +18,15 @@ Each implementation task was preceded by a failing test, except the deviations r
 
 ## What a pass looks like
 
-1. Pass. With no template, the buyer read is unavailable (`apps/api/test/problem-room.test.ts`). The component uses the existing unavailable room (`apps/web/src/components/viewer/problem-room.test.tsx`). A full browser walk of that link was NOT RUN.
-2. Pass. Staff approve and bind a cleared synthetic proof, and a non-synthetic record is refused (`apps/api/test/problem-room.test.ts`). The component shows the problem and the caveats. A full browser walk of approve-then-open was NOT RUN.
+1. Pass. With no template, a playing video does not show "These videos are no longer available" (`apps/web/src/routes/unavailable-room.test.tsx`, `e2e/problem-room.spec.ts`). The problem room renders nothing when it is unavailable.
+2. Pass. Staff approve and bind a cleared synthetic proof (`apps/api/test/problem-room.test.ts`). The screening page offers those controls. The browser walk marks the story synthetic, approves, and binds (`e2e/problem-room.spec.ts`).
 3. Pass. An illustrative proof is refused by the assembly rules (`packages/core/src/problem-room.test.ts`).
 4. Pass. An in-range save is stored, an out-of-range save leaves the stored value, a blank assumption renders unknown, and a replace does not move the first-stored time (`apps/api/test/problem-room.test.ts`, `packages/db/src/repos/problem-room.test.ts`, `apps/web/src/components/viewer/problem-room.test.tsx`).
 5. Pass. A second buyer does not receive the first buyer's value or brief (`apps/api/test/problem-room.test.ts`).
 6. Pass. Release does not add a `dev_outbox` row or a notification row (`apps/api/test/problem-room.test.ts`).
 7. Pass. The metric shows an error and no number, and a window with no opens shows "no rooms in this window" (`apps/web/src/routes/room-metric.test.tsx`).
 8. Pass. A save writes no watch event (`apps/api/test/problem-room.test.ts`).
-9. Pass. `e2e/rooms.spec.ts` passed on Chromium and on WebKit, including the private question, the staff answer, and the buyer confirmation. `e2e/viewer.spec.ts` and `e2e/share.spec.ts` passed on both. `e2e/player.spec.ts` passed on Chromium. On WebKit, `offers no way to download the video` failed because `disablePictureInPicture` is undefined; the other player tests, run without that one, passed. Screenshot cases were skipped. A browser walk of the new problem-room screens was NOT RUN.
+9. Pass. `e2e/problem-room.spec.ts` passed on Chromium and on WebKit: the videos-gone headline is absent while a video plays, the buyer starts a brief, staff see that draft and release it, and the outbox and notifications are unchanged. `e2e/rooms.spec.ts`, `e2e/viewer.spec.ts`, and `e2e/share.spec.ts` are re-run with this phase. `e2e/player.spec.ts` on WebKit may still fail `offers no way to download the video` because `disablePictureInPicture` is undefined. That failure is the pre-existing player gap.
 10. Pass. One retention function deletes a question, a calculator entry, an open mark, and a brief first stored more than 90 × 24 hours ago, and a younger row of each kind remains (`apps/api/test/privacy.test.ts`, `packages/core/src/retention.test.ts`).
 11. Pass. Erasure before day 90 deletes that person's rows, a later purge does not recreate them, and the audit entry has no question body, answer, assumption value, or brief text (`apps/api/test/privacy.test.ts`).
 12. Pass. `docs/gdpr/retention.md` states the 90-day full delete (`packages/core/src/retention.test.ts`).

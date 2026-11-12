@@ -200,6 +200,7 @@ These are recorded here. The plan was not rewritten.
 - Each purge concern is two DELETE statements in one D1 batch (clock row, then content), with the selection inside the DELETE, plus one shared observation query.
 - The calculator-open mark is written by the assumption save. The room read does not write it. Phase 8 changes that: T049 and T050 record the open on the available room read as well.
 - T045 offered release for every viewer. T062 and T063 replace that with release only on a draft the staff can see.
+- T057 removes the open rows after the first batch instead of running the full 90-day purge. A full purge would also delete the assumption, so the save would stop before a second batch. The gap under test is that second batch.
 
 ## Phase 8: Gate 8 screens
 
@@ -221,11 +222,11 @@ Gate 8 failed the screens on `d63528d2`. These tasks follow that failure. Each t
 - [x] T056 Make that failure log generic after T055 has failed. (depends on T055)
 - [x] T057 Write a failing test, red on its parent, that a purge committed between the assumption batch and a later open batch does not leave a new open clock. (FR-025)
 - [x] T058 Put the open mark in the same batch as the assumption save after T057 has failed. (depends on T057)
-- [ ] T059 Add an end-to-end walk: staff mark the story synthetic, approve, and bind; the buyer saves and starts a brief; staff see that draft and release it; nothing is sent. Before the template exists, a playing video does not show the videos-gone headline. (depends on T046, T048, T050, T061, T063)
-- [ ] T060 Write a failing test that a playing video with an unavailable room does not show "These videos are no longer available". (FR-037)
-- [ ] T061 Leave the problem room unmounted when it is unavailable, and do not use that headline for a failed room read, after T060 has failed. A 401 or 410 still uses the existing session handling. (depends on T060)
-- [ ] T062 Write a failing test that staff see a draft's text and that release is absent when there is no draft, and that the screening detail returns that draft. (FR-032)
-- [ ] T063 Show those drafts on the screening and offer release only for a draft, after T062 has failed. The detail read is the existing staff read. Release still sends nothing. (depends on T062)
-- [ ] T064 Write a failing test that one buyer with three assumptions counts as one save, and that a metric failure leaves the screening detail successful with the metric error and no number. (FR-034)
-- [ ] T065 Count distinct buyers and isolate that query after T064 has failed. (depends on T064)
+- [x] T059 Add an end-to-end walk: staff mark the story synthetic, approve, and bind; the buyer saves and starts a brief; staff see that draft and release it; nothing is sent. Before the template exists, a playing video does not show the videos-gone headline. (depends on T046, T048, T050, T061, T063)
+- [x] T060 Write a failing test that a playing video with an unavailable room does not show "These videos are no longer available". (FR-037)
+- [x] T061 Leave the problem room unmounted when it is unavailable, and do not use that headline for a failed room read, after T060 has failed. A 401 or 410 still uses the existing session handling. (depends on T060)
+- [x] T062 Write a failing test that staff see a draft's text and that release is absent when there is no draft, and that the screening detail returns that draft. (FR-032)
+- [x] T063 Show those drafts on the screening and offer release only for a draft, after T062 has failed. The detail read is the existing staff read. Release still sends nothing. (depends on T062)
+- [x] T064 Write a failing test that one buyer with three assumptions counts as one save, and that a metric failure leaves the screening detail successful with the metric error and no number. (FR-034)
+- [x] T065 Count distinct buyers and isolate that query after T064 has failed. (depends on T064)
 

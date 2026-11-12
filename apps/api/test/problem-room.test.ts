@@ -211,8 +211,9 @@ describe('problem room', () => {
       json: { assumptionId: 'days', value: 200, unit: 'furlongs' },
     });
     expect(refused.status).toBe(400);
-    expect(JSON.stringify(await refused.json())).not.toContain('200');
-    expect(JSON.stringify(await refused.json())).not.toContain('furlongs');
+    const refusedBody = JSON.stringify(await refused.json());
+    expect(refusedBody).not.toContain('200');
+    expect(refusedBody).not.toContain('furlongs');
     expect(refused.headers.get('cache-control')).toBe('private, no-store');
     const kept = await env.DB.prepare(`SELECT value, unit FROM assumption_entries`).first<{
       value: number;

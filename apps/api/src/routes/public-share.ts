@@ -43,6 +43,7 @@ import {
 } from '@vision/core';
 import { problemRoom, recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
 import { afterResponse } from '../after-response.js';
@@ -148,6 +149,27 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       gate,
     });
     return c.json(room);
+  });
+
+  app.post(`${base}/room/assumptions`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const { share, session } = await viewerContext(c);
+    if (session.email === 'erased' || session.email.startsWith('erased:')) {
+      throw new AppError('forbidden', 'This screening is unavailable');
+    }
+    const body = await parseJson(
+      c,
+      z.object({ assumptionId: z.string(), value: z.number(), unit: z.string() }),
+    );
+    await problemRoom.saveRoomAssumption(db, {
+      shareId: share.id,
+      viewerId: session.viewerId,
+      assumptionId: body.assumptionId,
+      value: body.value,
+      unit: body.unit,
+      at: clock.now(),
+    });
+    return c.json({ stored: true });
   });
 
   app.get(base, async (c) => {

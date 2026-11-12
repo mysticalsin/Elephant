@@ -102,6 +102,54 @@ export async function saveAssumption(
   return row;
 }
 
+/** The range comes from the stored template. The body cannot name another buyer. */
+export async function saveRoomAssumption(
+  db: Db,
+  input: { shareId: string; viewerId: string; assumptionId: string; value: number; unit: string; at: number },
+): Promise<SavedAssumption> {
+  const [template] = await db
+    .select({ assumptions: problemTemplates.assumptions, synthetic: problemTemplates.synthetic, status: problemTemplates.status })
+    .from(problemTemplates)
+    .where(eq(problemTemplates.shareId, input.shareId))
+    .limit(1);
+  const items = template && template.synthetic && template.status === 'approved' ? parseAssumptions(template.assumptions) : [];
+  const item = items.find((entry) => entry.id === input.assumptionId);
+  if (!item || input.unit !== item.unit) throw new AppError('validation', 'assumption out of range');
+  const saved = await saveAssumption(db, { ...input, min: item.min, max: item.max });
+  await markOpen(db, input);
+  return saved;
+}
+
+export async function markOpen(
+  db: Db,
+  input: { shareId: string; viewerId: string; at: number },
+): Promise<void> {
+  const kind = 'open';
+  const key = `${input.shareId}:${input.viewerId}`;
+  const d1 = db.$client;
+  await d1.batch([
+    d1
+      .prepare(
+        `INSERT INTO buyer_content_clock (kind, key, first_stored_at)
+         SELECT ?1, ?2, ?3 FROM viewers
+         WHERE id = ?4 AND email <> 'erased' AND email NOT LIKE 'erased:%'
+         ON CONFLICT (kind, key) DO NOTHING`,
+      )
+      .bind(kind, key, input.at, input.viewerId),
+    d1
+      .prepare(
+        `INSERT INTO calculator_opens (share_id, viewer_id, first_stored_at)
+         SELECT ?1, ?2, c.first_stored_at
+         FROM buyer_content_clock c
+         JOIN viewers v ON v.id = ?2
+         WHERE c.kind = ?3 AND c.key = ?4
+           AND v.email <> 'erased' AND v.email NOT LIKE 'erased:%'
+         ON CONFLICT (share_id, viewer_id) DO NOTHING`,
+      )
+      .bind(input.shareId, input.viewerId, kind, key),
+  ]);
+}
+
 export interface TemplateAssumption {
   id: string;
   name: string;

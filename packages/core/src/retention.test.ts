@@ -369,5 +369,9 @@ describe('buyer retention notes', () => {
     expect(page).toContain('champion-brief text');
     expect(page).toContain('90 × 24 hours');
     expect(page).toContain('deleted fully');
+    const notice = readFileSync(new URL('../../../docs/gdpr/privacy-notice.md', import.meta.url), 'utf8');
+    expect(notice).toContain('deleted fully');
+    expect(notice).toContain('90 days');
+    expect(notice).toContain('30 days');
   });
 });

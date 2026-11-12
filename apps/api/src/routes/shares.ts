@@ -578,33 +578,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ bound: true });
   });
 
-  app.post('/api/shares/:id/videos/:videoId/synthetic', async (c) => {
-    const user = currentUser(c);
-    const share = await changeableShare(c);
-    const videoId = idParam(c, 'videoId');
-    await parseJson(c, z.object({}));
-    const now = clock.now();
-    c.header('Cache-Control', 'no-store');
-    await problemRoom.markVideoSynthetic(db, {
-      shareId: share.id,
-      videoId,
-      actorId: user.id,
-      mayWriteAny: can(user.role, 'video.write'),
-      at: now,
-    });
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
-        action: 'problem.synthetic',
-        targetType: 'video',
-        targetId: videoId,
-        metadata: { shareId: share.id, videoId },
-        at: now,
-      }),
-    );
-    return c.json({ synthetic: true });
-  });
-
   app.post('/api/shares/:id/briefs/:viewerId/release', async (c) => {
     const user = currentUser(c);
     const share = await changeableShare(c);

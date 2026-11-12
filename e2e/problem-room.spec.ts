@@ -29,7 +29,11 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
       'CF-Connecting-IP': '10.251.251.1',
     },
   });
-  videoId = await seedPublishedVideo(admin, { title: TITLE, section: 'anonymised' });
+  videoId = await seedPublishedVideo(admin, {
+    title: TITLE,
+    section: 'anonymised',
+    synthetic: true,
+  });
   const rights = await admin.put(`/api/admin/videos/${videoId}/rights`, {
     data: {
       status: 'cleared',
@@ -108,8 +112,6 @@ test('a playing video stays up, then staff release a draft and send nothing', as
       ),
       staff.page.getByRole('button', { name }).click(),
     ]);
-  const synthetic = await click('Mark synthetic', '/synthetic');
-  expect(synthetic[0].ok(), await synthetic[0].text()).toBe(true);
 
   await page.goto(`/s/${token}`);
   await verify(page, BUYER);

@@ -19,20 +19,18 @@ export interface StaffBrief {
   body: string;
 }
 
-/** Approve, bind, mark synthetic, and release a draft the staff can see. No client boolean. Sends nothing. */
+/** Approve, bind, and release a draft the staff can see. No client boolean. Sends nothing. */
 export function ProblemStaff({
   videos,
   briefs = [],
   onApprove,
   onBind,
-  onMarkSynthetic,
   onRelease,
 }: {
   videos: StaffVideo[];
   briefs?: StaffBrief[];
   onApprove: (input: TemplateDraft) => void;
   onBind: (videoId: string) => void;
-  onMarkSynthetic: (videoId: string) => void;
   onRelease: (viewerId: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -133,9 +131,6 @@ export function ProblemStaff({
           </label>
           <Button type="button" onClick={() => proofId && onBind(proofId)}>
             Bind
-          </Button>
-          <Button type="button" onClick={() => proofId && onMarkSynthetic(proofId)}>
-            Mark synthetic
           </Button>
         </div>
       ) : null}

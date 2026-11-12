@@ -188,12 +188,6 @@ function DetailView({ data }: { data: ShareDetail }) {
                 body: { videoId },
               }).then(() => queryClient.invalidateQueries({ queryKey: SHARES_KEY }));
             }}
-            onMarkSynthetic={(videoId) => {
-              void api(`/api/shares/${share.id}/videos/${videoId}/synthetic`, {
-                method: 'POST',
-                body: {},
-              }).then(() => queryClient.invalidateQueries({ queryKey: SHARES_KEY }));
-            }}
             onRelease={(viewerId) => {
               void api(`/api/shares/${share.id}/briefs/${viewerId}/release`, {
                 method: 'POST',

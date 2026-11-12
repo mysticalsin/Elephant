@@ -251,6 +251,6 @@ Devin's review of `62e2c24`. A throw from the brief list must not take down the 
 
 Tony decided R-C9-1 on 2026-11-12 at 17:26 BRT. The flag is set when the story is created. Publish stays allowed.
 
-- [ ] T070 Write failing tests that a new story stores the upload's synthetic boolean, that a story created without it stays unset, that the screening can no longer mark a story synthetic, and that the upload screen offers the control with no extra sentence. (FR-031, FR-038)
-- [ ] T071 Set the flag in `createWithFirstVersion` from the upload row, thread it through the upload API, the upload screen, and the fixtures, and remove the later mark path, after T070 has failed. Publish still allows a synthetic story. (depends on T070)
+- [x] T070 Write failing tests that a new story stores the upload's synthetic boolean, that a story created without it stays unset, that the screening can no longer mark a story synthetic, and that the upload screen offers the control with no extra sentence. (FR-031, FR-038)
+- [x] T071 Set the flag in `createWithFirstVersion` from the upload row, thread it through the upload API, the upload screen, and the fixtures, and remove the later mark path, after T070 has failed. Publish still allows a synthetic story. (depends on T070)
 

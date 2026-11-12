@@ -5,7 +5,7 @@ import { renderWithProviders } from '../../../test/helpers';
 import { ProblemStaff } from './ProblemStaff';
 
 describe('problem staff controls', () => {
-  it('approves, binds, marks synthetic, and releases without a client boolean', async () => {
+  it('approves, binds, and releases without a client boolean', async () => {
     const user = userEvent.setup();
     const approve = vi.fn();
     const bind = vi.fn();
@@ -23,7 +23,6 @@ describe('problem staff controls', () => {
         ]}
         onApprove={approve}
         onBind={bind}
-        onMarkSynthetic={vi.fn()}
         onRelease={release}
       />,
     );
@@ -57,7 +56,6 @@ describe('problem staff controls', () => {
       videos: [{ videoId: 'v1', title: 'Synthetic story' }],
       onApprove: vi.fn(),
       onBind: vi.fn(),
-      onMarkSynthetic: vi.fn(),
       onRelease: release,
     };
     renderWithProviders(<ProblemStaff {...props} briefs={[]} />);

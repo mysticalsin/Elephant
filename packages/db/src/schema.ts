@@ -336,6 +336,8 @@ export const uploads = sqliteTable(
     createdBy: text('created_by'),
     createdAt: integer('created_at').notNull(),
     completedAt: integer('completed_at'),
+    /** Set when this upload creates a story. A new version does not change the story. */
+    synthetic: integer('synthetic', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [
     index('idx_uploads_video_id').on(t.videoId),

@@ -35,6 +35,7 @@ describe('CreateUploadBody', () => {
       filename: 'talk.mp4',
       size: 1000,
       contentType: 'video/mp4',
+      synthetic: false,
     });
   });
 

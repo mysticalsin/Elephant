@@ -696,6 +696,7 @@ describe('GET /api/shares/:id', () => {
       {
         email: 'jane@client.com',
         origin: 'invited',
+        id: expect.any(String),
         opens: 2,
         plays: 1,
         watchedMs: 40_000,
@@ -706,6 +707,7 @@ describe('GET /api/shares/:id', () => {
       {
         email: 'bob@other.com',
         origin: 'forward',
+        id: expect.any(String),
         opens: 1,
         plays: 1,
         watchedMs: 5_000,

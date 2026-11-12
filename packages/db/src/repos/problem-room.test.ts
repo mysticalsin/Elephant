@@ -140,9 +140,11 @@ describe('buyer content clock', () => {
     });
     await db.delete(schema.assumptionEntries);
     const clock = await db.select().from(schema.buyerContentClock);
-    expect(clock).toHaveLength(1);
-    expect(clock[0]?.firstStoredAt).toBe(1_000);
-    expect(Object.keys(clock[0] ?? {}).sort()).toEqual(['firstStoredAt', 'key', 'kind']);
+    const entry = clock.find((row) => row.kind === 'entry');
+    const open = clock.find((row) => row.kind === 'open');
+    expect(entry?.firstStoredAt).toBe(1_000);
+    expect(open?.firstStoredAt).toBe(1_000);
+    expect(Object.keys(entry ?? {}).sort()).toEqual(['firstStoredAt', 'key', 'kind']);
 
     const again = await saveAssumption(db, {
       shareId,

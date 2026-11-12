@@ -442,4 +442,44 @@ describe('pipeline store: ready and failed', () => {
     });
     expect(await notified('version_failed')).toEqual([]);
   });
+
+  it('leaves the video alone when the version compare-and-set loses to a failure', async () => {
+    await seedVideo();
+    await seedAdmins();
+    let fail: (() => Promise<void>) | null = null;
+    const wrapped = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'batch') {
+          return async (statements: unknown[]) => {
+            const pending = fail;
+            fail = null;
+            if (pending) await pending();
+            return (target.batch as (queries: unknown[]) => Promise<unknown>).call(
+              target,
+              statements,
+            );
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function'
+          ? (value as (...args: unknown[]) => unknown).bind(target)
+          : value;
+      },
+    });
+    const racing = createPipelineStore(wrapped as Db);
+
+    fail = async () => {
+      await env.DB.prepare(`UPDATE video_versions SET status = 'failed', error = ? WHERE id = ?`)
+        .bind('Processing failed', VERSION)
+        .run();
+    };
+    await racing.markReady(VERSION, NOW);
+
+    expect(await row('SELECT status, error FROM video_versions')).toEqual({
+      status: 'failed',
+      error: 'Processing failed',
+    });
+    expect(await row('SELECT status FROM videos')).toEqual({ status: 'processing' });
+    expect(await notified('version_ready')).toEqual([]);
+  });
 });

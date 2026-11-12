@@ -7,7 +7,7 @@ describe('narrow room', () => {
     const button = player.slice(player.indexOf('size-20'), player.indexOf('size-20') + 500);
     expect(button).toContain('max-sm:hidden');
     const room = readFileSync('src/routes/viewer/ScreeningRoom.tsx', 'utf8');
-    const watching = room.slice(room.indexOf('Watching as') - 200, room.indexOf('Watching as'));
-    expect(watching).not.toContain('hidden');
+    const watching = room.match(/<p className="([^"]*)">\s*<span aria-hidden/);
+    expect(watching?.[1] ?? '').not.toMatch(/\bhidden\b/);
   });
 });

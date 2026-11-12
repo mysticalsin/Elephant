@@ -269,7 +269,7 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     <ViewerShell
       privacyHref={`/s/${token}/privacy`}
       headerEnd={
-        <p className="hidden min-w-0 items-center gap-2 text-sm text-white/75 sm:flex">
+        <p className="flex min-w-0 max-w-full items-center gap-2 text-sm text-white/75">
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-yellow" />
           <span className="truncate">Watching as {reel.viewerEmail}</span>
         </p>

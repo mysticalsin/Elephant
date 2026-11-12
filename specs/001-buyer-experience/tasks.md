@@ -202,6 +202,7 @@ These are recorded here. The plan was not rewritten.
 - T045 offered release for every viewer. T062 and T063 replace that with release only on a draft the staff can see.
 - T057 removes the open rows after the first batch instead of running the full 90-day purge. A full purge would also delete the assumption, so the save would stop before a second batch. The gap under test is that second batch.
 - T059 marks the story synthetic before the buyer opens the link. A buyer who has already verified is exposure under FR-038, so marking after that open would be refused. The videos-gone check still happens before approve and bind.
+- Sentinel's delta on `62e2c24` asks the synthetic write to refuse a published story, and the publish write to refuse a story already marked synthetic. Neither predicate was added. The synthetic write can see only a story that is already on a screening, and a screening can contain only a published story. A buyer can watch only a published story, and the room requires that story's flag. The two predicates leave no playable proof. No new migration. `0006` already defaults `videos.synthetic` to 0, and this pull request was not deployed.
 
 ## Phase 8: Gate 8 screens
 
@@ -237,4 +238,11 @@ Sentinel's delta on `95dcc00` is ACCEPT WITH RESIDUALS. R-C9-1 is low and is pol
 
 - [x] T066 Write a failing test that a story with a viewer, a story with a watch event, or a story on another screening cannot be marked synthetic. The flag stays unset. The refusal is generic and does not name the buyer or the blocking fact. (FR-038)
 - [x] T067 Put that guard in the same D1 batch as the write, as one compare-and-set, after T066 has failed. (depends on T066)
+
+## Phase 10: Brief list failure
+
+Devin's review of `62e2c24`. A throw from the brief list must not take down the screening detail.
+
+- [ ] T068 Write a failing test that a brief-list failure leaves the screening detail successful, with the metric error state and no brief text. (FR-034)
+- [ ] T069 Move that read into the same guard as the metric after T068 has failed. (depends on T068)
 

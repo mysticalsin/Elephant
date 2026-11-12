@@ -68,7 +68,7 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 | FR-038 | Yes | T066, T067 | Compare-and-set refuses buyer exposure |
 | FR-032 | Yes | T062, T063 | Staff see a draft and release only that draft |
 | FR-033 | Yes | T047, T048 | A buyer can start a draft; status is separate |
-| FR-034 | Yes | T049, T050, T064, T065 | Local range, distinct buyers, isolated error |
+| FR-034 | Yes | T049, T050, T064, T065, T068, T069 | Local range, distinct buyers, isolated metric and brief-list error |
 | FR-035 | Yes | T051, T052 | Poster title and Watching as at narrow width |
 | FR-036 | Yes | T053, T054 | Consent before the player in focus order |
 | FR-037 | Yes | T060, T061, T059 | No problem room, and no videos-gone headline, while a video plays |
@@ -98,7 +98,7 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 **Metrics:**
 
 - Total Requirements: 38 functional requirements, plus 8 success criteria (46 keys in the table)
-- Total Tasks: 67 (T001–T067)
+- Total Tasks: 69 (T001–T069)
 - Coverage % (requirements with at least one task): 100 (38/38 FR, 8/8 SC)
 - Ambiguity Count: 0
 - Duplication Count: 0

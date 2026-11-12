@@ -543,4 +543,72 @@ describe('recordEvent', () => {
     expect(stat?.plays).toBe(1);
     expect(await stats.get(db, { shareId: share.id, viewerId: silent, videoId })).toBeNull();
   });
+
+  it('does not store a play when a withdrawal commits after the consent check', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'race',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada.race@client.example');
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+
+    const racedAt = tick();
+    const withdrawnAt = racedAt - 1;
+    let batches = 0;
+    const hooked = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'batch') {
+          return (statements: Parameters<Db['batch']>[0]) => {
+            batches += 1;
+            return rooms
+              .recordConsent(db, {
+                viewerId,
+                analytics: false,
+                policyVersion: CONSENT_POLICY_VERSION,
+                at: withdrawnAt,
+              })
+              .then(() => target.batch(statements));
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as Db;
+    await viewers.recordEvent(hooked, {
+      shareId: share.id,
+      viewerId,
+      videoId,
+      type: 'play',
+      positionMs: 20,
+      watchedMs: 0,
+      delta: { plays: 1, positionMs: 20 },
+      at: racedAt,
+    });
+
+    expect(batches).toBe(1);
+    const events = await db
+      .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
+      .from(schema.viewEvents)
+      .orderBy(schema.viewEvents.createdAt);
+    expect(events).toEqual([{ createdAt: watchedAt, viewerId }]);
+    const stat = await stats.get(db, { shareId: share.id, viewerId, videoId });
+    expect(stat?.plays).toBe(1);
+    const [viewer] = await db
+      .select({ lastSeenAt: schema.viewers.lastSeenAt })
+      .from(schema.viewers)
+      .where(eq(schema.viewers.id, viewerId));
+    expect(viewer?.lastSeenAt).toBe(watchedAt);
+  });
 });

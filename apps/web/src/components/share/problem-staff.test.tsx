@@ -1,0 +1,47 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '../../../test/helpers';
+import { ProblemStaff } from './ProblemStaff';
+
+describe('problem staff controls', () => {
+  it('approves, binds, marks synthetic, and releases without a client boolean', async () => {
+    const user = userEvent.setup();
+    const approve = vi.fn();
+    const bind = vi.fn();
+    const mark = vi.fn();
+    const release = vi.fn();
+    renderWithProviders(
+      <ProblemStaff
+        videos={[{ videoId: 'v1', title: 'Synthetic story' }]}
+        viewers={[{ id: 'vw', email: 'buyer@example.test' }]}
+        onApprove={approve}
+        onBind={bind}
+        onMarkSynthetic={mark}
+        onRelease={release}
+      />,
+    );
+    await user.type(screen.getByLabelText('Name'), 'Invoice delay');
+    await user.type(screen.getByLabelText('Statement'), 'Invoices wait on a missing match.');
+    await user.type(screen.getByLabelText('Assumption'), 'Days');
+    await user.type(screen.getByLabelText('Unit'), 'days');
+    await user.clear(screen.getByLabelText('Minimum'));
+    await user.type(screen.getByLabelText('Minimum'), '0');
+    await user.clear(screen.getByLabelText('Maximum'));
+    await user.type(screen.getByLabelText('Maximum'), '90');
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(approve).toHaveBeenCalledWith({
+      name: 'Invoice delay',
+      statement: 'Invoices wait on a missing match.',
+      assumptions: [{ id: 'days', name: 'Days', unit: 'days', min: 0, max: 90 }],
+    });
+    expect(JSON.stringify(approve.mock.calls)).not.toContain('synthetic');
+
+    await user.click(screen.getByRole('button', { name: 'Bind' }));
+    expect(bind).toHaveBeenCalledWith('v1');
+    await user.click(screen.getByRole('button', { name: 'Mark synthetic' }));
+    expect(mark).toHaveBeenCalledWith('v1');
+    await user.click(screen.getByRole('button', { name: 'Release' }));
+    expect(release).toHaveBeenCalledWith('vw');
+  });
+});

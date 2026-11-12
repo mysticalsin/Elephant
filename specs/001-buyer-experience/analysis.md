@@ -5,8 +5,8 @@
 **Plan**: plan.md
 **Tasks**: tasks.md
 **Constitution**: `.specify/memory/constitution.md` 1.0.0
-**Analyzed**: 2026-11-12, again after Gate 8 failed the screens on `d63528d2`.
-**Mode**: This update checks FR-030 through FR-036 against the spec, the plan, and the tasks. The new story-synthetic action is an authorization surface recorded for Sentinel. It is not an untracked requirement.
+**Analyzed**: 2026-11-12, again after Devin rejected `d63528d2` and Gate 8 failed the screens.
+**Mode**: This update checks FR-032, FR-034, and FR-037 against the spec, the plan, and the tasks. Brief text on the screening detail is the existing staff read. It is not a new permission. FR-031 remains the new authorization surface.
 
 ## Specification Analysis Report
 
@@ -65,15 +65,16 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 | FR-029 | Yes | T020, T021, T040, T045, T046 | No outbox, notification, or email row |
 | FR-030 | Yes | T045, T046 | Approve and bind on the screening page |
 | FR-031 | Yes | T043, T044 | Server-set synthetic flag, owner or video.write |
-| FR-032 | Yes | T045, T046 | Release on the screening page |
+| FR-032 | Yes | T062, T063 | Staff see a draft and release only that draft |
 | FR-033 | Yes | T047, T048 | A buyer can start a draft; status is separate |
-| FR-034 | Yes | T049, T050 | Local range, saves of rooms, open on read |
+| FR-034 | Yes | T049, T050, T064, T065 | Local range, distinct buyers, isolated error |
 | FR-035 | Yes | T051, T052 | Poster title and Watching as at narrow width |
 | FR-036 | Yes | T053, T054 | Consent before the player in focus order |
+| FR-037 | Yes | T060, T061, T059 | No problem room, and no videos-gone headline, while a video plays |
 | SC-001 | Yes | T014, T015 | Save and refuse |
 | SC-002 | Yes | T016, T017 | Unknown and no extra number |
-| SC-003 | Yes | T018, T019 | Unit, denominator, windows, empty, error |
-| SC-004 | Yes | T010, T012, T013 | Unavailable room |
+| SC-003 | Yes | T018, T019, T064, T065 | Unit, distinct buyers, windows, empty, error |
+| SC-004 | Yes | T010, T012, T060, T061 | No problem room while a video plays |
 | SC-005 | Yes | T020, T021, T040 | Release sends nothing and inserts nothing a sender would deliver |
 | SC-006 | Yes | T014, T015 | Refusal of analytics still allows a save |
 | SC-007 | Yes | T026, T027, T028, T031, T032, T035 | Purge, reserve, clock, race, no content in the log |
@@ -95,9 +96,9 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 
 **Metrics:**
 
-- Total Requirements: 36 functional requirements, plus 8 success criteria (44 keys in the table)
-- Total Tasks: 59 (T001–T059)
-- Coverage % (requirements with at least one task): 100 (36/36 FR, 8/8 SC)
+- Total Requirements: 37 functional requirements, plus 8 success criteria (45 keys in the table)
+- Total Tasks: 65 (T001–T065)
+- Coverage % (requirements with at least one task): 100 (37/37 FR, 8/8 SC)
 - Ambiguity Count: 0
 - Duplication Count: 0
 - Critical Issues Count: 0
@@ -109,7 +110,7 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 
 - Critical issues: none. High issues: none. Medium issues: none.
 - Low residuals, recorded in tasks.md and not treated as a plan change:
-  - T034 covers the 400 path. A forced 500 is not asserted. `loggableError` strips failed-query parameter text.
+  - T034 covers the 400 path. T055 forces the 500 and asserts the body and the log.
   - The Worker error-rate alert is not in `apps/api/wrangler.jsonc` or the CI workflows. The runbook says it must be on for `retention.overdue`. No alerter was added.
   - Another member's screening returns the existing 404, which the test asserts. The Q&A said 403. The plan does not name the status.
   - T035's red run is in the proof log. The committed test landed after the purge commit.

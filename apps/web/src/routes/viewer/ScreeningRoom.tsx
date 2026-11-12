@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { chapterAt } from '@/components/player/Chapters';
 import { formatClock } from '@/components/player/time';
 import {
@@ -206,9 +206,23 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     setViewerPersistence(choice === true);
     if (choice === false) clearViewerStorage();
   }, [choice]);
+  const queryClient = useQueryClient();
   const problem = useQuery({
     queryKey: ['problem-room', token],
     queryFn: () => api<ProblemRoomPayload>(`${viewerBase(token)}/room`),
+  });
+  const refreshProblem = () => {
+    void queryClient.invalidateQueries({ queryKey: ['problem-room', token] });
+  };
+  const saveAssumption = useMutation({
+    mutationFn: (input: { assumptionId: string; value: number; unit: string }) =>
+      api(`${viewerBase(token)}/room/assumptions`, { method: 'POST', body: input }),
+    onSuccess: refreshProblem,
+  });
+  const saveBrief = useMutation({
+    mutationFn: (body: string) =>
+      api(`${viewerBase(token)}/room/brief`, { method: 'POST', body: { body } }),
+    onSuccess: refreshProblem,
   });
   const report = useCallback(
     (videoId: string, event: Parameters<typeof sendViewerEvent>[2]) => {
@@ -267,7 +281,11 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
       >
         {problem.data ? (
           <div className="lg:col-span-2">
-            <ProblemRoom room={problem.data} />
+            <ProblemRoom
+              room={problem.data}
+              onSaveAssumption={(input) => saveAssumption.mutate(input)}
+              onSaveBrief={(body) => saveBrief.mutate(body)}
+            />
           </div>
         ) : problem.isError ? (
           <div className="lg:col-span-2">

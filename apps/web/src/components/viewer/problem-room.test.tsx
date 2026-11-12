@@ -25,4 +25,25 @@ describe('problem room', () => {
     expect(screen.getByText('Figures are illustrative')).toBeInTheDocument();
     expect(screen.queryByText(/your problem, proven/i)).not.toBeInTheDocument();
   });
+
+  it('renders an unsaved assumption as unknown and no result', () => {
+    renderWithProviders(<ProblemRoom room={open} />);
+    expect(screen.getByText(/unknown/i)).toBeInTheDocument();
+    expect(screen.queryByText(/return/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\b666\b/)).not.toBeInTheDocument();
+  });
+
+  it('shows the owner draft and not another buyer payload', () => {
+    renderWithProviders(
+      <ProblemRoom
+        room={{
+          ...open,
+          brief: { status: 'draft', body: 'synthetic brief the buyer can share internally' },
+        }}
+      />,
+    );
+    expect(screen.getByText('synthetic brief the buyer can share internally')).toBeInTheDocument();
+    renderWithProviders(<ProblemRoom room={open} />);
+    expect(screen.getAllByText('synthetic brief the buyer can share internally')).toHaveLength(1);
+  });
 });

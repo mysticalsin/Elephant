@@ -178,7 +178,12 @@ describe('foreign keys and cascades', () => {
       firstVerifiedAt: tick(),
       lastSeenAt: tick(),
     });
-    await stats.upsertViewStat(db, { shareId, viewerId, videoId }, { opens: 1, at: tick() }, sql`1`);
+    await stats.upsertViewStat(
+      db,
+      { shareId, viewerId, videoId },
+      { opens: 1, at: tick() },
+      sql`1`,
+    );
 
     await db.delete(schema.shares).where(eq(schema.shares.id, shareId));
 
@@ -507,7 +512,7 @@ describe('recordEvent', () => {
       at,
     });
 
-  it('writes an event while analytics are allowed, and not one dated after a withdrawal', async () => {
+  it('writes an event while analytics are allowed, and erases it when the viewer withdraws', async () => {
     const owner = await seedUser();
     const share = await shares.create(db, {
       tokenHash: 'events',
@@ -525,8 +530,7 @@ describe('recordEvent', () => {
       policyVersion: CONSENT_POLICY_VERSION,
       at: allowedAt,
     });
-    const watchedAt = tick();
-    await play(share.id, viewerId, videoId, watchedAt);
+    await play(share.id, viewerId, videoId, tick());
 
     const withdrawnAt = tick();
     await rooms.recordConsent(db, {
@@ -543,13 +547,125 @@ describe('recordEvent', () => {
     const events = await db
       .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
       .from(schema.viewEvents);
-    expect(events).toEqual([{ createdAt: watchedAt, viewerId }]);
-    const stat = await stats.get(db, { shareId: share.id, viewerId, videoId });
-    expect(stat?.plays).toBe(1);
+    expect(events).toEqual([]);
+    expect(await stats.get(db, { shareId: share.id, viewerId, videoId })).toBeNull();
     expect(await stats.get(db, { shareId: share.id, viewerId: silent, videoId })).toBeNull();
+    const receipts = await db
+      .select({ analytics: schema.viewerConsents.analytics })
+      .from(schema.viewerConsents)
+      .orderBy(schema.viewerConsents.decidedAt);
+    expect(receipts).toEqual([{ analytics: true }, { analytics: false }]);
   });
 
-  it('does not store a play when a withdrawal commits after the consent check', async () => {
+  it('records a denial when that viewer has no watch history', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'empty-deny',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const viewerId = await viewerOn(share.id, 'empty@client.example');
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    expect(await db.select({ id: schema.viewEvents.id }).from(schema.viewEvents)).toEqual([]);
+    expect(await db.select({ viewerId: schema.viewStats.viewerId }).from(schema.viewStats)).toEqual(
+      [],
+    );
+    const receipts = await db
+      .select({ analytics: schema.viewerConsents.analytics })
+      .from(schema.viewerConsents);
+    expect(receipts).toEqual([{ analytics: false }]);
+  });
+
+  it('an allow records the choice and leaves watch history in place', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'allow-keeps',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'allow@client.example');
+    const allowedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: allowedAt,
+    });
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    const events = await db
+      .select({ createdAt: schema.viewEvents.createdAt })
+      .from(schema.viewEvents);
+    expect(events).toEqual([{ createdAt: watchedAt }]);
+    expect((await stats.get(db, { shareId: share.id, viewerId, videoId }))?.plays).toBe(1);
+    expect(
+      await db.select({ id: schema.viewerConsents.id }).from(schema.viewerConsents),
+    ).toHaveLength(1);
+  });
+
+  it("erases only the withdrawing viewer's watch history", async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'two-viewers',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const ada = await viewerOn(share.id, 'ada.keep@client.example');
+    const ben = await viewerOn(share.id, 'ben.keep@client.example');
+    for (const viewerId of [ada, ben]) {
+      await rooms.recordConsent(db, {
+        viewerId,
+        analytics: true,
+        policyVersion: CONSENT_POLICY_VERSION,
+        at: tick(),
+      });
+    }
+    await play(share.id, ada, videoId, tick());
+    const benWatched = tick();
+    await play(share.id, ben, videoId, benWatched);
+    await rooms.recordConsent(db, {
+      viewerId: ada,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    const events = await db
+      .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
+      .from(schema.viewEvents);
+    expect(events).toEqual([{ createdAt: benWatched, viewerId: ben }]);
+    expect(await stats.get(db, { shareId: share.id, viewerId: ada, videoId })).toBeNull();
+    expect((await stats.get(db, { shareId: share.id, viewerId: ben, videoId }))?.plays).toBe(1);
+  });
+
+  it('a play in flight during a withdrawal does not remain after the history is erased', async () => {
     const owner = await seedUser();
     const share = await shares.create(db, {
       tokenHash: 'race',
@@ -572,44 +688,82 @@ describe('recordEvent', () => {
     const racedAt = tick();
     const withdrawnAt = racedAt - 1;
     let batches = 0;
-    const hooked = new Proxy(db, {
-      get(target, prop, receiver) {
-        if (prop === 'batch') {
-          return (statements: Parameters<Db['batch']>[0]) => {
-            batches += 1;
-            return rooms
-              .recordConsent(db, {
-                viewerId,
-                analytics: false,
-                policyVersion: CONSENT_POLICY_VERSION,
-                at: withdrawnAt,
-              })
-              .then(() => target.batch(statements));
-          };
-        }
-        const value: unknown = Reflect.get(target, prop, receiver);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    }) as Db;
-    await viewers.recordEvent(hooked, {
-      shareId: share.id,
-      viewerId,
-      videoId,
-      type: 'play',
-      positionMs: 20,
-      watchedMs: 0,
-      delta: { plays: 1, positionMs: 20 },
-      at: racedAt,
+    // A standalone delete of view_events is the gap a play can refill. The batch path has no such gap.
+    const database = env.DB;
+    const originalPrepare = database.prepare.bind(database);
+    const hadOwnPrepare = Object.prototype.hasOwnProperty.call(database, 'prepare');
+    const previousPrepare = Object.getOwnPropertyDescriptor(database, 'prepare');
+    let armed = false;
+    const patchedPrepare: D1Database['prepare'] = (query: string) => {
+      const stmt = originalPrepare(query);
+      const run = stmt.run.bind(stmt);
+      Object.defineProperty(stmt, 'run', {
+        configurable: true,
+        value: async () => {
+          const result = await run();
+          if (armed && /delete\s+from\s+["'`]?view_events\b/i.test(query)) {
+            armed = false;
+            try {
+              await play(share.id, viewerId, videoId, racedAt);
+            } finally {
+              armed = true;
+            }
+          }
+          return result;
+        },
+      });
+      return stmt;
+    };
+    Object.defineProperty(database, 'prepare', {
+      configurable: true,
+      writable: true,
+      value: patchedPrepare,
     });
+    armed = true;
+    try {
+      const hooked = new Proxy(db, {
+        get(target, prop, receiver) {
+          if (prop === 'batch') {
+            return (statements: Parameters<Db['batch']>[0]) => {
+              batches += 1;
+              return rooms
+                .recordConsent(db, {
+                  viewerId,
+                  analytics: false,
+                  policyVersion: CONSENT_POLICY_VERSION,
+                  at: withdrawnAt,
+                })
+                .then(() => target.batch(statements));
+            };
+          }
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }) as Db;
+      await viewers.recordEvent(hooked, {
+        shareId: share.id,
+        viewerId,
+        videoId,
+        type: 'play',
+        positionMs: 20,
+        watchedMs: 0,
+        delta: { plays: 1, positionMs: 20 },
+        at: racedAt,
+      });
+    } finally {
+      armed = false;
+      if (hadOwnPrepare && previousPrepare)
+        Object.defineProperty(database, 'prepare', previousPrepare);
+      else Reflect.deleteProperty(database, 'prepare');
+    }
 
     expect(batches).toBe(1);
     const events = await db
       .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
       .from(schema.viewEvents)
       .orderBy(schema.viewEvents.createdAt);
-    expect(events).toEqual([{ createdAt: watchedAt, viewerId }]);
-    const stat = await stats.get(db, { shareId: share.id, viewerId, videoId });
-    expect(stat?.plays).toBe(1);
+    expect(events).toEqual([]);
+    expect(await stats.get(db, { shareId: share.id, viewerId, videoId })).toBeNull();
     const [viewer] = await db
       .select({ lastSeenAt: schema.viewers.lastSeenAt })
       .from(schema.viewers)

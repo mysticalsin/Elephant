@@ -991,7 +991,7 @@ describe('essential access and optional analytics', () => {
     ).toBe(201);
   });
 
-  it('follows the latest choice: Allow then Decline stops recording, and each choice is kept', async () => {
+  it('follows the latest choice: Allow then Decline erases the play, and each choice is kept', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
@@ -1004,7 +1004,7 @@ describe('essential access and optional analytics', () => {
     clock.t = START + 1000;
     await choose(ctx, share.token, buyer, false);
     await post();
-    expect(await optional()).toEqual({ events: 1, stats: 1 });
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
 
@@ -1025,7 +1025,7 @@ describe('essential access and optional analytics', () => {
       (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
         .status,
     ).toBe(204);
-    expect(await optional()).toEqual({ events: 1, stats: 1 });
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
 
     const after = await env.DB.prepare(
       'SELECT id, analytics, policy_version, decided_at FROM viewer_consents ORDER BY decided_at, id',
@@ -1060,7 +1060,9 @@ describe('essential access and optional analytics', () => {
     });
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(1);
     expect(
-      await env.DB.prepare('SELECT decided_at FROM viewer_consents').first<{ decided_at: number }>(),
+      await env.DB.prepare('SELECT decided_at FROM viewer_consents').first<{
+        decided_at: number;
+      }>(),
     ).toEqual({ decided_at: START });
   });
 
@@ -1116,6 +1118,50 @@ describe('essential access and optional analytics', () => {
       { analytics: 0, decided_at: START + 30 },
     ]);
     expect((await choose(ctx, share.token, buyer, true)).status).toBe(429);
+  });
+
+  it("a withdrawal erases that viewer's watch history and leaves the other viewer's", async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    const colleague = await verifyAs(ctx, share.token, COLLEAGUE);
+    const historyFor = (email: string) =>
+      Promise.all([
+        count(
+          `SELECT COUNT(*) AS n FROM view_events e JOIN viewers v ON v.id = e.viewer_id WHERE v.email = ?`,
+          email,
+        ),
+        count(
+          `SELECT COUNT(*) AS n FROM view_stats s JOIN viewers v ON v.id = s.viewer_id WHERE v.email = ?`,
+          email,
+        ),
+      ]).then(([events, stats]) => ({ events, stats }));
+
+    await choose(ctx, share.token, buyer, true);
+    await choose(ctx, share.token, colleague, true);
+    await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
+    await pub(ctx, 'POST', share.token, '/events', { cookie: colleague, json: event(videoId) });
+    expect(
+      (
+        await pub(ctx, 'POST', share.token, '/questions', {
+          cookie: buyer,
+          json: { body: 'Please keep this question' },
+        })
+      ).status,
+    ).toBe(201);
+    clock.t = START + 1000;
+    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+
+    expect(await historyFor(BUYER)).toEqual({ events: 0, stats: 0 });
+    expect(await historyFor(COLLEAGUE)).toEqual({ events: 1, stats: 1 });
+    expect(await count('SELECT COUNT(*) AS n FROM share_questions')).toBe(1);
+    expect(
+      (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
+        .status,
+    ).toBe(204);
+    expect(await historyFor(BUYER)).toEqual({ events: 0, stats: 0 });
+    expect(await historyFor(COLLEAGUE)).toEqual({ events: 1, stats: 1 });
   });
 
   it('keeps one viewer’s Allow to that viewer', async () => {

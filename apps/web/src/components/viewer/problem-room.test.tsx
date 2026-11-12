@@ -46,4 +46,21 @@ describe('problem room', () => {
     renderWithProviders(<ProblemRoom room={open} />);
     expect(screen.getAllByText('synthetic brief the buyer can share internally')).toHaveLength(1);
   });
+
+  it('starts a draft when there is no brief and keeps the status separate', () => {
+    renderWithProviders(<ProblemRoom room={open} onSaveBrief={() => undefined} />);
+    expect(screen.getByRole('textbox', { name: 'Champion brief' })).toBeInTheDocument();
+    renderWithProviders(
+      <ProblemRoom
+        room={{
+          ...open,
+          brief: { status: 'released', body: 'Synthetic brief edited in the browser walk' },
+        }}
+      />,
+    );
+    expect(screen.getByText('released').closest('p')?.textContent).toBe('released');
+    expect(
+      screen.getByText('Synthetic brief edited in the browser walk').closest('p')?.textContent,
+    ).toBe('Synthetic brief edited in the browser walk');
+  });
 });

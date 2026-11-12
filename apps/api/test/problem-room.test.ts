@@ -542,4 +542,119 @@ describe('mark a story synthetic', () => {
       .first<{ synthetic: number }>();
     expect(written?.synthetic).toBe(1);
   });
+
+  it('refuses a story a buyer has seen, watched, or shared elsewhere', async () => {
+    const email = 'buyer@example.test';
+
+    const withViewer = await seedShare();
+    const seen = await seedVideo(0, 'cleared');
+    await run(`UPDATE videos SET owner_user_id = ? WHERE id = ?`, withViewer.staff.user.id, seen);
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      withViewer.shareId,
+      seen,
+    );
+    await viewerCookie(withViewer.shareId, email);
+    const seenResponse = await call(
+      app,
+      'POST',
+      `/api/shares/${withViewer.shareId}/videos/${seen}/synthetic`,
+      { cookie: withViewer.staff.cookie, json: {} },
+    );
+    const seenBody = JSON.stringify(await seenResponse.json());
+    expect(seenResponse.status).toBe(403);
+    expect(seenBody).not.toContain(email);
+    expect(seenBody).not.toMatch(/viewer|watch|event/i);
+    expect(
+      (
+        await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
+          .bind(seen)
+          .first<{ synthetic: number }>()
+      )?.synthetic,
+    ).toBe(0);
+
+    const withWatch = await seedShare();
+    const watched = await seedVideo(0, 'cleared');
+    await run(`UPDATE videos SET owner_user_id = ? WHERE id = ?`, withWatch.staff.user.id, watched);
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      withWatch.shareId,
+      watched,
+    );
+    const otherShare = newId(NOW + 2);
+    await run(
+      `INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)`,
+      otherShare,
+      `hash-${otherShare}`,
+      withWatch.staff.user.id,
+      NOW,
+    );
+    const outsider = newId(NOW + 3);
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, 'other@example.test', 'example.test', 'invited', ?, ?)`,
+      outsider,
+      otherShare,
+      NOW,
+      NOW,
+    );
+    await run(
+      `INSERT INTO view_events (id, share_id, viewer_id, video_id, type, position_ms, watched_ms, created_at) VALUES (?, ?, ?, ?, 'play', 0, 0, ?)`,
+      newId(NOW + 4),
+      otherShare,
+      outsider,
+      watched,
+      NOW,
+    );
+    const watchedResponse = await call(
+      app,
+      'POST',
+      `/api/shares/${withWatch.shareId}/videos/${watched}/synthetic`,
+      { cookie: withWatch.staff.cookie, json: {} },
+    );
+    expect(watchedResponse.status).toBe(403);
+    expect(JSON.stringify(await watchedResponse.json())).not.toContain('play');
+    expect(
+      (
+        await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
+          .bind(watched)
+          .first<{ synthetic: number }>()
+      )?.synthetic,
+    ).toBe(0);
+
+    const withSecond = await seedShare();
+    const shared = await seedVideo(0, 'cleared');
+    await run(`UPDATE videos SET owner_user_id = ? WHERE id = ?`, withSecond.staff.user.id, shared);
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      withSecond.shareId,
+      shared,
+    );
+    const second = newId(NOW + 5);
+    await run(
+      `INSERT INTO shares (id, token_hash, created_by, created_at) VALUES (?, ?, ?, ?)`,
+      second,
+      `hash-${second}`,
+      withSecond.staff.user.id,
+      NOW,
+    );
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      second,
+      shared,
+    );
+    const sharedResponse = await call(
+      app,
+      'POST',
+      `/api/shares/${withSecond.shareId}/videos/${shared}/synthetic`,
+      { cookie: withSecond.staff.cookie, json: {} },
+    );
+    expect(sharedResponse.status).toBe(403);
+    expect(
+      (
+        await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
+          .bind(shared)
+          .first<{ synthetic: number }>()
+      )?.synthetic,
+    ).toBe(0);
+  });
 });

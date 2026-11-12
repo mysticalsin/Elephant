@@ -44,4 +44,38 @@ describe('problem staff controls', () => {
     await user.click(screen.getByRole('button', { name: 'Release' }));
     expect(release).toHaveBeenCalledWith('vw');
   });
+
+  it('shows a draft and does not offer release when there is no draft', async () => {
+    const user = userEvent.setup();
+    const release = vi.fn();
+    const props = {
+      videos: [{ videoId: 'v1', title: 'Synthetic story' }],
+      onApprove: vi.fn(),
+      onBind: vi.fn(),
+      onMarkSynthetic: vi.fn(),
+      onRelease: release,
+    };
+    renderWithProviders(
+      <ProblemStaff {...props} viewers={[{ id: 'vw', email: 'buyer@example.test' }]} briefs={[]} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument();
+    renderWithProviders(
+      <ProblemStaff
+        {...props}
+        viewers={[]}
+        briefs={[
+          {
+            viewerId: 'vw',
+            email: 'buyer@example.test',
+            status: 'draft',
+            body: 'Synthetic brief the buyer started',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Synthetic brief the buyer started')).toBeInTheDocument();
+    expect(screen.getByText('draft').closest('p')?.textContent).toBe('draft');
+    await user.click(screen.getByRole('button', { name: 'Release' }));
+    expect(release).toHaveBeenCalledWith('vw');
+  });
 });

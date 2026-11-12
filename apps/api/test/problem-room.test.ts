@@ -253,6 +253,39 @@ describe('problem room', () => {
     expect(opens?.n).toBe(0);
   });
 
+  it('returns a buyer draft on the screening detail', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const videoId = await seedVideo(1, 'cleared');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId },
+    });
+    const text = 'Synthetic brief the buyer started';
+    const draft = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: buyer.cookie,
+      json: { body: text },
+    });
+    expect(draft.status).toBe(200);
+    const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
+    expect(detail.status).toBe(200);
+    const body = (await detail.json()) as {
+      briefs?: { viewerId: string; email: string; status: string; body: string }[];
+    };
+    expect(body.briefs).toEqual([
+      {
+        viewerId: buyer.viewerId,
+        email: 'buyer@example.test',
+        status: 'draft',
+        body: text,
+      },
+    ]);
+  });
+
   it('stores an in-range assumption for the session buyer only', async () => {
     const { staff, token, shareId } = await seedShare();
     const buyer = await viewerCookie(shareId);

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId, sha256Hex } from '@vision/core';
 import {
   adminAnalytics,
   createDb,
@@ -25,6 +25,7 @@ const db: Db = createDb(env.DB);
 beforeEach(async () => {
   await env.DB.batch(
     [
+      'audit_log',
       'view_events',
       'view_stats',
       'viewer_consents',
@@ -55,6 +56,47 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 
 let clock = 1_700_000_000_000;
 const tick = () => (clock += 1000);
+
+/** The denial's erasure row: a hash, the deleted counts, and the time. Never the raw id or the email. */
+async function expectErasureAudit(
+  viewerId: string,
+  email: string,
+  at: number,
+  counts: { viewEvents: number; viewStats: number },
+) {
+  const hash = await sha256Hex(viewerId);
+  const rows = await db
+    .select({
+      actorType: schema.auditLog.actorType,
+      actorId: schema.auditLog.actorId,
+      action: schema.auditLog.action,
+      targetType: schema.auditLog.targetType,
+      targetId: schema.auditLog.targetId,
+      metadata: schema.auditLog.metadata,
+      ipPrefix: schema.auditLog.ipPrefix,
+      createdAt: schema.auditLog.createdAt,
+    })
+    .from(schema.auditLog)
+    .where(eq(schema.auditLog.action, 'viewer.watch_erasure'));
+  expect(rows).toEqual([
+    {
+      actorType: 'viewer',
+      actorId: hash,
+      action: 'viewer.watch_erasure',
+      targetType: 'viewer',
+      targetId: hash,
+      metadata: {
+        viewerIdHash: hash,
+        viewEvents: counts.viewEvents,
+        viewStats: counts.viewStats,
+      },
+      ipPrefix: null,
+      createdAt: at,
+    },
+  ]);
+  expect(hash).not.toBe(viewerId);
+  expect(JSON.stringify(rows)).not.toContain(email);
+}
 
 async function seedUser(email = 'tony@mantu.com') {
   return users.create(db, { email, role: 'admin', createdAt: tick() });
@@ -555,6 +597,10 @@ describe('recordEvent', () => {
       .from(schema.viewerConsents)
       .orderBy(schema.viewerConsents.decidedAt);
     expect(receipts).toEqual([{ analytics: true }, { analytics: false }]);
+    await expectErasureAudit(viewerId, 'ada@client.example', withdrawnAt, {
+      viewEvents: 1,
+      viewStats: 1,
+    });
   });
 
   it('records a denial when that viewer has no watch history', async () => {
@@ -567,11 +613,12 @@ describe('recordEvent', () => {
       createdAt: tick(),
     });
     const viewerId = await viewerOn(share.id, 'empty@client.example');
+    const deniedAt = tick();
     await rooms.recordConsent(db, {
       viewerId,
       analytics: false,
       policyVersion: CONSENT_POLICY_VERSION,
-      at: tick(),
+      at: deniedAt,
     });
     await rooms.recordConsent(db, {
       viewerId,
@@ -588,6 +635,10 @@ describe('recordEvent', () => {
       .select({ analytics: schema.viewerConsents.analytics })
       .from(schema.viewerConsents);
     expect(receipts).toEqual([{ analytics: false }]);
+    await expectErasureAudit(viewerId, 'empty@client.example', deniedAt, {
+      viewEvents: 0,
+      viewStats: 0,
+    });
   });
 
   it('an allow records the choice and leaves watch history in place', async () => {
@@ -625,6 +676,12 @@ describe('recordEvent', () => {
     expect(
       await db.select({ id: schema.viewerConsents.id }).from(schema.viewerConsents),
     ).toHaveLength(1);
+    expect(
+      await db
+        .select({ id: schema.auditLog.id })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'viewer.watch_erasure')),
+    ).toEqual([]);
   });
 
   it("erases only the withdrawing viewer's watch history", async () => {
@@ -650,11 +707,12 @@ describe('recordEvent', () => {
     await play(share.id, ada, videoId, tick());
     const benWatched = tick();
     await play(share.id, ben, videoId, benWatched);
+    const withdrawnAt = tick();
     await rooms.recordConsent(db, {
       viewerId: ada,
       analytics: false,
       policyVersion: CONSENT_POLICY_VERSION,
-      at: tick(),
+      at: withdrawnAt,
     });
 
     const events = await db
@@ -663,9 +721,13 @@ describe('recordEvent', () => {
     expect(events).toEqual([{ createdAt: benWatched, viewerId: ben }]);
     expect(await stats.get(db, { shareId: share.id, viewerId: ada, videoId })).toBeNull();
     expect((await stats.get(db, { shareId: share.id, viewerId: ben, videoId }))?.plays).toBe(1);
+    await expectErasureAudit(ada, 'ada.keep@client.example', withdrawnAt, {
+      viewEvents: 1,
+      viewStats: 1,
+    });
   });
 
-  it('a play in flight during a withdrawal does not remain after the history is erased', async () => {
+  it('a play injected between the receipt and the deletes does not remain, and the receipt is first', async () => {
     const owner = await seedUser();
     const share = await shares.create(db, {
       tokenHash: 'race',
@@ -687,77 +749,47 @@ describe('recordEvent', () => {
 
     const racedAt = tick();
     const withdrawnAt = racedAt - 1;
-    let batches = 0;
-    // A standalone delete of view_events is the gap a play can refill. The batch path has no such gap.
-    const database = env.DB;
-    const originalPrepare = database.prepare.bind(database);
-    const hadOwnPrepare = Object.prototype.hasOwnProperty.call(database, 'prepare');
-    const previousPrepare = Object.getOwnPropertyDescriptor(database, 'prepare');
-    let armed = false;
-    const patchedPrepare: D1Database['prepare'] = (query: string) => {
-      const stmt = originalPrepare(query);
-      const run = stmt.run.bind(stmt);
-      Object.defineProperty(stmt, 'run', {
-        configurable: true,
-        value: async () => {
-          const result = await run();
-          if (armed && /delete\s+from\s+["'`]?view_events\b/i.test(query)) {
-            armed = false;
-            try {
-              await play(share.id, viewerId, videoId, racedAt);
-            } finally {
-              armed = true;
-            }
-          }
-          return result;
-        },
-      });
-      return stmt;
+    const realBatch = db.batch.bind(db);
+    let injected = false;
+    const kindOf = (query: string) => {
+      if (/insert\s+into\s+"?viewer_consents"?/i.test(query)) return 'receipt';
+      if (/insert\s+into\s+"?audit_log"?/i.test(query)) return 'audit';
+      if (/delete\s+from\s+"?view_events"?/i.test(query)) return 'events';
+      if (/delete\s+from\s+"?view_stats"?/i.test(query)) return 'stats';
+      return query;
     };
-    Object.defineProperty(database, 'prepare', {
-      configurable: true,
-      writable: true,
-      value: patchedPrepare,
-    });
-    armed = true;
-    try {
-      const hooked = new Proxy(db, {
-        get(target, prop, receiver) {
-          if (prop === 'batch') {
-            return (statements: Parameters<Db['batch']>[0]) => {
-              batches += 1;
-              return rooms
-                .recordConsent(db, {
-                  viewerId,
-                  analytics: false,
-                  policyVersion: CONSENT_POLICY_VERSION,
-                  at: withdrawnAt,
-                })
-                .then(() => target.batch(statements));
-            };
-          }
+    const hooked = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== 'batch') {
           const value: unknown = Reflect.get(target, prop, receiver);
           return typeof value === 'function' ? value.bind(target) : value;
-        },
-      }) as Db;
-      await viewers.recordEvent(hooked, {
-        shareId: share.id,
-        viewerId,
-        videoId,
-        type: 'play',
-        positionMs: 20,
-        watchedMs: 0,
-        delta: { plays: 1, positionMs: 20 },
-        at: racedAt,
-      });
-    } finally {
-      armed = false;
-      if (hadOwnPrepare && previousPrepare)
-        Object.defineProperty(database, 'prepare', previousPrepare);
-      else Reflect.deleteProperty(database, 'prepare');
-    }
+        }
+        return async (statements: readonly { toSQL(): { sql: string } }[]) => {
+          const kinds = statements.map((statement) => kindOf(statement.toSQL().sql));
+          // Receipt, then the audit, then the deletes. Moving a delete ahead of the receipt fails here.
+          expect(kinds).toEqual(['receipt', 'audit', 'events', 'stats']);
+          const [receipt, ...rest] = statements;
+          await realBatch([receipt] as unknown as Parameters<Db['batch']>[0]);
+          injected = true;
+          await play(share.id, viewerId, videoId, racedAt);
+          await stats.upsertViewStat(
+            db,
+            { shareId: share.id, viewerId, videoId },
+            { plays: 1, positionMs: 20, at: racedAt },
+            sql`${shares.latestAnalyticsSql(sql`${viewerId}`)} = 1`,
+          );
+          await realBatch(rest as unknown as Parameters<Db['batch']>[0]);
+        };
+      },
+    }) as Db;
+    await rooms.recordConsent(hooked, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: withdrawnAt,
+    });
 
-    expect(batches).toBe(1);
+    expect(injected).toBe(true);
     const events = await db
       .select({ createdAt: schema.viewEvents.createdAt, viewerId: schema.viewEvents.viewerId })
       .from(schema.viewEvents)
@@ -769,5 +801,77 @@ describe('recordEvent', () => {
       .from(schema.viewers)
       .where(eq(schema.viewers.id, viewerId));
     expect(viewer?.lastSeenAt).toBe(watchedAt);
+    await expectErasureAudit(viewerId, 'ada.race@client.example', withdrawnAt, {
+      viewEvents: 1,
+      viewStats: 1,
+    });
+  });
+
+  it('a failed erasure audit rolls the denial back, and a later denial still erases', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'audit-fail',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada.audit@client.example');
+    const allowedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: allowedAt,
+    });
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+    const deniedAt = tick();
+    await env.DB.exec(
+      `CREATE TRIGGER fail_watch_erasure BEFORE INSERT ON audit_log WHEN NEW.action = 'viewer.watch_erasure' BEGIN SELECT RAISE(ABORT, 'audit down'); END`,
+    );
+    try {
+      await expect(
+        rooms.recordConsent(db, {
+          viewerId,
+          analytics: false,
+          policyVersion: CONSENT_POLICY_VERSION,
+          at: deniedAt,
+        }),
+      ).rejects.toThrow(/audit down/);
+    } finally {
+      await env.DB.exec('DROP TRIGGER IF EXISTS fail_watch_erasure');
+    }
+
+    const events = await db
+      .select({ createdAt: schema.viewEvents.createdAt })
+      .from(schema.viewEvents);
+    expect(events).toEqual([{ createdAt: watchedAt }]);
+    expect((await stats.get(db, { shareId: share.id, viewerId, videoId }))?.plays).toBe(1);
+    const receipts = await db
+      .select({ analytics: schema.viewerConsents.analytics })
+      .from(schema.viewerConsents);
+    expect(receipts).toEqual([{ analytics: true }]);
+    expect(
+      await db
+        .select({ id: schema.auditLog.id })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'viewer.watch_erasure')),
+    ).toEqual([]);
+
+    const retriedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: retriedAt,
+    });
+    expect(await db.select({ id: schema.viewEvents.id }).from(schema.viewEvents)).toEqual([]);
+    expect(await stats.get(db, { shareId: share.id, viewerId, videoId })).toBeNull();
+    await expectErasureAudit(viewerId, 'ada.audit@client.example', retriedAt, {
+      viewEvents: 1,
+      viewStats: 1,
+    });
   });
 });

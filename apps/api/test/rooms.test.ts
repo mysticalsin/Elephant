@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CONSENT_POLICY_VERSION, newId, newShareToken } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId, newShareToken, sha256Hex } from '@vision/core';
 import { createDb, shares, videos } from '@vision/db';
 import { call, csrfHeaders, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -901,6 +901,45 @@ describe('essential access and optional analytics', () => {
     stats: await count('SELECT COUNT(*) AS n FROM view_stats'),
   });
 
+  /** The denial's audit row. The hash is not the viewer id, and the email is not stored. */
+  const expectErasureAudit = async (
+    email: string,
+    at: number,
+    counts: { viewEvents: number; viewStats: number },
+  ) => {
+    const viewer = await env.DB.prepare('SELECT id FROM viewers WHERE email = ?')
+      .bind(email)
+      .first<{ id: string }>();
+    const hash = await sha256Hex(viewer?.id ?? '');
+    const rows = await env.DB.prepare(
+      `SELECT actor_type, actor_id, target_type, target_id, metadata, created_at
+       FROM audit_log WHERE action = 'viewer.watch_erasure'`,
+    ).all<{
+      actor_type: string;
+      actor_id: string;
+      target_type: string;
+      target_id: string;
+      metadata: string;
+      created_at: number;
+    }>();
+    expect(rows.results).toHaveLength(1);
+    const row = rows.results[0];
+    expect(row).toMatchObject({
+      actor_type: 'viewer',
+      actor_id: hash,
+      target_type: 'viewer',
+      target_id: hash,
+      created_at: at,
+    });
+    expect(hash).not.toBe(viewer?.id);
+    expect(JSON.parse(row?.metadata ?? '{}')).toEqual({
+      viewerIdHash: hash,
+      viewEvents: counts.viewEvents,
+      viewStats: counts.viewStats,
+    });
+    expect(JSON.stringify(rows.results)).not.toContain(email);
+  };
+
   it('asks every viewer and records nothing optional before a choice, while the access record is kept', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);
@@ -977,6 +1016,9 @@ describe('essential access and optional analytics', () => {
         .status,
     ).toBe(204);
     expect(await optional()).toEqual({ events: 0, stats: 0 });
+    await expectErasureAudit(BUYER, START, { viewEvents: 0, viewStats: 0 });
+    expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
+    await expectErasureAudit(BUYER, START, { viewEvents: 0, viewStats: 0 });
     expect(
       (await pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie: buyer }))
         .status,
@@ -1006,6 +1048,7 @@ describe('essential access and optional analytics', () => {
     await post();
     expect(await optional()).toEqual({ events: 0, stats: 0 });
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
+    await expectErasureAudit(BUYER, START + 1000, { viewEvents: 1, viewStats: 1 });
   });
 
   it('records a withdrawal as a new receipt and leaves the earlier one unchanged', async () => {
@@ -1155,6 +1198,7 @@ describe('essential access and optional analytics', () => {
 
     expect(await historyFor(BUYER)).toEqual({ events: 0, stats: 0 });
     expect(await historyFor(COLLEAGUE)).toEqual({ events: 1, stats: 1 });
+    await expectErasureAudit(BUYER, START + 1000, { viewEvents: 1, viewStats: 1 });
     expect(await count('SELECT COUNT(*) AS n FROM share_questions')).toBe(1);
     expect(
       (await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) }))
@@ -1175,6 +1219,9 @@ describe('essential access and optional analytics', () => {
     expect(await optional()).toEqual({ events: 0, stats: 0 });
     await pub(ctx, 'POST', share.token, '/events', { cookie: buyer, json: event(videoId) });
     expect(await optional()).toEqual({ events: 1, stats: 1 });
+    expect(
+      await count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'viewer.watch_erasure'`),
+    ).toBe(0);
   });
 
   it('a leftover consent-mode setting cannot switch optional analytics on without a choice', async () => {

@@ -6,7 +6,7 @@
 **Tasks**: tasks.md
 **Constitution**: `.specify/memory/constitution.md` 1.0.0
 **Analyzed**: 2026-11-12
-**Mode**: read-only over the artifacts after card t892s3372. This file is the saved report. Writing it did not change spec.md, plan.md, or tasks.md.
+**Mode**: read-only over the artifacts after Sentinel's ACCEPT WITH CONDITIONS at `7d096dc4`. This file is the saved report. Writing it did not change spec.md, plan.md, or tasks.md.
 
 ## Specification Analysis Report
 
@@ -14,13 +14,21 @@
 |----|----------|----------|-------------|---------|----------------|
 | — | — | — | — | No open finding. | — |
 
-The three findings from the report at `d73f190` are closed:
+Sentinel's nine conditions are FR-021 through FR-029. Each has a failing test before the implementation that satisfies it.
 
-| ID | Was | Now |
-|----|-----|-----|
-| G1 | MEDIUM. Tasks existed and implementation was not authorized. | Closed. Card t892s3372 authorizes implementation on `cursor/vision-speckit-pilot`, not merged. tasks.md and plan.md still forbid starting until Sentinel has reviewed Security & data. That review is NOT RUN. The artifacts agree with each other. |
-| C1 | MEDIUM. Buyer questions are kept 90 days, then purged, and this slice did not do that. | Closed. FR-009 and FR-016 through FR-019, User Story 4, and T026 through T028 cover one purge for questions, calculator entries, and brief text. |
-| I1 | LOW. T008 was listed above T007. | Closed. T008 is listed after T007, and the dependency line still says it needs the tables. |
+| Condition | Requirement | Failing test | Implementation after that test |
+|-----------|-------------|--------------|--------------------------------|
+| Reserved purge budget, leftover ages, existing alert | FR-021 | T031 | T028 |
+| Immutable clock and content-free first-seen key | FR-022 | T032, T008 | T009, T028 |
+| Server-side authz on the verified session | FR-023 | T033 | T015 |
+| Errors and exception logs carry no content | FR-024 | T034 | T015 |
+| Transactional delete and no resurrection | FR-025 | T035 | T028 |
+| `Cache-Control: private, no-store` | FR-026 | T036 | T015 |
+| Named `synthetic` flag on approve, bind, and read | FR-027 | T037 | T011 |
+| Live rows, indexes, Time Travel residual | FR-028 | T027, T038 | T028, T039 |
+| Release inserts no outbox, notification, or email | FR-029 | T020, T040 | T021 |
+
+The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (11 × 80) + 8 = 889. The shared budget of 10 is gone. Nine reserved statements bring the worst case to 898. Two statements stay unused. A hard stop refuses a statement past 898.
 
 **Coverage Summary Table:**
 
@@ -39,40 +47,50 @@ The three findings from the report at `d73f190` are closed:
 | FR-011 | Yes | T020, T021, T022, T023 | Who can see the brief |
 | FR-012 | Yes | T004, T005, T010, T020 | Rights block hides evidence |
 | FR-013 | Yes | T018, T019 | Metric on the screening |
-| FR-014 | Yes | T014, T025, T027 | Who may ask, answer, or confirm is unchanged. Retention changes. |
-| FR-015 | Yes | T010, T011 | Synthetic only. No counsel step. |
-| FR-016 | Yes | T026, T028 | One function, three concerns, oldest first, no new schedule |
+| FR-014 | Yes | T014, T025, T027 | Who may ask, answer, or confirm is unchanged |
+| FR-015 | Yes | T010, T011, T037 | Synthetic only, on write and on read |
+| FR-016 | Yes | T026, T028, T031 | One function, three concerns, reserved budgets |
 | FR-017 | Yes | T027, T028 | Row, derived brief text, object key, cache |
-| FR-018 | Yes | T027, T028 | Erasure is immediate and idempotent with the purge |
-| FR-019 | Yes | T027, T028 | Counts and names only |
+| FR-018 | Yes | T027, T028, T035 | Erasure is immediate and idempotent with the purge |
+| FR-019 | Yes | T027, T028, T034 | Counts and names only |
 | FR-020 | Yes | T029, T030 | Privacy notes state the 90-day full delete |
+| FR-021 | Yes | T031, T028 | Per-concern reserve, leftover ages, existing alert |
+| FR-022 | Yes | T008, T009, T032 | Immutable clock, in-place upsert, first-seen key |
+| FR-023 | Yes | T033, T015 | Session, not the share token; re-check share state |
+| FR-024 | Yes | T034, T015 | Errors and exception logs |
+| FR-025 | Yes | T035, T028 | One batch, in-flight save cannot resurrect |
+| FR-026 | Yes | T036, T015 | `private, no-store` on success and error |
+| FR-027 | Yes | T037, T011 | Column `synthetic` on the template and the story |
+| FR-028 | Yes | T027, T028, T038, T039 | Indexes, no FTS for this text, 30-day backup residual |
+| FR-029 | Yes | T020, T021, T040 | No outbox, notification, or email row |
 | SC-001 | Yes | T014, T015 | Save and refuse |
 | SC-002 | Yes | T016, T017 | Unknown and no extra number |
 | SC-003 | Yes | T018, T019 | Unit, denominator, windows, empty, error |
 | SC-004 | Yes | T010, T012, T013 | Unavailable room |
-| SC-005 | Yes | T020, T021 | Release sends nothing |
+| SC-005 | Yes | T020, T021, T040 | Release sends nothing and inserts nothing a sender would deliver |
 | SC-006 | Yes | T014, T015 | Refusal of analytics still allows a save |
-| SC-007 | Yes | T026, T027, T028 | Purge, erasure, no content in the log |
+| SC-007 | Yes | T026, T027, T028, T031, T032, T035 | Purge, reserve, clock, race, no content in the log |
+| SC-008 | Yes | T033, T034, T036 | Forwarded link, other buyer, revoked or expired share, no-store |
 
 **Constitution Alignment Issues:**
 
 - No requirement, plan section, or task relaxes a portfolio principle or a Vision rule.
-- The constitution already says buyer questions are kept 90 days, then purged. This slice now specifies that purge. It does not claim the purge already runs on main.
-- Sentinel review of Security & data is NOT RUN, as plan.md states. That is an open gate. It is not a missing section, and it is not permission to start the writer.
-- Owner answers are quoted in spec.md Clarifications and marked RESOLVED, each of the five citing card t892s3372. The standing sentence "Keep buyer questions for 90 days" is quoted with them. No card id was supplied for that standing sentence, and none was invented.
-- The first-stored clock (an edit does not move it) is labeled in spec.md Assumptions as a reading of Tony's sentences, not as his words.
+- The constitution already says buyer questions are kept 90 days, then purged. FR-021 through FR-025 say how that purge keeps the clock and does not starve a concern.
+- Sentinel's review of `7d096dc4` was ACCEPT WITH CONDITIONS. This delta writes the conditions. It is not itself a second review. tasks.md forbids starting implementation until that delta is reviewed. That is a gate, not a missing section.
+- Owner answers stay quoted in spec.md Clarifications. The first-stored clock remains labeled as a reading of those sentences. The nine conditions are Sentinel's, recorded as requirements, not as new words from Tony.
 
 **Unmapped Tasks:**
 
-- T001 checks that no dependency, cron, or binding is added. It maps to constitution III and to the plan's schedule decision, not to an FR.
-- T024 adds the inventory row in `docs/state-machines.md` during implementation. It maps to constitution IV.
-- T025 runs the quickstart. It maps to the stories it exercises, and it is not itself a product change.
+- T001 checks that no dependency, cron, or binding is added.
+- T024 adds the inventory row in `docs/state-machines.md` during implementation.
+- T025 runs the quickstart.
+- T041 and T042 are the down migration for `0006`. The plan requires it before any production apply. It is not a functional requirement of the buyer room.
 
 **Metrics:**
 
-- Total Requirements: 20 functional requirements, plus 7 success criteria (27 keys in the table)
-- Total Tasks: 30 (T001–T030)
-- Coverage % (requirements with at least one task): 100 (20/20 FR, 7/7 SC)
+- Total Requirements: 29 functional requirements, plus 8 success criteria (37 keys in the table)
+- Total Tasks: 42 (T001–T042)
+- Coverage % (requirements with at least one task): 100 (29/29 FR, 8/8 SC)
 - Ambiguity Count: 0
 - Duplication Count: 0
 - Critical Issues Count: 0
@@ -83,8 +101,6 @@ The three findings from the report at `d73f190` are closed:
 ## Next Actions
 
 - Critical issues: none. High issues: none. Medium issues: none. Low issues: none.
-- Do not start implementation from this report. Sentinel has not reviewed plan.md "Security & data". Phase B waits for a later message.
+- Do not start implementation from this report. Sentinel has not reviewed this plan delta. Phase B waits for a later message.
 - Do not run `/speckit-implement`. This pilot does not include that command.
-- Do not add a cron, a binding, or other infrastructure. The purge joins `runRetention` on the existing `0 3 * * *` production cron.
-
-No remediation edit was required. The earlier findings were closed by the spec update this report reads.
+- Do not add a cron, a binding, an alerter, or other infrastructure. The overdue signal uses the log and the failure path `runRetention` already has.

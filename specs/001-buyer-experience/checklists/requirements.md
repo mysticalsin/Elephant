@@ -34,3 +34,4 @@
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
 - 2026-11-12 specify pass: the checklist items above passed with five owner questions OPEN. No answer was invented then.
 - 2026-11-12 answer pass: those five questions are RESOLVED from card t892s3372, quoted in spec.md Clarifications. The standing sentence "Keep buyer questions for 90 days" is recorded with them. FR-009 and FR-016 through FR-020 state the one 90-day full purge. FR-015 refuses anything that is not a synthetic test and adds no counsel step. The typo is ignored and is not a requirement. No `[NEEDS CLARIFICATION]` marker was added.
+- 2026-11-12 plan delta: Sentinel accepted `7d096dc4` with conditions. FR-021 through FR-029 record them. No `[NEEDS CLARIFICATION]` marker was added.

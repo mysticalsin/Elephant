@@ -4,7 +4,7 @@
 
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/problem-room.md, quickstart.md
 
-**Tests**: Tests are required. A failing test task precedes each implementation task. Tests are never optional. Tony authorized implementation on `cursor/vision-speckit-pilot`, not merged, in card t892s3372. Do not start any implementation task until Sentinel has reviewed plan.md "Security & data". That review is NOT RUN. This phase does not implement. See plan.md.
+**Tests**: Tests are required. A failing test task precedes each implementation task. Tests are never optional. Tony authorized implementation on `cursor/vision-speckit-pilot`, not merged, in card t892s3372. Sentinel accepted Security & data at `7d096dc4` with conditions. Those conditions are FR-021 through FR-029. Do not start any implementation task until Sentinel has reviewed this plan delta. This phase does not implement. See plan.md.
 
 **Backlog**: VISION-BUYER-EXPERIENCE-PLAN
 
@@ -39,8 +39,9 @@
 - [ ] T003 Implement the pure transition in `packages/core/src/problem-room-state.ts` after T002 has failed. One writer of `released`, as data-model.md describes. (depends on T002)
 - [ ] T005 Implement assembly rules in `packages/core/src/problem-room.ts` after T004 has failed. Call the existing `rightsVerdict`. Do not add a second rights decision. (depends on T004)
 - [ ] T007 Add `packages/db/migrations/0006_problem_room.sql` and the matching `packages/db/src/schema.ts` tables after T006 has failed. Do not rewrite `0001` through `0005`. Do not add a column to `share_questions`. (depends on T006)
-- [ ] T008 Write a failing repository test in `packages/db/src/repos/problem-room.test.ts` that a replaced in-range assumption keeps one row per buyer (FR-004, FR-005), that the first-stored time does not move, and that a missing row is not stored as zero. This test is listed after T007 because it needs the tables. (depends on T007)
-- [ ] T009 Implement `packages/db/src/repos/problem-room.ts` after T008 has failed. (depends on T007, T008)
+- [ ] T008 Write a failing repository test in `packages/db/src/repos/problem-room.test.ts` that a replaced in-range assumption keeps one row per buyer (FR-004, FR-005), that the replace is an in-place update, that `first_stored_at` does not move, and that a missing row is not stored as zero. This test is listed after T007 because it needs the tables. (depends on T007)
+- [ ] T032 Write a failing test in `packages/db/src/repos/problem-room.test.ts` for FR-022: deleting a content row and inserting the same key again reuses `first_stored_at` from `buyer_content_clock`; that clock row has no value, unit, body, or brief text; a content delete that is not the purge or erasure leaves the clock row. (depends on T007)
+- [ ] T009 Implement `packages/db/src/repos/problem-room.ts` after T008 and T032 have failed. Upserts update value columns only. (depends on T007, T008, T032)
 
 **Checkpoint**: Core rules and tables exist. No route is public yet. The purge is not in yet.
 
@@ -50,20 +51,24 @@
 
 **Goal**: One function inside the existing daily job deletes buyer questions, calculator entries, calculator-open marks, and champion-brief text 90 days after each row was first stored. Erasure does the same immediately for one person. Logs and audit hold no content.
 
-**Independent Test**: spec.md User Story 4, scenarios 1 through 7. Call `runRetention` directly. Do not add a cron.
+**Independent Test**: spec.md User Story 4, scenarios 1 through 12. Call `runRetention` directly. Do not add a cron.
 
 ### Tests for User Story 4 (required; write them to fail first)
 
-- [ ] T026 [P] [US4] Write a failing test in `packages/core/src/retention.test.ts` for FR-009, FR-016 and SC-007: one function runs three concerns in order (questions, calculator records, brief text); a row first stored 90 × 24 hours and one millisecond ago is due; a row one millisecond younger is not; replacing a value or editing brief text does not move the clock; the oldest due rows are taken first and a row past the run's budget stays due for the next run; the function is invoked from `runRetention` and is not a second scheduler.
-- [ ] T027 [P] [US4] Write a failing test in `apps/api/test/privacy.test.ts` for FR-014, FR-017, FR-018 and FR-019: the purge deletes the question row (body and answer), the assumption row (value and unit), the open mark, and the brief row (body text); no R2 key remains; a younger row of each kind remains; erasure before day 90 deletes that person's rows immediately; a later purge does not recreate them; erasure after the purge does not recreate them; the purge log and the erasure audit entry contain counts and concern names only, and contain no question body, answer, assumption value, or brief text. Asking, answering, and confirming are not what deletes the row. (depends on T007)
+- [ ] T026 [P] [US4] Write a failing test in `packages/core/src/retention.test.ts` for FR-009, FR-016 and SC-007: one function runs three concerns in order (questions, calculator records, brief text); a row first stored 90 × 24 hours and one millisecond ago is due; a row one millisecond younger is not; replacing a value or editing brief text does not move the clock; the function is invoked from `runRetention` and is not a second scheduler.
+- [ ] T031 [US4] Extend `packages/core/src/retention.test.ts` with a failing test for FR-021 and SC-007: questions, entries, open marks, and briefs each keep a reserve of 2 delete statements, and a question backlog does not reduce the others; one observation statement logs leftover due counts and oldest ages with no content; a leftover older than 90 days plus 24 hours logs `retention.overdue` and fails the run the way `retention.failed` already does; if earlier drains have used more than 889 statements the buyer purge does not start and those earlier deletes remain; the running total never starts a statement past 898. Same file as T026. (depends on T026)
+- [ ] T027 [P] [US4] Write a failing test in `apps/api/test/privacy.test.ts` for FR-014, FR-017, FR-018, FR-019 and FR-028: the purge deletes the question row (body and answer), the assumption row (value and unit), the open mark, and the brief row (body text); the two `share_questions` indexes no longer return it; `search_fts` is unchanged and the new tables are not in it; no R2 key remains; a younger row of each kind remains; erasure before day 90 deletes that person's rows and clock keys immediately; a later purge does not recreate them; erasure after the purge does not recreate them; the purge log and the erasure audit entry contain counts, concern names, and ages only, and contain no question body, answer, assumption value, or brief text. Asking, answering, and confirming are not what deletes the row. (depends on T007)
+- [ ] T035 [US4] Write a failing race test in `apps/api/test/privacy.test.ts` for FR-025: a save in flight against the purge batch does not leave a content row and does not write a newer `first_stored_at`; a save in flight against erasure does not either; a save that starts only after the purge batch has committed may start a new period; a save after erasure is refused. The write and the delete are each one D1 batch. (depends on T007, T027)
+- [ ] T029 [US4] Extend `packages/core/src/retention.test.ts` with a failing test that `docs/gdpr/retention.md` states the 90-day full delete for buyer questions, calculator entries, and champion-brief text (FR-020). Same file as T026. It fails until that page says so.
+- [ ] T038 [US4] Extend `packages/core/src/retention.test.ts` with a failing test that `docs/runbook.md` says a D1 Time Travel restore (30-day window) is not served until the buyer-content purge and the erasures since the bookmark have been applied again (FR-028). It fails until that page says so. Same file as T026.
 
 ### Implementation for User Story 4
 
-- [ ] T028 [US4] Implement `purgeBuyerRoomRecords` in `packages/core/src/retention.ts` and the store queries in `packages/db/src/retention-store.ts` after T026 and T027 have failed. Call it once from `runRetention`. Three concerns, one drain, at most 10 statements shared across them, oldest due rows first, so the daily run stays at or under 899 D1 statements. Extend `erase` in `packages/db/src/repos/privacy.ts` so the same person's calculator entries, open marks, and brief rows are deleted in that existing erasure batch. Do not edit `apps/api/wrangler.jsonc`, `apps/api/src/worker.ts`, or `apps/api/src/scheduled.ts`. (depends on T007, T026, T027)
-- [ ] T029 [US4] Extend `packages/core/src/retention.test.ts` with a failing test that `docs/gdpr/retention.md` states the 90-day full delete for buyer questions, calculator entries, and champion-brief text (FR-020). Same file as T026, so it is not parallel with T026. It fails until that page says so.
+- [ ] T028 [US4] Implement `purgeBuyerRoomRecords` in `packages/core/src/retention.ts` and the store queries in `packages/db/src/retention-store.ts` after T026, T027, T031 and T035 have failed. Call it once from `runRetention`. Reserved statements as plan.md states: 2 per table and 1 observation statement, worst case 898, hard stop before 899. Extend `erase` in `packages/db/src/repos/privacy.ts` so the same batch deletes that person's calculator entries, open marks, brief rows, and first-seen keys, and the write batch checks the erased viewer. Do not edit `apps/api/wrangler.jsonc`, `apps/api/src/worker.ts`, or `apps/api/src/scheduled.ts`. Do not add an alerter. (depends on T007, T026, T027, T031, T035)
 - [ ] T030 [US4] Update `docs/gdpr/retention.md` and the pointer in `docs/gdpr/privacy-notice.md` after T029 has failed and T028 has passed. Cite the code. Do not copy the constitution into those pages. (depends on T028, T029)
+- [ ] T039 [US4] Update `docs/runbook.md` after T038 has failed and T028 has passed. Cite the existing Time Travel paragraph. Do not claim the live delete already covers the backup. (depends on T028, T038)
 
-**Checkpoint**: The purge and the erasure path meet FR-009 and FR-016 through FR-020. Saves are not exposed yet.
+**Checkpoint**: The purge and the erasure path meet FR-009 and FR-016 through FR-029 for retention, the clock, the race, the indexes, and the backup residual. Saves are not exposed yet.
 
 ---
 
@@ -76,11 +81,12 @@
 ### Tests for User Story 1 (required; write them to fail first)
 
 - [ ] T010 [P] [US1] Write a failing test in `apps/api/test/problem-room.test.ts` for FR-001, FR-002, FR-003, FR-012 and FR-015: unavailable without a template; bind refused for a proof that is not cleared; a cleared synthetic proof returns the problem and the caveats; a non-synthetic record is refused and no counsel state is required; approve and bind write an audit entry that does not contain a buyer value.
+- [ ] T037 [US1] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-027: the stored columns are `problem_templates.synthetic` and `videos.synthetic`; a client boolean is ignored; approve, bind, and a later read each refuse unless both stored flags are set; clearing either flag hides the room and the brief. Same file as T010, so write it in that file's test pass rather than as a parallel edit.
 - [ ] T012 [P] [US1] Write a failing test in `apps/web/src/components/viewer/problem-room.test.tsx` for SC-004 and FR-003: unavailable copy is the existing unavailable room, and an available room shows the problem and the caveats with no extra tagline.
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Extend `apps/api/src/routes/shares.ts` and `apps/api/src/routes/public-share.ts` with the staff approve/bind actions and the buyer read, after T010 has failed. (depends on T003, T005, T009, T010)
+- [ ] T011 [US1] Extend `apps/api/src/routes/shares.ts` and `apps/api/src/routes/public-share.ts` with the staff approve/bind actions and the buyer read, after T010 and T037 have failed. The server sets `synthetic`. The read checks both stored flags. (depends on T003, T005, T009, T010, T037)
 - [ ] T013 [US1] Show the problem and the proof in `apps/web/src/routes/viewer/ScreeningRoom.tsx` after T012 has failed. No new tagline. (depends on T011, T012)
 
 **Checkpoint**: User Story 1 is testable with synthetic data. The calculator does not save yet.
@@ -96,12 +102,15 @@
 ### Tests for User Story 2 (required; write them to fail first)
 
 - [ ] T014 [P] [US2] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-004, FR-005, FR-006, FR-007, FR-008, FR-009 and SC-006: an in-range save is stored and a replace does not move the first-stored time; an out-of-range save leaves the stored value unchanged; the other buyer receives no value; a refused-analytics buyer can save and no watch event is written; these actions do not insert or delete `share_questions` (FR-014).
+- [ ] T033 [US2] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-023 and SC-008: a forwarded share token with no verified session is refused and returns no value and no brief; a body that names another buyer is ignored and that buyer's row is not read or written; a revoked share and an expired share are refused on the next request; the viewer id comes from the session. Same file as T014.
+- [ ] T034 [US2] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-024: a validation error and a handler failure return a generic code, and neither the response body nor the exception log contains the assumption value, the unit, or the brief text.
+- [ ] T036 [US2] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-026: the success response and the error response send `Cache-Control: private, no-store`, and a fetch after the row is gone is not a 304 of the old body.
 - [ ] T016 [P] [US2] Extend `apps/web/src/components/viewer/problem-room.test.tsx` with a failing test for FR-006 and SC-002: an unsaved assumption renders as unknown, and no result and no return figure are rendered.
 - [ ] T018 [P] [US2] Write a failing test in `apps/web/src/routes/screening-detail.test.tsx` for FR-013 and SC-003: error shows no number; a window with no opens shows "no rooms in this window" and no rate; a window with opens and no saves shows 0 and the denominator; 30-day and 90-day figures are separate; the as-of time is shown. The figure is not asserted on `apps/web/src/routes/admin/analytics.tsx`.
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Implement assumption save and replace, and the calculator-open mark, in `apps/api/src/routes/public-share.ts` and `packages/db/src/repos/problem-room.ts` after T014 has failed. The first-stored time is set once. (depends on T011, T014, T028)
+- [ ] T015 [US2] Implement assumption save and replace, and the calculator-open mark, in `apps/api/src/routes/public-share.ts` and `packages/db/src/repos/problem-room.ts` after T014, T033, T034 and T036 have failed. The write is an in-place upsert authorized from the verified viewer session, and it checks the share again. The first-stored time is set once, on the clock row. (depends on T011, T014, T028, T033, T034, T036)
 - [ ] T017 [US2] Implement the assumption form in `apps/web/src/routes/viewer/ScreeningRoom.tsx` after T016 has failed. (depends on T015, T016)
 - [ ] T019 [US2] Implement the metric on `apps/web/src/routes/screening-detail.tsx` and the staff read in `apps/api/src/routes/shares.ts` after T018 has failed. Do not add it to the watch-analytics page. Rows the purge has deleted are not counted. (depends on T015, T018)
 
@@ -117,12 +126,13 @@
 
 ### Tests for User Story 3 (required; write them to fail first)
 
-- [ ] T020 [P] [US3] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-007, FR-010, FR-011, FR-012 and SC-005: the buyer edits a draft and an edit does not move the first-stored time; the other viewer does not receive it; staff release once and the dev outbox count stays the same; a second release is refused; the buyer cannot release; a later rights block means the brief is not returned as evidence; the audit entry for release contains no brief text.
+- [ ] T020 [P] [US3] Extend `apps/api/test/problem-room.test.ts` with a failing test for FR-007, FR-010, FR-011, FR-012, FR-029 and SC-005: the buyer edits a draft and an edit does not move the first-stored time; the other viewer does not receive it; staff release once and the status changes on the brief row; the dev-outbox count, the notification count, and the email-row count stay the same; a second release is refused; the buyer cannot release; a later rights block means the brief is not returned as evidence; the audit entry for release contains no brief text.
+- [ ] T040 [US3] Write a failing test in `apps/api/test/problem-room.test.ts` for FR-029 that counts `dev_outbox` and `notifications` before and after release and asserts neither grew, and that no mailer function was called. Same file as T020, so it extends that test rather than running as a second editor. (depends on T020)
 - [ ] T022 [P] [US3] Extend `apps/web/src/components/viewer/problem-room.test.tsx` with a failing test for FR-011: the owner sees the draft, and a payload for a different buyer does not render it.
 
 ### Implementation for User Story 3
 
-- [ ] T021 [US3] Implement draft edit and staff release in `apps/api/src/routes/public-share.ts` and `apps/api/src/routes/shares.ts` after T020 has failed. Release calls the pure transition from T003. It does not call a mailer. (depends on T015, T020, T028)
+- [ ] T021 [US3] Implement draft edit and staff release in `apps/api/src/routes/public-share.ts` and `apps/api/src/routes/shares.ts` after T020 and T040 have failed. Release calls the pure transition from T003. It changes the brief status only. It does not insert an outbox, notification, or email row, and it does not call a mailer. (depends on T015, T020, T028, T040)
 - [ ] T023 [US3] Implement the draft and released brief in `apps/web/src/routes/viewer/ScreeningRoom.tsx` after T022 has failed. (depends on T021, T022)
 
 **Checkpoint**: All four stories are independently testable with synthetic data.
@@ -132,7 +142,9 @@
 ## Phase 7: Cross-cutting
 
 - [ ] T024 [P] Add the brief machine to the inventory in `docs/state-machines.md` as a new row that references `packages/core/src/problem-room-state.ts`. Do not copy `STATE-MACHINE-STANDARD.md` or the existing inventory into the spec. Do this in the implementation change, not in the spec-only commit. (depends on T003)
-- [ ] T025 Run the journey in `specs/001-buyer-experience/quickstart.md`, including the existing `e2e/rooms.spec.ts` question path and the purge steps, and record each step as pass or NOT RUN. (depends on T013, T017, T019, T023, T028, T030)
+- [ ] T025 Run the journey in `specs/001-buyer-experience/quickstart.md`, including the existing `e2e/rooms.spec.ts` question path and the purge steps, and record each step as pass or NOT RUN. (depends on T013, T017, T019, T023, T028, T030, T039)
+- [ ] T041 Write a failing test in `packages/db/src/problem-room.test.ts` that the down migration for `0006` drops only the new tables and `videos.synthetic`, and does not drop `share_questions`, `viewer_consents`, `video_rights`, or `search_fts`. (depends on T007)
+- [ ] T042 Write that down migration after T041 has failed, and do not apply it. It is written before any production apply of `0006`. (depends on T007, T041)
 
 ---
 
@@ -152,8 +164,8 @@
 
 - A failing test MUST precede each implementation task. Tests are never optional.
 - T003 after T002. T005 after T004. T007 after T006. T008 after T007. T009 after T008.
-- T026 and T027 are the failing purge tests. T029 extends the same file as T026, after that test is sketched. T028 after T026 and T027. T030 after T028 and T029.
-- T011 after T010. T013 after T012. T015 after T014 and T028. T017 after T016. T019 after T018. T021 after T020 and T028. T023 after T022.
+- T026, T027, T031 and T035 are the failing purge tests. T031 and T038 extend the same file as T026. T035 extends the same file as T027. T028 after T026, T027, T031 and T035. T029 after T028. T030 after T028 and T029. T039 after T038 and T028. T042 after T041.
+- T011 after T010 and T037. T013 after T012. T015 after T014, T028, T033, T034 and T036. T017 after T016. T019 after T018. T021 after T020, T028 and T040. T023 after T022.
 
 ### Parallel Opportunities
 
@@ -169,4 +181,5 @@ The retention floor is User Story 4: one purge inside the job that already runs.
 
 - No new cron, no new binding, and no new infrastructure. T001 and T028 both say so.
 - The typo from the first draft is ignored. No task asserts it or assigns it a meaning.
-- Tony authorized the build (card t892s3372). Sentinel has not reviewed the plan. Do not start T003 or any later implementation task in this phase.
+- Tony authorized the build (card t892s3372). Sentinel accepted `7d096dc4` with conditions. This list records the conditions. Do not start T003 or any later implementation task until Sentinel has reviewed this delta.
+- The statement arithmetic is the re-count in plan.md: 889 today, plus 9 reserved, hard stop at 898. Do not bring back the shared budget of 10.

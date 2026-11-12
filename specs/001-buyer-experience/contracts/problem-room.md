@@ -13,7 +13,7 @@ No action in this contract sends a message, writes a mailbox, writes a CRM, or c
 
 - Approving a template without a name, a problem statement, or an assumption that has a unit and an inclusive range is refused. Nothing is approved.
 - Approving a complete synthetic template in a test succeeds.
-- Recording a template or a proof that is not a synthetic test is refused (FR-015). No legal sign-off is asked for.
+- Recording a template or a proof whose stored `synthetic` flag is not set is refused on approve, bind, and every read (FR-015, FR-027). A client boolean is ignored. No legal sign-off is asked for.
 - Binding a second proof, or binding a proof `rightsVerdict` does not allow as cleared for a link, is refused. The previous binding is unchanged.
 - Binding a cleared synthetic proof to the approved template succeeds.
 
@@ -26,7 +26,9 @@ No action in this contract sends a message, writes a mailbox, writes a CRM, or c
 
 ## Buyer: assumption
 
-- Value inside the range: the value is stored for this buyer and this assumption. A later in-range save replaces the value and does not move the first-stored time.
+- The caller is the verified viewer on the session. A forwarded token with no session, a body that names another buyer, and a revoked or expired share are refused (FR-023).
+- Value inside the range: the value is stored for this buyer and this assumption by an in-place update. A later in-range save replaces the value and does not move the first-stored time. Delete-and-reinsert reuses the content-free clock row (FR-022).
+- Success and error responses are `Cache-Control: private, no-store` (FR-026). An error body does not echo the value (FR-024).
 - Value outside the range: refused, previous value unchanged.
 - No saved value: the room shows unknown.
 - The room and the brief show no number other than saved values and recorded caveats.
@@ -38,7 +40,7 @@ No action in this contract sends a message, writes a mailbox, writes a CRM, or c
 - The buyer may edit their draft while it is `draft`. An edit does not move the first-stored time.
 - Staff may release that draft once. A second release is refused.
 - The buyer cannot set the status to `released`.
-- Release does not add a row to the dev outbox and does not call an external system.
+- Release changes the brief status only. It does not add a dev-outbox row, a notification row, or an email row, and it does not call an external system (FR-029).
 - Another viewer does not see the draft or the released brief.
 - The row, including the body text, is deleted fully on the same clock as an assumption entry.
 

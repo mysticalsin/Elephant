@@ -26,7 +26,7 @@ Phase 0 for `specs/001-buyer-experience`, updated after card t892s3372. Decision
 
 The new work is one function, `purgeBuyerRoomRecords`, called once from `runRetention`. Inside it, three concerns run in order: questions, calculator records (entries, then open marks), brief text. They are not three jobs and not three deletes in the routes.
 
-The file's comment budgets 11 drains × 80 statements, plus one settings read, plus at most 8 upload statements: 889, under D1's 900-statement cap. This function is one extra drain with 10 statements shared by the three concerns. 889 + 10 = 899. Oldest due rows go first. A remainder waits until the next 03:00 UTC run.
+Re-counted from `packages/core/src/retention.ts`: 1 settings read + 11 drains × 80 + at most 8 upload statements = 889. The shared budget of 10 is withdrawn. Each of questions, entries, open marks, and briefs has 2 reserved delete statements, plus 1 observation statement: 9. Worst case 898. Two statements stay unused. A hard stop refuses a statement past 898. Carrying a row to the next day is not meeting the 90-day clock. A leftover older than 90 days plus 24 hours fails the run through the existing `retention.failed` path. No new alerter.
 
 **Alternatives considered**: A new cron in wrangler. Rejected. The existing daily handler is enough, and a new trigger would be an owner decision this plan does not take. Three separate drains of 80 statements. Rejected. That would pass the 900-statement cap, and the user asked for one function with separate concerns.
 

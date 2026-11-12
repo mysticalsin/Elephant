@@ -32,4 +32,5 @@
 ## Notes
 
 - Validated 2026-11-12 against `spec.md` after rule B was written in. The clarification session records Tony's decision; no marker remains.
+- Re-checked the same day after the erasure-record clarification. The failed-audit decision is recorded in Clarifications. The hash, the counts, and the time are requirements; the table that stores them is named only in the plan.
 - "30 allows per hour" and "current policy wording" are existing product rules, not an implementation choice.

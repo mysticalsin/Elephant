@@ -19,7 +19,7 @@ No new table, column, or migration. The rule changes which rows a denial deletes
 - **Transitions**:
   - No current row, or only an older policy → undecided. Watches are not stored.
   - New row with `analytics` true, and it is not a repeat of the latest row → allowed. Existing watch history stays.
-  - New row with `analytics` false, and it is not a repeat → refused. That viewer's watch events and totals are deleted in the same batch as this insert.
+  - New row with `analytics` false, and it is not a repeat → refused. That viewer's watch events and totals are deleted in the same batch as this insert. The batch order is receipt, erasure audit, delete `view_events`, delete `view_stats`.
   - Repeat of the latest `policy_version` and `analytics` → no insert and no delete.
 - **Validation**: `policy_version` must be the current wording before `recordConsent` is called (existing route check). This slice does not relax it.
 
@@ -44,6 +44,18 @@ No new table, column, or migration. The rule changes which rows a denial deletes
 - **Table**: `share_questions`
 - **On denial**: Not deleted. A question the viewer asked before the denial remains.
 
+## Erasure audit
+
+- **Table**: `audit_log` (existing). No new column.
+- **Written by**: `auditInsert`, as the second statement of the denial batch.
+- **Action**: `viewer.watch_erasure`.
+- **Actor**: `actor_type = viewer`, `actor_id` = SHA-256 hex of `viewer_id`. Not the raw id. Not the email.
+- **Target**: `target_type = viewer`, `target_id` = the same hash.
+- **Metadata**: JSON `{ viewerIdHash, viewEvents, viewStats }`. The counts are SQL subqueries evaluated in that statement, before the deletes. `ip_prefix` stays null.
+- **Time**: `created_at` is the denial's `decided_at`.
+- **When it is absent**: Allow does not write it. A repeated denial returns before the batch and does not write another. If the insert fails, the batch rolls back, so this row, the new receipt, and the deletes are all absent.
+- **Not a substitute for** `privacy.erase`, which anonymises the person and keeps aggregate totals. This rule does not call it.
+
 ## What is not watch history
 
-`viewer_sessions`, `otp_challenges`, `audit_log`, `notifications`, and `share_recipients` are unchanged by this rule. Admin privacy erase (`privacy.erase`) is a different operation: it anonymises the person and keeps aggregate totals. This rule does not call it.
+`viewer_sessions`, `otp_challenges`, `notifications`, and `share_recipients` are not deleted by this rule. `audit_log` gains the erasure row above and is not otherwise changed. Admin privacy erase (`privacy.erase`) is a different operation.

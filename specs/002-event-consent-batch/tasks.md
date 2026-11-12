@@ -193,3 +193,23 @@ Not split across people. One function means one editor of `packages/db/src/repos
 - T009 is listed once, under US1, and is the implementation for US2 and US3 as well.
 - Commit the failing tests (T003–T008) before T009. Do not force-push.
 - Do not deploy, do not run a remote migration, and do not edit `.github/workflows/`.
+
+---
+
+## Phase 9: Review notes on the erasure
+
+**Purpose**: Lock the receipt-first order with a real gap, and record the erasure in `audit_log` without a new table.
+
+**Independent test for the race**: The denial batch is receipt, audit, delete `view_events`, delete `view_stats`. The test runs the receipt, then `recordEvent` and `upsertViewStat`, then the rest. No watch rows remain. The expected statement order fails if the deletes are moved ahead of the receipt.
+
+**Independent test for the audit**: A denial writes one `viewer.watch_erasure` row whose ids are `sha256Hex(viewerId)`, whose metadata counts match the deleted rows, and whose time is the denial time. Allow writes none. A second identical denial writes none. A trigger that aborts that insert leaves the play and the earlier allow in place; dropping the trigger and denying again erases and writes the row.
+
+### Tests
+
+- [ ] T014 [US3] Replace the in-flight test in `packages/db/test/repos.test.ts` so it reads the batch statements, requires the receipt first and both deletes after it, runs `recordEvent` and `upsertViewStat` after the receipt and before the deletes, and expects no watch rows afterwards.
+- [ ] T015 [US5] In `packages/db/test/repos.test.ts` and `apps/api/test/rooms.test.ts`, expect the hashed erasure audit on a new denial (with history, without history, and for one viewer of two) and expect no such row on allow or on a repeated denial. Expect a failed audit insert to roll the denial back.
+
+### Implementation
+
+- [ ] T016 [US5] In `packages/db/src/repos/audit.ts`, let `auditInsert` take an optional SQL metadata expression. In `packages/db/src/repos/rooms.ts`, extend the denial batch to receipt, `auditInsert` (`viewer.watch_erasure`, hash, SQL counts), delete `view_events`, delete `view_stats`. Do not add a table, a migration, or a second function. Depends on T014 and T015 failing first.
+- [ ] T017 Update `docs/gdpr/consent-copy.md`, `docs/gdpr/privacy-notice.md`, `docs/state-machines.md`, `apps/web/src/components/viewer/PrivacyNotice.tsx`, and the matching expectation in `apps/web/test/viewer-components.test.tsx` so a denial records the erasure without the email or the viewer id, and a failed record means the denial was not saved. Add `viewer.watch_erasure` to `packages/core/src/audit.ts` and the label in `apps/web/src/lib/admin.ts`.

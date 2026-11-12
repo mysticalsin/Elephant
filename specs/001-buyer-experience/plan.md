@@ -12,7 +12,7 @@
 
 Add one synthetic problem template, one synthetic cleared proof, a buyer-editable assumption form, and a champion-brief draft that staff can release without sending anything. Unknown stays unknown. No computed result. Watch analytics stay behind Allow.
 
-Buyer questions, calculator entries, calculator-open marks, and champion-brief text are kept 90 days from first store, then deleted fully by one function inside the daily retention job that already runs. Tony authorized implementation on this isolated branch (card t892s3372). Sentinel accepted the plan at `7d096dc4` with conditions. This delta writes those conditions into the spec, this plan, and the tasks. It writes no product code. Phase B waits until Sentinel has reviewed this delta.
+Buyer questions, calculator entries, calculator-open marks, and champion-brief text are kept 90 days from first store, then deleted fully by one function inside the daily retention job that already runs. Tony authorized implementation on this isolated branch (card t892s3372). Sentinel accepted the plan at `206f5d63`. Phase B built that plan. Gate 8 on `d63528d2` failed the screens. This delta adds the staff controls, the brief composer, the metric wording, the narrow layout, and the focus order. It adds one staff action that sets `videos.synthetic` on the server. No new package, cron, binding, or migration.
 
 ## Technical Context
 

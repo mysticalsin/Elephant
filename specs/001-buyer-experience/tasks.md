@@ -198,4 +198,27 @@ These are recorded here. The plan was not rewritten.
 - The green retention unit test calls `purgeBuyerConcern` once per concern (two deletes inside that call) and `observeBuyerBacklog` once. The red commits still show the earlier eight-method assertions failing.
 - Erasure is not under the 898 cap. The hard stop applies only to `runRetention`.
 - Each purge concern is two DELETE statements in one D1 batch (clock row, then content), with the selection inside the DELETE, plus one shared observation query.
-- The calculator-open mark is written by the assumption save. The room read does not write it.
+- The calculator-open mark is written by the assumption save. The room read does not write it. Phase 8 changes that: T049 and T050 record the open on the available room read as well.
+
+## Phase 8: Gate 8 screens
+
+Gate 8 failed the screens on `d63528d2`. These tasks follow that failure. Each test task is committed red, then the following task is committed green.
+
+- [ ] T043 Write a failing test that `POST /api/shares/:id/videos/:videoId/synthetic` sets `videos.synthetic` from the server, ignores a client boolean, requires a staff session that may change the screening, requires the story on that screening, and requires the caller to own the story or hold `video.write`. The audit entry names the screening and the story and holds no client boolean. (FR-031)
+- [ ] T044 Implement that action after T043 has failed. Do not add a permission, a package, or a migration. (depends on T043)
+- [ ] T045 Write a failing test that the screening page can approve, bind, mark synthetic, and release, and that release is offered per viewer. (FR-030, FR-032)
+- [ ] T046 Add those controls on the screening page after T045 has failed. They call the existing approve, bind, and release routes plus the action from T044. They send nothing. (depends on T044, T045)
+- [ ] T047 Write a failing test that an available room with no brief still offers a draft composer, and that a released brief shows the status and the text in separate elements. (FR-033)
+- [ ] T048 Implement that composer after T047 has failed. (depends on T047)
+- [ ] T049 Write a failing test that the metric shows a local from–to date, the day count, the save numerator, and the room denominator, and that an available room read records an open with no assumption value. (FR-034)
+- [ ] T050 Implement the metric wording and record the open on the available room read after T049 has failed. The open stays in the existing purge and erasure. (depends on T049)
+- [ ] T051 Write a failing test that the centered play control is not shown below the small breakpoint, and that "Watching as" is shown at that width. (FR-035)
+- [ ] T052 Implement that layout after T051 has failed. (depends on T051)
+- [ ] T053 Write a failing test that Allow comes before the player in the focus order when the consent card is visible. (FR-036)
+- [ ] T054 Put the consent card before the player in the focus order after T053 has failed. Do not move focus if the viewer has already focused another control. (depends on T053)
+- [ ] T055 Write a failing test that a forced 500 on a room route returns exactly `{ "error": { "code": "internal" } }`, sends `Cache-Control: private, no-store`, and logs none of the thrown buyer content. (FR-024)
+- [ ] T056 Make that failure log generic after T055 has failed. (depends on T055)
+- [ ] T057 Write a failing test, red on its parent, that a purge committed between the assumption batch and a later open batch does not leave a new open clock. (FR-025)
+- [ ] T058 Put the open mark in the same batch as the assumption save after T057 has failed. (depends on T057)
+- [ ] T059 Add an end-to-end walk: staff mark the story synthetic, approve, and bind; the buyer saves and starts a brief; staff release; nothing is sent. (depends on T046, T048, T050)
+

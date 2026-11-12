@@ -170,6 +170,15 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
 - **FR-027**: The server-side flag is named `synthetic`. It is stored on the problem template and on the story. The server sets it. A boolean in the client request MUST be ignored. Approve, bind, and every buyer or staff read of the room and the brief MUST refuse the room unless both stored flags are set. Clearing either flag later MUST stop the room and the brief being shown as evidence. An audit entry for the staff action does not replace that check.
 - **FR-028**: The 90-day delete and the erasure delete MUST remove the live rows and the index entries that point at them, including the indexes already on `share_questions`. This slice MUST NOT write question bodies, assumption values, or brief text into full-text search, Vectorize, or embeddings. The existing full-text index is over story search text, not over these rows, and the purge MUST NOT put these rows into it. D1 Time Travel keeps a backup for 30 days, as `docs/runbook.md` states. That backup is a residual. "Delete fully" does not cover it. A restore MUST re-apply the purge and every erasure done since the restore point before the data is served. The runbook update that says so is written when the code lands, not in this phase.
 - **FR-029**: Releasing a brief MUST change the status on the brief row only. It MUST NOT insert a development-outbox row, a notification row, or an email row that an existing sender or cron would deliver.
+- **FR-030**: Staff who may change the screening MUST be able to approve a template and bind a proof from the screening page. Those controls call the existing approve and bind routes. They send nothing.
+- **FR-031**: A story becomes synthetic only through a staff server action on that screening. The server sets the stored flag. The request MUST NOT supply a boolean that is stored. The caller MUST be allowed to change the screening, the story MUST be on that screening, and the caller MUST own the story or hold `video.write`. Otherwise the action is refused. The audit entry names the screening and the story and holds no client boolean. This is a new authorization surface.
+- **FR-032**: Staff who may change the screening MUST be able to release one buyer's brief from the screening page, using the existing release route. Release still sends nothing, as FR-029 requires.
+- **FR-033**: A verified buyer with an available room and no brief MUST be able to start a draft in the room. The status and the brief text MUST be separate elements. A released brief shows the status on its own and the text on its own.
+- **FR-034**: The room metric MUST show each window as a from–to date in local time and as a number of days. It MUST show the numerator, the saves, and the denominator, the rooms opened. It MUST NOT label that figure Opens. Opens on the watch report counts video opens. An available room read records a calculator open and stores no assumption value, unit, or brief text. That open stays inside the 90-day purge and the erasure. A room that was read and not saved is not never opened.
+- **FR-035**: Below the small breakpoint the centered play control MUST NOT cover the poster title. On that width the "Watching as" line and the watermark MUST both show the viewer address.
+- **FR-036**: When the consent card is on screen, Allow and No, thanks come before the player controls in the focus order. Showing the card MUST NOT move focus if the viewer has already focused another control.
+- **FR-024** also requires that a handler failure on a room route returns a body of exactly `{ "error": { "code": "internal" } }`, sends `Cache-Control: private, no-store`, and writes a log line that contains no buyer content.
+- **FR-025** also requires that the open mark written with a save is in that same batch. A purge that commits before the batch returns MUST NOT be followed by a later batch from that save that starts a new open clock.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -192,9 +201,9 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
   - **Unit**: count of rooms in which at least one assumption was saved, and the rate of those rooms.
   - **Denominator**: rooms in which a verified buyer opened the calculator. The rate is the count divided by this denominator.
   - **Date range**: rolling 30 days and rolling 90 days, each reported on its own. Rows deleted by the purge are not in the count.
-  - **Freshness**: a save is timed when it is first stored. The report shows the as-of time. The rollup is daily.
+  - **Freshness**: a save is timed when it is first stored. An open is timed when the available room is read. The report shows the window as a from–to date in local time and as 30 days or 90 days. The rollup is daily.
   - **Grain**: the screening link. A forwarded link does not create a person.
-  - **Empty**: a window with no opens shows "no rooms in this window" and shows no rate. A window with opens and no saves shows 0 and shows the denominator.
+  - **Empty**: a window with no opens shows "no rooms in this window" and shows no rate. A window with opens and no saves shows 0 saves and shows the denominator. The words are "save" and "room", not "Opens".
   - **Error**: a count that cannot be computed shows an error and shows no number. It does not show 0.
   - **Separate bucket**: rooms that never opened the calculator are counted apart from the rate, not folded in as zero.
   - This figure is the saved edit. It is not watch analytics. Watch analytics still wait for Allow.
@@ -213,6 +222,6 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
 - Copy-link sharing already exists and is unchanged. Send, mailbox, CRM, and MCP are out of scope. Nothing in this slice contacts a person who is not already on the link.
 - Domain lock, consent receipts, and the rights gate stay as they are on main.
 - The saved-assumption metric lives with the screening, not on the watch-analytics report.
-- Tony authorized implementation on an isolated branch, not merged, in card t892s3372. Sentinel accepted the plan at `7d096dc4` with conditions. Those conditions are FR-021 through FR-029. This document does not itself change product code. Phase B waits until Sentinel has reviewed this plan delta.
+- Tony authorized implementation on an isolated branch, not merged, in card t892s3372. Sentinel accepted the plan at `206f5d63`. Gate 8 on `d63528d2` failed the screens. FR-030 through FR-036 are that gap. The open is recorded on the available-room read, not renamed, because "never opened" would otherwise count a room the buyer has already seen. The new story-synthetic action in FR-031 is an authorization surface for Sentinel to re-review.
 - No new framework and no new dependency. The written reason is in plan.md.
 - No new schedule and no new infrastructure. The purge joins the daily job that already runs. plan.md names that job.

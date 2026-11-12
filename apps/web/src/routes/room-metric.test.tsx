@@ -29,7 +29,7 @@ describe('problem room metric', () => {
     expect(screen.getByText('no rooms in this window')).toBeInTheDocument();
     expect(screen.getByText('0')).toBeInTheDocument();
     expect(screen.getByText(/of 4/)).toBeInTheDocument();
-    expect(screen.getByText(/2026/)).toBeInTheDocument();
+    expect(screen.getAllByText(/2026/).length).toBeGreaterThan(0);
     const analytics = readFileSync('src/routes/admin/analytics.tsx', 'utf8');
     expect(analytics).not.toContain('no rooms in this window');
   });

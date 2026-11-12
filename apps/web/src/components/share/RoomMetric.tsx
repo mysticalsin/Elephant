@@ -12,36 +12,49 @@ export type RoomMetricData =
       neverOpened: number;
     };
 
-function WindowLine({ label, window }: { label: string; window: RoomWindow }) {
-  if (window.opens === 0) {
-    return (
-      <p>
-        {label}: <span>no rooms in this window</span>
-      </p>
-    );
-  }
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function localDay(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function WindowLine({ days, asOf, window }: { days: number; asOf: number; window: RoomWindow }) {
   return (
-    <p>
-      {label}: <span>{window.saves}</span> <span>of {window.opens}</span>
-    </p>
+    <div className="grid gap-1">
+      <p>{days} days</p>
+      <p>
+        {localDay(asOf - days * DAY_MS)} – {localDay(asOf)}
+      </p>
+      {window.opens === 0 ? (
+        <p>
+          <span>no rooms in this window</span>
+        </p>
+      ) : (
+        <p>
+          <span>{window.saves}</span> <span>save of {window.opens} room</span>
+        </p>
+      )}
+    </div>
   );
 }
 
-/** Opens and saves for the problem room. Not the watch-analytics report. */
+/** Saves and rooms opened. Not the watch report's Opens. */
 export function RoomMetric({ metric }: { metric: RoomMetricData }) {
   if ('error' in metric) {
     return <p role="alert">The room count could not be computed.</p>;
   }
-  const asOf = new Date(metric.asOf).toISOString();
   return (
     <section aria-labelledby="room-metric-title" className="grid gap-2">
       <h2 id="room-metric-title" className="text-xl font-medium text-heading">
         Problem room
       </h2>
-      <WindowLine label="30 days" window={metric.days30} />
-      <WindowLine label="90 days" window={metric.days90} />
+      <WindowLine days={30} asOf={metric.asOf} window={metric.days30} />
+      <WindowLine days={90} asOf={metric.asOf} window={metric.days90} />
       <p>Rooms that never opened: {metric.neverOpened}</p>
-      <p>As of {asOf}</p>
     </section>
   );
 }

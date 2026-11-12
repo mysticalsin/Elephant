@@ -148,6 +148,13 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       at: clock.now(),
       gate,
     });
+    if (room.available) {
+      await problemRoom.markOpen(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        at: clock.now(),
+      });
+    }
     return c.json(room);
   });
 

@@ -78,4 +78,9 @@ describe('CreateUploadBody', () => {
     expect(CreateUploadBody.safeParse(final({ filename: 'x'.repeat(256) })).success).toBe(false);
     expect(CreateUploadBody.safeParse(final({ videoId: 'nope' })).success).toBe(false);
   });
+
+  it('keeps a synthetic boolean on a new story and defaults it off', () => {
+    expect(CreateUploadBody.parse(final({ synthetic: true })).synthetic).toBe(true);
+    expect(CreateUploadBody.parse(final()).synthetic).toBe(false);
+  });
 });

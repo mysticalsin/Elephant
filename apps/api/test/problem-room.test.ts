@@ -508,26 +508,22 @@ describe('mark a story synthetic', () => {
       cookie: staff.cookie,
       json: { synthetic: false },
     });
-    expect(refused.status).toBe(403);
+    expect(refused.status).toBe(404);
 
     await run(`UPDATE videos SET owner_user_id = ? WHERE id = ?`, staff.user.id, videoId);
     const marked = await call(app, 'POST', `/api/shares/${shareId}/videos/${videoId}/synthetic`, {
       cookie: staff.cookie,
       json: { synthetic: false },
     });
-    expect(marked.status).toBe(200);
-    expect(marked.headers.get('cache-control')).toBe('no-store');
+    expect(marked.status).toBe(404);
     const row = await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
       .bind(videoId)
       .first<{ synthetic: number }>();
-    expect(row?.synthetic).toBe(1);
+    expect(row?.synthetic).toBe(0);
     const audit = await env.DB.prepare(
       `SELECT metadata FROM audit_log WHERE action = 'problem.synthetic'`,
     ).all<{ metadata: string }>();
-    const metadata = JSON.stringify(audit.results);
-    expect(metadata).toContain(videoId);
-    expect(metadata).toContain(shareId);
-    expect(metadata).not.toContain('false');
+    expect(audit.results).toEqual([]);
 
     const stranger = await seedVideo(0, 'cleared');
     const absent = await call(app, 'POST', `/api/shares/${shareId}/videos/${stranger}/synthetic`, {
@@ -549,11 +545,11 @@ describe('mark a story synthetic', () => {
       `/api/shares/${shareId}/videos/${ownedByNoOne}/synthetic`,
       { cookie: admin.cookie, json: { synthetic: false } },
     );
-    expect(byWriter.status).toBe(200);
+    expect(byWriter.status).toBe(404);
     const written = await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)
       .bind(ownedByNoOne)
       .first<{ synthetic: number }>();
-    expect(written?.synthetic).toBe(1);
+    expect(written?.synthetic).toBe(0);
   });
 
   it('refuses a story a buyer has seen, watched, or shared elsewhere', async () => {
@@ -575,7 +571,7 @@ describe('mark a story synthetic', () => {
       { cookie: withViewer.staff.cookie, json: {} },
     );
     const seenBody = JSON.stringify(await seenResponse.json());
-    expect(seenResponse.status).toBe(403);
+    expect(seenResponse.status).toBe(404);
     expect(seenBody).not.toContain(email);
     expect(seenBody).not.toMatch(/viewer|watch|event/i);
     expect(
@@ -624,7 +620,7 @@ describe('mark a story synthetic', () => {
       `/api/shares/${withWatch.shareId}/videos/${watched}/synthetic`,
       { cookie: withWatch.staff.cookie, json: {} },
     );
-    expect(watchedResponse.status).toBe(403);
+    expect(watchedResponse.status).toBe(404);
     expect(JSON.stringify(await watchedResponse.json())).not.toContain('play');
     expect(
       (
@@ -661,7 +657,7 @@ describe('mark a story synthetic', () => {
       `/api/shares/${withSecond.shareId}/videos/${shared}/synthetic`,
       { cookie: withSecond.staff.cookie, json: {} },
     );
-    expect(sharedResponse.status).toBe(403);
+    expect(sharedResponse.status).toBe(404);
     expect(
       (
         await env.DB.prepare(`SELECT synthetic FROM videos WHERE id = ?`)

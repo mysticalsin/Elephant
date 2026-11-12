@@ -9,7 +9,6 @@ describe('problem staff controls', () => {
     const user = userEvent.setup();
     const approve = vi.fn();
     const bind = vi.fn();
-    const mark = vi.fn();
     const release = vi.fn();
     renderWithProviders(
       <ProblemStaff
@@ -24,7 +23,7 @@ describe('problem staff controls', () => {
         ]}
         onApprove={approve}
         onBind={bind}
-        onMarkSynthetic={mark}
+        onMarkSynthetic={vi.fn()}
         onRelease={release}
       />,
     );
@@ -46,8 +45,7 @@ describe('problem staff controls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Bind' }));
     expect(bind).toHaveBeenCalledWith('v1');
-    await user.click(screen.getByRole('button', { name: 'Mark synthetic' }));
-    expect(mark).toHaveBeenCalledWith('v1');
+    expect(screen.queryByRole('button', { name: 'Mark synthetic' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Release' }));
     expect(release).toHaveBeenCalledWith('vw');
   });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   RETENTION_BATCH,
+  purgeBuyerRoomRecords,
   resolveRetentionMonths,
   retentionCutoff,
   runRetention,
@@ -215,5 +217,60 @@ describe('runRetention', () => {
     const logs: [string, unknown][] = [];
     await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
     expect(logs).toEqual([['retention.done', expect.objectContaining({ otpChallenges: 1 })]]);
+  });
+});
+
+describe('buyer room purge', () => {
+  it('runs questions, calculator records, then brief text from runRetention on a 90-day clock', async () => {
+    const order: string[] = [];
+    const { store } = fakeStore();
+    const before = NOW - 90 * DAY;
+    const mark = (name: string, bound: number) => {
+      order.push(name);
+      expect(bound).toBe(before);
+      return Promise.resolve(1);
+    };
+    store.deleteDueQuestionClocks = (b) => mark('question-clock', b);
+    store.deleteDueQuestions = (b) => mark('questions', b);
+    store.deleteDueEntryClocks = (b) => mark('entry-clock', b);
+    store.deleteDueEntries = (b) => mark('entries', b);
+    store.deleteDueOpenClocks = (b) => mark('open-clock', b);
+    store.deleteDueOpens = (b) => mark('opens', b);
+    store.deleteDueBriefClocks = (b) => mark('brief-clock', b);
+    store.deleteDueBriefs = (b) => mark('briefs', b);
+    store.observeBuyerBacklog = (b) => {
+      order.push('observe');
+      expect(b).toBe(before);
+      return Promise.resolve([]);
+    };
+    await runRetention({ store }, NOW);
+    expect(order).toEqual([
+      'question-clock',
+      'questions',
+      'entry-clock',
+      'entries',
+      'open-clock',
+      'opens',
+      'brief-clock',
+      'briefs',
+      'observe',
+    ]);
+
+    const dueAt = NOW - 90 * DAY - 1;
+    const keptAt = NOW - 90 * DAY;
+    const seen: number[] = [];
+    store.deleteDueQuestions = (bound) => {
+      for (const at of [dueAt, keptAt]) if (at < bound) seen.push(at);
+      return Promise.resolve(seen.length);
+    };
+    await purgeBuyerRoomRecords(store, NOW, 1);
+    expect(seen).toEqual([dueAt]);
+
+    const scheduled = readFileSync(new URL('../../../apps/api/src/scheduled.ts', import.meta.url), 'utf8');
+    expect(scheduled).toContain('runRetention');
+    expect(scheduled).not.toContain('cron');
+    const wrangler = readFileSync(new URL('../../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
+    expect(wrangler).toContain('0 3 * * *');
+    expect(wrangler.match(/0 3 \* \* \*/g)).toHaveLength(1);
   });
 });

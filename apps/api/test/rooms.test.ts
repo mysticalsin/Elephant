@@ -1036,7 +1036,7 @@ describe('essential access and optional analytics', () => {
     ).toBe(201);
   });
 
-  it('follows the latest choice: Allow then Decline stops recording, and each choice is kept', async () => {
+  it('follows the latest choice: Allow then Decline erases what was recorded, and each choice is kept', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);
     const share = await seedShare(ctx, [videoId]);
@@ -1049,7 +1049,7 @@ describe('essential access and optional analytics', () => {
     clock.t = START + 1000;
     await choose(ctx, share.token, buyer, false);
     await post();
-    expect(await optional()).toEqual({ events: 1, stats: 1 });
+    expect(await optional()).toEqual({ events: 0, stats: 0 });
     expect(await count('SELECT COUNT(*) AS n FROM viewer_consents')).toBe(2);
   });
 

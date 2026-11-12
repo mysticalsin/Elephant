@@ -28,44 +28,38 @@ export interface ViewStatDelta {
  * through `upsertViewStat`), so concurrent heartbeats cannot lose updates: counters add, `max_position_ms` and
  * `last_at` take the maximum, `completed` latches.
  */
-export function viewStatUpsert(db: Db, key: ViewStatKey, delta: ViewStatDelta, when?: SQL) {
+export function viewStatUpsert(db: Db, key: ViewStatKey, delta: ViewStatDelta, when: SQL) {
   const opens = delta.opens ?? 0;
   const plays = delta.plays ?? 0;
   const watchedMs = delta.watchedMs ?? 0;
   const maxPositionMs = delta.positionMs ?? 0;
   const completed = delta.completed ?? false;
-  const conflict = {
-    target: [viewStats.shareId, viewStats.viewerId, viewStats.videoId],
-    set: {
-      opens: sql`${viewStats.opens} + excluded.opens`,
-      plays: sql`${viewStats.plays} + excluded.plays`,
-      watchedMs: sql`${viewStats.watchedMs} + excluded.watched_ms`,
-      maxPositionMs: sql`max(${viewStats.maxPositionMs}, excluded.max_position_ms)`,
-      completed: sql`max(${viewStats.completed}, excluded.completed)`,
-      lastAt: sql`max(${viewStats.lastAt}, excluded.last_at)`,
-    },
-  };
-  if (!when) {
-    return db
-      .insert(viewStats)
-      .values({ ...key, opens, plays, watchedMs, maxPositionMs, completed, lastAt: delta.at })
-      .onConflictDoUpdate(conflict);
-  }
-  // No selected row means no insert and no conflict update, so a withdrawal skips the aggregate.
+  // No selected row means no insert and no conflict update. `when` is required so a caller cannot skip it.
   return db
     .insert(viewStats)
     .select(
       sql`select ${key.shareId}, ${key.viewerId}, ${key.videoId}, ${opens}, ${plays}, ${watchedMs}, ${maxPositionMs}, ${completed ? 1 : 0}, ${delta.at} where ${when}`,
     )
-    .onConflictDoUpdate(conflict);
+    .onConflictDoUpdate({
+      target: [viewStats.shareId, viewStats.viewerId, viewStats.videoId],
+      set: {
+        opens: sql`${viewStats.opens} + excluded.opens`,
+        plays: sql`${viewStats.plays} + excluded.plays`,
+        watchedMs: sql`${viewStats.watchedMs} + excluded.watched_ms`,
+        maxPositionMs: sql`max(${viewStats.maxPositionMs}, excluded.max_position_ms)`,
+        completed: sql`max(${viewStats.completed}, excluded.completed)`,
+        lastAt: sql`max(${viewStats.lastAt}, excluded.last_at)`,
+      },
+    });
 }
 
 export async function upsertViewStat(
   db: Db,
   key: ViewStatKey,
   delta: ViewStatDelta,
+  when: SQL,
 ): Promise<void> {
-  await viewStatUpsert(db, key, delta);
+  await viewStatUpsert(db, key, delta, when);
 }
 
 export async function get(db: Db, key: ViewStatKey): Promise<ViewStat | null> {

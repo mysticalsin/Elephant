@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
 import {
@@ -178,7 +178,7 @@ describe('foreign keys and cascades', () => {
       firstVerifiedAt: tick(),
       lastSeenAt: tick(),
     });
-    await stats.upsertViewStat(db, { shareId, viewerId, videoId }, { opens: 1, at: tick() });
+    await stats.upsertViewStat(db, { shareId, viewerId, videoId }, { opens: 1, at: tick() }, sql`1`);
 
     await db.delete(schema.shares).where(eq(schema.shares.id, shareId));
 
@@ -382,7 +382,7 @@ describe('stats.upsertViewStat', () => {
 
   it('creates the row on first call', async () => {
     const { key } = await fixture();
-    await stats.upsertViewStat(db, key, { opens: 1, at: 10 });
+    await stats.upsertViewStat(db, key, { opens: 1, at: 10 }, sql`1`);
     expect(await stats.get(db, key)).toMatchObject({
       opens: 1,
       plays: 0,
@@ -395,15 +395,15 @@ describe('stats.upsertViewStat', () => {
 
   it('accumulates watched_ms and counters, and keeps the maximum position', async () => {
     const { key } = await fixture();
-    await stats.upsertViewStat(db, key, {
-      plays: 1,
-      watchedMs: 10_000,
-      positionMs: 40_000,
-      at: 10,
-    });
-    await stats.upsertViewStat(db, key, { watchedMs: 10_000, positionMs: 20_000, at: 20 });
-    await stats.upsertViewStat(db, key, { watchedMs: 5_000, positionMs: 55_000, at: 30 });
-    await stats.upsertViewStat(db, key, { watchedMs: 1_000, positionMs: 30_000, at: 25 });
+    await stats.upsertViewStat(
+      db,
+      key,
+      { plays: 1, watchedMs: 10_000, positionMs: 40_000, at: 10 },
+      sql`1`,
+    );
+    await stats.upsertViewStat(db, key, { watchedMs: 10_000, positionMs: 20_000, at: 20 }, sql`1`);
+    await stats.upsertViewStat(db, key, { watchedMs: 5_000, positionMs: 55_000, at: 30 }, sql`1`);
+    await stats.upsertViewStat(db, key, { watchedMs: 1_000, positionMs: 30_000, at: 25 }, sql`1`);
     expect(await stats.get(db, key)).toMatchObject({
       plays: 1,
       watchedMs: 26_000,
@@ -414,8 +414,8 @@ describe('stats.upsertViewStat', () => {
 
   it('latches completed once true', async () => {
     const { key } = await fixture();
-    await stats.upsertViewStat(db, key, { completed: true, at: 10 });
-    await stats.upsertViewStat(db, key, { completed: false, watchedMs: 1, at: 11 });
+    await stats.upsertViewStat(db, key, { completed: true, at: 10 }, sql`1`);
+    await stats.upsertViewStat(db, key, { completed: false, watchedMs: 1, at: 11 }, sql`1`);
     expect((await stats.get(db, key))?.completed).toBe(true);
   });
 
@@ -423,7 +423,7 @@ describe('stats.upsertViewStat', () => {
     const { key } = await fixture();
     await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
-        stats.upsertViewStat(db, key, { watchedMs: 1_000, positionMs: i * 1000, at: i }),
+        stats.upsertViewStat(db, key, { watchedMs: 1_000, positionMs: i * 1000, at: i }, sql`1`),
       ),
     );
     expect(await stats.get(db, key)).toMatchObject({ watchedMs: 10_000, maxPositionMs: 9_000 });

@@ -211,6 +211,9 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     queryKey: ['problem-room', token],
     queryFn: () => api<ProblemRoomPayload>(`${viewerBase(token)}/room`),
   });
+  useEffect(() => {
+    if (problem.error instanceof ApiError) lost(problem.error.status);
+  }, [problem.error, lost]);
   const refreshProblem = () => {
     void queryClient.invalidateQueries({ queryKey: ['problem-room', token] });
   };
@@ -279,17 +282,13 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
         ref={room}
         className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-4 pb-12 sm:px-8 lg:grid-cols-[minmax(0,1200px)_minmax(19rem,23rem)] lg:justify-center lg:gap-10 xl:px-12"
       >
-        {problem.data ? (
+        {problem.data?.available ? (
           <div className="order-1 lg:col-span-2">
             <ProblemRoom
               room={problem.data}
               onSaveAssumption={(input) => saveAssumption.mutate(input)}
               onSaveBrief={(body) => saveBrief.mutate(body)}
             />
-          </div>
-        ) : problem.isError ? (
-          <div className="order-1 lg:col-span-2">
-            <ProblemRoom room={{ available: false }} />
           </div>
         ) : null}
 

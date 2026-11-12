@@ -11,11 +11,9 @@ const open: ProblemRoomPayload = {
 };
 
 describe('problem room', () => {
-  it('uses the existing unavailable room when the problem is not available', () => {
-    renderWithProviders(<ProblemRoom room={{ available: false }} />);
-    expect(
-      screen.getByRole('heading', { name: 'These videos are no longer available' }),
-    ).toBeInTheDocument();
+  it('renders nothing when the problem is not available', () => {
+    const view = renderWithProviders(<ProblemRoom room={{ available: false }} />);
+    expect(view.container).toBeEmptyDOMElement();
     expect(screen.queryByText(open.statement)).not.toBeInTheDocument();
   });
 

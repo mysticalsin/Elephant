@@ -23,7 +23,7 @@ export interface AssumptionSave {
   unit: string;
 }
 
-/** The problem and its proof. No tagline. Unavailable uses the room the screening already shows. */
+/** The problem and its proof. Nothing is shown when the room is not available. */
 export function ProblemRoom({
   room,
   onSaveAssumption,
@@ -33,14 +33,7 @@ export function ProblemRoom({
   onSaveAssumption?: (input: AssumptionSave) => void;
   onSaveBrief?: (body: string) => void;
 }) {
-  if (!room.available) {
-    return (
-      <section className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8">
-        <h2 className="text-3xl font-bold text-white">These videos are no longer available</h2>
-        <p className="text-white/75">The problem room is not available for this screening.</p>
-      </section>
-    );
-  }
+  if (!room.available) return null;
   return (
     <section aria-labelledby="problem-title" className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8">
       <h2 id="problem-title" className="text-lg font-medium text-white">

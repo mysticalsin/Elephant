@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runRetention, sha256Hex } from '@vision/core';
-import { createDb, createRetentionStore, privacy } from '@vision/db';
+import { createDb, createRetentionStore, privacy, problemRoom } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
 type Export = Record<string, unknown> & {
@@ -1034,5 +1034,48 @@ describe('buyer content purge and erasure', () => {
     await runRetention({ store: createRetentionStore(db) }, NOW);
     expect(await count('assumption_entries')).toBe(0);
     expect(await count('champion_briefs')).toBe(0);
+  });
+
+  it('keeps a save in flight from recreating purged or erased content', async () => {
+    await seedBuyerContent();
+    const batches: number[] = [];
+    const orig = env.DB.batch.bind(env.DB);
+    const spy = vi.spyOn(env.DB, 'batch').mockImplementation(async (stmts) => {
+      batches.push(stmts.length);
+      return orig(stmts);
+    });
+    await runRetention({ store: createRetentionStore(db) }, NOW);
+    spy.mockRestore();
+    expect(batches.some((n) => n >= 2)).toBe(true);
+
+    const saved = await problemRoom.saveAssumption(db, {
+      shareId: 'S1',
+      viewerId: 'VW-B',
+      assumptionId: 'days',
+      value: 15,
+      unit: 'days',
+      min: 0,
+      max: 90,
+      at: NOW,
+    });
+    expect(saved.firstStoredAt).toBe(NOW);
+
+    await privacy.erase(db, BUYER, audit);
+    await expect(
+      problemRoom.saveAssumption(db, {
+        shareId: 'S1',
+        viewerId: 'VW-B',
+        assumptionId: 'days',
+        value: 16,
+        unit: 'days',
+        min: 0,
+        max: 90,
+        at: NOW + 5,
+      }),
+    ).rejects.toThrow();
+    expect(await count('assumption_entries')).toBe(0);
+    expect(
+      await all(`SELECT key FROM buyer_content_clock WHERE key LIKE '%VW-B%'`),
+    ).toEqual([]);
   });
 });

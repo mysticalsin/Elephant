@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newId, newShareToken, newViewerSessionToken } from '@vision/core';
+import { problemRoom } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
 const NOW = 1_700_000_000_000;
@@ -192,6 +193,28 @@ describe('problem room', () => {
     }>();
     expect(opens?.n).toBe(1);
     expect(entries?.n).toBe(0);
+  });
+
+  it('returns only the internal code when the room read fails', async () => {
+    const { token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const spy = vi
+      .spyOn(problemRoom, 'roomFor')
+      .mockRejectedValueOnce(new Error('value 14 furlongs Synthetic brief text'));
+    const errors: string[] = [];
+    const log = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    const response = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    spy.mockRestore();
+    log.mockRestore();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: { code: 'internal' } });
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    const logged = errors.join('\n');
+    expect(logged).not.toContain('14');
+    expect(logged).not.toContain('furlongs');
+    expect(logged).not.toContain('Synthetic brief text');
   });
 
   it('stores an in-range assumption for the session buyer only', async () => {

@@ -109,7 +109,7 @@ describe('ConsentChoice', () => {
         consent={{ required: true, analytics: false, policyVersion: 'viewer-analytics-v1' }}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Allow', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
     await waitFor(() =>
       expect(posted).toEqual([
         { analytics: false, policyVersion: 'viewer-analytics-v1' },

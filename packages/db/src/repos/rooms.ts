@@ -1,5 +1,6 @@
 import {
   applyTransition,
+  CONSENT_POLICY_VERSION,
   loadQuestionThread,
   newId,
   OPEN_QUESTIONS_PER_VIEWER,
@@ -17,6 +18,8 @@ import {
   shareRecipients,
   videoRights,
   videos,
+  viewEvents,
+  viewStats,
   viewerConsents,
   viewers,
 } from '../schema.js';
@@ -254,15 +257,36 @@ export async function latestConsent(db: Db, viewerId: string): Promise<ConsentRe
   return row ?? null;
 }
 
+/**
+ * Deletes one viewer's watch events and totals. Screening totals, completion, the timeline, the
+ * list's opens and plays, and the admin watch sums all read those two tables, so this is the
+ * whole erasure. The viewer row stays: who opened the link is an access record, and the screening
+ * still lists them with blank figures.
+ */
+export function eraseViewerAnalytics(db: Db, viewerId: string) {
+  return [
+    db.delete(viewEvents).where(eq(viewEvents.viewerId, viewerId)),
+    db.delete(viewStats).where(eq(viewStats.viewerId, viewerId)),
+  ] as const;
+}
+
 export async function recordConsent(
   db: Db,
   input: { viewerId: string; analytics: boolean; policyVersion: string; at: number },
 ): Promise<void> {
-  await db.insert(viewerConsents).values({
+  const receipt = db.insert(viewerConsents).values({
     id: newId(input.at),
     viewerId: input.viewerId,
     analytics: input.analytics,
     policyVersion: input.policyVersion,
     decidedAt: input.at,
   });
+  // A decline under the current policy withdraws what was already stored. An allow, or a receipt
+  // for any other policy, only appends the receipt.
+  if (!input.analytics && input.policyVersion === CONSENT_POLICY_VERSION) {
+    const [events, totals] = eraseViewerAnalytics(db, input.viewerId);
+    await db.batch([receipt, events, totals]);
+    return;
+  }
+  await receipt;
 }

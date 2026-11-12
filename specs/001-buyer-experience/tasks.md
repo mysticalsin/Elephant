@@ -230,3 +230,10 @@ Gate 8 failed the screens on `d63528d2`. These tasks follow that failure. Each t
 - [x] T064 Write a failing test that one buyer with three assumptions counts as one save, and that a metric failure leaves the screening detail successful with the metric error and no number. (FR-034)
 - [x] T065 Count distinct buyers and isolate that query after T064 has failed. (depends on T064)
 
+## Phase 9: Sentinel residual R-C9-1
+
+Sentinel's delta on `95dcc00` is ACCEPT WITH RESIDUALS. R-C9-1 is low and is policy. The compare-and-set is chosen over setting the flag at story creation, because creation would replace the staff action and the upload path.
+
+- [ ] T066 Write a failing test that a story with a viewer, a story with a watch event, or a story on another screening cannot be marked synthetic. The flag stays unset. The refusal is generic and does not name the buyer or the blocking fact. (FR-038)
+- [ ] T067 Put that guard in the same D1 batch as the write, as one compare-and-set, after T066 has failed. (depends on T066)
+

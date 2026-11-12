@@ -58,7 +58,7 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
           </li>
           <li>
             Viewing activity is recorded only after you allow it in the screening; your choice
-            (allow or no) is kept as a record.
+            (allow or no) is kept as a record. You can withdraw that permission at any time.
           </li>
           <li>
             Questions you ask in the screening and the answers you receive. Only you, the people who

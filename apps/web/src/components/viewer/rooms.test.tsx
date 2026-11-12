@@ -91,7 +91,7 @@ describe('ConsentChoice', () => {
       }),
     );
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(
+    const allowed = renderWithProviders(
       <ConsentChoice
         token={TOKEN}
         senderName="Sam Seller"
@@ -101,7 +101,8 @@ describe('ConsentChoice', () => {
     expect(screen.queryByRole('region', { name: 'Share how you watch?' })).toBeNull();
     expect(screen.queryByText(/you can still watch/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Withdraw' }));
-    rerender(
+    allowed.unmount();
+    renderWithProviders(
       <ConsentChoice
         token={TOKEN}
         senderName="Sam Seller"

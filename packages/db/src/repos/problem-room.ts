@@ -52,6 +52,8 @@ export async function saveAssumption(
   }
   const kind = 'entry';
   const key = entryKey(input.shareId, input.viewerId, input.assumptionId);
+  const openKind = 'open';
+  const openKey = `${input.shareId}:${input.viewerId}`;
   const id = newId(input.at);
   const d1 = d1Of(db);
   await d1.batch([
@@ -87,6 +89,25 @@ export async function saveAssumption(
         ERASED,
         `${ERASED}:%`,
       ),
+    d1
+      .prepare(
+        `INSERT INTO buyer_content_clock (kind, key, first_stored_at)
+         SELECT ?1, ?2, ?3 FROM viewers
+         WHERE id = ?4 AND email <> 'erased' AND email NOT LIKE 'erased:%'
+         ON CONFLICT (kind, key) DO NOTHING`,
+      )
+      .bind(openKind, openKey, input.at, input.viewerId),
+    d1
+      .prepare(
+        `INSERT INTO calculator_opens (share_id, viewer_id, first_stored_at)
+         SELECT ?1, ?2, c.first_stored_at
+         FROM buyer_content_clock c
+         JOIN viewers v ON v.id = ?2
+         WHERE c.kind = ?3 AND c.key = ?4
+           AND v.email <> 'erased' AND v.email NOT LIKE 'erased:%'
+         ON CONFLICT (share_id, viewer_id) DO NOTHING`,
+      )
+      .bind(input.shareId, input.viewerId, openKind, openKey),
   ]);
   const [row] = await db
     .select({
@@ -121,9 +142,7 @@ export async function saveRoomAssumption(
   const items = template && template.synthetic && template.status === 'approved' ? parseAssumptions(template.assumptions) : [];
   const item = items.find((entry) => entry.id === input.assumptionId);
   if (!item || input.unit !== item.unit) throw new AppError('validation', 'assumption out of range');
-  const saved = await saveAssumption(db, { ...input, min: item.min, max: item.max });
-  await markOpen(db, input);
-  return saved;
+  return saveAssumption(db, { ...input, min: item.min, max: item.max });
 }
 
 export async function markOpen(

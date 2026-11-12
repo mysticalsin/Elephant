@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { chapterAt } from '@/components/player/Chapters';
 import { formatClock } from '@/components/player/time';
 import {
@@ -8,7 +9,7 @@ import {
   type PlayerHandle,
 } from '@/components/player/VisionPlayer';
 import { ConsentChoice } from '@/components/viewer/ConsentChoice';
-import { Playlist } from '@/components/viewer/Playlist';
+import { ProblemRoom, type ProblemRoomPayload } from '@/components/viewer/ProblemRoom';
 import { QuestionsPanel } from '@/components/viewer/QuestionsPanel';
 import { SenderCard } from '@/components/viewer/SenderCard';
 import { UP_NEXT_SECONDS, UpNext } from '@/components/viewer/UpNext';
@@ -204,6 +205,10 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     setViewerPersistence(choice === true);
     if (choice === false) clearViewerStorage();
   }, [choice]);
+  const problem = useQuery({
+    queryKey: ['problem-room', token],
+    queryFn: () => api<ProblemRoomPayload>(`${viewerBase(token)}/room`),
+  });
   const report = useCallback(
     (videoId: string, event: Parameters<typeof sendViewerEvent>[2]) => {
       if (!reporting) return;
@@ -259,6 +264,15 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
         ref={room}
         className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-4 pb-12 sm:px-8 lg:grid-cols-[minmax(0,1200px)_minmax(19rem,23rem)] lg:justify-center lg:gap-10 xl:px-12"
       >
+        {problem.data ? (
+          <div className="lg:col-span-2">
+            <ProblemRoom room={problem.data} />
+          </div>
+        ) : problem.isError ? (
+          <div className="lg:col-span-2">
+            <ProblemRoom room={{ available: false }} />
+          </div>
+        ) : null}
         {current ? (
           <Stage
             token={token}

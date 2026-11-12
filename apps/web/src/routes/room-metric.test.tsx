@@ -45,6 +45,8 @@ describe('problem room metric', () => {
       month: 'short',
       year: 'numeric',
     });
-    expect(screen.getByText(new RegExp(start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))),
+    ).toBeInTheDocument();
   });
 });

@@ -33,7 +33,7 @@ The five questions from the first pass are resolved by Tony's own words, relayed
 - Q: What does "6 6 6" mean? → A: RESOLVED. "\"6 6 6\" is a typo, ignore it" Card t892s3372.
 - Q: How long are buyer questions kept? → A: RESOLVED. Standing answer, verbatim: "Keep buyer questions for 90 days". That means 90-day retention, then a scheduled purge, documented in the privacy notes. No card id was given for this standing answer.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - A room opens only for an approved problem and a cleared proof (Priority: P1)
 
@@ -137,7 +137,7 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
 - Deleting a content row and inserting it again does not start a new 90-day clock while the content-free first-seen key still exists. That key is removed only in the purge or erasure batch that deletes the expired or erased content. After that purge batch commits, a new save may start a new period. After erasure, no new save is accepted.
 - The live delete does not erase a Time Travel backup. `docs/runbook.md` states the backup window as 30 days. A restore is not served until the purge and the erasures have been applied again.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -182,7 +182,7 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
 - **FR-024** also requires that a handler failure on a room route returns a body of exactly `{ "error": { "code": "internal" } }`, sends `Cache-Control: private, no-store`, and writes a log line that contains no buyer content.
 - **FR-025** also requires that the open mark written with a save is in that same batch. A purge that commits before the batch returns MUST NOT be followed by a later batch from that save that starts a new open clock.
 
-### Key Entities *(include if feature involves data)*
+### Key Entities _(include if feature involves data)_
 
 - **Problem template**: The named problem, the statement the buyer sees, and the assumptions. Each assumption has a name, a unit and an inclusive range. A template is draft or approved. It carries the server-side `synthetic` flag. Only an approved template whose flag is set can be bound.
 - **Proof binding**: The single proof attached to one approved template. The proof is an existing story whose own `synthetic` flag is set. The binding is allowed only while that story's sharing rights are cleared for a link and both flags are set.
@@ -193,7 +193,7 @@ Buyer questions, saved calculator entries, calculator-open marks, and champion-b
 - **Buyer question**: The existing question row. This slice does not redefine asking or answering. The purge deletes the whole row 90 days after it was first stored.
 - **Saved-assumption metric**: The staff reading defined in SC-003. It counts rooms, not people, and it is not a watch-analytics figure. It is computed from rows that still exist. It is not a stored copy of the values.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

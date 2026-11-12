@@ -43,7 +43,12 @@ const reel: Reel = {
 describe('screening focus order', () => {
   it('reaches Allow before the player', () => {
     renderWithProviders(
-      <ScreeningRoom token="tok" reel={reel} onGone={() => undefined} onSessionLost={() => undefined} />,
+      <ScreeningRoom
+        token="tok"
+        reel={reel}
+        onGone={() => undefined}
+        onSessionLost={() => undefined}
+      />,
     );
     const allow = screen.getByRole('button', { name: 'Allow' });
     const video = document.querySelector('video');

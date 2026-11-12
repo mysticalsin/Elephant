@@ -39,7 +39,10 @@ export type AssembledRoom =
  * rights verdict has no block and whose status is cleared. Illustrative is not cleared.
  * A later block hides the room as evidence. This does not invent a second rights decision.
  */
-export function assembleRoom(template: RoomTemplate | null, proof: RoomProof | null): AssembledRoom {
+export function assembleRoom(
+  template: RoomTemplate | null,
+  proof: RoomProof | null,
+): AssembledRoom {
   if (
     template === null ||
     template.status !== 'approved' ||
@@ -49,7 +52,10 @@ export function assembleRoom(template: RoomTemplate | null, proof: RoomProof | n
   ) {
     return { available: false, evidence: false, reason: 'unavailable' };
   }
-  const cleared = proof.verdict.status === 'cleared' && proof.verdict.block === null && !proof.verdict.illustrative;
+  const cleared =
+    proof.verdict.status === 'cleared' &&
+    proof.verdict.block === null &&
+    !proof.verdict.illustrative;
   if (!cleared) return { available: false, evidence: false, reason: 'not_evidence' };
   return {
     available: true,

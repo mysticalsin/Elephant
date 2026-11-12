@@ -1017,10 +1017,7 @@ describe('buyer content purge and erasure', () => {
 
   it('erases buyer content before day 90, and a later purge does not recreate it', async () => {
     await seedBuyerContent();
-    await run(
-      `UPDATE assumption_entries SET first_stored_at = ?`,
-      NOW - DAY,
-    );
+    await run(`UPDATE assumption_entries SET first_stored_at = ?`, NOW - DAY);
     await run(`UPDATE champion_briefs SET first_stored_at = ?`, NOW - DAY);
     await run(`UPDATE calculator_opens SET first_stored_at = ?`, NOW - DAY);
     await run(`UPDATE share_questions SET created_at = ?`, NOW - DAY);
@@ -1074,8 +1071,6 @@ describe('buyer content purge and erasure', () => {
       }),
     ).rejects.toThrow();
     expect(await count('assumption_entries')).toBe(0);
-    expect(
-      await all(`SELECT key FROM buyer_content_clock WHERE key LIKE '%VW-B%'`),
-    ).toEqual([]);
+    expect(await all(`SELECT key FROM buyer_content_clock WHERE key LIKE '%VW-B%'`)).toEqual([]);
   });
 });

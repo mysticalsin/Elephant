@@ -36,23 +36,23 @@ Buyer questions, calculator entries, calculator-open marks, and champion-brief t
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design._
 
-| Principle | Gate | Result |
-| --- | --- | --- |
-| I. Simple first | One template, one proof, a form, a draft. No calculator engine. | Pass |
-| II. No bolt-ons | No new dependency and no new service. The written reason is in Complexity Tracking. | Pass |
-| III. Delete before adding | No parallel rights gate. The proof uses the verdict already in `packages/core/src/rooms.ts`. The purge extends `runRetention` rather than adding a second scheduler. | Pass |
-| IV. Explicit state | Brief status is `draft` or `released`. An unknown stored value loads as `draft`. One writer releases. | Pass |
-| V. Red first | tasks.md puts a failing test before every behaviour change, including the purge. | Pass |
-| VI. Security and data | The section below names auth, data, consent, retention, the schedule, the statement budget, migrations, audit, providers, and Sentinel. | Pass as a written gate. Sentinel: ACCEPT WITH CONDITIONS at `7d096dc4`. This delta is the condition write-up. It is not a second review. |
-| VII. Evidence over claims | SC-003 has unit, denominator, ranges, freshness, grain, empty, and error. | Pass |
-| VIII. Owner decisions are verbatim | Card t892s3372 and the standing question sentence are quoted in spec.md Clarifications and marked RESOLVED. | Pass |
-| IX. One source per rule | This plan cites `AGENTS.md` would be cited if it existed. It does not on this tree. Consent and retention cite `docs/gdpr/`. Deploy cites `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`. The constitution is not copied. | Pass |
-| Vision: consent and tracking | No watch event on save, edit, or release. Analytics still wait for Allow. | Pass |
-| Vision: questions kept 90 days, then purged | This slice adds that purge for questions, calculator records, and brief text, inside the existing daily job. | Pass |
-| Vision: admin-only deploy | This phase does not deploy. A later deploy is an admin action. | Pass |
-| Vision: every change starts with a spec | This directory is that spec. | Pass |
+| Principle                                   | Gate                                                                                                                                                                                                                         | Result                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| I. Simple first                             | One template, one proof, a form, a draft. No calculator engine.                                                                                                                                                              | Pass                                                                                                                                     |
+| II. No bolt-ons                             | No new dependency and no new service. The written reason is in Complexity Tracking.                                                                                                                                          | Pass                                                                                                                                     |
+| III. Delete before adding                   | No parallel rights gate. The proof uses the verdict already in `packages/core/src/rooms.ts`. The purge extends `runRetention` rather than adding a second scheduler.                                                         | Pass                                                                                                                                     |
+| IV. Explicit state                          | Brief status is `draft` or `released`. An unknown stored value loads as `draft`. One writer releases.                                                                                                                        | Pass                                                                                                                                     |
+| V. Red first                                | tasks.md puts a failing test before every behaviour change, including the purge.                                                                                                                                             | Pass                                                                                                                                     |
+| VI. Security and data                       | The section below names auth, data, consent, retention, the schedule, the statement budget, migrations, audit, providers, and Sentinel.                                                                                      | Pass as a written gate. Sentinel: ACCEPT WITH CONDITIONS at `7d096dc4`. This delta is the condition write-up. It is not a second review. |
+| VII. Evidence over claims                   | SC-003 has unit, denominator, ranges, freshness, grain, empty, and error.                                                                                                                                                    | Pass                                                                                                                                     |
+| VIII. Owner decisions are verbatim          | Card t892s3372 and the standing question sentence are quoted in spec.md Clarifications and marked RESOLVED.                                                                                                                  | Pass                                                                                                                                     |
+| IX. One source per rule                     | This plan cites `AGENTS.md` would be cited if it existed. It does not on this tree. Consent and retention cite `docs/gdpr/`. Deploy cites `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`. The constitution is not copied. | Pass                                                                                                                                     |
+| Vision: consent and tracking                | No watch event on save, edit, or release. Analytics still wait for Allow.                                                                                                                                                    | Pass                                                                                                                                     |
+| Vision: questions kept 90 days, then purged | This slice adds that purge for questions, calculator records, and brief text, inside the existing daily job.                                                                                                                 | Pass                                                                                                                                     |
+| Vision: admin-only deploy                   | This phase does not deploy. A later deploy is an admin action.                                                                                                                                                               | Pass                                                                                                                                     |
+| Vision: every change starts with a spec     | This directory is that spec.                                                                                                                                                                                                 | Pass                                                                                                                                     |
 
 No violation. No Complexity Tracking entry is required for a new mechanism. The purge is one function in the module that already owns retention.
 
@@ -137,13 +137,13 @@ Tony, card t892s3372: "Keep buyer calculator entries and champion-brief text 90 
 
 The buyer purge adds 9 statements, reserved, not shared:
 
-| Reserve | Statements | Work |
-| --- | --- | --- |
-| Questions | 2 | Delete up to 500 oldest due `share_questions` rows. Delete those ids from the content-free first-seen keys. |
-| Calculator entries | 2 | Same for assumption rows and their keys. |
-| Calculator open marks | 2 | Same for open marks and their keys. Entries cannot spend these 2. |
-| Brief text | 2 | Same for brief rows and their keys. |
-| Observation | 1 | One statement returns, per concern, the leftover due count and the oldest leftover `first_stored_at`. The select list is those two aggregates only. |
+| Reserve               | Statements | Work                                                                                                                                                |
+| --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Questions             | 2          | Delete up to 500 oldest due `share_questions` rows. Delete those ids from the content-free first-seen keys.                                         |
+| Calculator entries    | 2          | Same for assumption rows and their keys.                                                                                                            |
+| Calculator open marks | 2          | Same for open marks and their keys. Entries cannot spend these 2.                                                                                   |
+| Brief text            | 2          | Same for brief rows and their keys.                                                                                                                 |
+| Observation           | 1          | One statement returns, per concern, the leftover due count and the oldest leftover `first_stored_at`. The select list is those two aggregates only. |
 
 Planned worst case: 889 + 9 = 898. Two statements stay unused. That is the headroom. A hard stop refuses to start any statement that would make the running total exceed 898, and refuses any statement that would exceed 900 even if that stop is wrong. The existing 11 drains are not shortened.
 
@@ -171,14 +171,14 @@ If those earlier drains have already issued more than 889 statements, fewer than
 
 Every D1 migration this slice touches:
 
-| Migration | Action |
-| --- | --- |
-| `packages/db/migrations/0001_init.sql` | Unchanged. |
-| `packages/db/migrations/0002_fts.sql` | Unchanged. Not extended to these rows. |
-| `packages/db/migrations/0003_seed_defaults.sql` | Unchanged. |
-| `packages/db/migrations/0004_share_link.sql` | Unchanged. |
-| `packages/db/migrations/0005_screening_rooms.sql` | Unchanged. `share_questions.created_at` stays the question clock. No question-table change. The two existing indexes stay. |
-| `packages/db/migrations/0006_problem_room.sql` | The only new migration. Additive. Creates the problem-template, proof-binding, assumption-entry, calculator-open, champion-brief, and `buyer_content_clock` tables. Adds `videos.synthetic INTEGER NOT NULL DEFAULT 0`. Existing stories stay 0. No backfill to 1. No seed of a real template or a real proof. Does not rewrite `0001` through `0005`. |
+| Migration                                         | Action                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/db/migrations/0001_init.sql`            | Unchanged.                                                                                                                                                                                                                                                                                                                                             |
+| `packages/db/migrations/0002_fts.sql`             | Unchanged. Not extended to these rows.                                                                                                                                                                                                                                                                                                                 |
+| `packages/db/migrations/0003_seed_defaults.sql`   | Unchanged.                                                                                                                                                                                                                                                                                                                                             |
+| `packages/db/migrations/0004_share_link.sql`      | Unchanged.                                                                                                                                                                                                                                                                                                                                             |
+| `packages/db/migrations/0005_screening_rooms.sql` | Unchanged. `share_questions.created_at` stays the question clock. No question-table change. The two existing indexes stay.                                                                                                                                                                                                                             |
+| `packages/db/migrations/0006_problem_room.sql`    | The only new migration. Additive. Creates the problem-template, proof-binding, assumption-entry, calculator-open, champion-brief, and `buyer_content_clock` tables. Adds `videos.synthetic INTEGER NOT NULL DEFAULT 0`. Existing stories stay 0. No backfill to 1. No seed of a real template or a real proof. Does not rewrite `0001` through `0005`. |
 
 The down migration that drops only those new tables and the `videos.synthetic` column is written in the implementation change, before any production apply of `0006`. It must not drop `share_questions`, `viewer_consents`, `video_rights`, or `search_fts`. This phase does not write that SQL and does not apply it. No remote migration is applied. An admin applies `0006` later, under `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`.
 
@@ -235,7 +235,7 @@ Tests are written to fail before the implementation they constrain. tasks.md lis
 
 No constitution violation.
 
-| Addition | Why it is not a bolt-on |
-| --- | --- |
+| Addition          | Why it is not a bolt-on                                                              |
+| ----------------- | ------------------------------------------------------------------------------------ |
 | No new dependency | The form, the draft, the metric, and the purge use the packages already in the repo. |
-| No new schedule | The purge is one function inside `runRetention`, on the cron the Worker already has. |
+| No new schedule   | The purge is one function inside `runRetention`, on the cron the Worker already has. |

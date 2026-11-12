@@ -733,7 +733,9 @@ export const problemTemplates = sqliteTable(
     problemStatement: text('problem_statement').notNull(),
     assumptions: text('assumptions').notNull(),
     synthetic: integer('synthetic', { mode: 'boolean' }).notNull(),
-    status: text('status', { enum: ['draft', 'approved'] }).notNull().default('draft'),
+    status: text('status', { enum: ['draft', 'approved'] })
+      .notNull()
+      .default('draft'),
     approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
     approvedAt: integer('approved_at'),
     firstStoredAt: integer('first_stored_at').notNull(),
@@ -802,7 +804,9 @@ export const championBriefs = sqliteTable(
     viewerId: text('viewer_id')
       .notNull()
       .references(() => viewers.id, { onDelete: 'cascade' }),
-    status: text('status', { enum: ['draft', 'released'] }).notNull().default('draft'),
+    status: text('status', { enum: ['draft', 'released'] })
+      .notNull()
+      .default('draft'),
     body: text('body').notNull(),
     firstStoredAt: integer('first_stored_at').notNull(),
     releasedBy: text('released_by').references(() => users.id, { onDelete: 'set null' }),

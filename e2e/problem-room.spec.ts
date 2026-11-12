@@ -134,7 +134,9 @@ test('a playing video stays up, then staff release a draft and send nothing', as
   await expect(page.getByLabel('Days')).toBeVisible();
   await page.getByLabel('Days').fill('12');
   await Promise.all([
-    page.waitForResponse((response) => response.url().includes('/room/assumptions') && response.ok()),
+    page.waitForResponse(
+      (response) => response.url().includes('/room/assumptions') && response.ok(),
+    ),
     page.getByRole('button', { name: 'Save', exact: true }).click(),
   ]);
   await page.getByLabel('Champion brief').fill(BRIEF);

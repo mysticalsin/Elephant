@@ -276,11 +276,17 @@ describe('buyer room purge', () => {
     await purgeBuyerRoomRecords(store, NOW, 1);
     expect(seen).toEqual([dueAt]);
 
-    const scheduled = readFileSync(new URL('../../../apps/api/src/scheduled.ts', import.meta.url), 'utf8');
+    const scheduled = readFileSync(
+      new URL('../../../apps/api/src/scheduled.ts', import.meta.url),
+      'utf8',
+    );
     expect(scheduled).toContain('runRetention');
     expect(scheduled).not.toContain('purgeBuyer');
     expect(scheduled).not.toMatch(/\d+ \d+ \* \* \*/);
-    const wrangler = readFileSync(new URL('../../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
+    const wrangler = readFileSync(
+      new URL('../../../apps/api/wrangler.jsonc', import.meta.url),
+      'utf8',
+    );
     expect(wrangler).toContain('0 3 * * *');
     expect(wrangler.match(/0 3 \* \* \*/g)).toHaveLength(1);
   });
@@ -369,7 +375,10 @@ describe('buyer retention notes', () => {
     expect(page).toContain('champion-brief text');
     expect(page).toContain('90 × 24 hours');
     expect(page).toContain('deleted fully');
-    const notice = readFileSync(new URL('../../../docs/gdpr/privacy-notice.md', import.meta.url), 'utf8');
+    const notice = readFileSync(
+      new URL('../../../docs/gdpr/privacy-notice.md', import.meta.url),
+      'utf8',
+    );
     expect(notice).toContain('deleted fully');
     expect(notice).toContain('90 days');
     expect(notice).toContain('30 days');

@@ -318,42 +318,44 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
         </aside>
 
         <div className="order-2 lg:col-start-1 lg:row-start-2">
-        {current ? (
-          <Stage
-            token={token}
-            item={current}
-            position={index + 1}
-            total={total}
-            watermarkText={reel.watermark ? reel.viewerEmail : undefined}
-            autoPlay={autoplayId === current.videoId}
-            onEvent={onEvent}
-            onGrantError={grantError}
-            overlay={
-              <>
-                {/* Always present and empty until needed, so a screen reader hears the change once. Inside the
+          {current ? (
+            <Stage
+              token={token}
+              item={current}
+              position={index + 1}
+              total={total}
+              watermarkText={reel.watermark ? reel.viewerEmail : undefined}
+              autoPlay={autoplayId === current.videoId}
+              onEvent={onEvent}
+              onGrantError={grantError}
+              overlay={
+                <>
+                  {/* Always present and empty until needed, so a screen reader hears the change once. Inside the
                     player, which is all that is on screen (and in the accessibility tree) in fullscreen. */}
-                <p role="status" aria-live="polite" className="sr-only">
-                  {upNext
-                    ? `Up next: ${upNext.title}. It plays in ${UP_NEXT_SECONDS} seconds. Cancel is focused.`
-                    : ''}
-                </p>
-                {upNext ? (
-                  <UpNext
-                    key={upNext.videoId}
-                    next={upNext}
-                    onPlay={() => select(upNext.videoId)}
-                    onCancel={() => setUpNext(null)}
-                  />
-                ) : null}
-              </>
-            }
-          />
-        ) : (
-          <div className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8">
-            <h1 className="text-3xl font-bold text-white">These videos are no longer available</h1>
-            <p className="text-white/75">Ask {reel.sender.name} for an updated screening.</p>
-          </div>
-        )}
+                  <p role="status" aria-live="polite" className="sr-only">
+                    {upNext
+                      ? `Up next: ${upNext.title}. It plays in ${UP_NEXT_SECONDS} seconds. Cancel is focused.`
+                      : ''}
+                  </p>
+                  {upNext ? (
+                    <UpNext
+                      key={upNext.videoId}
+                      next={upNext}
+                      onPlay={() => select(upNext.videoId)}
+                      onCancel={() => setUpNext(null)}
+                    />
+                  ) : null}
+                </>
+              }
+            />
+          ) : (
+            <div className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8">
+              <h1 className="text-3xl font-bold text-white">
+                These videos are no longer available
+              </h1>
+              <p className="text-white/75">Ask {reel.sender.name} for an updated screening.</p>
+            </div>
+          )}
         </div>
       </div>
     </ViewerShell>

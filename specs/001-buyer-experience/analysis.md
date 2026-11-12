@@ -10,76 +10,76 @@
 
 ## Specification Analysis Report
 
-| ID | Category | Severity | Location(s) | Summary | Recommendation |
-|----|----------|----------|-------------|---------|----------------|
-| — | — | — | — | No open finding. | — |
+| ID  | Category | Severity | Location(s) | Summary          | Recommendation |
+| --- | -------- | -------- | ----------- | ---------------- | -------------- |
+| —   | —        | —        | —           | No open finding. | —              |
 
 Sentinel's nine conditions are FR-021 through FR-029. Each has a failing test before the implementation that satisfies it.
 
-| Condition | Requirement | Failing test | Implementation after that test |
-|-----------|-------------|--------------|--------------------------------|
-| Reserved purge budget, leftover ages, existing alert | FR-021 | T031 | T028 |
-| Immutable clock and content-free first-seen key | FR-022 | T032, T008 | T009, T028 |
-| Server-side authz on the verified session | FR-023 | T033 | T015 |
-| Errors and exception logs carry no content | FR-024 | T034 | T015 |
-| Transactional delete and no resurrection | FR-025 | T035 | T028 |
-| `Cache-Control: private, no-store` | FR-026 | T036 | T015 |
-| Named `synthetic` flag on approve, bind, and read | FR-027 | T037 | T011 |
-| Live rows, indexes, Time Travel residual | FR-028 | T027, T038 | T028, T039 |
-| Release inserts no outbox, notification, or email | FR-029 | T020, T040 | T021 |
+| Condition                                            | Requirement | Failing test | Implementation after that test |
+| ---------------------------------------------------- | ----------- | ------------ | ------------------------------ |
+| Reserved purge budget, leftover ages, existing alert | FR-021      | T031         | T028                           |
+| Immutable clock and content-free first-seen key      | FR-022      | T032, T008   | T009, T028                     |
+| Server-side authz on the verified session            | FR-023      | T033         | T015                           |
+| Errors and exception logs carry no content           | FR-024      | T034         | T015                           |
+| Transactional delete and no resurrection             | FR-025      | T035         | T028                           |
+| `Cache-Control: private, no-store`                   | FR-026      | T036         | T015                           |
+| Named `synthetic` flag on approve, bind, and read    | FR-027      | T037         | T011                           |
+| Live rows, indexes, Time Travel residual             | FR-028      | T027, T038   | T028, T039                     |
+| Release inserts no outbox, notification, or email    | FR-029      | T020, T040   | T021                           |
 
 The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (11 × 80) + 8 = 889. The shared budget of 10 is gone. Nine reserved statements bring the worst case to 898. Two statements stay unused. A hard stop refuses a statement past 898.
 
 **Coverage Summary Table:**
 
-| Requirement Key | Has Task? | Task IDs | Notes |
-|-----------------|-----------|----------|-------|
-| FR-001 | Yes | T004, T005, T010, T011, T012, T013 | Unavailable until a synthetic template and proof exist |
-| FR-002 | Yes | T004, T005, T010, T011 | Cleared proof only |
-| FR-003 | Yes | T010, T012, T013 | Recorded caveats shown |
-| FR-004 | Yes | T008, T009, T014, T015 | In-range save |
-| FR-005 | Yes | T008, T014, T015 | Out-of-range refusal |
-| FR-006 | Yes | T014, T016, T017 | Unknown, no invented number |
-| FR-007 | Yes | T014, T015, T020, T022 | Hidden from the other buyer |
-| FR-008 | Yes | T014, T015 | No watch event |
-| FR-009 | Yes | T014, T015, T026, T027, T028 | 90 days from first store, then full delete |
-| FR-010 | Yes | T002, T003, T020, T021 | Draft, one release, no send |
-| FR-011 | Yes | T020, T021, T022, T023 | Who can see the brief |
-| FR-012 | Yes | T004, T005, T010, T020 | Rights block hides evidence |
-| FR-013 | Yes | T018, T019 | Metric on the screening |
-| FR-014 | Yes | T014, T025, T027 | Who may ask, answer, or confirm is unchanged |
-| FR-015 | Yes | T010, T011, T037 | Synthetic only, on write and on read |
-| FR-016 | Yes | T026, T028, T031 | One function, three concerns, reserved budgets |
-| FR-017 | Yes | T027, T028 | Row, derived brief text, object key, cache |
-| FR-018 | Yes | T027, T028, T035 | Erasure is immediate and idempotent with the purge |
-| FR-019 | Yes | T027, T028, T034 | Counts and names only |
-| FR-020 | Yes | T029, T030 | Privacy notes state the 90-day full delete |
-| FR-021 | Yes | T031, T028 | Per-concern reserve, leftover ages, existing alert |
-| FR-022 | Yes | T008, T009, T032 | Immutable clock, in-place upsert, first-seen key |
-| FR-023 | Yes | T033, T015 | Session, not the share token; re-check share state |
-| FR-024 | Yes | T034, T015 | Errors and exception logs |
-| FR-025 | Yes | T035, T028 | One batch, in-flight save cannot resurrect |
-| FR-026 | Yes | T036, T015 | `private, no-store` on success and error |
-| FR-027 | Yes | T037, T011 | Column `synthetic` on the template and the story |
-| FR-028 | Yes | T027, T028, T038, T039 | Indexes, no FTS for this text, 30-day backup residual |
-| FR-029 | Yes | T020, T021, T040, T045, T046 | No outbox, notification, or email row |
-| FR-030 | Yes | T045, T046 | Approve and bind on the screening page |
-| FR-031 | Yes | T070, T071 | Synthetic flag set on the upload that creates the story |
-| FR-038 | Yes | T070, T071 | No later write can mark a real story synthetic |
-| FR-032 | Yes | T062, T063 | Staff see a draft and release only that draft |
-| FR-033 | Yes | T047, T048 | A buyer can start a draft; status is separate |
-| FR-034 | Yes | T049, T050, T064, T065, T068, T069 | Local range, distinct buyers, isolated metric and brief-list error |
-| FR-035 | Yes | T051, T052 | Poster title and Watching as at narrow width |
-| FR-036 | Yes | T053, T054 | Consent before the player in focus order |
-| FR-037 | Yes | T060, T061, T059 | No problem room, and no videos-gone headline, while a video plays |
-| SC-001 | Yes | T014, T015 | Save and refuse |
-| SC-002 | Yes | T016, T017 | Unknown and no extra number |
-| SC-003 | Yes | T018, T019, T064, T065 | Unit, distinct buyers, windows, empty, error |
-| SC-004 | Yes | T010, T012, T060, T061 | No problem room while a video plays |
-| SC-005 | Yes | T020, T021, T040 | Release sends nothing and inserts nothing a sender would deliver |
-| SC-006 | Yes | T014, T015 | Refusal of analytics still allows a save |
-| SC-007 | Yes | T026, T027, T028, T031, T032, T035 | Purge, reserve, clock, race, no content in the log |
-| SC-008 | Yes | T033, T034, T036 | Forwarded link, other buyer, revoked or expired share, no-store |
+| Requirement Key | Has Task? | Task IDs                           | Notes                                                              |
+| --------------- | --------- | ---------------------------------- | ------------------------------------------------------------------ |
+| FR-001          | Yes       | T004, T005, T010, T011, T012, T013 | Unavailable until a synthetic template and proof exist             |
+| FR-002          | Yes       | T004, T005, T010, T011             | Cleared proof only                                                 |
+| FR-003          | Yes       | T010, T012, T013                   | Recorded caveats shown                                             |
+| FR-004          | Yes       | T008, T009, T014, T015             | In-range save                                                      |
+| FR-005          | Yes       | T008, T014, T015                   | Out-of-range refusal                                               |
+| FR-006          | Yes       | T014, T016, T017                   | Unknown, no invented number                                        |
+| FR-007          | Yes       | T014, T015, T020, T022             | Hidden from the other buyer                                        |
+| FR-008          | Yes       | T014, T015                         | No watch event                                                     |
+| FR-009          | Yes       | T014, T015, T026, T027, T028       | 90 days from first store, then full delete                         |
+| FR-010          | Yes       | T002, T003, T020, T021             | Draft, one release, no send                                        |
+| FR-011          | Yes       | T020, T021, T022, T023             | Who can see the brief                                              |
+| FR-012          | Yes       | T004, T005, T010, T020             | Rights block hides evidence                                        |
+| FR-013          | Yes       | T018, T019                         | Metric on the screening                                            |
+| FR-014          | Yes       | T014, T025, T027                   | Who may ask, answer, or confirm is unchanged                       |
+| FR-015          | Yes       | T010, T011, T037                   | Synthetic only, on write and on read                               |
+| FR-016          | Yes       | T026, T028, T031                   | One function, three concerns, reserved budgets                     |
+| FR-017          | Yes       | T027, T028                         | Row, derived brief text, object key, cache                         |
+| FR-018          | Yes       | T027, T028, T035                   | Erasure is immediate and idempotent with the purge                 |
+| FR-019          | Yes       | T027, T028, T034                   | Counts and names only                                              |
+| FR-020          | Yes       | T029, T030                         | Privacy notes state the 90-day full delete                         |
+| FR-021          | Yes       | T031, T028                         | Per-concern reserve, leftover ages, existing alert                 |
+| FR-022          | Yes       | T008, T009, T032                   | Immutable clock, in-place upsert, first-seen key                   |
+| FR-023          | Yes       | T033, T015                         | Session, not the share token; re-check share state                 |
+| FR-024          | Yes       | T034, T015                         | Errors and exception logs                                          |
+| FR-025          | Yes       | T035, T028                         | One batch, in-flight save cannot resurrect                         |
+| FR-026          | Yes       | T036, T015                         | `private, no-store` on success and error                           |
+| FR-027          | Yes       | T037, T011                         | Column `synthetic` on the template and the story                   |
+| FR-028          | Yes       | T027, T028, T038, T039             | Indexes, no FTS for this text, 30-day backup residual              |
+| FR-029          | Yes       | T020, T021, T040, T045, T046       | No outbox, notification, or email row                              |
+| FR-030          | Yes       | T045, T046                         | Approve and bind on the screening page                             |
+| FR-031          | Yes       | T070, T071                         | Synthetic flag set on the upload that creates the story            |
+| FR-038          | Yes       | T070, T071                         | No later write can mark a real story synthetic                     |
+| FR-032          | Yes       | T062, T063                         | Staff see a draft and release only that draft                      |
+| FR-033          | Yes       | T047, T048                         | A buyer can start a draft; status is separate                      |
+| FR-034          | Yes       | T049, T050, T064, T065, T068, T069 | Local range, distinct buyers, isolated metric and brief-list error |
+| FR-035          | Yes       | T051, T052                         | Poster title and Watching as at narrow width                       |
+| FR-036          | Yes       | T053, T054                         | Consent before the player in focus order                           |
+| FR-037          | Yes       | T060, T061, T059                   | No problem room, and no videos-gone headline, while a video plays  |
+| SC-001          | Yes       | T014, T015                         | Save and refuse                                                    |
+| SC-002          | Yes       | T016, T017                         | Unknown and no extra number                                        |
+| SC-003          | Yes       | T018, T019, T064, T065             | Unit, distinct buyers, windows, empty, error                       |
+| SC-004          | Yes       | T010, T012, T060, T061             | No problem room while a video plays                                |
+| SC-005          | Yes       | T020, T021, T040                   | Release sends nothing and inserts nothing a sender would deliver   |
+| SC-006          | Yes       | T014, T015                         | Refusal of analytics still allows a save                           |
+| SC-007          | Yes       | T026, T027, T028, T031, T032, T035 | Purge, reserve, clock, race, no content in the log                 |
+| SC-008          | Yes       | T033, T034, T036                   | Forwarded link, other buyer, revoked or expired share, no-store    |
 
 **Constitution Alignment Issues:**
 

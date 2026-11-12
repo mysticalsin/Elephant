@@ -40,8 +40,7 @@ export function ProblemStaff({
   const [min, setMin] = useState('0');
   const [max, setMax] = useState('90');
   const [proofId, setProofId] = useState(videos[0]?.videoId ?? '');
-  const field =
-    'rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground';
+  const field = 'rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground';
 
   return (
     <section aria-label="Problem room" className="grid gap-4">

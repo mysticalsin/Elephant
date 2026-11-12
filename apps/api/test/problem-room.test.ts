@@ -8,7 +8,10 @@ const NOW = 1_700_000_000_000;
 const deps = testDeps({ clock: { now: () => NOW } });
 const app = testApp(deps);
 
-const run = (sql: string, ...binds: unknown[]) => env.DB.prepare(sql).bind(...binds).run();
+const run = (sql: string, ...binds: unknown[]) =>
+  env.DB.prepare(sql)
+    .bind(...binds)
+    .run();
 
 beforeEach(async () => {
   await env.DB.batch(
@@ -54,7 +57,10 @@ async function seedShare() {
   return { staff, token, shareId };
 }
 
-async function seedVideo(synthetic: 0 | 1, status: 'cleared' | 'revoked' | 'illustrative' = 'cleared') {
+async function seedVideo(
+  synthetic: 0 | 1,
+  status: 'cleared' | 'revoked' | 'illustrative' = 'cleared',
+) {
   const videoId = newId(NOW);
   await run(
     `INSERT INTO videos (id, title, status, created_at, updated_at, synthetic) VALUES (?, 'Synthetic story', 'published', ?, ?, ?)`,
@@ -155,12 +161,16 @@ describe('problem room', () => {
       caveats: 'Figures are illustrative',
     });
 
-    const audit = await env.DB.prepare(`SELECT metadata FROM audit_log`).all<{ metadata: string }>();
+    const audit = await env.DB.prepare(`SELECT metadata FROM audit_log`).all<{
+      metadata: string;
+    }>();
     expect(JSON.stringify(audit.results)).not.toContain('14');
     expect(JSON.stringify(audit.results)).not.toContain('counsel');
 
     await run(`UPDATE videos SET synthetic = 0 WHERE id = ?`, videoId);
-    const clearedFlag = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    const clearedFlag = await call(app, 'GET', `/api/public/s/${token}/room`, {
+      cookie: buyer.cookie,
+    });
     expect(await clearedFlag.json()).toMatchObject({ available: false });
 
     const other = await signedIn(deps, 'member');
@@ -205,7 +215,9 @@ describe('problem room', () => {
     const log = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       errors.push(args.map(String).join(' '));
     });
-    const response = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    const response = await call(app, 'GET', `/api/public/s/${token}/room`, {
+      cookie: buyer.cookie,
+    });
     spy.mockRestore();
     log.mockRestore();
     expect(response.status).toBe(500);
@@ -308,7 +320,10 @@ describe('problem room', () => {
     const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as {
-      problemMetric: { days30: { saves: number; opens: number }; days90: { saves: number; opens: number } };
+      problemMetric: {
+        days30: { saves: number; opens: number };
+        days90: { saves: number; opens: number };
+      };
     };
     expect(body.problemMetric.days30).toEqual({ saves: 1, opens: 1 });
     expect(body.problemMetric.days90).toEqual({ saves: 1, opens: 1 });
@@ -354,7 +369,9 @@ describe('problem room', () => {
       cookie: staff.cookie,
       json: { videoId },
     });
-    const questionsBefore = await env.DB.prepare(`SELECT COUNT(*) AS n FROM share_questions`).first<{
+    const questionsBefore = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM share_questions`,
+    ).first<{
       n: number;
     }>();
 
@@ -392,7 +409,9 @@ describe('problem room', () => {
 
     const theirs = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: other.cookie });
     expect(JSON.stringify(await theirs.json())).not.toContain('12');
-    const events = await env.DB.prepare(`SELECT COUNT(*) AS n FROM view_events`).first<{ n: number }>();
+    const events = await env.DB.prepare(`SELECT COUNT(*) AS n FROM view_events`).first<{
+      n: number;
+    }>();
     expect(events?.n).toBe(0);
     const questionsAfter = await env.DB.prepare(`SELECT COUNT(*) AS n FROM share_questions`).first<{
       n: number;
@@ -459,13 +478,23 @@ describe('problem room', () => {
     const hidden = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: other.cookie });
     expect(JSON.stringify(await hidden.json())).not.toContain(text);
 
-    const released = await call(app, 'POST', `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`, {
-      cookie: staff.cookie,
-    });
+    const released = await call(
+      app,
+      'POST',
+      `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`,
+      {
+        cookie: staff.cookie,
+      },
+    );
     expect(released.status).toBe(200);
-    const second = await call(app, 'POST', `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`, {
-      cookie: staff.cookie,
-    });
+    const second = await call(
+      app,
+      'POST',
+      `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`,
+      {
+        cookie: staff.cookie,
+      },
+    );
     expect(second.status).toBe(400);
     const buyerRelease = await call(
       app,

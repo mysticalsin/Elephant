@@ -50,7 +50,12 @@ describe('unavailable room', () => {
       '/api/public/s/tok/room': () => json({ available: false }),
     });
     renderWithProviders(
-      <ScreeningRoom token="tok" reel={reel} onGone={() => undefined} onSessionLost={() => undefined} />,
+      <ScreeningRoom
+        token="tok"
+        reel={reel}
+        onGone={() => undefined}
+        onSessionLost={() => undefined}
+      />,
     );
     expect(document.querySelector('video')).toBeTruthy();
     const headline = await screen

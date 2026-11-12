@@ -35,7 +35,10 @@ export function ProblemRoom({
 }) {
   if (!room.available) return null;
   return (
-    <section aria-labelledby="problem-title" className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8">
+    <section
+      aria-labelledby="problem-title"
+      className="grid content-start gap-3 rounded-3xl border border-white/10 bg-white/5 p-8"
+    >
       <h2 id="problem-title" className="text-lg font-medium text-white">
         Problem
       </h2>
@@ -78,7 +81,10 @@ export function ProblemRoom({
             ))}
           </ul>
           {onSaveAssumption ? (
-            <button type="submit" className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink">
+            <button
+              type="submit"
+              className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink"
+            >
               Save
             </button>
           ) : null}
@@ -100,7 +106,10 @@ export function ProblemRoom({
             defaultValue={room.brief?.body ?? ''}
             className="min-h-24 rounded-lg border border-white/15 bg-transparent px-3 py-2 text-white"
           />
-          <button type="submit" className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink">
+          <button
+            type="submit"
+            className="w-fit rounded-full bg-yellow px-4 py-2 text-sm font-medium text-ink"
+          >
             Save brief
           </button>
         </form>

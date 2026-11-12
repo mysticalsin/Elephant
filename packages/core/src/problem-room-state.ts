@@ -12,8 +12,7 @@ export interface BriefState {
 }
 
 export type BriefEvent =
-  | { type: 'edit'; actor: 'buyer' }
-  | { type: 'release'; actor: 'staff' | 'buyer' };
+  { type: 'edit'; actor: 'buyer' } | { type: 'release'; actor: 'staff' | 'buyer' };
 
 const MACHINE = 'brief';
 

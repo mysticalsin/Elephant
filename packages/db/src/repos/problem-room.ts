@@ -1,4 +1,13 @@
-import { AppError, assumptionInRange, assembleRoom, loadBriefStatus, newId, rightsVerdict, transitionBrief, type RoomAssumption } from '@vision/core';
+import {
+  AppError,
+  assumptionInRange,
+  assembleRoom,
+  loadBriefStatus,
+  newId,
+  rightsVerdict,
+  transitionBrief,
+  type RoomAssumption,
+} from '@vision/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
@@ -132,16 +141,31 @@ export async function saveAssumption(
 /** The range comes from the stored template. The body cannot name another buyer. */
 export async function saveRoomAssumption(
   db: Db,
-  input: { shareId: string; viewerId: string; assumptionId: string; value: number; unit: string; at: number },
+  input: {
+    shareId: string;
+    viewerId: string;
+    assumptionId: string;
+    value: number;
+    unit: string;
+    at: number;
+  },
 ): Promise<SavedAssumption> {
   const [template] = await db
-    .select({ assumptions: problemTemplates.assumptions, synthetic: problemTemplates.synthetic, status: problemTemplates.status })
+    .select({
+      assumptions: problemTemplates.assumptions,
+      synthetic: problemTemplates.synthetic,
+      status: problemTemplates.status,
+    })
     .from(problemTemplates)
     .where(eq(problemTemplates.shareId, input.shareId))
     .limit(1);
-  const items = template && template.synthetic && template.status === 'approved' ? parseAssumptions(template.assumptions) : [];
+  const items =
+    template && template.synthetic && template.status === 'approved'
+      ? parseAssumptions(template.assumptions)
+      : [];
   const item = items.find((entry) => entry.id === input.assumptionId);
-  if (!item || input.unit !== item.unit) throw new AppError('validation', 'assumption out of range');
+  if (!item || input.unit !== item.unit)
+    throw new AppError('validation', 'assumption out of range');
   return saveAssumption(db, { ...input, min: item.min, max: item.max });
 }
 
@@ -283,7 +307,8 @@ export async function bindProof(
         }
       : null,
   );
-  if (!assembled.available || !template) throw new AppError('validation', 'proof is not cleared synthetic');
+  if (!assembled.available || !template)
+    throw new AppError('validation', 'proof is not cleared synthetic');
   const [existing] = await db
     .select()
     .from(proofBindings)
@@ -303,7 +328,10 @@ export async function bindProof(
   });
 }
 
-export async function roomFor(db: Db, input: { shareId: string; viewerId: string; at: number; gate: 'off' | 'enforce' }) {
+export async function roomFor(
+  db: Db,
+  input: { shareId: string; viewerId: string; at: number; gate: 'off' | 'enforce' },
+) {
   const [template] = await db
     .select()
     .from(problemTemplates)
@@ -346,12 +374,17 @@ export async function roomFor(db: Db, input: { shareId: string; viewerId: string
     })
     .from(assumptionEntries)
     .where(
-      and(eq(assumptionEntries.shareId, input.shareId), eq(assumptionEntries.viewerId, input.viewerId)),
+      and(
+        eq(assumptionEntries.shareId, input.shareId),
+        eq(assumptionEntries.viewerId, input.viewerId),
+      ),
     );
   const [brief] = await db
     .select({ status: championBriefs.status, body: championBriefs.body })
     .from(championBriefs)
-    .where(and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)))
+    .where(
+      and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)),
+    )
     .limit(1);
   return {
     available: true as const,
@@ -475,9 +508,14 @@ export async function releaseBrief(
   const [row] = await db
     .select({ status: championBriefs.status })
     .from(championBriefs)
-    .where(and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)))
+    .where(
+      and(eq(championBriefs.shareId, input.shareId), eq(championBriefs.viewerId, input.viewerId)),
+    )
     .limit(1);
-  const transition = transitionBrief(loadBriefStatus(row?.status), { type: 'release', actor: 'staff' });
+  const transition = transitionBrief(loadBriefStatus(row?.status), {
+    type: 'release',
+    actor: 'staff',
+  });
   if (!row || !transition.ok) throw new AppError('validation', 'brief was not released');
   await db
     .update(championBriefs)

@@ -39,18 +39,12 @@ describe('assembleRoom', () => {
     for (const status of ['illustrative', 'unreviewed', 'revoked'] as const) {
       expect(assembleRoom(template, proof(status)).available).toBe(false);
     }
-    expect(
-      assembleRoom(template, proof('cleared', { expiresAt: NOW })).available,
-    ).toBe(false);
-    expect(
-      assembleRoom(template, proof('cleared', { reviewDueAt: NOW })).available,
-    ).toBe(false);
-    expect(
-      assembleRoom(template, proof('cleared', { audience: 'internal' })).available,
-    ).toBe(false);
-    expect(
-      assembleRoom(template, proof('cleared', { channels: ['email'] })).available,
-    ).toBe(false);
+    expect(assembleRoom(template, proof('cleared', { expiresAt: NOW })).available).toBe(false);
+    expect(assembleRoom(template, proof('cleared', { reviewDueAt: NOW })).available).toBe(false);
+    expect(assembleRoom(template, proof('cleared', { audience: 'internal' })).available).toBe(
+      false,
+    );
+    expect(assembleRoom(template, proof('cleared', { channels: ['email'] })).available).toBe(false);
   });
 
   it('shows a cleared synthetic proof and its caveats, and hides it when rights later block', () => {

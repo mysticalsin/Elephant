@@ -10,37 +10,37 @@ Existing records this model references and does not redefine:
 
 ## Problem template
 
-| Field | Rule |
-| --- | --- |
-| Id | New identity. Not a story id. |
-| Name | Required to approve. Staff-facing. |
-| Problem statement | Required to approve. The words the buyer sees. No tagline beside it. |
-| Assumptions | One or more. Each has a name, a unit, and an inclusive minimum and maximum. The minimum is less than or equal to the maximum. A missing unit or range blocks approval. |
-| Synthetic | Column `synthetic`, set by the server, never by a client field. Approve, bind, and every read require it set. |
-| Status | `draft` or `approved`. Only `approved` can be bound. |
-| Approved by / at | Staff actor and time, set when status becomes `approved`. |
+| Field             | Rule                                                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Id                | New identity. Not a story id.                                                                                                                                          |
+| Name              | Required to approve. Staff-facing.                                                                                                                                     |
+| Problem statement | Required to approve. The words the buyer sees. No tagline beside it.                                                                                                   |
+| Assumptions       | One or more. Each has a name, a unit, and an inclusive minimum and maximum. The minimum is less than or equal to the maximum. A missing unit or range blocks approval. |
+| Synthetic         | Column `synthetic`, set by the server, never by a client field. Approve, bind, and every read require it set.                                                          |
+| Status            | `draft` or `approved`. Only `approved` can be bound.                                                                                                                   |
+| Approved by / at  | Staff actor and time, set when status becomes `approved`.                                                                                                              |
 
 One approved template is the pilot mechanism. The model does not forbid later templates, and this slice's UI approves and binds one. A template is staff content. The 90-day purge does not delete it.
 
 ## Proof binding
 
-| Field | Rule |
-| --- | --- |
-| Template | The approved template. One binding per template. |
-| Story | An existing story id. `videos.synthetic` must be 1. Existing stories default to 0. The client cannot set it. |
-| Bound by / at | Staff actor and time. |
+| Field         | Rule                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| Template      | The approved template. One binding per template.                                                             |
+| Story         | An existing story id. `videos.synthetic` must be 1. Existing stories default to 0. The client cannot set it. |
+| Bound by / at | Staff actor and time.                                                                                        |
 
 A bind is allowed only when `rightsVerdict` for that story, at that time, has no block and the status is `cleared`, and the story is a synthetic test. Illustrative is not cleared. A later change that makes the verdict block means the room and the brief are no longer evidence (FR-012). The binding row can stay so staff can see why it stopped. It does not keep showing the proof as evidence. The 90-day purge does not delete the binding. There is no counsel state.
 
 ## Assumption entry
 
-| Field | Rule |
-| --- | --- |
-| Link | The screening. |
-| Buyer | The verified viewer who saved it. |
-| Assumption | One assumption on the bound template. |
-| Value | A number inside the inclusive range. |
-| Unit | Copied from the template at save time so a later template edit does not relabel a stored value silently. |
+| Field           | Rule                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Link            | The screening.                                                                                                                                          |
+| Buyer           | The verified viewer who saved it.                                                                                                                       |
+| Assumption      | One assumption on the bound template.                                                                                                                   |
+| Value           | A number inside the inclusive range.                                                                                                                    |
+| Unit            | Copied from the template at save time so a later template edit does not relabel a stored value silently.                                                |
 | First stored at | Immutable. Lives on `buyer_content_clock` for this key. An in-place save does not write it. A delete-and-reinsert copies it while the clock row exists. |
 
 Uniqueness: one row per link, buyer and assumption. A later in-range save replaces the value and the unit. No row means unknown. Two buyers do not share a row.
@@ -51,24 +51,24 @@ The row is deleted fully 90 × 24 hours after `First stored at`, by the calculat
 
 ## Calculator open
 
-| Field | Rule |
-| --- | --- |
-| Link | The screening. |
-| Buyer | The verified viewer who opened the form. |
+| Field     | Rule                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| Link      | The screening.                                                                                         |
+| Buyer     | The verified viewer who opened the form.                                                               |
 | Opened at | The first-stored time on `buyer_content_clock` for this link and buyer. A later open does not move it. |
 
 It stores the link, the buyer, and the time. It stores no watch position and no assumption value. It exists so the metric has a denominator. It is buyer content, so the calculator concern deletes it on the same clock. Erasure of that buyer deletes it immediately.
 
 ## Champion brief
 
-| Field | Rule |
-| --- | --- |
-| Link | The screening. |
-| Buyer | The verified viewer who owns the draft. |
-| Status | `draft` or `released`. |
-| Body | The derived brief text the buyer edited. It may quote only that buyer's saved values, the unknowns, the problem statement and the proof's recorded caveats. |
-| First stored at | Immutable. Lives on `buyer_content_clock` for this link and buyer. An edit updates the body in place and does not write this time. |
-| Released by / at | Empty while `draft`. Staff actor and time when `released`. |
+| Field            | Rule                                                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Link             | The screening.                                                                                                                                              |
+| Buyer            | The verified viewer who owns the draft.                                                                                                                     |
+| Status           | `draft` or `released`.                                                                                                                                      |
+| Body             | The derived brief text the buyer edited. It may quote only that buyer's saved values, the unknowns, the problem statement and the proof's recorded caveats. |
+| First stored at  | Immutable. Lives on `buyer_content_clock` for this link and buyer. An edit updates the body in place and does not write this time.                          |
+| Released by / at | Empty while `draft`. Staff actor and time when `released`.                                                                                                  |
 
 ### States and events
 

@@ -28,7 +28,11 @@ beforeEach(async () => {
 });
 
 async function seed() {
-  const user = await users.create(db, { email: 'staff@example.test', role: 'admin', createdAt: tick() });
+  const user = await users.create(db, {
+    email: 'staff@example.test',
+    role: 'admin',
+    createdAt: tick(),
+  });
   const now = tick();
   const videoId = newId(now);
   await db.insert(schema.videos).values({

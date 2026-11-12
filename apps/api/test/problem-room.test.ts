@@ -1,0 +1,174 @@
+import { env } from 'cloudflare:test';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { newId, newShareToken, newViewerSessionToken } from '@vision/core';
+import { createDb } from '@vision/db';
+import { call, signedIn, testApp, testDeps } from './helpers.js';
+
+const NOW = 1_700_000_000_000;
+const db = createDb(env.DB);
+const deps = testDeps({ clock: { now: () => NOW } });
+const app = testApp(deps);
+
+const run = (sql: string, ...binds: unknown[]) => env.DB.prepare(sql).bind(...binds).run();
+
+beforeEach(async () => {
+  await env.DB.batch(
+    [
+      'assumption_entries',
+      'calculator_opens',
+      'champion_briefs',
+      'buyer_content_clock',
+      'proof_bindings',
+      'problem_templates',
+      'share_questions',
+      'audit_log',
+      'viewer_sessions',
+      'viewers',
+      'share_items',
+      'share_recipients',
+      'shares',
+      'video_rights',
+      'videos',
+      'sessions',
+      'users',
+    ].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+  );
+});
+
+async function seedShare() {
+  const staff = await signedIn(deps, 'member');
+  const { token, tokenHash } = await newShareToken();
+  const shareId = newId(NOW);
+  await run(
+    `INSERT INTO shares (id, token_hash, created_by, title, expires_at, created_at) VALUES (?, ?, ?, 'Synthetic screening', ?, ?)`,
+    shareId,
+    tokenHash,
+    staff.user.id,
+    NOW + 86_400_000,
+    NOW,
+  );
+  await run(
+    `INSERT INTO share_recipients (share_id, email, invited_at) VALUES (?, 'buyer@example.test', ?)`,
+    shareId,
+    NOW,
+  );
+  return { staff, token, shareId };
+}
+
+async function seedVideo(synthetic: 0 | 1, status: 'cleared' | 'revoked' | 'illustrative' = 'cleared') {
+  const videoId = newId(NOW);
+  await run(
+    `INSERT INTO videos (id, title, status, created_at, updated_at, synthetic) VALUES (?, 'Synthetic story', 'published', ?, ?, ?)`,
+    videoId,
+    NOW,
+    NOW,
+    synthetic,
+  );
+  await run(
+    `INSERT INTO video_rights (video_id, status, audience, channels, caveats, updated_at) VALUES (?, ?, 'external', '["link"]', 'Figures are illustrative', ?)`,
+    videoId,
+    status,
+    NOW,
+  );
+  return videoId;
+}
+
+async function viewerCookie(shareId: string, email = 'buyer@example.test') {
+  const viewerId = newId(NOW);
+  await run(
+    `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, ?, 'example.test', 'invited', ?, ?)`,
+    viewerId,
+    shareId,
+    email,
+    NOW,
+    NOW,
+  );
+  const session = await newViewerSessionToken(deps.config.secrets.sessionPepper);
+  await run(
+    `INSERT INTO viewer_sessions (id_hash, viewer_id, share_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+    session.idHash,
+    viewerId,
+    shareId,
+    NOW + 86_400_000,
+    NOW,
+  );
+  return { viewerId, cookie: `__Host-vision_viewer=${session.token}` };
+}
+
+const templateBody = {
+  name: 'Invoice delay',
+  statement: 'Invoices wait on a missing match.',
+  assumptions: [{ id: 'days', name: 'Days', unit: 'days', min: 0, max: 90 }],
+  synthetic: false,
+  value: 14,
+};
+
+describe('problem room', () => {
+  it('is unavailable without a template and refuses a proof that is not cleared synthetic', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const missing = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(missing.status).toBe(200);
+    expect(await missing.json()).toMatchObject({ available: false });
+
+    const incomplete = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: { name: 'Only a name', synthetic: true },
+    });
+    expect(incomplete.status).toBe(400);
+
+    const approved = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    expect(approved.status).toBe(200);
+    const stored = await env.DB.prepare(`SELECT synthetic FROM problem_templates`).first<{
+      synthetic: number;
+    }>();
+    expect(stored?.synthetic).toBe(1);
+
+    const uncleared = await seedVideo(1, 'revoked');
+    const refused = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId: uncleared, synthetic: true },
+    });
+    expect(refused.status).toBe(400);
+
+    const notSynthetic = await seedVideo(0, 'cleared');
+    const hidden = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId: notSynthetic, synthetic: true },
+    });
+    expect(hidden.status).toBe(400);
+
+    const videoId = await seedVideo(1, 'cleared');
+    const bound = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId, synthetic: false },
+    });
+    expect(bound.status).toBe(200);
+
+    const room = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(room.status).toBe(200);
+    expect(await room.json()).toMatchObject({
+      available: true,
+      statement: 'Invoices wait on a missing match.',
+      caveats: 'Figures are illustrative',
+    });
+
+    const audit = await env.DB.prepare(`SELECT metadata FROM audit_log`).all<{ metadata: string }>();
+    expect(JSON.stringify(audit.results)).not.toContain('14');
+    expect(JSON.stringify(audit.results)).not.toContain('counsel');
+
+    await run(`UPDATE videos SET synthetic = 0 WHERE id = ?`, videoId);
+    const clearedFlag = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(await clearedFlag.json()).toMatchObject({ available: false });
+
+    const other = await signedIn(deps, 'member');
+    const denied = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: other.cookie,
+      json: templateBody,
+    });
+    expect(denied.status).toBe(404);
+  });
+});

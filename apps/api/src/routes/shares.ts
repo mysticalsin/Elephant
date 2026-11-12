@@ -371,7 +371,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
           status: available ? 'available' : 'unavailable',
         };
       }),
-      viewers,
+      viewers: viewers.map((viewer, index) => ({ ...viewer, id: shown[index]?.id })),
       viewersTruncated,
       totals: { ...totals, averageCompletion: completion.average },
       videoCompletion: completion.byVideo,

@@ -57,6 +57,7 @@ export interface VideoCompletionStat {
 }
 
 export interface ShareViewer {
+  id?: string;
   email: string;
   origin: 'invited' | 'forward';
   /** Null when the viewer declined tracking. */

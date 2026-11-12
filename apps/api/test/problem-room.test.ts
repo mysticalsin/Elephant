@@ -1,11 +1,9 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newId, newShareToken, newViewerSessionToken } from '@vision/core';
-import { createDb } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
 const NOW = 1_700_000_000_000;
-const db = createDb(env.DB);
 const deps = testDeps({ clock: { now: () => NOW } });
 const app = testApp(deps);
 

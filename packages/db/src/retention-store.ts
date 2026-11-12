@@ -1,8 +1,15 @@
-import type { RetentionStore } from '@vision/core';
+import type { BuyerConcern, RetentionStore } from '@vision/core';
 import { and, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from './client.js';
 import * as settingsRepo from './repos/settings.js';
-import { uploads } from './schema.js';
+import {
+  assumptionEntries,
+  buyerContentClock,
+  calculatorOpens,
+  championBriefs,
+  shareQuestions,
+  uploads,
+} from './schema.js';
 
 /**
  * Adapts D1 to core's RetentionStore. Each method is one `DELETE ... WHERE rowid IN (SELECT rowid ... LIMIT n)`,
@@ -66,5 +73,64 @@ export function createRetentionStore(db: Db): RetentionStore {
         .returning({ id: uploads.id });
       return deleted.length;
     },
+    purgeBuyerConcern: (concern, before, limit) => purgeBuyerConcern(db, concern, before, limit),
+    observeBuyerBacklog: (before) => observeBuyerBacklog(db, before),
   };
+}
+
+/** Two deletes, selection inside each, one batch. The clock goes first so a crash cannot orphan it. */
+async function purgeBuyerConcern(
+  db: Db,
+  concern: BuyerConcern,
+  before: number,
+  limit: number,
+): Promise<number> {
+  const pair = {
+    questions: [
+      sql`kind = 'question' AND key IN (SELECT viewer_id || ':' || id FROM share_questions WHERE created_at < ${before} ORDER BY created_at, id LIMIT ${limit})`,
+      sql`rowid IN (SELECT rowid FROM share_questions WHERE created_at < ${before} ORDER BY created_at, id LIMIT ${limit})`,
+    ],
+    entries: [
+      sql`kind = 'entry' AND key IN (SELECT share_id || ':' || viewer_id || ':' || assumption_id FROM assumption_entries WHERE first_stored_at < ${before} ORDER BY first_stored_at, id LIMIT ${limit})`,
+      sql`rowid IN (SELECT rowid FROM assumption_entries WHERE first_stored_at < ${before} ORDER BY first_stored_at, id LIMIT ${limit})`,
+    ],
+    opens: [
+      sql`kind = 'open' AND key IN (SELECT share_id || ':' || viewer_id FROM calculator_opens WHERE first_stored_at < ${before} ORDER BY first_stored_at, share_id, viewer_id LIMIT ${limit})`,
+      sql`rowid IN (SELECT rowid FROM calculator_opens WHERE first_stored_at < ${before} ORDER BY first_stored_at, share_id, viewer_id LIMIT ${limit})`,
+    ],
+    briefs: [
+      sql`kind = 'brief' AND key IN (SELECT share_id || ':' || viewer_id FROM champion_briefs WHERE first_stored_at < ${before} ORDER BY first_stored_at, id LIMIT ${limit})`,
+      sql`rowid IN (SELECT rowid FROM champion_briefs WHERE first_stored_at < ${before} ORDER BY first_stored_at, id LIMIT ${limit})`,
+    ],
+  }[concern];
+  const content = {
+    questions: shareQuestions,
+    entries: assumptionEntries,
+    opens: calculatorOpens,
+    briefs: championBriefs,
+  }[concern];
+  const [clockWhere, rowWhere] = pair;
+  await db.batch([
+    db.delete(buyerContentClock).where(clockWhere),
+    db.delete(content).where(rowWhere),
+  ]);
+  return 0;
+}
+
+async function observeBuyerBacklog(db: Db, before: number) {
+  const rows = await db.all<{ concern: BuyerConcern; leftover: number; oldest: number | null }>(
+    sql`SELECT 'questions' AS concern, COUNT(*) AS leftover, MIN(created_at) AS oldest
+        FROM share_questions WHERE created_at < ${before}
+        UNION ALL
+        SELECT 'entries', COUNT(*), MIN(first_stored_at) FROM assumption_entries WHERE first_stored_at < ${before}
+        UNION ALL
+        SELECT 'opens', COUNT(*), MIN(first_stored_at) FROM calculator_opens WHERE first_stored_at < ${before}
+        UNION ALL
+        SELECT 'briefs', COUNT(*), MIN(first_stored_at) FROM champion_briefs WHERE first_stored_at < ${before}`,
+  );
+  return rows.map((row) => ({
+    concern: row.concern,
+    leftover: Number(row.leftover),
+    oldest: row.oldest === null ? null : Number(row.oldest),
+  }));
 }

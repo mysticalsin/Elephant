@@ -17,7 +17,13 @@ const NOW = 1_800_000_000_000;
 /** Records every call; `remaining` says how many rows each method still has to delete. */
 function fakeStore(
   remaining: Partial<
-    Record<keyof Omit<RetentionStore, 'retentionSetting' | 'deleteAbandonedUploads'>, number>
+    Record<
+      keyof Omit<
+        RetentionStore,
+        'retentionSetting' | 'deleteAbandonedUploads' | 'purgeBuyerConcern' | 'observeBuyerBacklog'
+      >,
+      number
+    >
   > = {},
   setting: unknown = undefined,
 ) {
@@ -59,6 +65,15 @@ function fakeStore(
     deleteAbandonedUploads: (ids) => {
       calls.push({ method: 'deleteAbandonedUploads', args: [ids.length] });
       return Promise.resolve(ids.length);
+    },
+    purgeBuyerConcern: (concern, before, limit) => {
+      calls.push({ method: 'purgeBuyerConcern', args: [before, limit] });
+      void concern;
+      return Promise.resolve(0);
+    },
+    observeBuyerBacklog: (before) => {
+      calls.push({ method: 'observeBuyerBacklog', args: [before] });
+      return Promise.resolve([]);
     },
   };
   return { store, calls };
@@ -225,33 +240,25 @@ describe('buyer room purge', () => {
     const order: string[] = [];
     const { store } = fakeStore();
     const before = NOW - 90 * DAY;
-    const mark = (name: string, bound: number) => {
-      order.push(name);
+    store.purgeBuyerConcern = (concern, bound) => {
+      order.push(`${concern}-clock`, concern);
       expect(bound).toBe(before);
       return Promise.resolve(1);
     };
-    store.deleteDueQuestionClocks = (b) => mark('question-clock', b);
-    store.deleteDueQuestions = (b) => mark('questions', b);
-    store.deleteDueEntryClocks = (b) => mark('entry-clock', b);
-    store.deleteDueEntries = (b) => mark('entries', b);
-    store.deleteDueOpenClocks = (b) => mark('open-clock', b);
-    store.deleteDueOpens = (b) => mark('opens', b);
-    store.deleteDueBriefClocks = (b) => mark('brief-clock', b);
-    store.deleteDueBriefs = (b) => mark('briefs', b);
-    store.observeBuyerBacklog = (b) => {
+    store.observeBuyerBacklog = (bound) => {
       order.push('observe');
-      expect(b).toBe(before);
+      expect(bound).toBe(before);
       return Promise.resolve([]);
     };
     await runRetention({ store }, NOW);
     expect(order).toEqual([
-      'question-clock',
+      'questions-clock',
       'questions',
-      'entry-clock',
+      'entries-clock',
       'entries',
-      'open-clock',
+      'opens-clock',
       'opens',
-      'brief-clock',
+      'briefs-clock',
       'briefs',
       'observe',
     ]);
@@ -259,16 +266,20 @@ describe('buyer room purge', () => {
     const dueAt = NOW - 90 * DAY - 1;
     const keptAt = NOW - 90 * DAY;
     const seen: number[] = [];
-    store.deleteDueQuestions = (bound) => {
-      for (const at of [dueAt, keptAt]) if (at < bound) seen.push(at);
-      return Promise.resolve(seen.length);
+    store.purgeBuyerConcern = (concern, bound) => {
+      if (concern === 'questions') {
+        for (const at of [dueAt, keptAt]) if (at < bound) seen.push(at);
+      }
+      return Promise.resolve(0);
     };
+    store.observeBuyerBacklog = () => Promise.resolve([]);
     await purgeBuyerRoomRecords(store, NOW, 1);
     expect(seen).toEqual([dueAt]);
 
     const scheduled = readFileSync(new URL('../../../apps/api/src/scheduled.ts', import.meta.url), 'utf8');
     expect(scheduled).toContain('runRetention');
-    expect(scheduled).not.toContain('cron');
+    expect(scheduled).not.toContain('purgeBuyer');
+    expect(scheduled).not.toMatch(/\d+ \d+ \* \* \*/);
     const wrangler = readFileSync(new URL('../../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
     expect(wrangler).toContain('0 3 * * *');
     expect(wrangler.match(/0 3 \* \* \*/g)).toHaveLength(1);
@@ -278,18 +289,10 @@ describe('buyer room purge', () => {
     const secret = 'buyer-secret-body';
     const { store } = fakeStore();
     const calls: string[] = [];
-    const note = (name: string) => {
-      calls.push(name);
-      return Promise.resolve(name === 'questions' ? 500 : 1);
+    store.purgeBuyerConcern = (concern) => {
+      calls.push(concern);
+      return Promise.resolve(concern === 'questions' ? 500 : 1);
     };
-    store.deleteDueQuestionClocks = () => note('question-clock');
-    store.deleteDueQuestions = () => note('questions');
-    store.deleteDueEntryClocks = () => note('entry-clock');
-    store.deleteDueEntries = () => note('entries');
-    store.deleteDueOpenClocks = () => note('open-clock');
-    store.deleteDueOpens = () => note('opens');
-    store.deleteDueBriefClocks = () => note('brief-clock');
-    store.deleteDueBriefs = () => note('briefs');
     store.observeBuyerBacklog = () => {
       calls.push('observe');
       return Promise.resolve([
@@ -314,13 +317,11 @@ describe('buyer room purge', () => {
   it('fails the run when a leftover is older than 90 days plus one day', async () => {
     const { store } = fakeStore();
     store.observeBuyerBacklog = () =>
-      Promise.resolve([
-        { concern: 'briefs', leftover: 2, oldest: NOW - 90 * DAY - DAY - 1 },
-      ]);
+      Promise.resolve([{ concern: 'briefs', leftover: 2, oldest: NOW - 90 * DAY - DAY - 1 }]);
     const logs: [string, unknown][] = [];
-    await expect(
-      runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW),
-    ).rejects.toThrow(/retention failed/);
+    await expect(runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW)).rejects.toThrow(
+      /retention failed/,
+    );
     const overdue = logs.find((l) => l[0] === 'retention.overdue');
     expect(overdue?.[1]).toMatchObject({ concern: 'briefs', leftover: 2 });
     expect(JSON.stringify(logs)).not.toContain('brief-text');
@@ -330,7 +331,7 @@ describe('buyer room purge', () => {
     const { store, calls } = fakeStore();
     const logs: [string, unknown][] = [];
     await purgeBuyerRoomRecords(store, NOW, 890, (e, d) => logs.push([e, d]));
-    expect(calls.filter((c) => String(c.method).startsWith('deleteDue'))).toHaveLength(0);
+    expect(calls.filter((c) => c.method === 'purgeBuyerConcern')).toHaveLength(0);
     expect(logs.map((l) => l[0])).toContain('retention.buyer_purge_skipped');
   });
 
@@ -351,10 +352,11 @@ describe('buyer room purge', () => {
       listAbandonedUploads: big,
     });
     await runRetention({ store }, NOW);
-    const buyer = calls.filter(
-      (c) => c.method.startsWith('deleteDue') || c.method === 'observeBuyerBacklog',
-    );
-    expect(buyer).toHaveLength(9);
+    const concerns = calls.filter((c) => c.method === 'purgeBuyerConcern');
+    const observes = calls.filter((c) => c.method === 'observeBuyerBacklog');
+    expect(concerns).toHaveLength(4);
+    expect(observes).toHaveLength(1);
+    expect(concerns.length * 2 + observes.length).toBe(9);
     expect(calls.length).toBeLessThanOrEqual(898);
   });
 });

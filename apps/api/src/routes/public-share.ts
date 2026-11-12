@@ -141,7 +141,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       return await work();
     } catch (err) {
       if (err instanceof AppError) throw err;
-      throw new Error('room failed');
+      throw new Error('room failed', { cause: err });
     }
   }
 

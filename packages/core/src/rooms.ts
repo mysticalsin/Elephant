@@ -24,7 +24,7 @@ export const ROOM_SETTING_KEYS = {
 export const RIGHTS_STATUSES = ['unreviewed', 'cleared', 'illustrative', 'revoked'] as const;
 export type RightsStatus = (typeof RIGHTS_STATUSES)[number];
 
-/** Who the recorded permission covers. `internal` stories never go out on a screening link. */
+/** Who the recorded permission covers. `internal` and `named_client` stories never go out on a screening link. */
 export const RIGHTS_AUDIENCES = ['internal', 'named_client', 'external'] as const;
 export type RightsAudience = (typeof RIGHTS_AUDIENCES)[number];
 
@@ -47,7 +47,13 @@ export interface RightsFacts {
 }
 
 export type RightsBlock =
-  'revoked' | 'expired' | 'stale' | 'internal_only' | 'channel_not_permitted' | 'unreviewed';
+  | 'revoked'
+  | 'expired'
+  | 'stale'
+  | 'internal_only'
+  | 'named_client_only'
+  | 'channel_not_permitted'
+  | 'unreviewed';
 
 export interface RightsVerdict {
   status: RightsStatus;
@@ -59,8 +65,8 @@ export interface RightsVerdict {
 
 /**
  * Whether a story may be put on a NEW screening link at `now`. A missing record is `unreviewed`. Revoked, expired,
- * stale, internal-only and link-excluded stories are blocked whatever the gate: those are facts an owner recorded.
- * `unreviewed` is blocked only when the gate is `enforce`. Existing links are not re-judged here.
+ * stale, internal-only, named-client-only and link-excluded stories are blocked whatever the gate: those are facts
+ * an owner recorded. `unreviewed` is blocked only when the gate is `enforce`. Existing links are not re-judged here.
  */
 export function rightsVerdict(
   facts: RightsFacts | null,
@@ -78,6 +84,7 @@ export function rightsVerdict(
     if (facts.expiresAt !== null && facts.expiresAt <= now) return verdict('expired');
     if (facts.reviewDueAt !== null && facts.reviewDueAt <= now) return verdict('stale');
     if (facts.audience === 'internal') return verdict('internal_only');
+    if (facts.audience === 'named_client') return verdict('named_client_only');
     if (facts.channels.length > 0 && !facts.channels.includes('link')) {
       return verdict('channel_not_permitted');
     }

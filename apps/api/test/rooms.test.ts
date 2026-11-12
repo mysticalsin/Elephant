@@ -224,13 +224,22 @@ describe('story rights and freshness', () => {
     ).toBe(1);
   });
 
-  it('blocks revoked, expired, stale and internal-only stories from new screenings whatever the gate', async () => {
+  it('blocks revoked, expired, stale, internal-only and named-client stories from new screenings', async () => {
     const ctx = await setup();
     const cases = [
       [{ status: 'revoked' }, 'revoked'],
       [{ status: 'illustrative', expiresAt: START }, 'expired'],
       [{ status: 'illustrative', reviewDueAt: START - 1 }, 'stale'],
       [{ status: 'illustrative', audience: 'internal' }, 'internal_only'],
+      [
+        {
+          status: 'cleared',
+          audience: 'named_client',
+          channels: ['link'],
+          evidenceSource: 'Synthetic release form #1',
+        },
+        'named_client_only',
+      ],
       [{ status: 'illustrative', channels: ['meeting'] }, 'channel_not_permitted'],
     ] as const;
     for (const [rights, reason] of cases) {

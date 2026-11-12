@@ -44,6 +44,9 @@ describe('rightsVerdict', () => {
       expect(rightsVerdict(facts({ expiresAt: NOW }), gate, NOW).block).toBe('expired');
       expect(rightsVerdict(facts({ reviewDueAt: NOW - 1 }), gate, NOW).block).toBe('stale');
       expect(rightsVerdict(facts({ audience: 'internal' }), gate, NOW).block).toBe('internal_only');
+      expect(rightsVerdict(facts({ audience: 'named_client', channels: ['link'] }), gate, NOW).block).toBe(
+        'named_client_only',
+      );
       expect(rightsVerdict(facts({ channels: ['meeting'] }), gate, NOW).block).toBe(
         'channel_not_permitted',
       );

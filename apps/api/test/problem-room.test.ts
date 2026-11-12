@@ -248,4 +248,79 @@ describe('problem room', () => {
     expect(fresh.status).not.toBe(304);
     expect(fresh.headers.get('cache-control')).toBe('private, no-store');
   });
+
+  it('releases a draft once and does not send anything', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const other = await viewerCookie(shareId, 'other@example.test');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const videoId = await seedVideo(1, 'cleared');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId },
+    });
+    const text = 'synthetic brief the buyer can share internally';
+    const outboxBefore = await env.DB.prepare(`SELECT COUNT(*) AS n FROM dev_outbox`).first<{
+      n: number;
+    }>();
+    const notesBefore = await env.DB.prepare(`SELECT COUNT(*) AS n FROM notifications`).first<{
+      n: number;
+    }>();
+
+    const draft = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: buyer.cookie,
+      json: { body: text, status: 'released' },
+    });
+    expect(draft.status).toBe(200);
+    const edited = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: buyer.cookie,
+      json: { body: `${text} edited` },
+    });
+    expect(edited.status).toBe(200);
+    const rows = await env.DB.prepare(
+      `SELECT status, body, first_stored_at FROM champion_briefs`,
+    ).all<{ status: string; body: string; first_stored_at: number }>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]?.status).toBe('draft');
+    expect(rows.results[0]?.body).toBe(`${text} edited`);
+
+    const hidden = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: other.cookie });
+    expect(JSON.stringify(await hidden.json())).not.toContain(text);
+
+    const released = await call(app, 'POST', `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`, {
+      cookie: staff.cookie,
+    });
+    expect(released.status).toBe(200);
+    const second = await call(app, 'POST', `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`, {
+      cookie: staff.cookie,
+    });
+    expect(second.status).toBe(400);
+    const buyerRelease = await call(
+      app,
+      'POST',
+      `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`,
+      { cookie: buyer.cookie },
+    );
+    expect(buyerRelease.status).toBe(401);
+
+    const outboxAfter = await env.DB.prepare(`SELECT COUNT(*) AS n FROM dev_outbox`).first<{
+      n: number;
+    }>();
+    const notesAfter = await env.DB.prepare(`SELECT COUNT(*) AS n FROM notifications`).first<{
+      n: number;
+    }>();
+    expect(outboxAfter?.n).toBe(outboxBefore?.n);
+    expect(notesAfter?.n).toBe(notesBefore?.n);
+    const audit = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'problem.release'`,
+    ).all<{ metadata: string }>();
+    expect(JSON.stringify(audit.results)).not.toContain(text);
+
+    await run(`UPDATE video_rights SET status = 'revoked' WHERE video_id = ?`, videoId);
+    const blocked = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(JSON.stringify(await blocked.json())).not.toContain(text);
+  });
 });

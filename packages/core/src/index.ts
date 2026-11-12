@@ -39,6 +39,7 @@ export * from './playback-state.js';
 export * from './player-engine-state.js';
 export * from './question-state.js';
 export * from './problem-room-state.js';
+export * from './problem-room.js';
 export * from './media-poll.js';
 export * from './version-status.js';
 export * from './upload-state.js';

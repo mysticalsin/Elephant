@@ -1091,6 +1091,33 @@ describe('essential access and optional analytics', () => {
     expect((await choose(ctx, share.token, buyer, false)).status).toBe(200);
   });
 
+  it('stores a withdrawal after the hourly allow limit is spent', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const share = await seedShare(ctx, [videoId]);
+    const buyer = await verifyAs(ctx, share.token, BUYER);
+    for (let i = 0; i < 30; i += 1) {
+      clock.t = START + i;
+      const res = await choose(ctx, share.token, buyer, true);
+      expect(res.status, `allow ${i}`).toBe(200);
+    }
+    clock.t = START + 30;
+    const deny = await choose(ctx, share.token, buyer, false);
+    expect(deny.status).toBe(200);
+    expect(await deny.json()).toEqual({
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+    });
+    const rows = await env.DB.prepare(
+      'SELECT analytics, decided_at FROM viewer_consents ORDER BY decided_at, id',
+    ).all<{ analytics: number; decided_at: number }>();
+    expect(rows.results).toEqual([
+      { analytics: 1, decided_at: START },
+      { analytics: 0, decided_at: START + 30 },
+    ]);
+    expect((await choose(ctx, share.token, buyer, true)).status).toBe(429);
+  });
+
   it('keeps one viewer’s Allow to that viewer', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx);

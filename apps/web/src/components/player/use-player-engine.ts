@@ -148,7 +148,6 @@ export function usePlayerEngine(
           el.src = url;
           const onMeta = () => {
             el.removeEventListener('loadedmetadata', onMeta);
-            el.removeEventListener('error', onError);
             if (resumeHold) resumeHold.current.pending = false;
             // A viewer seek, or a source swap that already removed this listener, wins.
             if (!resumeHold?.current.cancelled && start > 0) el.currentTime = start;

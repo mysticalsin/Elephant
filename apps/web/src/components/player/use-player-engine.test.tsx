@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Grant } from './grant-loader';
 import { VisionPlayer } from './VisionPlayer';
+import { usePlayheadWatchdog } from './use-playhead-watchdog';
 import { usePlayerEngine } from './use-player-engine';
 
 interface ResumeHold {
@@ -144,6 +145,57 @@ describe('usePlayerEngine resume wiring', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('leaves a far seek pending so the watchdog does not snap it back to the start', async () => {
+    vi.useFakeTimers();
+    try {
+      const el = document.createElement('video');
+      const media = installMedia(el, {
+        currentTime: 0,
+        readyState: 1,
+        seeking: false,
+        duration: 1_200,
+        buffered: [[0, 96]],
+        canPlayNative: false,
+      });
+      let paused = false;
+      Object.defineProperty(el, 'paused', { configurable: true, get: () => paused });
+      Object.defineProperty(el, 'ended', { configurable: true, get: () => false });
+      el.pause = () => {
+        paused = true;
+      };
+      el.play = () => {
+        paused = false;
+        return Promise.resolve();
+      };
+      const video = { current: el };
+      const { source, resolve } = deferredGrant();
+      const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+      const view = renderHook(() => {
+        usePlayheadWatchdog(video, hold);
+        return usePlayerEngine(video, source, 700_000, 'a', hold);
+      });
+      await act(async () => {
+        resolve();
+      });
+      const hls = gate.instances[0];
+      hls?.levels.push({ bitrate: 5_000_000 });
+      hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+      expect(media.currentTime).toBe(700);
+      expect(hold.current.pending).toBe(true);
+      media.currentTime = 0.3;
+      media.seeking = true;
+      media.readyState = 4;
+      await act(async () => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(media.currentTime).toBe(0.3);
+      expect(hold.current.pending).toBe(true);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('assigns currentTime when a start past the forward horizon is idle', async () => {

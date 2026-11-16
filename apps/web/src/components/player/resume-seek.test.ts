@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  forwardBufferSeconds,
-  resumeSeekReady,
-  resumeStep,
-  type ResumeSeek,
-} from './resume-seek';
+import { forwardBufferSeconds, resumeSeekReady, resumeStep, type ResumeSeek } from './resume-seek';
 
 /** The first fixture segment covers 0.2s–6s after hls.js shifts its 1.6s timestamps. */
 const covered: ResumeSeek = {

@@ -12,7 +12,7 @@ import Hls, { type Level } from 'hls.js';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError } from '@/lib/api';
 import { GrantManager, createGrantLoader, type GrantSource } from './grant-loader';
-import { resumeSeekReady } from './resume-seek';
+import { resumeStep } from './resume-seek';
 
 export type { PlayerErrorKind };
 
@@ -61,6 +61,8 @@ export function usePlayerEngine(
   source: GrantSource,
   startAtMs = 0,
   sourceKey = '',
+  /** Set `cancelled` when the viewer seeks, so a pending start time is not applied later. */
+  resumeHold?: RefObject<{ cancelled: boolean }>,
 ) {
   const [machine, setMachine] = useState<PlayerEngineState>(initialPlayerEngine);
   const [attempt, setAttempt] = useState(0);
@@ -80,6 +82,7 @@ export function usePlayerEngine(
   useEffect(() => {
     const el = video.current;
     if (!el) return;
+    if (resumeHold) resumeHold.current.cancelled = false;
     let cancelled = false;
     let manager: GrantManager | null = null;
     let hls: Hls | null = null;
@@ -154,6 +157,7 @@ export function usePlayerEngine(
         let recovered = false;
         const inflight = new Set<string>();
         let placed = start <= 0;
+        let directed = false;
         const ranges = () => {
           const buffered: Array<[number, number]> = [];
           for (let i = 0; i < el.buffered.length; i++)
@@ -162,26 +166,27 @@ export function usePlayerEngine(
         };
         const place = () => {
           if (cancelled || placed || start <= 0) return;
-          const ready = resumeSeekReady({
+          const action = resumeStep({
             startSeconds: start,
             readyState: el.readyState,
             seeking: el.seeking,
             inflight: inflight.size,
             buffered: ranges(),
             currentTime: el.currentTime,
+            cancelled: resumeHold?.current.cancelled ?? false,
+            directed,
           });
-          // Already on the resume point: stop watching, so a later viewer seek is left alone.
-          if (
-            !ready &&
-            el.readyState >= 1 &&
-            !el.seeking &&
-            Math.abs(el.currentTime - start) < 0.25
-          ) {
+          if (action === 'done') {
             placed = true;
             return;
           }
-          if (!ready) return;
-          placed = true;
+          if (action === 'wait') return;
+          // `direct` and `seek` both assign currentTime while nothing is in flight.
+          // Inside the buffered range that lands the playhead. Past the forward buffer
+          // it is what makes hls.js request the later segment. A viewer seek sets
+          // `resumeHold.cancelled` first, so this assignment is not repeated over theirs.
+          if (action === 'direct') directed = true;
+          else placed = true;
           el.currentTime = start;
         };
         const sn = (frag: { sn: number | 'initSegment' }) => String(frag.sn);

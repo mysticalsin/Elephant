@@ -118,7 +118,8 @@ export function VisionPlayer({
 }: VisionPlayerProps) {
   const container = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const engine = usePlayerEngine(video, source, startAtMs, sourceKey);
+  const resumeHold = useRef({ cancelled: false });
+  const engine = usePlayerEngine(video, source, startAtMs, sourceKey, resumeHold);
   const state = useVideoState(video);
   usePlayheadWatchdog(video);
 
@@ -243,6 +244,8 @@ export function VisionPlayer({
   };
   const seekTo = (seconds: number) => {
     const el = video.current;
+    // A chapter, transcript or keyboard seek wins over a start time that has not landed yet.
+    resumeHold.current.cancelled = true;
     if (el)
       el.currentTime = clamp(seconds, 0, Number.isFinite(el.duration) ? el.duration : seconds);
   };

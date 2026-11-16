@@ -226,6 +226,33 @@ describe('usePlayerEngine resume wiring', () => {
     view.unmount();
   });
 
+  it('keeps one level in flight after the same type and sequence on another level finishes', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 1_200,
+      buffered: [[0, 96]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 700_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    hls?.levels.push({ bitrate: 5_000_000 });
+    hls?.emit('hlsFragLoading', { frag: { sn: 0, type: 'main', level: 0 } });
+    hls?.emit('hlsFragLoading', { frag: { sn: 0, type: 'main', level: 1 } });
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main', level: 0 } });
+    expect(media.currentTime).toBe(0);
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main', level: 1 } });
+    expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
   it('places the playhead again after a non-fatal fragment error', async () => {
     const el = document.createElement('video');
     const media = installMedia(el, {

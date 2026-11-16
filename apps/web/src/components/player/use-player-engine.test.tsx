@@ -24,7 +24,7 @@ interface HlsConfig {
 
 interface FakeHls {
   config: HlsConfig;
-  levels: { bitrate: number }[];
+  levels: { bitrate: number; maxBitrate?: number }[];
   loadLevel: number;
   emit: (event: string, data?: unknown) => void;
 }
@@ -51,7 +51,7 @@ vi.mock('hls.js', () => {
     static ErrorTypes = { MEDIA_ERROR: 'mediaError', NETWORK_ERROR: 'networkError' };
     static DefaultConfig = { loader: class Loader {} };
     config: HlsConfig;
-    levels: { bitrate: number }[] = [];
+    levels: { bitrate: number; maxBitrate?: number }[] = [];
     loadLevel = 0;
     private handlers = new Map<string, ((event: string, data: unknown) => void)[]>();
     constructor(config: Partial<HlsConfig> = {}) {
@@ -169,6 +169,31 @@ describe('usePlayerEngine resume wiring', () => {
     expect(media.currentTime).toBe(0);
     hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
     expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
+  it('sizes the forward horizon from maxBitrate, as hls.js does', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 120,
+      buffered: [[0, 5]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 50_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    // Playlist bandwidth would leave 50s inside a 96s horizon. The peak bitrate is what
+    // hls.js uses, and that peak stops the forward buffer at the 30s floor.
+    hls?.levels.push({ bitrate: 5_000_000, maxBitrate: 50_000_000 });
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(50);
     view.unmount();
   });
 

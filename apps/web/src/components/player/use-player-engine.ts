@@ -229,8 +229,8 @@ export function usePlayerEngine(
           }
           el.currentTime = target;
         };
-        const fragKey = (frag: { sn: number | 'initSegment'; type?: string }) =>
-          `${frag.type ?? 'main'}:${frag.sn}`;
+        const fragKey = (frag: { sn: number | 'initSegment'; type?: string; level?: number }) =>
+          `${frag.type ?? 'main'}:${frag.level ?? 0}:${frag.sn}`;
         hls.on(Hls.Events.FRAG_LOADING, (_e, data) => {
           inflight.add(fragKey(data.frag));
         });

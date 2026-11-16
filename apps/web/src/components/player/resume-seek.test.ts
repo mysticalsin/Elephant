@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resumeSeekReady, type ResumeSeek } from './resume-seek';
+import {
+  forwardBufferSeconds,
+  resumeSeekReady,
+  resumeStep,
+  type ResumeSeek,
+} from './resume-seek';
 
 /** The first fixture segment covers 0.2s–6s after hls.js shifts its 1.6s timestamps. */
 const covered: ResumeSeek = {
@@ -30,5 +35,54 @@ describe('resumeSeekReady', () => {
 
   it('does not seek when playback starts at the beginning', () => {
     expect(resumeSeekReady({ ...covered, startSeconds: 0 })).toBe(false);
+  });
+});
+
+describe('resumeStep', () => {
+  it('points the loader at a start past the forward buffer instead of waiting', () => {
+    // 1080p at 5 Mbps: hls.js stops filling about 96s ahead of a paused playhead.
+    const cap = forwardBufferSeconds(5_000_000);
+    expect(cap).toBe(96);
+    expect(
+      resumeStep({
+        startSeconds: 10 * 60,
+        readyState: 1,
+        seeking: false,
+        inflight: 0,
+        buffered: [[0, cap]],
+        currentTime: 0,
+        cancelled: false,
+        directed: false,
+      }),
+    ).toBe('direct');
+  });
+
+  it('does not direct the loader while a segment request is in flight', () => {
+    const cap = forwardBufferSeconds(5_000_000);
+    expect(
+      resumeStep({
+        startSeconds: 10 * 60,
+        readyState: 1,
+        seeking: false,
+        inflight: 1,
+        buffered: [[0, cap]],
+        currentTime: 0,
+        cancelled: false,
+        directed: false,
+      }),
+    ).toBe('wait');
+  });
+
+  it('a viewer seek cancels the pending resume even after the original start is buffered', () => {
+    expect(
+      resumeStep({
+        ...covered,
+        startSeconds: 120,
+        currentTime: 40,
+        buffered: [[0, 130]],
+        cancelled: true,
+        directed: true,
+      }),
+    ).toBe('done');
   });
 });

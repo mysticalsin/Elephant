@@ -16,6 +16,36 @@ const HAVE_METADATA = 1;
 /** A playhead this close to the start time is already there. */
 const AT_START_SECONDS = 0.25;
 
+export type ResumeStep = 'wait' | 'seek' | 'direct' | 'done';
+
+/**
+ * How far hls.js fills ahead of a paused playhead.
+ * `min(600, max(8 * 60MB / bitrate, 30))`. A 5 Mbps level stops at 96s.
+ */
+export function forwardBufferSeconds(bitrateBitsPerSecond: number): number {
+  const maxBufferSize = 60 * 1000 * 1000;
+  const maxBufferLength = 30;
+  const maxMaxBufferLength = 600;
+  if (!(bitrateBitsPerSecond > 0)) return maxBufferLength;
+  return Math.min(
+    maxMaxBufferLength,
+    Math.max((8 * maxBufferSize) / bitrateBitsPerSecond, maxBufferLength),
+  );
+}
+
+/**
+ * What to do about a start time that is not playing yet.
+ * This first version only seeks once the start time is already buffered, so a start past the
+ * forward-buffer cap is never fetched.
+ */
+export function resumeStep(
+  input: ResumeSeek & { cancelled: boolean; directed: boolean },
+): ResumeStep {
+  if (!(input.startSeconds > 0)) return 'done';
+  if (resumeSeekReady(input)) return 'seek';
+  return 'wait';
+}
+
 /**
  * True when the playhead should be moved to `startSeconds` now.
  *

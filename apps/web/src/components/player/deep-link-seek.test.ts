@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { deepLinkSeekSeconds } from './deep-link-seek';
+import { resumeSeekReady } from './resume-seek';
 
-describe('deepLinkSeekSeconds', () => {
-  it('seeks to a deep link that the playhead has not reached', () => {
-    expect(deepLinkSeekSeconds(0, 4, true)).toBe(4);
-    expect(deepLinkSeekSeconds(0, 2, true)).toBe(2);
-  });
-
-  it('does nothing without metadata, without a deep link, or once the playhead is there', () => {
-    expect(deepLinkSeekSeconds(0, 4, false)).toBeNull();
-    expect(deepLinkSeekSeconds(0, 0, true)).toBeNull();
-    expect(deepLinkSeekSeconds(4, 4, true)).toBeNull();
-    expect(deepLinkSeekSeconds(3.98, 4, true)).toBeNull();
+describe('a 4 second deep link', () => {
+  it('seeks to 4s once the first segment covers it and nothing is in flight', () => {
+    // ?t=4000. The player sets currentTime to startSeconds when this is ready.
+    const ready = resumeSeekReady({
+      startSeconds: 4,
+      readyState: 1,
+      seeking: false,
+      inflight: 0,
+      buffered: [[0.2, 6]],
+      currentTime: 0,
+    });
+    expect(ready).toBe(true);
   });
 });

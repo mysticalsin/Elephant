@@ -3,6 +3,27 @@ import { fileURLToPath } from 'node:url';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
+// Workerd prints a handled workflow rejection as an info log (workers-sdk#16887).
+// These two are the failure test's own step error and the rethrow that ends the instance.
+const handledWorkflowFailure = (text: string) =>
+  text.includes('uncaught exception') &&
+  (text.includes('secret-token-123') ||
+    text.includes('PipelineError: Processing failed in step analyze'));
+const stdoutWrite = process.stdout.write.bind(process.stdout);
+process.stdout.write = ((
+  chunk: string | Uint8Array,
+  encoding?: BufferEncoding | ((err?: Error | null) => void),
+  callback?: (err?: Error | null) => void,
+) => {
+  const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+  const done = typeof encoding === 'function' ? encoding : callback;
+  if (handledWorkflowFailure(text)) {
+    done?.();
+    return true;
+  }
+  return stdoutWrite(chunk, encoding as BufferEncoding, callback);
+}) as typeof process.stdout.write;
+
 const dir = path.dirname(fileURLToPath(import.meta.url));
 
 // Tests run inside workerd. `wrangler.test.jsonc` mirrors the `dev` environment of

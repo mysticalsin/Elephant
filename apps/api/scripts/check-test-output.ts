@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Workerd echoes a handled workflow rejection as an info log (workers-sdk#16887).
 // The failure fixture uses a synthetic token that must never reach this output.
-const root = fileURLToPath(new URL('..', import.meta.url));
-const vitest = fileURLToPath(new URL('../../../node_modules/vitest/vitest.mjs', import.meta.url));
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const vitest = path.resolve(root, '../../node_modules/vitest/vitest.mjs');
 
 const child = spawn(
   process.execPath,

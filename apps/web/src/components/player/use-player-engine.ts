@@ -114,6 +114,8 @@ export function usePlayerEngine(
 
     const fail = (error: PlayerErrorKind) => {
       if (cancelled) return;
+      // The resume will not land. The watchdog may nudge again.
+      if (resumeHold) resumeHold.current.pending = false;
       resumeAt.current = el.currentTime || resumeAt.current;
       hls?.stopLoad();
       apply({ type: 'fail', error });
@@ -122,6 +124,7 @@ export function usePlayerEngine(
     const useHls = Hls.isSupported();
     const native = !useHls && el.canPlayType(NATIVE_HLS) !== '';
     if (!useHls && !native) {
+      if (resumeHold) resumeHold.current.pending = false;
       apply({ type: 'unsupported' });
       return;
     }

@@ -9,6 +9,10 @@ import { seedPublishedVideo } from './helpers/seed';
 // Holding that response is the contract: the playhead must not jump to 7 while the
 // bytes that contain it are still in flight, and it must land on 7 once they arrive.
 // Holding seg_00001 for a time seg_00000 already covers (2s, 4s) is not that contract.
+// This test does not go red if the old hls.js startPosition seek is put back. That seek waits
+// until the segment that contains t has buffered, so the playhead stays put while seg_00001 is
+// held and then lands on 7. The far start past the forward buffer, and a viewer seek that must
+// cancel a pending resume, are covered by resume-seek.test.ts, which fails on those old behaviours.
 
 const START_MS = 7000;
 const START_SECONDS = 7;

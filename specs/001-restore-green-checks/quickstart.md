@@ -31,10 +31,12 @@ Expected: exit 0, a final line `{passed}/{total} checks passed`, and no `FAILED`
 
 ```bash
 PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright npx playwright install chromium webkit
+npx playwright install-deps webkit
+sudo apt-get install -y gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 npm run e2e:ci
 ```
 
-Expected: exit 0. Chromium runs every watching check. WebKit runs checks that do not need playback. WebKit skips checks that wait for Play, with the capability reason, because this Linux WebKit build cannot play the fixture. Skipped is not failed.
+Expected: exit 0. `e2e:ci` first launches WebKit and requires `canPlayType` or Media Source support for `avc1.640016,mp4a.40.2`. If those host libraries are missing it exits 1 and prints the install commands above. It does not skip playback tests. Chromium and WebKit both play the production MPEG-TS fixture once the plugins are installed.
 
 ## Evidence already recorded
 

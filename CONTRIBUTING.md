@@ -69,7 +69,12 @@ If you changed the UI, or anything a browser test can see, also run the end-to-e
 
 ```bash
 npx playwright install chromium webkit   # once
+# Linux WebKit decodes the production MPEG-TS (H.264 High, AAC-LC) with host GStreamer plugins.
+# Without them `npm run e2e:ci` stops before the suite and prints these commands. It does not skip tests.
+npx playwright install-deps webkit
+sudo apt-get install -y gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 npm run e2e                              # Chromium and WebKit, each with its own local server and database
+npm run e2e:ci                           # the same, with the codec preflight, no retries, two workers
 ```
 
 CI does not run the e2e suite: it needs wrangler and two browsers, which is too heavy for every push. That makes your local run the gate. Do not skip it for UI work.

@@ -73,6 +73,14 @@
 
 - [x] T008 Run `npm run typecheck`, `npm run lint`, and `npm run format:check` and fix only issues introduced by T001–T007
 
+## Phase 6: Picture-in-picture on WebKit
+
+**Purpose**: The download check reads an IDL property WebKit does not implement. The player blocks picture-in-picture with the content attribute. The playback skip does not run on WebKit 27.2 once the host can play, so it is removed.
+
+- [x] T009 [US2] Add a failing `presentationIsLocked` check: content attributes set and IDL properties missing must count as blocked, while the predicate still requires the properties
+- [x] T010 [US2] Honour the content attributes in `presentationIsLocked`, set them on the player, and assert in `e2e/player.spec.ts` that a `requestPictureInPicture` call is refused where that API exists
+- [x] T011 [US2] Remove `e2e/helpers/playback-capability.ts` and every call. WebKit 27.2 with host media libraries plays the fixture, so the skip never fires on the CI build
+
 ---
 
 ## Dependencies & Execution Order

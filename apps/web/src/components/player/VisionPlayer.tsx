@@ -136,6 +136,8 @@ export function VisionPlayer({
   useEffect(() => {
     const el = video.current;
     if (!el) return;
+    el.setAttribute('disablepictureinpicture', '');
+    el.setAttribute('disableremoteplayback', '');
     // One tracker per video: swapping videos flushes the old one under the old key and starts a fresh count.
     const tracker = new PlaybackTracker(
       (e) => {

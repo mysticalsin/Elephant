@@ -2,11 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test } from './fixtures';
 import { expectNoSeriousViolations } from './helpers/a11y';
-import {
-  LIBRARY_PLAYBACK_SKIP_REASON,
-  libraryPlaybackSupported,
-  readPlaybackCapability,
-} from './helpers/playback-capability';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Screening rooms end to end, with synthetic people and stories only (`.example` domains): the rights check in
@@ -253,10 +248,6 @@ test.describe('the locked room', () => {
 
       await ask.getByRole('button', { name: choice, exact: true }).click();
       await expect(ask).toBeHidden();
-      if (!libraryPlaybackSupported(await readPlaybackCapability(page))) {
-        await context.close();
-        test.skip(true, LIBRARY_PLAYBACK_SKIP_REASON);
-      }
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect
         .poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))

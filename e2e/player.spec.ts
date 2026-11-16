@@ -2,11 +2,6 @@ import { mkdirSync } from 'node:fs';
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_STATE, expect, test } from './fixtures';
 import { pictureInPictureBlocked, remotePlaybackBlocked } from './helpers/media-locks';
-import {
-  LIBRARY_PLAYBACK_SKIP_REASON,
-  libraryPlaybackSupported,
-  readPlaybackCapability,
-} from './helpers/playback-capability';
 import { seedPublishedVideo } from './helpers/seed';
 
 // The e2e Worker issues playback grants that live 10 s (PLAYBACK_GRANT_TTL_SECONDS in wrangler.jsonc, env e2e) and
@@ -32,17 +27,10 @@ declare global {
 test.use({ storageState: ADMIN_STATE });
 test.describe.configure({ mode: 'serial' });
 
-let admin: APIRequestContext | undefined;
+let admin: APIRequestContext;
 let videoId: string;
 
-test.beforeAll(async ({ playwright, baseURL, browser }) => {
-  const probe = await browser.newPage();
-  try {
-    const supported = libraryPlaybackSupported(await readPlaybackCapability(probe));
-    test.skip(!supported, LIBRARY_PLAYBACK_SKIP_REASON);
-  } finally {
-    await probe.close();
-  }
+test.beforeAll(async ({ playwright, baseURL }) => {
   admin = await playwright.request.newContext({
     baseURL: baseURL ?? '',
     ignoreHTTPSErrors: true,
@@ -56,7 +44,7 @@ test.beforeAll(async ({ playwright, baseURL, browser }) => {
   videoId = await seedPublishedVideo(admin, { title: 'Player fixture', section: 'customers' });
 });
 test.afterAll(async () => {
-  await admin?.dispose();
+  await admin.dispose();
 });
 
 /** Opens the staff video page with the three-chapter list the fake pipeline does not produce. */

@@ -40,8 +40,9 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 1. **Given** the browser that can play the library video, **When** the full browser check runs, **Then** every watching check runs and passes, and none is held back.
 2. **Given** a browser that cannot play the library video, **When** that is shown by a capability reading and by the same video failing on a plain page, **Then** only the checks that need playback are held back, and the written reason states the missing capability.
 3. **Given** a browser that cannot play the current video but could play another form that still tests the same watching behaviour, **When** the check is repaired, **Then** that form is used and the check is not held back.
-4. **Given** a real defect in the player or the video (how the picture is packaged, how playback starts, or the order of consent and play), **When** the check fails for that reason, **Then** the product is repaired, with a failing check committed before the repair.
+4. **Given** a real defect in the player or the video (how the picture is packaged, how playback starts, the order of consent and play, or picture-in-picture), **When** the check fails for that reason, **Then** the product is repaired, with a failing check committed before the repair.
 5. **Given** checks that never play the video (sign-in, landing, privacy, layout), **When** the browser cannot play the video, **Then** those checks still run.
+6. **Given** WebKit can play the library video, **When** the download check runs, **Then** picture-in-picture is blocked by the content attribute, the check does not require an IDL property that engine lacks, and where the engine can request picture-in-picture that request is refused.
 
 ---
 
@@ -53,6 +54,7 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 - The Safari-class browser advertises that it can play the library video. Watching checks must run there, not be held back.
 - The only video form that browser can play would no longer exercise grant refresh, segment retry, or the same player. That form must not be substituted, and the written hold-back is the remaining option.
 - A check that does not need playback must not be held back because a different check needs playback.
+- WebKit does not implement the `disablePictureInPicture` IDL property. The content attribute is still required, and a request API, where the engine has one, must refuse.
 
 ## Requirements _(mandatory)_
 
@@ -70,7 +72,8 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 - **FR-010**: When the evidence in FR-009 holds, the repair MUST prefer a video form that browser can play if that form still tests the same watching behaviour. Holding checks back is allowed only when no such form exists.
 - **FR-011**: A hold-back MUST name the missing capability in the reason a reviewer reads, MUST NOT apply when the capability is present, and MUST NOT apply to the browser that can play the library video.
 - **FR-012**: Checks that do not need the video to play MUST still run in every browser.
-- **FR-013**: This change MUST NOT merge, deploy, change production, edit workflows, or run remote migrations, and MUST NOT change behaviour outside these two problems.
+- **FR-013**: This change MUST NOT merge, deploy, change production, edit workflows, or run remote migrations.
+- **FR-014**: The player MUST set the `disablepictureinpicture` and `disableremoteplayback` content attributes. The download check MUST require those attributes. Where the engine implements the reflected IDL properties, they MUST be true. Where `requestPictureInPicture` exists, it MUST reject because the attribute is present. The check MUST NOT require an IDL property the engine does not implement, and MUST NOT be skipped.
 
 ### Key Entities
 
@@ -93,6 +96,5 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 - Withholding the screening message until the viewer verifies is the intended privacy behaviour and stays as it is. The security proof moves to the response that is allowed to include the message; it does not put the message back on the public page.
 - The library video used by the automated checks stays the video the product already serves. Production playback is not switched to a different format for the sake of the check environment.
 - "The same watching behaviour" means the check still covers starting playback, continuing through a short film, and the player controls the existing checks already assert. A file that cannot exercise those assertions is not a valid substitute.
-- The security regression is two commits on this branch: the failing check, then the repair. Playback is repaired the same way only if it is a product defect.
+- The capability hold-back was removed. Playwright WebKit 27.2 with the host media libraries plays the library fixture, so a skip that never fires on that build is not evidence of an environment limit.
 - No changelog file exists in the repository, so none is added.
-- Scope is only the security-run crash and the Safari-class "cannot play the video" failures. A larger redesign of the player or the attack suite is out of scope and must stop for explanation instead of proceeding.

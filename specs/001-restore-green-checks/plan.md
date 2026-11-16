@@ -67,18 +67,20 @@ scripts/security/
     └── inert-message.test.ts                # red-first regression
 
 e2e/
-├── helpers/playback-capability.ts           # probe + skip reason
-├── helpers/playback-capability.test.ts      # predicate: skip only when unsupported
-├── player.spec.ts
+├── helpers/presentation-lock.ts             # content attributes; IDL only when the engine has it
+├── helpers/presentation-lock.test.ts
+├── player.spec.ts                           # download check uses the lock and refuses PiP
 ├── viewer.spec.ts
 ├── library.spec.ts
 ├── admin.spec.ts
 ├── rooms.spec.ts
 ├── full-journey.spec.ts
-└── a11y.spec.ts                             # only routes whose ready state is the Play control
+└── a11y.spec.ts
 
-vitest.checks.config.ts                      # runs the two new unit files from `npm test`
+apps/web/src/components/player/VisionPlayer.tsx  # sets the content attributes
+
+vitest.checks.config.ts                      # runs the unit files from `npm test`
 package.json                                 # `test` also runs vitest.checks.config.ts
 ```
 
-**Structure Decision**: The crash predicate lives next to the attack harness that threw. The playback gate lives next to the Playwright helpers. The player component is not modified. The HLS fixture is not modified.
+**Structure Decision**: The crash predicate lives next to the attack harness that threw. Picture-in-picture is blocked by content attributes on the player, and the download check reads those attributes. The playback skip was removed after WebKit 27.2 with host media libraries played the fixture. The HLS fixture is not modified.

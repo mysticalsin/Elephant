@@ -94,12 +94,28 @@ WebKit (Playwright WebKit 27.2, playwright webkit v2370, Ubuntu 24.04 build):
 
 ## 3. Where the hold-back is applied
 
-**Decision**: One predicate, `libraryPlaybackSupported(snapshot)`, is true when native HLS is advertised or MSE accepts one of hls.js's baseline codecs (ManagedMediaSource preferred, then MediaSource, then WebKitMediaSource). The e2e helper calls `test.skip` with the written reason only when the live page's probe returns false. Call it where the check needs the picture to move, a play event, or a playback grant (the open room learns that a link was revoked, or that the session was cleared, from the next grant). Checks that only wait for the Play control as a sign the player has settled accept that button or the heading "This browser cannot play the video", then continue.
+**Decision**: Withdrawn. Playwright WebKit 27.2 (`webkit-2370`) on a host whose media libraries are installed reports `ManagedMediaSource.isTypeSupported` true for `avc1.42E01E,mp4a.40.2`, `avc1.640016,mp4a.40.2`, VP9, AV1, and AAC, and plays the fixture. The same build is what CI uses. On that build the capability skip never fires, so the skip was removed. An earlier probe that reported every codec unsupported was this machine before those host libraries were installed, not the CI WebKit build.
 
-**Rationale**: The predicate matches the branch that shows the unsupported title. Chromium's probe is true, so those checks still run. A browser that gains H.264 MSE or native HLS stops matching the skip without a code change. Accessibility scans and the anonymised-detection gate do not need a moving picture, so they keep running when the alert is showing.
+**Rationale**: A skip that does not run on the WebKit build under test is dead code. Watching checks run in both browsers.
 
 ## 4. WebKit "Target crashed" on the watch test
 
 **Decision**: Not in this change. It does not occur on `df6f62c4`.
 
-**Evidence**: A full WebKit project run of `e2e:ci` on that commit (Playwright WebKit 27.2, the same host libraries) finished with 12 failed, 164 passed, 36 skipped, 66 did not run, exit 1. The log contains no "Target crashed" and no renderer crash. `e2e/viewer.spec.ts` watch fails on a Play-button timeout; the saved page shows the heading "This browser cannot play the video". `e2e/share.spec.ts:51` passes. The 66 that did not run are later tests in serial files stopped by those 12 failures, not crashes. The separate minimal page that crashes when the fixture is assigned to `video.src` is the capability evidence in section 2; the product never assigns that URL on this build, because it takes the unsupported branch first.
+**Evidence**: A full WebKit project run of `e2e:ci` on that commit, on a host whose WebKit reported no Media Source codecs, finished with 12 failed, 164 passed, 36 skipped, 66 did not run, exit 1. The log contains no "Target crashed" and no renderer crash. `e2e/viewer.spec.ts` watch fails on a Play-button timeout; the saved page shows the heading "This browser cannot play the video". `e2e/share.spec.ts:51` passes. The 66 that did not run are later tests in serial files stopped by those 12 failures, not crashes. After the host media libraries are installed, the same `webkit-2370` build plays the fixture (section 3), and the failure that remains is the picture-in-picture property in section 5.
+
+## 5. Picture-in-picture on WebKit 27.2
+
+**Decision**: Block picture-in-picture and remote playback with the content attributes `disablepictureinpicture` and `disableremoteplayback`. The download check asserts those attributes. Where the IDL properties exist, they must be true. Where `requestPictureInPicture` exists, the call must reject with `InvalidStateError` because the attribute is present. Where `webkitSetPresentationMode` exists, calling it must not leave the element in `picture-in-picture`.
+
+**Evidence** (Playwright 1.64.1, `webkit-2370`, WebKit 27.2, and Chromium 156):
+
+|                                                           | Chromium                                                               | WebKit                                  |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------- |
+| `disablePictureInPicture` on `HTMLVideoElement.prototype` | getter/setter                                                          | absent                                  |
+| `disableRemotePlayback` on the prototype                  | getter/setter                                                          | absent                                  |
+| `setAttribute('disablepictureinpicture','')`              | attribute present, property `true`                                     | attribute present, property `undefined` |
+| `requestPictureInPicture()` after metadata, attribute set | `InvalidStateError`: `"disablePictureInPicture" attribute is present.` | function absent                         |
+| `webkitSetPresentationMode`                               | absent                                                                 | absent                                  |
+
+Assigning the missing property on WebKit does not create the IDL attribute by itself; `setAttribute` does, and HTML lowercases the name. There is no WebKit-specific picture-in-picture control in this build. Picture-in-picture cannot be requested. The check is not skipped.

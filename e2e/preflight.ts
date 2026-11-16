@@ -1,13 +1,16 @@
 // Runs before `npm run e2e:ci`. Playwright's Linux WebKit decodes the production MPEG-TS rendition
 // (H.264 High + AAC-LC) with the host's GStreamer plugins. Without them the suite does not skip: it
 // fails here, before the servers start, and names the install commands.
-import { webkit } from '@playwright/test';
+// The browser cache is the repo one from playwright.config.ts. The path has to be set before
+// Playwright is imported: a static import would resolve the default cache first.
 import { PRODUCTION_CODEC, webkitCodecFailure } from './helpers/webkit-codecs';
 
 process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= new URL(
   '../.cache/ms-playwright',
   import.meta.url,
 ).pathname;
+
+const { webkit } = await import('@playwright/test');
 
 const browser = await webkit.launch().catch((err: unknown) => {
   const detail = err instanceof Error ? err.message : String(err);

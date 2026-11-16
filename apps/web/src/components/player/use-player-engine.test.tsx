@@ -360,6 +360,34 @@ describe('native HLS resume', () => {
     view.unmount();
   });
 
+  it('reports a media error that arrives after metadata', async () => {
+    const el = document.createElement('video');
+    installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: true,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 30_000, 'a'));
+    await act(async () => {
+      resolve();
+    });
+    await act(async () => {
+      el.dispatchEvent(new Event('loadedmetadata'));
+    });
+    expect(view.result.current.error).toBeNull();
+    await act(async () => {
+      el.dispatchEvent(new Event('error'));
+    });
+    expect(view.result.current.phase).toBe('error');
+    expect(view.result.current.error).toBe('media');
+    view.unmount();
+  });
+
   it('does not apply the start time when the viewer seeked before metadata', async () => {
     const el = document.createElement('video');
     const media = installMedia(el, {

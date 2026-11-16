@@ -9,11 +9,26 @@ function fakeVideo(state: {
   seeking: boolean;
   readyState: number;
   currentTime: number;
+  bufferedStart?: number;
 }) {
   const el = document.createElement('video');
-  for (const key of Object.keys(state) as (keyof typeof state)[]) {
+  for (const key of ['paused', 'ended', 'seeking', 'readyState'] as const) {
     Object.defineProperty(el, key, { get: () => state[key], configurable: true });
   }
+  Object.defineProperty(el, 'currentTime', {
+    get: () => state.currentTime,
+    set: (value: number) => {
+      state.currentTime = value;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(el, 'buffered', {
+    get: () => ({
+      length: state.bufferedStart === undefined ? 0 : 1,
+      start: () => state.bufferedStart ?? 0,
+      end: () => (state.bufferedStart ?? 0) + 10,
+    }),
+  });
   const pause = vi.fn(() => void (state.paused = true));
   const play = vi.fn(() => {
     state.paused = false;
@@ -44,15 +59,25 @@ describe('usePlayheadWatchdog', () => {
   it('restarts playback when a seek never settles and the playhead stays at the gap', () => {
     // Measured on Playwright WebKit 27.2: after Space, hls.js skips the fixture's 0.2s start gap
     // and currentTime stays at 0.3 with seeking still true, paused false and readyState 4.
-    const state = { ...base, seeking: true, currentTime: 0.3 };
+    const state = { ...base, seeking: true, currentTime: 0.3, bufferedStart: 0.2 };
     const { el, pause, play } = fakeVideo(state);
     renderHook(() => usePlayheadWatchdog({ current: el }));
     vi.advanceTimersByTime(3_000);
+    expect(state.currentTime).toBe(0.2);
     expect(pause).toHaveBeenCalled();
     expect(play).toHaveBeenCalled();
   });
 
-  it('leaves a moving, paused, buffering or seeking video alone', () => {
+  it('does not rewind a stuck seek that is already past the start gap', () => {
+    const state = { ...base, seeking: true, currentTime: 8, bufferedStart: 0.2 };
+    const { el, pause } = fakeVideo(state);
+    renderHook(() => usePlayheadWatchdog({ current: el }));
+    vi.advanceTimersByTime(3_000);
+    expect(state.currentTime).toBe(8);
+    expect(pause).toHaveBeenCalled();
+  });
+
+  it('leaves a moving, paused, buffering or ended video alone', () => {
     const state = { ...base };
     const { el, pause } = fakeVideo(state);
     renderHook(() => usePlayheadWatchdog({ current: el }));
@@ -61,7 +86,7 @@ describe('usePlayheadWatchdog', () => {
       vi.advanceTimersByTime(1_000);
     }
     state.currentTime = 9;
-    for (const patch of [{ paused: true }, { readyState: 2 }, { seeking: true }, { ended: true }]) {
+    for (const patch of [{ paused: true }, { readyState: 2 }, { ended: true }]) {
       Object.assign(state, base, { currentTime: 9 }, patch);
       vi.advanceTimersByTime(6_000);
     }

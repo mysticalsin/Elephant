@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   pictureInPictureBlocked,
+  pictureInPictureRefused,
   remotePlaybackBlocked,
   type PictureInPictureLock,
   type RemotePlaybackLock,
@@ -51,17 +52,20 @@ describe('pictureInPictureBlocked', () => {
     expect(pictureInPictureBlocked(chromiumPicture)).toBe(true);
     expect(
       pictureInPictureBlocked({
-        ...chromiumPicture,
-        disablePictureInPicture: false,
-        attribute: null,
-      }),
-    ).toBe(false);
-    expect(
-      pictureInPictureBlocked({
         ...webkitPicture,
         requestPictureInPicture: true,
       }),
     ).toBe(false);
+  });
+
+  it('does not hold when only the attribute is missing', () => {
+    expect(pictureInPictureBlocked({ ...chromiumPicture, attribute: null })).toBe(false);
+  });
+
+  it('does not hold when only the reflected property is false', () => {
+    expect(pictureInPictureBlocked({ ...chromiumPicture, disablePictureInPicture: false })).toBe(
+      false,
+    );
   });
 
   it('does not treat a missing attribute as blocked just because the API is absent', () => {
@@ -76,17 +80,38 @@ describe('remotePlaybackBlocked', () => {
 
   it('requires the reflected property when the Remote Playback object exists', () => {
     expect(remotePlaybackBlocked(chromiumRemote)).toBe(true);
-    expect(
-      remotePlaybackBlocked({
-        ...chromiumRemote,
-        disableRemotePlayback: false,
-        attribute: null,
-      }),
-    ).toBe(false);
     expect(remotePlaybackBlocked({ ...webkitRemote, remote: true })).toBe(false);
+  });
+
+  it('does not hold when only the attribute is missing', () => {
+    expect(remotePlaybackBlocked({ ...chromiumRemote, attribute: null })).toBe(false);
+  });
+
+  it('does not hold when only the reflected property is false', () => {
+    expect(remotePlaybackBlocked({ ...chromiumRemote, disableRemotePlayback: false })).toBe(false);
   });
 
   it('does not treat a missing attribute as blocked just because the API is absent', () => {
     expect(remotePlaybackBlocked({ ...webkitRemote, attribute: null })).toBe(false);
+  });
+});
+
+describe('pictureInPictureRefused', () => {
+  it('does not accept NotAllowedError from a call with no user gesture', () => {
+    expect(
+      pictureInPictureRefused(
+        'NotAllowedError',
+        'Must be handling a user gesture to show a picture-in-picture window.',
+      ),
+    ).toBe(false);
+  });
+
+  it('accepts InvalidStateError that names disablePictureInPicture', () => {
+    expect(
+      pictureInPictureRefused(
+        'InvalidStateError',
+        "Failed to execute 'requestPictureInPicture' on 'HTMLVideoElement': \"disablePictureInPicture\" attribute is present.",
+      ),
+    ).toBe(true);
   });
 });

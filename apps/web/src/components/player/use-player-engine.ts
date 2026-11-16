@@ -203,7 +203,8 @@ export function usePlayerEngine(
             directed,
             // A start inside this horizon is fetched from 0. Only a start past it needs
             // the idle playhead move; doing that earlier seeks onto a segment still in flight.
-            forwardSeconds: forwardBufferSeconds(level?.bitrate ?? 0, {
+            // hls.js sizes the horizon from maxBitrate (the peak), not the playlist bandwidth.
+            forwardSeconds: forwardBufferSeconds(level?.maxBitrate ?? level?.bitrate ?? 0, {
               maxBufferLength: session.config.maxBufferLength,
               maxMaxBufferLength: session.config.maxMaxBufferLength,
               maxBufferSize: session.config.maxBufferSize,

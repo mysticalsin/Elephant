@@ -302,6 +302,28 @@ describe('usePlayerEngine resume wiring', () => {
     view.unmount();
   });
 
+  it('clears a pending resume when the grant fails', async () => {
+    const el = document.createElement('video');
+    installMedia(el, {
+      currentTime: 0,
+      readyState: 0,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+    const source = { getGrant: () => Promise.reject(new Error('no grant')) };
+    const view = renderHook(() => usePlayerEngine(video, source, 30_000, 'a', hold));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(view.result.current.error).toBe('network');
+    expect(hold.current.pending).toBe(false);
+    view.unmount();
+  });
+
   it('seeks to the end of a 45s video when ?t= is 60s', async () => {
     const el = document.createElement('video');
     const media = installMedia(el, {
@@ -375,6 +397,37 @@ describe('VisionPlayer chapter seek during a pending resume', () => {
   });
 });
 
+describe('resume pending is released when playback cannot continue', () => {
+  beforeEach(() => {
+    gate.hls = false;
+    gate.instances = [];
+    silence();
+  });
+  afterEach(() => {
+    gate.hls = true;
+    vi.restoreAllMocks();
+  });
+
+  it('clears a pending resume when the browser cannot play HLS', async () => {
+    const el = document.createElement('video');
+    installMedia(el, {
+      currentTime: 0,
+      readyState: 0,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+    const { source } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 30_000, 'a', hold));
+    expect(view.result.current.error).toBe('unsupported');
+    expect(hold.current.pending).toBe(false);
+    view.unmount();
+  });
+});
+
 describe('native HLS resume', () => {
   beforeEach(() => {
     gate.hls = false;
@@ -409,6 +462,32 @@ describe('native HLS resume', () => {
     view.rerender({ key: 'b' });
     el.dispatchEvent(new Event('loadedmetadata'));
     expect(media.currentTime).toBe(0);
+    view.unmount();
+  });
+
+  it('clears a pending resume when native playback errors before metadata', async () => {
+    const el = document.createElement('video');
+    installMedia(el, {
+      currentTime: 0,
+      readyState: 0,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: true,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+    const view = renderHook(() => usePlayerEngine(video, source, 30_000, 'a', hold));
+    await act(async () => {
+      resolve();
+    });
+    expect(hold.current.pending).toBe(true);
+    await act(async () => {
+      el.dispatchEvent(new Event('error'));
+    });
+    expect(view.result.current.error).toBe('media');
+    expect(hold.current.pending).toBe(false);
     view.unmount();
   });
 

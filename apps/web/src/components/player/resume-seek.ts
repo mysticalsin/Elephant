@@ -10,6 +10,8 @@ export interface ResumeSeek {
   /** Buffered ranges, in seconds. */
   buffered: ReadonlyArray<readonly [number, number]>;
   currentTime: number;
+  /** Playlist length, when known. A start past it is clamped to this. Zero means unknown. */
+  durationSeconds?: number;
 }
 
 const HAVE_METADATA = 1;
@@ -18,19 +20,40 @@ const AT_START_SECONDS = 0.25;
 
 export type ResumeStep = 'wait' | 'seek' | 'direct' | 'done';
 
+/** The hls.js buffer settings that decide how far a paused playhead is filled. */
+export interface ForwardBufferConfig {
+  maxBufferLength?: number;
+  maxMaxBufferLength?: number;
+  maxBufferSize?: number;
+}
+
 /**
  * How far hls.js fills ahead of a paused playhead.
- * `min(600, max(8 * 60MB / bitrate, 30))`. A 5 Mbps level stops at 96s.
+ * `min(maxMaxBufferLength, max(8 * maxBufferSize / bitrate, maxBufferLength))`.
+ * The defaults are hls.js's own (30s, 600s, 60MB). A 5 Mbps level stops at 96s.
+ * Pass the live `hls.config` so a changed buffer setting is what the resume uses.
  */
-export function forwardBufferSeconds(bitrateBitsPerSecond: number): number {
-  const maxBufferSize = 60 * 1000 * 1000;
-  const maxBufferLength = 30;
-  const maxMaxBufferLength = 600;
+export function forwardBufferSeconds(
+  bitrateBitsPerSecond: number,
+  config?: ForwardBufferConfig,
+): number {
+  const maxBufferSize = config?.maxBufferSize ?? 60 * 1000 * 1000;
+  const maxBufferLength = config?.maxBufferLength ?? 30;
+  const maxMaxBufferLength = config?.maxMaxBufferLength ?? 600;
   if (!(bitrateBitsPerSecond > 0)) return maxBufferLength;
   return Math.min(
     maxMaxBufferLength,
     Math.max((8 * maxBufferSize) / bitrateBitsPerSecond, maxBufferLength),
   );
+}
+
+/** The playhead position a start time should land on. Past a known duration, that is the end. */
+export function resumeTargetSeconds(
+  input: Pick<ResumeSeek, 'startSeconds' | 'durationSeconds'>,
+): number {
+  const duration = input.durationSeconds ?? 0;
+  if (duration > 0 && input.startSeconds > duration) return duration;
+  return input.startSeconds;
 }
 
 /**
@@ -42,21 +65,23 @@ export function forwardBufferSeconds(bitrateBitsPerSecond: number): number {
  * fetch past that horizon while the playhead stays at 0, so the playhead has to be moved
  * while idle. That seek is what makes the loader ask for the later segment. A start the
  * forward buffer will reach on its own waits, then `seek`s once that segment is buffered
- * and nothing is in flight. A viewer seek sets `cancelled` and the original start is never applied.
+ * and nothing is in flight. A start past a known duration is clamped to the end, which a
+ * buffer that finishes just short of the duration still covers. A viewer seek sets
+ * `cancelled` and the original start is never applied.
  */
 export function resumeStep(
   input: ResumeSeek & { cancelled: boolean; directed: boolean; forwardSeconds: number },
 ): ResumeStep {
-  if (input.cancelled || !(input.startSeconds > 0)) return 'done';
+  const target = resumeTargetSeconds(input);
+  // A real buffer ends a little before the playlist duration. Only a clamped target gets that slack.
+  const endSlack = target < input.startSeconds ? 0.5 : 0;
+  if (input.cancelled || !(target > 0)) return 'done';
   if (input.inflight > 0 || input.seeking) return 'wait';
-  if (
-    input.readyState >= HAVE_METADATA &&
-    Math.abs(input.currentTime - input.startSeconds) < AT_START_SECONDS
-  )
+  if (input.readyState >= HAVE_METADATA && Math.abs(input.currentTime - target) < AT_START_SECONDS)
     return 'done';
-  if (resumeSeekReady(input)) return 'seek';
+  if (resumeSeekReady({ ...input, startSeconds: target }, endSlack)) return 'seek';
   const hasMedia = input.buffered.some(([, end]) => end > input.currentTime);
-  const beyondForwardBuffer = input.startSeconds > input.currentTime + input.forwardSeconds;
+  const beyondForwardBuffer = target > input.currentTime + input.forwardSeconds;
   if (!input.directed && input.readyState >= HAVE_METADATA && hasMedia && beyondForwardBuffer)
     return 'direct';
   return 'wait';
@@ -72,11 +97,11 @@ export function resumeStep(
  * buffered range actually covers the start time. Then the seek does not depend on a
  * segment that is still on the wire.
  */
-export function resumeSeekReady(input: ResumeSeek): boolean {
+export function resumeSeekReady(input: ResumeSeek, endSlack = 0): boolean {
   if (!(input.startSeconds > 0) || input.inflight > 0 || input.seeking) return false;
   if (input.readyState < HAVE_METADATA) return false;
   if (Math.abs(input.currentTime - input.startSeconds) < AT_START_SECONDS) return false;
   return input.buffered.some(
-    ([start, end]) => start <= input.startSeconds + 0.05 && end >= input.startSeconds,
+    ([start, end]) => start <= input.startSeconds + 0.05 && end + endSlack >= input.startSeconds,
   );
 }

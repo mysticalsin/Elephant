@@ -1,0 +1,386 @@
+import { act, render, renderHook } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Grant } from './grant-loader';
+import { VisionPlayer } from './VisionPlayer';
+import { usePlayerEngine } from './use-player-engine';
+
+interface ResumeHold {
+  cancelled: boolean;
+  pending: boolean;
+}
+
+interface Frag {
+  sn: number | 'initSegment';
+  type?: string;
+}
+
+interface HlsConfig {
+  startPosition: number;
+  maxBufferLength: number;
+  maxMaxBufferLength: number;
+  maxBufferSize: number;
+}
+
+interface FakeHls {
+  config: HlsConfig;
+  levels: { bitrate: number }[];
+  loadLevel: number;
+  emit: (event: string, data?: unknown) => void;
+}
+
+const gate = vi.hoisted(() => ({
+  hls: true,
+  instances: [] as FakeHls[],
+}));
+
+vi.mock('hls.js', () => {
+  class FakeHls {
+    static isSupported() {
+      return gate.hls;
+    }
+    static Events = {
+      FRAG_LOADING: 'hlsFragLoading',
+      FRAG_LOADED: 'hlsFragLoaded',
+      FRAG_BUFFERED: 'hlsFragBuffered',
+      FRAG_LOAD_EMERGENCY_ABORTED: 'hlsFragAborted',
+      MANIFEST_PARSED: 'hlsManifestParsed',
+      LEVEL_SWITCHED: 'hlsLevelSwitched',
+      ERROR: 'hlsError',
+    };
+    static ErrorTypes = { MEDIA_ERROR: 'mediaError', NETWORK_ERROR: 'networkError' };
+    static DefaultConfig = { loader: class Loader {} };
+    config: HlsConfig;
+    levels: { bitrate: number }[] = [];
+    loadLevel = 0;
+    private handlers = new Map<string, ((event: string, data: unknown) => void)[]>();
+    constructor(config: Partial<HlsConfig> = {}) {
+      this.config = {
+        startPosition: -1,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 600,
+        maxBufferSize: 60_000_000,
+        ...config,
+      };
+      gate.instances.push(this as unknown as (typeof gate.instances)[number]);
+    }
+    on(event: string, cb: (event: string, data: unknown) => void) {
+      const list = this.handlers.get(event) ?? [];
+      list.push(cb);
+      this.handlers.set(event, list);
+    }
+    emit(event: string, data?: unknown) {
+      for (const cb of this.handlers.get(event) ?? []) cb(event, data);
+    }
+    attachMedia() {}
+    loadSource() {}
+    destroy() {}
+    stopLoad() {}
+    recoverMediaError() {}
+  }
+  return { default: FakeHls };
+});
+
+const grant: Grant = {
+  grant: 'g',
+  exp: Date.now() + 600_000,
+  now: Date.now(),
+  base: 'https://example.test/api/play/g/',
+};
+
+interface Media {
+  currentTime: number;
+  readyState: number;
+  seeking: boolean;
+  duration: number;
+  buffered: Array<[number, number]>;
+  canPlayNative: boolean;
+}
+
+function installMedia(el: HTMLVideoElement, media: Media) {
+  for (const key of ['readyState', 'seeking', 'duration'] as const) {
+    Object.defineProperty(el, key, {
+      configurable: true,
+      get: () => media[key],
+    });
+  }
+  Object.defineProperty(el, 'currentTime', {
+    configurable: true,
+    get: () => media.currentTime,
+    set: (value: number) => {
+      media.currentTime = value;
+    },
+  });
+  Object.defineProperty(el, 'buffered', {
+    configurable: true,
+    get: () => ({
+      length: media.buffered.length,
+      start: (i: number) => media.buffered[i]?.[0] ?? 0,
+      end: (i: number) => media.buffered[i]?.[1] ?? 0,
+    }),
+  });
+  el.canPlayType = () => (media.canPlayNative ? 'maybe' : '');
+  return media;
+}
+
+function deferredGrant() {
+  let resolve: (value: Grant) => void = () => undefined;
+  const source = {
+    getGrant: () =>
+      new Promise<Grant>((done) => {
+        resolve = done;
+      }),
+  };
+  return { source, resolve: () => resolve(grant) };
+}
+
+const silence = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+describe('usePlayerEngine resume wiring', () => {
+  beforeEach(() => {
+    gate.hls = true;
+    gate.instances = [];
+    silence();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('assigns currentTime when a start past the forward horizon is idle', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 1_200,
+      buffered: [[0, 96]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 700_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    expect(hls?.config.startPosition).toBe(-1);
+    hls?.levels.push({ bitrate: 5_000_000 });
+    hls?.emit('hlsFragLoading', { frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(0);
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
+  it('uses the live forward-buffer config, not the copied 30s floor', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 120,
+      buffered: [[0, 5]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 20_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    if (!hls) throw new Error('missing hls');
+    hls.config.maxBufferLength = 10;
+    hls.levels = [{ bitrate: 50_000_000 }];
+    hls.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(20);
+    view.unmount();
+  });
+
+  it('keeps an audio fragment in flight after the main fragment with the same sn finishes', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 1_200,
+      buffered: [[0, 96]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 700_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    hls?.levels.push({ bitrate: 5_000_000 });
+    const main: Frag = { sn: 0, type: 'main' };
+    const audio: Frag = { sn: 0, type: 'audio' };
+    hls?.emit('hlsFragLoading', { frag: main });
+    hls?.emit('hlsFragLoading', { frag: audio });
+    hls?.emit('hlsFragLoaded', { frag: main });
+    expect(media.currentTime).toBe(0);
+    hls?.emit('hlsFragLoaded', { frag: audio });
+    expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
+  it('places the playhead again after a non-fatal fragment error', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 1_200,
+      buffered: [[0, 96]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 700_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    hls?.levels.push({ bitrate: 5_000_000 });
+    hls?.emit('hlsFragLoading', { frag: { sn: 0, type: 'main' } });
+    hls?.emit('hlsError', { fatal: false, type: 'other', frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
+  it('seeks to the end of a 45s video when ?t= is 60s', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 45,
+      buffered: [[0, 44.8]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 60_000));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    hls?.levels.push({ bitrate: 5_000_000 });
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+    expect(media.currentTime).toBe(45);
+    view.unmount();
+  });
+});
+
+describe('VisionPlayer chapter seek during a pending resume', () => {
+  beforeEach(() => {
+    gate.hls = true;
+    gate.instances = [];
+    silence();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('does not let the resume overwrite a chapter click', async () => {
+    const { source, resolve } = deferredGrant();
+    const view = render(
+      <VisionPlayer
+        source={source}
+        startAtMs={700_000}
+        chapters={[{ startMs: 40_000, title: 'Middle' }]}
+      />,
+    );
+    const video = view.container.querySelector('video');
+    if (!video) throw new Error('missing video');
+    const media = installMedia(video, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 1_200,
+      buffered: [[0, 96]],
+      canPlayNative: false,
+    });
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    hls?.levels.push({ bitrate: 5_000_000 });
+    await act(async () => {
+      hls?.emit('hlsManifestParsed', { levels: [{ bitrate: 5_000_000, height: 1080 }] });
+    });
+    hls?.emit('hlsFragLoading', { frag: { sn: 0, type: 'main' } });
+    const user = userEvent.setup();
+    await user.click(view.getByRole('button', { name: 'Chapters' }));
+    await user.click(view.getByRole('menuitem', { name: /Middle/ }));
+    expect(media.currentTime).toBe(40);
+    hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
+    hls?.emit('hlsFragBuffered', {});
+    expect(media.currentTime).toBe(40);
+    view.unmount();
+  });
+});
+
+describe('native HLS resume', () => {
+  beforeEach(() => {
+    gate.hls = false;
+    gate.instances = [];
+    silence();
+  });
+  afterEach(() => {
+    gate.hls = true;
+    vi.restoreAllMocks();
+  });
+
+  it('drops the metadata listener when the video is swapped', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 0,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: true,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+    const view = renderHook(
+      ({ key }: { key: string }) => usePlayerEngine(video, source, 30_000, key, hold),
+      { initialProps: { key: 'a' } },
+    );
+    await act(async () => {
+      resolve();
+    });
+    view.rerender({ key: 'b' });
+    el.dispatchEvent(new Event('loadedmetadata'));
+    expect(media.currentTime).toBe(0);
+    view.unmount();
+  });
+
+  it('does not apply the start time when the viewer seeked before metadata', async () => {
+    const el = document.createElement('video');
+    const media = installMedia(el, {
+      currentTime: 0,
+      readyState: 0,
+      seeking: false,
+      duration: 120,
+      buffered: [],
+      canPlayNative: true,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const hold: { current: ResumeHold } = { current: { cancelled: false, pending: false } };
+    const view = renderHook(() => usePlayerEngine(video, source, 30_000, 'a', hold));
+    await act(async () => {
+      resolve();
+    });
+    hold.current.cancelled = true;
+    media.currentTime = 8;
+    el.dispatchEvent(new Event('loadedmetadata'));
+    expect(media.currentTime).toBe(8);
+    view.unmount();
+  });
+});

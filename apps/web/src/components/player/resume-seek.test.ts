@@ -105,6 +105,31 @@ describe('resumeStep', () => {
     ).toBe('seek');
   });
 
+  it('reads the live buffer settings when hls.js is not on its defaults', () => {
+    expect(forwardBufferSeconds(50_000_000)).toBe(30);
+    expect(forwardBufferSeconds(50_000_000, { maxBufferLength: 10 })).toBe(10);
+  });
+
+  it('seeks to the end of a 45s video when the start is 60s and still inside the horizon', () => {
+    // 60s is inside a 96s forward buffer, so it never becomes `direct`, and no range covers 60s.
+    const horizon = forwardBufferSeconds(5_000_000);
+    expect(horizon).toBe(96);
+    expect(
+      resumeStep({
+        startSeconds: 60,
+        durationSeconds: 45,
+        readyState: 1,
+        seeking: false,
+        inflight: 0,
+        buffered: [[0, 44.8]],
+        currentTime: 0,
+        cancelled: false,
+        directed: false,
+        forwardSeconds: horizon,
+      }),
+    ).toBe('seek');
+  });
+
   it('a viewer seek cancels the pending resume even after the original start is buffered', () => {
     expect(
       resumeStep({

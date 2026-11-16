@@ -68,6 +68,17 @@ describe('usePlayheadWatchdog', () => {
     expect(play).toHaveBeenCalled();
   });
 
+  it('stands down while a resume is still pending, so a stuck far seek is not snapped to the start', () => {
+    const state = { ...base, seeking: true, currentTime: 0.3, bufferedStart: 0.2 };
+    const { el, pause, play } = fakeVideo(state);
+    const hold = { current: { pending: true } };
+    renderHook(() => usePlayheadWatchdog({ current: el }, hold));
+    vi.advanceTimersByTime(3_000);
+    expect(state.currentTime).toBe(0.3);
+    expect(pause).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it('does not rewind a stuck seek that is already past the start gap', () => {
     const state = { ...base, seeking: true, currentTime: 8, bufferedStart: 0.2 };
     const { el, pause } = fakeVideo(state);

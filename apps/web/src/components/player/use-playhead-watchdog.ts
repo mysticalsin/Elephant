@@ -11,13 +11,22 @@ const FROZEN_CHECKS = 2;
  * video is supposed to be running and has data is restarted. A stuck seek is pointed at the first buffered sample
  * first, which is the timestamp the decoder actually has.
  */
-export function usePlayheadWatchdog(video: RefObject<HTMLVideoElement | null>): void {
+export function usePlayheadWatchdog(
+  video: RefObject<HTMLVideoElement | null>,
+  /** While a resume is pending, leave the playhead alone. A far seek still sits on the start gap. */
+  resumeHold?: RefObject<{ pending: boolean }>,
+): void {
   useEffect(() => {
     const el = video.current;
     if (!el) return;
     let last = -1;
     let frozen = 0;
     const timer = setInterval(() => {
+      if (resumeHold?.current.pending) {
+        last = -1;
+        frozen = 0;
+        return;
+      }
       const playing =
         !el.paused &&
         !el.ended &&
@@ -43,5 +52,5 @@ export function usePlayheadWatchdog(video: RefObject<HTMLVideoElement | null>): 
       }
     }, CHECK_MS);
     return () => clearInterval(timer);
-  }, [video]);
+  }, [video, resumeHold]);
 }

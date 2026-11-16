@@ -18,7 +18,7 @@ import { Controls } from './Controls';
 import { PlaybackTracker, type PlayerEvent } from './events';
 import type { GrantSource } from './grant-loader';
 import { Watermark } from './Watermark';
-import { usePlayerEngine, type PlayerErrorKind } from './use-player-engine';
+import { usePlayerEngine, type PlayerErrorKind, type ResumeHold } from './use-player-engine';
 import { usePlayheadWatchdog } from './use-playhead-watchdog';
 import { useVideoState } from './use-video-state';
 
@@ -118,10 +118,10 @@ export function VisionPlayer({
 }: VisionPlayerProps) {
   const container = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const resumeHold = useRef({ cancelled: false });
+  const resumeHold = useRef<ResumeHold>({ cancelled: false, pending: false });
   const engine = usePlayerEngine(video, source, startAtMs, sourceKey, resumeHold);
   const state = useVideoState(video);
-  usePlayheadWatchdog(video);
+  usePlayheadWatchdog(video, resumeHold);
 
   const onTimeRef = useRef(onTime);
   onTimeRef.current = onTime;

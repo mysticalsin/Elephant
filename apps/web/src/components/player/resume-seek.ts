@@ -44,7 +44,7 @@ export function forwardBufferSeconds(bitrateBitsPerSecond: number): number {
  * later segment. A viewer seek sets `cancelled` and the original start is never applied.
  */
 export function resumeStep(
-  input: ResumeSeek & { cancelled: boolean; directed: boolean },
+  input: ResumeSeek & { cancelled: boolean; directed: boolean; forwardSeconds: number },
 ): ResumeStep {
   if (input.cancelled || !(input.startSeconds > 0)) return 'done';
   if (input.inflight > 0 || input.seeking) return 'wait';

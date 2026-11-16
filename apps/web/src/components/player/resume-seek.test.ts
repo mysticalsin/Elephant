@@ -48,6 +48,7 @@ describe('resumeStep', () => {
         currentTime: 0,
         cancelled: false,
         directed: false,
+        forwardSeconds: cap,
       }),
     ).toBe('direct');
   });
@@ -64,8 +65,44 @@ describe('resumeStep', () => {
         currentTime: 0,
         cancelled: false,
         directed: false,
+        forwardSeconds: cap,
       }),
     ).toBe('wait');
+  });
+
+  it('waits for a start the forward buffer will fetch, instead of seeking onto the in-flight segment', () => {
+    // The 480p fixture is ~217 kbps, so the horizon is the 600s cap. 7s is inside seg_00001.
+    const horizon = forwardBufferSeconds(217_116);
+    expect(horizon).toBe(600);
+    expect(
+      resumeStep({
+        startSeconds: 7,
+        readyState: 1,
+        seeking: false,
+        inflight: 0,
+        buffered: [[0.2, 6]],
+        currentTime: 0,
+        cancelled: false,
+        directed: false,
+        forwardSeconds: horizon,
+      }),
+    ).toBe('wait');
+  });
+
+  it('seeks once the segment that contains the start has buffered and nothing is in flight', () => {
+    expect(
+      resumeStep({
+        startSeconds: 7,
+        readyState: 1,
+        seeking: false,
+        inflight: 0,
+        buffered: [[0.2, 9.9]],
+        currentTime: 0,
+        cancelled: false,
+        directed: false,
+        forwardSeconds: 600,
+      }),
+    ).toBe('seek');
   });
 
   it('a viewer seek cancels the pending resume even after the original start is buffered', () => {
@@ -77,6 +114,7 @@ describe('resumeStep', () => {
         buffered: [[0, 130]],
         cancelled: true,
         directed: true,
+        forwardSeconds: 96,
       }),
     ).toBe('done');
   });

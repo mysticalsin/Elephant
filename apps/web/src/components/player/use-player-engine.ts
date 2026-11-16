@@ -12,7 +12,7 @@ import Hls, { type Level } from 'hls.js';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError } from '@/lib/api';
 import { GrantManager, createGrantLoader, type GrantSource } from './grant-loader';
-import { resumeStep } from './resume-seek';
+import { forwardBufferSeconds, resumeStep } from './resume-seek';
 
 export type { PlayerErrorKind };
 
@@ -153,7 +153,8 @@ export function usePlayerEngine(
           startPosition: -1,
           capLevelToPlayerSize: true,
         });
-        hlsRef.current = hls;
+        const session = hls;
+        hlsRef.current = session;
         let recovered = false;
         const inflight = new Set<string>();
         let placed = start <= 0;
@@ -166,6 +167,7 @@ export function usePlayerEngine(
         };
         const place = () => {
           if (cancelled || placed || start <= 0) return;
+          const level = session.levels?.[session.loadLevel >= 0 ? session.loadLevel : 0];
           const action = resumeStep({
             startSeconds: start,
             readyState: el.readyState,
@@ -175,6 +177,9 @@ export function usePlayerEngine(
             currentTime: el.currentTime,
             cancelled: resumeHold?.current.cancelled ?? false,
             directed,
+            // A start inside this horizon is fetched from 0. Only a start past it needs
+            // the idle playhead move; doing that earlier seeks onto a segment still in flight.
+            forwardSeconds: forwardBufferSeconds(level?.bitrate ?? 0),
           });
           if (action === 'done') {
             placed = true;

@@ -12,11 +12,25 @@ export interface ResumeSeek {
   currentTime: number;
 }
 
+const HAVE_METADATA = 1;
+/** A playhead this close to the start time is already there. */
+const AT_START_SECONDS = 0.25;
+
 /**
  * True when the playhead should be moved to `startSeconds` now.
- * The first version seeks as soon as metadata exists. That is the same moment hls.js
- * requests the following segment, and on WebKit that request then never finishes.
+ *
+ * hls.js's `startPosition` assigns `currentTime` inside the first fragment's buffered
+ * callback, in the same turn it requests the next segment. On WebKit that seek can
+ * leave the next request unfinished, so the playhead stays at 0 and the duration never
+ * arrives. Wait until nothing is downloading, the element is not already seeking, and a
+ * buffered range actually covers the start time. Then the seek does not depend on a
+ * segment that is still on the wire.
  */
 export function resumeSeekReady(input: ResumeSeek): boolean {
-  return input.startSeconds > 0 && input.readyState >= 1 && !input.seeking;
+  if (!(input.startSeconds > 0) || input.inflight > 0 || input.seeking) return false;
+  if (input.readyState < HAVE_METADATA) return false;
+  if (Math.abs(input.currentTime - input.startSeconds) < AT_START_SECONDS) return false;
+  return input.buffered.some(
+    ([start, end]) => start <= input.startSeconds + 0.05 && end >= input.startSeconds,
+  );
 }

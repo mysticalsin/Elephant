@@ -12,6 +12,7 @@ import Hls, { type Level } from 'hls.js';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError } from '@/lib/api';
 import { GrantManager, createGrantLoader, type GrantSource } from './grant-loader';
+import { resumeSeekReady } from './resume-seek';
 
 export type { PlayerErrorKind };
 
@@ -82,6 +83,7 @@ export function usePlayerEngine(
     let cancelled = false;
     let manager: GrantManager | null = null;
     let hls: Hls | null = null;
+    let removePlace = () => {};
     const apply = (event: PlayerEngineEvent) => {
       setMachine((current) => {
         const next = applyTransition(
@@ -143,11 +145,66 @@ export function usePlayerEngine(
 
         hls = new Hls({
           loader: createGrantLoader(grants, Hls.DefaultConfig.loader),
-          startPosition: start > 0 ? start : -1,
+          // The resume position is applied by `place` below, after the segments it needs
+          // have finished loading. `startPosition` seeks in the same turn as the next request.
+          startPosition: -1,
           capLevelToPlayerSize: true,
         });
         hlsRef.current = hls;
         let recovered = false;
+        const inflight = new Set<string>();
+        let placed = start <= 0;
+        const ranges = () => {
+          const buffered: Array<[number, number]> = [];
+          for (let i = 0; i < el.buffered.length; i++)
+            buffered.push([el.buffered.start(i) ?? 0, el.buffered.end(i) ?? 0]);
+          return buffered;
+        };
+        const place = () => {
+          if (cancelled || placed || start <= 0) return;
+          const ready = resumeSeekReady({
+            startSeconds: start,
+            readyState: el.readyState,
+            seeking: el.seeking,
+            inflight: inflight.size,
+            buffered: ranges(),
+            currentTime: el.currentTime,
+          });
+          // Already on the resume point: stop watching, so a later viewer seek is left alone.
+          if (
+            !ready &&
+            el.readyState >= 1 &&
+            !el.seeking &&
+            Math.abs(el.currentTime - start) < 0.25
+          ) {
+            placed = true;
+            return;
+          }
+          if (!ready) return;
+          placed = true;
+          el.currentTime = start;
+        };
+        const sn = (frag: { sn: number | 'initSegment' }) => String(frag.sn);
+        hls.on(Hls.Events.FRAG_LOADING, (_e, data) => {
+          inflight.add(sn(data.frag));
+        });
+        hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
+          inflight.delete(sn(data.frag));
+          place();
+        });
+        hls.on(Hls.Events.FRAG_BUFFERED, () => place());
+        hls.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, (_e, data) => {
+          inflight.delete(sn(data.frag));
+          place();
+        });
+        el.addEventListener('loadedmetadata', place);
+        el.addEventListener('progress', place);
+        el.addEventListener('seeked', place);
+        removePlace = () => {
+          el.removeEventListener('loadedmetadata', place);
+          el.removeEventListener('progress', place);
+          el.removeEventListener('seeked', place);
+        };
         hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
           if (cancelled) return;
           const levels = data.levels.map((l: Level, index: number) => ({
@@ -161,6 +218,7 @@ export function usePlayerEngine(
           if (!cancelled) apply({ type: 'level', active: data.level });
         });
         hls.on(Hls.Events.ERROR, (_e, data) => {
+          if (data.frag) inflight.delete(sn(data.frag));
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
             recovered = true;
@@ -181,6 +239,7 @@ export function usePlayerEngine(
 
     return () => {
       cancelled = true;
+      removePlace();
       document.removeEventListener('visibilitychange', onVisible);
       manager?.destroy();
       hls?.destroy();

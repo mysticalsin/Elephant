@@ -28,12 +28,36 @@ export interface RemotePlaybackLock {
   remote: boolean;
 }
 
-/** True when this video cannot enter Picture-in-Picture. */
+/**
+ * True when this video cannot enter Picture-in-Picture.
+ *
+ * The boolean attribute is required either way. Chromium reflects it, so
+ * `disablePictureInPicture` is true and `requestPictureInPicture` exists: the reflected
+ * property has to be true. Playwright WebKit 27.2 (webkit-2370) does not implement the
+ * IDL property (`disablePictureInPicture` is undefined) and does not expose
+ * `requestPictureInPicture`, `document.pictureInPictureEnabled`, or
+ * `webkitSupportsPresentationMode`. The attribute is still set, and there is no API that
+ * can enter Picture-in-Picture. An attribute alone is not enough when an entry API exists.
+ */
 export function pictureInPictureBlocked(lock: PictureInPictureLock): boolean {
-  return lock.disablePictureInPicture === true;
+  if (lock.attribute !== '') return false;
+  const canEnter =
+    lock.requestPictureInPicture || lock.pictureInPictureEnabled || lock.webkitPresentationMode;
+  if (canEnter || lock.disablePictureInPicture !== undefined) {
+    return lock.disablePictureInPicture === true;
+  }
+  return true;
 }
 
-/** True when this video cannot be played on a remote device. */
+/**
+ * True when this video cannot be played on a remote device.
+ * Same split as Picture-in-Picture: Chromium reflects `disableRemotePlayback` and exposes
+ * `video.remote`. WebKit 27.2 has neither, and the `disableremoteplayback` attribute is set.
+ */
 export function remotePlaybackBlocked(lock: RemotePlaybackLock): boolean {
-  return lock.disableRemotePlayback === true;
+  if (lock.attribute !== '') return false;
+  if (lock.remote || lock.disableRemotePlayback !== undefined) {
+    return lock.disableRemotePlayback === true;
+  }
+  return true;
 }

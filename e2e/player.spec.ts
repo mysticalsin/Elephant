@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_STATE, expect, test } from './fixtures';
+import { pictureInPictureBlocked, remotePlaybackBlocked } from './helpers/media-locks';
 import {
   LIBRARY_PLAYBACK_SKIP_REASON,
   libraryPlaybackSupported,
@@ -249,10 +250,26 @@ test('offers no way to download the video', async ({ page }) => {
   const facts = await video(page).evaluate((v: HTMLVideoElement) => {
     const ctx = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     v.dispatchEvent(ctx);
+    const webkit = v as HTMLVideoElement & {
+      webkitSupportsPresentationMode?: (mode: string) => boolean;
+    };
+    const webkitPresentationMode =
+      typeof webkit.webkitSupportsPresentationMode === 'function' &&
+      webkit.webkitSupportsPresentationMode('picture-in-picture');
     return {
       controlsList: v.getAttribute('controlslist'),
-      pip: v.disablePictureInPicture,
-      remote: v.disableRemotePlayback,
+      pip: {
+        disablePictureInPicture: v.disablePictureInPicture as boolean | undefined,
+        attribute: v.getAttribute('disablepictureinpicture'),
+        requestPictureInPicture: typeof v.requestPictureInPicture === 'function',
+        pictureInPictureEnabled: 'pictureInPictureEnabled' in document,
+        webkitPresentationMode,
+      },
+      remote: {
+        disableRemotePlayback: v.disableRemotePlayback as boolean | undefined,
+        attribute: v.getAttribute('disableremoteplayback'),
+        remote: 'remote' in v,
+      },
       hasControls: v.hasAttribute('controls'),
       contextMenuPrevented: ctx.defaultPrevented,
       src: v.currentSrc,
@@ -261,8 +278,8 @@ test('offers no way to download the video', async ({ page }) => {
   });
   expect(facts.controlsList).toContain('nodownload');
   expect(facts.controlsList).toContain('noremoteplayback');
-  expect(facts.pip).toBe(true);
-  expect(facts.remote).toBe(true);
+  expect(pictureInPictureBlocked(facts.pip)).toBe(true);
+  expect(remotePlaybackBlocked(facts.remote)).toBe(true);
   expect(facts.hasControls).toBe(false);
   expect(facts.contextMenuPrevented).toBe(true);
   // Media Source Extensions play from a blob: there is no media URL to save.

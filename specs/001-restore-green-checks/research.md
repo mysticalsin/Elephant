@@ -106,7 +106,7 @@ WebKit (Playwright WebKit 27.2, playwright webkit v2370, Ubuntu 24.04 build):
 
 ## 5. Picture-in-picture on WebKit 27.2
 
-**Decision**: Block picture-in-picture and remote playback with the content attributes `disablepictureinpicture` and `disableremoteplayback`. The download check asserts those attributes. Where the IDL properties exist, they must be true. Where `requestPictureInPicture` exists, the call must reject with `InvalidStateError` because the attribute is present. Where `webkitSetPresentationMode` exists, calling it must not leave the element in `picture-in-picture`.
+**Decision**: Block picture-in-picture and remote playback with the content attributes `disablepictureinpicture` and `disableremoteplayback`. The download check asserts those attributes. Where the IDL properties exist, they must be true. Where `requestPictureInPicture` exists, the download check clicks the video and accepts only `InvalidStateError` whose message names `disablePictureInPicture`. `NotAllowedError`, the rejection from a call with no user gesture, does not pass. Where that entry API is absent, the attribute check stands on its own.
 
 **Evidence** (Playwright 1.64.1, `webkit-2370`, WebKit 27.2, and Chromium 156):
 

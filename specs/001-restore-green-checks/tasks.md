@@ -78,8 +78,10 @@
 **Purpose**: The download check reads an IDL property WebKit does not implement. The player blocks picture-in-picture with the content attribute. The playback skip does not run on WebKit 27.2 once the host can play, so it is removed.
 
 - [x] T009 [US2] Add a failing `presentationIsLocked` check: content attributes set and IDL properties missing must count as blocked, while the predicate still requires the properties
-- [x] T010 [US2] Honour the content attributes in `presentationIsLocked`, set them on the player, and assert in `e2e/player.spec.ts` that a `requestPictureInPicture` call is refused where that API exists
+- [x] T010 [US2] Honour the content attributes in `presentationIsLocked` and set them on the player. No capability skip remains
 - [x] T011 [US2] Remove `e2e/helpers/playback-capability.ts` and every call. WebKit 27.2 with host media libraries plays the fixture, so the skip never fires on the CI build
+- [x] T012 [US2] Add a failing `pictureInPictureRefused` check: `NotAllowedError` must not count, and dropping only the attribute or only the reflected property must each fail
+- [x] T013 [US2] Accept only `InvalidStateError` that names `disablePictureInPicture`, and assert that from a click in `e2e/player.spec.ts` when `requestPictureInPicture` exists
 
 ---
 
@@ -131,4 +133,4 @@ T007 waits on T006 because the specs call the helper.
 ### Independent Test Criteria
 
 - **Story 1**: `npm run security:attack` exits 0 and prints the summary; H1.b still passes and still requires `<img src=x`
-- **Story 2**: `npm run e2e:ci` exits 0; Chromium runs playback; WebKit skips playback only, with the capability reason
+- **Story 2**: `npm run e2e:ci` exits 0; Chromium and WebKit both run playback; no capability skip remains

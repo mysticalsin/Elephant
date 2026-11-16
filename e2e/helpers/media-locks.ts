@@ -64,5 +64,5 @@ export function remotePlaybackBlocked(lock: RemotePlaybackLock): boolean {
 
 /** True when a requestPictureInPicture rejection is the disable attribute, not a missing gesture. */
 export function pictureInPictureRefused(name: string, message: string): boolean {
-  return name !== '' || message !== '';
+  return name === 'InvalidStateError' && message.includes('disablePictureInPicture');
 }

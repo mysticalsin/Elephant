@@ -42,7 +42,7 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 3. **Given** a browser that cannot play the current video but could play another form that still tests the same watching behaviour, **When** the check is repaired, **Then** that form is used and the check is not held back.
 4. **Given** a real defect in the player or the video (how the picture is packaged, how playback starts, the order of consent and play, or picture-in-picture), **When** the check fails for that reason, **Then** the product is repaired, with a failing check committed before the repair.
 5. **Given** checks that never play the video (sign-in, landing, privacy, layout), **When** the browser cannot play the video, **Then** those checks still run.
-6. **Given** WebKit can play the library video, **When** the download check runs, **Then** picture-in-picture is blocked by the content attribute, the check does not require an IDL property that engine lacks, and where the engine can request picture-in-picture that request is refused.
+6. **Given** WebKit can play the library video, **When** the download check runs, **Then** picture-in-picture is blocked by the content attribute, the check does not require an IDL property that engine lacks, and where the engine can request picture-in-picture a real click is answered with InvalidStateError naming `disablePictureInPicture`. A NotAllowedError from a call with no user gesture does not pass.
 
 ---
 
@@ -73,7 +73,7 @@ A reviewer runs the full browser check, including the Safari-class browser. Watc
 - **FR-011**: A hold-back MUST name the missing capability in the reason a reviewer reads, MUST NOT apply when the capability is present, and MUST NOT apply to the browser that can play the library video.
 - **FR-012**: Checks that do not need the video to play MUST still run in every browser.
 - **FR-013**: This change MUST NOT merge, deploy, change production, edit workflows, or run remote migrations.
-- **FR-014**: The player MUST set the `disablepictureinpicture` and `disableremoteplayback` content attributes. The download check MUST require those attributes. Where the engine implements the reflected IDL properties, they MUST be true. Where `requestPictureInPicture` exists, it MUST reject because the attribute is present. The check MUST NOT require an IDL property the engine does not implement, and MUST NOT be skipped.
+- **FR-014**: The player MUST set the `disablepictureinpicture` and `disableremoteplayback` content attributes. The download check MUST require those attributes. Where the engine implements the reflected IDL properties, they MUST be true. Where `requestPictureInPicture` exists, a click MUST be answered with `InvalidStateError` naming `disablePictureInPicture`. `NotAllowedError` MUST NOT pass. The check MUST NOT require an IDL property the engine does not implement, and MUST NOT be skipped. No playback check may be held back by a capability skip.
 
 ### Key Entities
 

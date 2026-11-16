@@ -38,10 +38,11 @@ export function forwardBufferSeconds(bitrateBitsPerSecond: number): number {
  *
  * `seek` moves the playhead onto media that is already buffered, and only when no segment
  * request is in flight (a seek in that turn leaves the request unfinished on WebKit).
- * `direct` runs once the first media is buffered and the start time is still outside it:
- * hls.js will not fetch past its forward buffer while the playhead stays at 0, so the
- * playhead has to be moved while idle. That seek is what makes the loader ask for the
- * later segment. A viewer seek sets `cancelled` and the original start is never applied.
+ * `direct` runs once, and only when the start is past the forward buffer. hls.js will not
+ * fetch past that horizon while the playhead stays at 0, so the playhead has to be moved
+ * while idle. That seek is what makes the loader ask for the later segment. A start the
+ * forward buffer will reach on its own waits, then `seek`s once that segment is buffered
+ * and nothing is in flight. A viewer seek sets `cancelled` and the original start is never applied.
  */
 export function resumeStep(
   input: ResumeSeek & { cancelled: boolean; directed: boolean; forwardSeconds: number },
@@ -55,7 +56,9 @@ export function resumeStep(
     return 'done';
   if (resumeSeekReady(input)) return 'seek';
   const hasMedia = input.buffered.some(([, end]) => end > input.currentTime);
-  if (!input.directed && input.readyState >= HAVE_METADATA && hasMedia) return 'direct';
+  const beyondForwardBuffer = input.startSeconds > input.currentTime + input.forwardSeconds;
+  if (!input.directed && input.readyState >= HAVE_METADATA && hasMedia && beyondForwardBuffer)
+    return 'direct';
   return 'wait';
 }
 

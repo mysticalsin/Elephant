@@ -41,6 +41,17 @@ describe('usePlayheadWatchdog', () => {
     expect(play).toHaveBeenCalledTimes(1);
   });
 
+  it('restarts playback when a seek never settles and the playhead stays at the gap', () => {
+    // Measured on Playwright WebKit 27.2: after Space, hls.js skips the fixture's 0.2s start gap
+    // and currentTime stays at 0.3 with seeking still true, paused false and readyState 4.
+    const state = { ...base, seeking: true, currentTime: 0.3 };
+    const { el, pause, play } = fakeVideo(state);
+    renderHook(() => usePlayheadWatchdog({ current: el }));
+    vi.advanceTimersByTime(3_000);
+    expect(pause).toHaveBeenCalled();
+    expect(play).toHaveBeenCalled();
+  });
+
   it('leaves a moving, paused, buffering or seeking video alone', () => {
     const state = { ...base };
     const { el, pause } = fakeVideo(state);

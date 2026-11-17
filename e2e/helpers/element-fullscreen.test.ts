@@ -1,9 +1,6 @@
 import { webkit } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
-import {
-  elementFullscreenShimInstalled,
-  installElementFullscreenShim,
-} from './element-fullscreen';
+import { elementFullscreenShimInstalled, installElementFullscreenShim } from './element-fullscreen';
 
 process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= new URL(
   '../../.cache/ms-playwright',
@@ -41,8 +38,8 @@ async function withNativeFullscreen(kind: 'other' | 'empty' | 'reject') {
     await box.requestFullscreen();
   });
   const flag = await elementFullscreenShimInstalled(page);
-  const id = await page.evaluate(
-    () => (document.fullscreenElement instanceof Element ? document.fullscreenElement.id : ''),
+  const id = await page.evaluate(() =>
+    document.fullscreenElement instanceof Element ? document.fullscreenElement.id : '',
   );
   await browser.close();
   return { flag, id };

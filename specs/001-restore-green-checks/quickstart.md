@@ -36,7 +36,7 @@ sudo apt-get install -y gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.
 npm run e2e:ci
 ```
 
-Expected: exit 0. `e2e:ci` first launches WebKit and requires `canPlayType` or Media Source support for `avc1.640016,mp4a.40.2`. If those host libraries are missing it exits 1 and prints the install commands above. It does not skip playback tests. Chromium and WebKit both play the production MPEG-TS fixture once the plugins are installed.
+Expected: exit 0. `e2e:ci` first launches WebKit and requires `canPlayType` or Media Source support for `avc1.640016,mp4a.40.2`. WebKit 2370 decodes H.264 High with avdec_h264 or openh264dec, and AAC-LC with avdec_aac or faad. Removing only `gstreamer1.0-libav` leaves openh264dec and faad, so playback still works and the preflight does not fail. The preflight exits 1 when neither check reports the codec, which an empty GStreamer plugin registry does, and prints the install commands above. It does not skip playback tests. The apt line is a known-good install, not three packages that are each required. When openh264dec is registered the suite ranks avdec_h264 unused, because that element aborts the web process on some seeks, and plays through openh264dec.
 
 ## Evidence already recorded
 

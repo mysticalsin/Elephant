@@ -9,6 +9,8 @@ describe('webkitCodecFailure', () => {
     expect(message).toContain('gstreamer1.0-libav');
     expect(message).toContain('gstreamer1.0-plugins-good');
     expect(message).toContain('gstreamer1.0-plugins-bad');
+    expect(message).toContain('openh264dec');
+    expect(message).toContain('empty plugin registry');
   });
 
   it('passes when the production codec is supported', () => {

@@ -7,7 +7,6 @@ from PIL import Image
 from helpers import ffmpeg, ffprobe_json, make_clip
 from vision_media.probe import probe
 from vision_media.transcode import (
-    coded_width,
     extract_audio_chunks,
     extract_poster,
     plan_ladder,
@@ -15,15 +14,6 @@ from vision_media.transcode import (
 )
 
 # ---- ladder planning (pure) ------------------------------------------------------------
-
-def test_coded_width_is_a_multiple_of_16():
-    assert coded_width(1920, 1080, 480) == 848
-    assert coded_width(1920, 1080, 720) == 1280
-    assert coded_width(1920, 1080, 1080) == 1920
-    assert coded_width(864, 480, 480) == 864
-    assert coded_width(854, 480, 480) == 848
-    assert coded_width(360, 640, 480) == 272
-
 
 @pytest.mark.parametrize(
     ("source_height", "expected"),
@@ -61,8 +51,7 @@ def fixture_hls(sample_video: Path, tmp_path_factory: pytest.TempPathFactory):
 def test_fixture_yields_three_renditions_and_master(fixture_hls):
     _, renditions, hls = fixture_hls
     assert [r.name for r in renditions] == ["1080p", "720p", "480p"]
-    # 480p is 848, not 854: the width is rounded to a multiple of 16 so the stream has no crop.
-    assert [(r.width, r.height) for r in renditions] == [(1920, 1080), (1280, 720), (848, 480)]
+    assert [(r.width, r.height) for r in renditions] == [(1920, 1080), (1280, 720), (854, 480)]
     for r in renditions:
         playlist = (hls / r.name / "index.m3u8").read_text()
         assert "#EXT-X-PLAYLIST-TYPE:VOD" in playlist
@@ -130,8 +119,7 @@ def test_rotated_source_is_encoded_upright(tmp_path: Path):
     portrait = tmp_path / "portrait.mp4"
     ffmpeg("-display_rotation", "90", "-i", str(landscape), "-c", "copy", str(portrait))
     renditions = transcode_hls(portrait, probe(portrait), tmp_path / "hls")
-    # 272, not 270: the width is rounded to a multiple of 16 so the stream has no crop.
-    assert [(r.name, r.width, r.height) for r in renditions] == [("480p", 272, 480)]
+    assert [(r.name, r.width, r.height) for r in renditions] == [("480p", 270, 480)]
 
 
 # ---- poster -------------------------------------------------------------------------

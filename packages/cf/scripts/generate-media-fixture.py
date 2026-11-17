@@ -35,10 +35,10 @@ from vision_media.job import JobSpec, JobStatus, run_job  # noqa: E402
 
 FIXTURE_PREFIX = "videos/fixture/versions/fixture/"
 SOURCE_KEY = "videos/fixture/source/original.mp4"
-# 864, not 854. 854 is the even 16:9 width of a 480p frame. libx264 stores it as 864 with a
-# 10px right crop, and gst-libav 1.24 aborts on seek when the coded width and the cropped width
-# disagree. A multiple of 16 has no crop, so a seek to 2s (a non-keyframe inside the first
-# segment) does not kill the WebKit process. The transcode does the same rounding.
+# 864, not 854. The committed HLS segments were re-encoded offline with ffmpeg
+# (scale to 864x480, audio copied, original timestamps kept). They did not come from this
+# script or from the media-service ladder. 854 is stored as 864 with a 10px right crop, and
+# gst-libav 1.24 aborts on seek when the coded width and the cropped width disagree.
 SIZE = (864, 480)
 SECONDS_PER_CARD = 10 / 3
 FONTS = [

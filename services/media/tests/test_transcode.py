@@ -1,4 +1,5 @@
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -112,6 +113,42 @@ def test_sub_480_source_gets_one_rendition_named_by_height_and_no_audio(
     assert 'CODECS="avc1.' in master and "mp4a" not in master
     meta = ffprobe_json(tmp_path / "hls" / "360p" / "seg_00000.ts")
     assert [s["codec_type"] for s in meta["streams"]] == ["video"]
+
+
+def _cropping_flag(segment: Path) -> int:
+    """The SPS frame_cropping_flag. 1 means the coded picture is larger than the display size."""
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-i", str(segment), "-c", "copy",
+            "-bsf:v", "trace_headers", "-frames:v", "1", "-f", "null", "-",
+        ],
+        check=False, capture_output=True, text=True,
+    )
+    for line in proc.stderr.splitlines():
+        if "frame_cropping_flag" in line:
+            return int(line.rsplit("=", 1)[-1].strip())
+    raise AssertionError(proc.stderr[-400:])
+
+
+def test_upload_ladder_stores_no_h264_crop(tmp_path: Path):
+    """An upload uses this ladder. A 16:9 frame at 480p is 854 wide, and a 640x360 frame
+    rotated upright is 270 wide. libx264 stores each as the next multiple of 16 plus a crop.
+    gst-libav 1.24 aborts in gst_ffmpegviddec_video_frame when a seek reports the coded width
+    and the caps still have the cropped one. Synthetic clips only.
+    """
+    wide = make_clip(tmp_path / "wide.mp4", width=1920, height=1080, seconds=2, audio=None)
+    wide_hls = tmp_path / "wide"
+    for rendition in transcode_hls(wide, probe(wide), wide_hls):
+        segment = wide_hls / rendition.name / "seg_00000.ts"
+        assert _cropping_flag(segment) == 0, (rendition.name, rendition.width, rendition.height)
+
+    landscape = make_clip(tmp_path / "land.mp4", width=640, height=360, seconds=2, audio=None)
+    portrait = tmp_path / "portrait.mp4"
+    ffmpeg("-display_rotation", "90", "-i", str(landscape), "-c", "copy", str(portrait))
+    port_hls = tmp_path / "port"
+    for rendition in transcode_hls(portrait, probe(portrait), port_hls):
+        segment = port_hls / rendition.name / "seg_00000.ts"
+        assert _cropping_flag(segment) == 0, (rendition.name, rendition.width, rendition.height)
 
 
 def test_rotated_source_is_encoded_upright(tmp_path: Path):

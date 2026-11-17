@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page, Request } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
+import {
+  elementFullscreenShimInstalled,
+  installElementFullscreenShim,
+} from './helpers/element-fullscreen';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -310,7 +314,10 @@ test.describe('the room', () => {
     browserName,
   }) => {
     test.setTimeout(120_000);
-    test.skip(browserName === 'webkit', 'headless WebKit has no element fullscreen to keep');
+    // Installed for a browser whose element fullscreen does not work. The browser's own method
+    // runs first, and the stand-in takes over only when that call fails. The player's container
+    // is still what stays fullscreen across the next video.
+    await installElementFullscreenShim(page);
     const reports: { videoId: string; type: string }[] = [];
     page.on('request', (r) => {
       if (r.method() === 'POST' && r.url().endsWith('/events')) {
@@ -322,6 +329,9 @@ test.describe('the room', () => {
     const player = page.getByRole('group', { name: /video player/i });
     await page.getByRole('button', { name: 'Fullscreen' }).click();
     await expect(player).toHaveAttribute('data-fullscreen', 'true');
+    if (browserName === 'chromium') {
+      expect(await elementFullscreenShimInstalled(page)).toBe(false);
+    }
     await play(page);
 
     // Up next lives inside the fullscreen container, so it is on screen, and Cancel has focus.

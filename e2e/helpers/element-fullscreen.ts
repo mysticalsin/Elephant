@@ -63,7 +63,7 @@ const SHIM = `(() => {
       const result = nativeRequest.call(this);
       return Promise.resolve(result).then(
         (value) => {
-          if (active() !== this) engage(this);
+          if (!active()) engage(this);
           return value;
         },
         () => {
@@ -91,7 +91,7 @@ const SHIM = `(() => {
           engage(this);
           return;
         }
-        if (active() !== this) engage(this);
+          if (!active()) engage(this);
         return;
       }
       engage(this);
@@ -104,7 +104,9 @@ const SHIM = `(() => {
  *
  * Headless WebKit exposes `requestFullscreen` and may still refuse to fullscreen an element.
  * The script always calls the browser's method first. The stand-in runs only when that call
- * throws, rejects, or leaves `document.fullscreenElement` empty. It sets the flag above.
+ * is missing, throws, rejects, or leaves fullscreen empty. A fulfilled call that fullscreens
+ * any element, including a different one, stays as the browser left it. The flag is set only
+ * when the stand-in takes over.
  */
 export async function installElementFullscreenShim(page: Page): Promise<void> {
   await page.addInitScript(SHIM);

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
 
 // Browsers are cached inside the repo (the home cache is not writable in the sandbox):
@@ -15,31 +14,6 @@ const SERVERS = {
   webkit: { host: '127.0.0.1', port: 8789 },
 } as const;
 const origin = ({ host, port }: { host: string; port: number }) => `https://${host}:${port}`;
-
-/**
- * gst-libav's avdec_h264 aborts the WebKit process on some seeks: `gst_ffmpegviddec_video_frame`
- * asserts the decoded width matches the negotiated caps, and the web process bails out. The next
- * Playwright call then sees a closed page. openh264dec plays the same H.264 High stream. Rank
- * avdec_h264 unused only when that decoder is registered, so a host whose only H.264 decoder is
- * libav still plays.
- */
-function webkitLaunchEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  let openh264 = false;
-  try {
-    execFileSync('gst-inspect-1.0', ['openh264dec'], { stdio: 'ignore' });
-    openh264 = true;
-  } catch {
-    openh264 = false;
-  }
-  if (!openh264) return env;
-  const extra = env['GST_PLUGIN_FEATURE_RANK'];
-  env['GST_PLUGIN_FEATURE_RANK'] = extra ? `${extra},avdec_h264:NONE` : 'avdec_h264:NONE';
-  return env;
-}
 
 export default defineConfig({
   testDir: './e2e',
@@ -75,11 +49,7 @@ export default defineConfig({
       name: 'webkit',
       testIgnore: [/auth\.setup\.ts/, /helpers\/.*\.test\.ts/],
       dependencies: ['setup'],
-      use: {
-        ...devices['Desktop Safari'],
-        baseURL: origin(SERVERS.webkit),
-        launchOptions: { env: webkitLaunchEnv() },
-      },
+      use: { ...devices['Desktop Safari'], baseURL: origin(SERVERS.webkit) },
     },
   ],
   // Started one after the other: the first builds the SPA, the second reuses that build.

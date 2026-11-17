@@ -8,8 +8,10 @@ from PIL import Image
 from helpers import ffmpeg, ffprobe_json, make_clip
 from vision_media.probe import probe
 from vision_media.transcode import (
+    coded_size,
     extract_audio_chunks,
     extract_poster,
+    picture_size,
     plan_ladder,
     transcode_hls,
 )
@@ -52,7 +54,8 @@ def fixture_hls(sample_video: Path, tmp_path_factory: pytest.TempPathFactory):
 def test_fixture_yields_three_renditions_and_master(fixture_hls):
     _, renditions, hls = fixture_hls
     assert [r.name for r in renditions] == ["1080p", "720p", "480p"]
-    assert [(r.width, r.height) for r in renditions] == [(1920, 1080), (1280, 720), (854, 480)]
+    # The picture is the even ladder size. The coded frame is that picture padded to a multiple of 16.
+    assert [(r.width, r.height) for r in renditions] == [(1920, 1088), (1280, 720), (864, 480)]
     for r in renditions:
         playlist = (hls / r.name / "index.m3u8").read_text()
         assert "#EXT-X-PLAYLIST-TYPE:VOD" in playlist
@@ -108,7 +111,7 @@ def test_sub_480_source_gets_one_rendition_named_by_height_and_no_audio(
 ):
     info = probe(clip_360p_silent)
     renditions = transcode_hls(clip_360p_silent, info, tmp_path / "hls")
-    assert [(r.name, r.width, r.height) for r in renditions] == [("360p", 640, 360)]
+    assert [(r.name, r.width, r.height) for r in renditions] == [("360p", 640, 368)]
     master = (tmp_path / "hls" / "master.m3u8").read_text()
     assert 'CODECS="avc1.' in master and "mp4a" not in master
     meta = ffprobe_json(tmp_path / "hls" / "360p" / "seg_00000.ts")
@@ -130,6 +133,25 @@ def _cropping_flag(segment: Path) -> int:
     raise AssertionError(proc.stderr[-400:])
 
 
+def test_pad_keeps_the_picture_and_bounds_the_frame_aspect():
+    """854 pads to 864 and 270 pads to 272. Neither picture is shrunk onto the grid.
+    The coded frame grows by less than 16px, so its aspect stays within 6% of the picture
+    down to a 270px side. The picture itself is only the even-pixel rounding, at most 1px.
+    """
+    assert picture_size(1920, 1080, 480) == (854, 480)
+    assert coded_size(854, 480) == (864, 480)
+    assert picture_size(360, 640, 480) == (270, 480)
+    assert coded_size(270, 480) == (272, 480)
+    assert coded_size(*picture_size(1920, 1080, 1080)) == (1920, 1088)
+    for picture_w, picture_h in ((854, 480), (270, 480), (1920, 1080), (640, 360)):
+        coded_w, coded_h = coded_size(picture_w, picture_h)
+        assert 0 <= coded_w - picture_w < 16
+        assert 0 <= coded_h - picture_h < 16
+        picture_aspect = picture_w / picture_h
+        coded_aspect = coded_w / coded_h
+        assert abs(coded_aspect - picture_aspect) / picture_aspect < 0.06
+
+
 def test_upload_ladder_stores_no_h264_crop(tmp_path: Path):
     """An upload uses this ladder. A 16:9 frame at 480p is 854 wide, and a 640x360 frame
     rotated upright is 270 wide. libx264 stores each as the next multiple of 16 plus a crop.
@@ -141,6 +163,9 @@ def test_upload_ladder_stores_no_h264_crop(tmp_path: Path):
     for rendition in transcode_hls(wide, probe(wide), wide_hls):
         segment = wide_hls / rendition.name / "seg_00000.ts"
         assert _cropping_flag(segment) == 0, (rendition.name, rendition.width, rendition.height)
+        video = next(s for s in ffprobe_json(segment)["streams"] if s["codec_type"] == "video")
+        assert video["sample_aspect_ratio"] == "1:1"
+        assert (rendition.width, rendition.height) == coded_size(*picture_size(1920, 1080, int(rendition.name[:-1])))
 
     landscape = make_clip(tmp_path / "land.mp4", width=640, height=360, seconds=2, audio=None)
     portrait = tmp_path / "portrait.mp4"
@@ -149,6 +174,20 @@ def test_upload_ladder_stores_no_h264_crop(tmp_path: Path):
     for rendition in transcode_hls(portrait, probe(portrait), port_hls):
         segment = port_hls / rendition.name / "seg_00000.ts"
         assert _cropping_flag(segment) == 0, (rendition.name, rendition.width, rendition.height)
+        video = next(s for s in ffprobe_json(segment)["streams"] if s["codec_type"] == "video")
+        assert video["sample_aspect_ratio"] == "1:1"
+        # Displayed upright the source is 360x640, so the 480p picture is 270 wide and pads to 272.
+        assert (rendition.width, rendition.height) == coded_size(*picture_size(360, 640, int(rendition.name[:-1])))
+
+
+def test_transcode_does_not_rewrite_an_existing_file(tmp_path: Path):
+    """Already-transcoded bytes live outside the directory this call is given, and stay byte for byte."""
+    kept = tmp_path / "already-transcoded.ts"
+    kept.write_bytes(b"do-not-rewrite")
+    clip = make_clip(tmp_path / "clip.mp4", width=1280, height=720, seconds=2, audio=None)
+    transcode_hls(clip, probe(clip), tmp_path / "fresh")
+    assert kept.read_bytes() == b"do-not-rewrite"
+    assert not (tmp_path / "fresh").joinpath("already-transcoded.ts").exists()
 
 
 def test_rotated_source_is_encoded_upright(tmp_path: Path):
@@ -156,7 +195,7 @@ def test_rotated_source_is_encoded_upright(tmp_path: Path):
     portrait = tmp_path / "portrait.mp4"
     ffmpeg("-display_rotation", "90", "-i", str(landscape), "-c", "copy", str(portrait))
     renditions = transcode_hls(portrait, probe(portrait), tmp_path / "hls")
-    assert [(r.name, r.width, r.height) for r in renditions] == [("480p", 270, 480)]
+    assert [(r.name, r.width, r.height) for r in renditions] == [("480p", 272, 480)]
 
 
 # ---- poster -------------------------------------------------------------------------

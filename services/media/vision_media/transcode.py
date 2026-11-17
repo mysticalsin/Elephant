@@ -47,12 +47,13 @@ def coded_width(source_width: int, source_height: int, height: int) -> int:
     libx264 stores any other width as the next multiple of 16 plus a crop rectangle. A 16:9
     frame at 480p is 854 wide, which is stored as 864 with a 10px right crop. gst-libav 1.24
     aborts on seek when the decoded frame reports the coded width and the caps still have the
-    cropped one (`gst_ffmpegviddec_video_frame`). Truncating keeps the two widths equal.
+    cropped one (`gst_ffmpegviddec_video_frame`). Rounding to the nearest multiple of 16
+    keeps the two widths equal.
     """
     if source_width <= 0 or source_height <= 0:
         return 16
     raw = source_width * height / source_height
-    return max(16, int(raw // 16) * 16)
+    return max(16, int(round(raw / 16.0)) * 16)
 
 
 def plan_ladder(source_height: int) -> list[tuple[int, int]]:

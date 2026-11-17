@@ -69,14 +69,8 @@ If you changed the UI, or anything a browser test can see, also run the end-to-e
 
 ```bash
 npx playwright install chromium webkit   # once
-# Linux WebKit 2370 decodes H.264 High with whichever GStreamer decoder is registered
-# (avdec_h264 from gstreamer1.0-libav, or openh264dec) and AAC-LC with avdec_aac or faad.
-# Removing only gstreamer1.0-libav leaves openh264dec and faad, so the sample still plays and
-# the preflight does not stop the suite. The preflight stops it when WebKit reports neither
-# canPlayType nor Media Source support for avc1.640016,mp4a.40.2, which is what an empty
-# GStreamer plugin registry does. It does not skip tests. The apt line is a known-good install.
-# gst-libav's avdec_h264 aborts the web process on some seeks, so when openh264dec is present
-# the suite ranks avdec_h264 unused and plays through openh264dec.
+# The preflight checks that system GStreamer can decode H.264/AAC (avc1.640016, mp4a.40.2)
+# through any plugin. It does not skip tests. The install commands below are a known-good way to get that.
 npx playwright install-deps webkit
 sudo apt-get install -y gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 npm run e2e                              # Chromium and WebKit, each with its own local server and database

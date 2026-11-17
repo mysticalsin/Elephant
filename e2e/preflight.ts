@@ -1,8 +1,6 @@
-// Runs before `npm run e2e:ci`. Playwright's Linux WebKit 2370 decodes H.264 High with whichever
-// GStreamer decoder is registered (avdec_h264 or openh264dec) and AAC-LC with avdec_aac or faad.
-// Removing only gstreamer1.0-libav still plays. This check fails, before the servers start, when
-// neither canPlayType nor Media Source reports the production codec (an empty plugin registry).
-// It does not skip tests.
+// Runs before `npm run e2e:ci`. Playwright's Linux WebKit decodes the production MPEG-TS rendition
+// (H.264 High + AAC-LC) with the host's GStreamer plugins. Without them the suite does not skip: it
+// fails here, before the servers start, and names the install commands.
 // The browser cache is the repo one from playwright.config.ts. The path has to be set before
 // Playwright is imported: a static import would resolve the default cache first.
 import { PRODUCTION_CODEC, webkitCodecFailure } from './helpers/webkit-codecs';

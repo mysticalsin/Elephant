@@ -73,6 +73,8 @@ Rotated input. `probe` applies the display rotation before the ladder runs, so a
 
 Already transcoded. `transcode_hls(src, info, hls_dir)` creates `hls_dir/{height}p` and writes the master playlist there. It does not take a store, a prefix, or a list of old keys. A sibling file is asserted byte-identical after a run.
 
+Fixture generator. `packages/cf/scripts/generate-media-fixture.py` used to copy the job output onto `packages/cf/fixtures/media`, and an 854-wide segment still carries a crop. After the job, `reencode_segment` runs the same ffmpeg step as the offline fixture: `scale=864:480:flags=neighbor,setsar=1`, audio copy, `-copyts`. `publish` checks `frame_cropping_flag` and exits before deleting the existing fixture when the flag is still set. This change does not run the generator against the committed files.
+
 ## Post-design constitution check
 
 No new principle is implied. The scope stayed inside one function and its tests. No migration was required, so the stop condition in the request does not apply.

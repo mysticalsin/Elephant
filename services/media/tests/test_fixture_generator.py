@@ -67,6 +67,14 @@ def _snapshot(paths: list[Path]) -> dict[str, bytes]:
     return out
 
 
+def _stream(path: Path, kind: str) -> dict:
+    proc = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", str(path)],
+        check=True, capture_output=True, text=True,
+    )
+    return next(s for s in json.loads(proc.stdout)["streams"] if s["codec_type"] == kind)
+
+
 def test_generator_publishes_no_h264_crop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The generator copies the job's segments onto the fixture. An 854-wide segment has
     frame_cropping_flag 1, so that copy replaces an uncropped fixture with a cropped one.
@@ -107,4 +115,35 @@ def test_generator_publishes_no_h264_crop(tmp_path: Path, monkeypatch: pytest.Mo
     published = dest / "hls" / "480p" / "seg_00000.ts"
     assert published.read_bytes() != b"uncropped-fixture"
     assert _cropping_flag(published) == 0
+    source_video, published_video = _stream(cropped, "video"), _stream(published, "video")
+    source_audio, published_audio = _stream(cropped, "audio"), _stream(published, "audio")
+    assert published_video["width"] == 864
+    assert published_video["sample_aspect_ratio"] == "1:1"
+    assert published_video["start_time"] == source_video["start_time"]
+    assert published_audio["codec_name"] == source_audio["codec_name"]
+    assert published_audio["start_time"] == source_audio["start_time"]
+    assert _snapshot([COMMITTED_FIXTURE, COMMITTED_BUNDLE]) == before
+
+
+def test_generator_refuses_to_overwrite_when_the_crop_remains(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A re-encode that still has a crop must stop before the existing fixture is replaced."""
+    before = _snapshot([COMMITTED_FIXTURE, COMMITTED_BUNDLE])
+    cropped = tmp_path / "cropped.ts"
+    _cropped_segment(cropped)
+    produced = tmp_path / "produced"
+    segment = produced / "hls" / "480p" / "seg_00000.ts"
+    segment.parent.mkdir(parents=True)
+    segment.write_bytes(cropped.read_bytes())
+    dest = tmp_path / "fixture"
+    seeded = dest / "hls" / "480p" / "seg_00000.ts"
+    seeded.parent.mkdir(parents=True)
+    seeded.write_bytes(b"keep-the-uncropped-fixture")
+
+    def leave_the_crop(src: Path, target: Path) -> None:
+        target.write_bytes(src.read_bytes())
+
+    monkeypatch.setattr(gen, "reencode_segment", leave_the_crop)
+    with pytest.raises(SystemExit, match="frame_cropping_flag"):
+        gen.publish(produced, dest)
+    assert seeded.read_bytes() == b"keep-the-uncropped-fixture"
     assert _snapshot([COMMITTED_FIXTURE, COMMITTED_BUNDLE]) == before

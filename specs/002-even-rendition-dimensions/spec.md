@@ -53,6 +53,7 @@ An operator runs the new ladder against a new upload. Files that were written by
 - **FR-004**: The coded frame's aspect MUST stay within 6 percent of the picture's aspect for every picture whose shorter side is at least 270 pixels. The picture's own aspect error versus the source MUST stay the existing even-pixel rounding, at most one pixel.
 - **FR-005**: A rotated source MUST be encoded upright, using the displayed width and height, and MUST meet FR-001 through FR-004.
 - **FR-006**: `transcode_hls` MUST write only the output directory it is given. It MUST NOT read, rewrite, or re-encode an already-transcoded asset.
+- **FR-007**: The fixture generator MUST re-encode each HLS segment to 864x480 with a 1:1 sample aspect, copied audio, and the original timestamps. If the sequence header still has a frame crop, it MUST exit before replacing the existing fixture. Running it for this change MUST NOT rewrite the committed fixture bytes.
 
 ### Key Entities
 

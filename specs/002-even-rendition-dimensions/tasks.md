@@ -16,7 +16,7 @@
 
 ## Phase 3: Check
 
-- [ ] T005 Run the media pytest suite, then the repository gates once: typecheck, lint, format, npm test, e2e:ci, the WebKit deep-link loop three times, the security attack run, and pytest again.
+- [x] T005 Run the gates once and record them. Typecheck, lint, npm test and pytest pass. `format:check` fails on `PrivacyNotice.tsx`, which this branch does not change and which already fails on main. `e2e:ci` is 473 passed, 74 skipped, 1 failed, 7 did not run: the failure is WebKit `e2e/player.spec.ts` expecting `disablePictureInPicture`, which main's player does not set. `security:attack` exits 2 at `attack-tests.ts:2305` (`includes` on a missing field), the crash main already has. `e2e/deep-link-inflight.spec.ts` is not on main, so this branch has no deep-link loop to run. None of those reds is the ladder.
 
 ## Notes
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Regenerates the fake media pipeline's fixture (run offline; the output is committed).
 
-Builds a 10 s, 854x480 source (three still cards with a sine tone), runs the real media service
+Builds a 10 s, 864x480 source (three still cards with a sine tone), runs the real media service
 (services/media) over it against a local directory instead of the Worker's storage endpoints, and keeps
 the outputs: one 480p HLS rendition + master.m3u8, poster.jpg, the keyframes, one audio chunk and
 analysis/media.json (whose OCR text includes "ACME Logistics" on frame 0).
@@ -35,7 +35,11 @@ from vision_media.job import JobSpec, JobStatus, run_job  # noqa: E402
 
 FIXTURE_PREFIX = "videos/fixture/versions/fixture/"
 SOURCE_KEY = "videos/fixture/source/original.mp4"
-SIZE = (854, 480)
+# 864, not 854. 854 is the even 16:9 width of a 480p frame. libx264 stores it as 864 with a
+# 10px right crop, and gst-libav 1.24 aborts on seek when the coded width and the cropped width
+# disagree. A multiple of 16 has no crop, so a seek to 2s (a non-keyframe inside the first
+# segment) does not kill the WebKit process. The transcode does the same rounding.
+SIZE = (864, 480)
 SECONDS_PER_CARD = 10 / 3
 FONTS = [
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",

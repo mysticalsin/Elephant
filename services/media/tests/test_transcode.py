@@ -7,6 +7,7 @@ from PIL import Image
 from helpers import ffmpeg, ffprobe_json, make_clip
 from vision_media.probe import probe
 from vision_media.transcode import (
+    coded_width,
     extract_audio_chunks,
     extract_poster,
     plan_ladder,
@@ -14,6 +15,14 @@ from vision_media.transcode import (
 )
 
 # ---- ladder planning (pure) ------------------------------------------------------------
+
+def test_coded_width_is_a_multiple_of_16():
+    assert coded_width(1920, 1080, 480) == 848
+    assert coded_width(1920, 1080, 720) == 1280
+    assert coded_width(1920, 1080, 1080) == 1920
+    assert coded_width(864, 480, 480) == 864
+    assert coded_width(854, 480, 480) == 848
+
 
 @pytest.mark.parametrize(
     ("source_height", "expected"),
@@ -51,7 +60,8 @@ def fixture_hls(sample_video: Path, tmp_path_factory: pytest.TempPathFactory):
 def test_fixture_yields_three_renditions_and_master(fixture_hls):
     _, renditions, hls = fixture_hls
     assert [r.name for r in renditions] == ["1080p", "720p", "480p"]
-    assert [(r.width, r.height) for r in renditions] == [(1920, 1080), (1280, 720), (854, 480)]
+    # 480p is 848, not 854: the width is truncated to a multiple of 16 so the stream has no crop.
+    assert [(r.width, r.height) for r in renditions] == [(1920, 1080), (1280, 720), (848, 480)]
     for r in renditions:
         playlist = (hls / r.name / "index.m3u8").read_text()
         assert "#EXT-X-PLAYLIST-TYPE:VOD" in playlist

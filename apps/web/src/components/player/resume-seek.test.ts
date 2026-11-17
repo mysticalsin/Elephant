@@ -71,8 +71,8 @@ describe('resumeStep', () => {
   });
 
   it('waits for a start the forward buffer will fetch, instead of seeking onto the in-flight segment', () => {
-    // The 480p fixture is ~217 kbps, so the horizon is the 600s cap. 7s is inside seg_00001.
-    const horizon = forwardBufferSeconds(217_116);
+    // The 480p fixture is ~226 kbps, so the horizon is the 600s cap. 7s is inside seg_00001.
+    const horizon = forwardBufferSeconds(225_600);
     expect(horizon).toBe(600);
     expect(
       resumeStep({

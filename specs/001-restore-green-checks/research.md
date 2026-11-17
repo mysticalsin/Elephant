@@ -32,10 +32,10 @@ Putting `message` back on the unverified landing would make the old line pass an
 The library video served in e2e is the fake-media HLS fixture, not the source mp4 (the fake pipeline does not read the upload). The fixture playlist is:
 
 ```text
-#EXT-X-STREAM-INF:BANDWIDTH=217116,AVERAGE-BANDWIDTH=211776,RESOLUTION=854x480,CODECS="avc1.640016,mp4a.40.2"
+#EXT-X-STREAM-INF:BANDWIDTH=225600,AVERAGE-BANDWIDTH=223474,RESOLUTION=864x480,CODECS="avc1.640016,mp4a.40.2"
 ```
 
-`ffprobe` on `hls/480p/seg_00000.ts`: H.264 High, yuv420p, 854x480, plus AAC-LC, 48000 Hz, mono.
+`ffprobe` on `hls/480p/seg_00000.ts`: H.264 High, yuv420p, 864x480, plus AAC-LC, 48000 Hz, mono. The width is a multiple of 16, so the SPS has no crop.
 
 ### Capability probe (Playwright 1.64, browsers in `.cache/ms-playwright`, Linux)
 
@@ -54,8 +54,8 @@ Chromium (Chrome for Testing 156.0.8078.4, playwright chromium v1248):
 | `MediaSource.isTypeSupported('video/mp4; codecs="vp09.00.50.08"')`         | true                                  |
 | `MediaSource.isTypeSupported('video/mp4; codecs="av01.0.01M.08"')`         | true                                  |
 | `MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"')`             | true                                  |
-| Minimal page, `video.src` = fixture `master.m3u8`                          | `playing`, `videoWidth` 854, no error |
-| Minimal page, hls.js on the same fixture                                   | `playing`, `videoWidth` 854, no error |
+| Minimal page, `video.src` = fixture `master.m3u8`                          | `playing`, `videoWidth` 864, no error |
+| Minimal page, hls.js on the same fixture                                   | `playing`, `videoWidth` 864, no error |
 | Minimal page, `sample.mp4` (H.264 High + AAC)                              | `playing`, `videoWidth` 1920          |
 | Minimal page, generated VP9/Opus WebM                                      | `playing`                             |
 

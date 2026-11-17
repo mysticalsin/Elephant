@@ -81,7 +81,7 @@ describe('ProcessVideoWorkflow (Cloudflare Workflows engine)', () => {
       status: 'needs_review',
       error: null,
       duration_ms: 10_000,
-      width: 854,
+      width: 864,
       height: 480,
       hls_prefix: `videos/${VIDEO}/versions/${VERSION}/hls/`,
       poster_key: `videos/${VIDEO}/versions/${VERSION}/poster.jpg`,

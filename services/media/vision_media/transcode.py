@@ -41,6 +41,20 @@ class AudioChunk:
     path: Path
 
 
+def coded_width(source_width: int, source_height: int, height: int) -> int:
+    """Width of a rendition, in pixels, always a multiple of 16.
+
+    libx264 stores any other width as the next multiple of 16 plus a crop rectangle. A 16:9
+    frame at 480p is 854 wide, which is stored as 864 with a 10px right crop. gst-libav 1.24
+    aborts on seek when the decoded frame reports the coded width and the caps still have the
+    cropped one (`gst_ffmpegviddec_video_frame`). Truncating keeps the two widths equal.
+    """
+    if source_width <= 0 or source_height <= 0:
+        return 16
+    raw = source_width * height / source_height
+    return max(16, int(raw // 16) * 16)
+
+
 def plan_ladder(source_height: int) -> list[tuple[int, int]]:
     """Ladder steps for a source, never above its height. Below 480p: one step at the source height."""
     steps = [(h, b) for h, b in LADDER if h <= source_height]
@@ -54,9 +68,13 @@ def plan_ladder(source_height: int) -> list[tuple[int, int]]:
 
 def _encode_rendition(src: Path, info: ProbeResult, height: int, bitrate: int, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    width = coded_width(info.width, info.height, height)
     cmd = ffmpeg_cmd("-i", str(src), "-map", f"0:{info.video_index}")
+    # Pad after the fit so the coded picture is exactly width x height and the SPS has no crop.
     cmd += [
-        "-vf", f"scale=-2:{height}",
+        "-vf",
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1",
         "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
         "-b:v", str(bitrate), "-maxrate", str(int(bitrate * 1.1)), "-bufsize", str(bitrate * 2),
         # keyframes on the 6 s grid (identical across renditions) so segments cut cleanly

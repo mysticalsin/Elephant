@@ -540,6 +540,35 @@ describe('enable, disable, and test', () => {
     expect(after?.status).toBe('connection_error');
   });
 
+  it('deletes a connection and its sealed token', async () => {
+    const { app, admin, id, deps } = await ready();
+    const member = await signedIn(deps, 'member');
+    const denied = await call(app, 'DELETE', `/api/admin/connections/${id}`, {
+      cookie: member.cookie,
+    });
+    expect(denied.status).toBe(403);
+    const removed = await call(app, 'DELETE', `/api/admin/connections/${id}`, {
+      cookie: admin.cookie,
+    });
+    expect(removed.status).toBe(204);
+    expect(await statusOf(app, admin, id)).toBeUndefined();
+    const stored = await env.DB.prepare(
+      'SELECT credential_ciphertext FROM mcp_connections WHERE id = ?',
+    )
+      .bind(id)
+      .all();
+    expect(stored.results).toEqual([]);
+    const audit = await auditText();
+    expect(audit).toContain('connection.delete');
+    expect(audit).not.toContain(TOKEN);
+    const missing = await call(app, 'DELETE', `/api/admin/connections/${id}`, {
+      cookie: admin.cookie,
+    });
+    expect(missing.status).toBe(404);
+    const text = await missing.text();
+    expect(text).not.toContain(TOKEN);
+  });
+
   it('rejects active on PATCH because status is the source of truth', async () => {
     const { app, admin, id } = await ready();
     const res = await call(app, 'PATCH', `/api/admin/connections/${id}`, {

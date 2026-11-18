@@ -3,6 +3,7 @@ import { sealCredential } from '@vision/cf';
 import type { McpProbe, McpProbeResult, McpTransport } from '@vision/core';
 import { connections } from '@vision/db';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
 import { call, ORIGIN, signedIn, testApp, testConfig, testDeps } from './helpers.js';
 
 const TOKEN = 'synthetic-token-never-shown-0123456789';
@@ -186,7 +187,7 @@ describe('enable, disable, and test', () => {
 
   async function ready() {
     const deps = testDeps({ mcp: transport, clock: { now: () => AT } });
-    const app = testApp(deps);
+    const app = createApp(deps);
     const admin = await signedIn(deps, 'admin');
     expect(
       (
@@ -391,70 +392,76 @@ describe('enable, disable, and test', () => {
     expect(item?.tools).toEqual([]);
   });
 
-  it('does not let a credential replace, a URL change, or an allowlist removal undo a concurrent disable', async () => {
-    const other = 'synthetic-token-other-value-0123456789';
-    const disableDuring = (
-      app: Awaited<ReturnType<typeof ready>>['app'],
-      admin: Awaited<ReturnType<typeof ready>>['admin'],
-      id: string,
-    ) => {
-      return async () => {
-        const disabled = await call(app, 'POST', `/api/admin/connections/${id}/disable`, {
-          cookie: admin.cookie,
-        });
-        expect(disabled.status).toBe(200);
-      };
-    };
-    const statusOf = async (
-      app: Awaited<ReturnType<typeof ready>>['app'],
-      admin: Awaited<ReturnType<typeof ready>>['admin'],
-      id: string,
-    ) => {
-      const listed = (await (
-        await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie })
-      ).json()) as { items: { id: string; status: string; serverUrl: string }[] };
-      return listed.items.find((item) => item.id === id);
-    };
+  async function statusOf(
+    app: Awaited<ReturnType<typeof ready>>['app'],
+    admin: Awaited<ReturnType<typeof ready>>['admin'],
+    id: string,
+  ) {
+    const listed = (await (
+      await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie })
+    ).json()) as { items: { id: string; status: string; serverUrl: string }[] };
+    return listed.items.find((item) => item.id === id);
+  }
 
-    const replaced = await ready();
-    replaced.deps.beforeConnectionWrite = disableDuring(replaced.app, replaced.admin, replaced.id);
-    const replace = await call(replaced.app, 'PUT', `/api/admin/connections/${replaced.id}/credential`, {
-      cookie: replaced.admin.cookie,
+  function disableDuring(
+    app: Awaited<ReturnType<typeof ready>>['app'],
+    admin: Awaited<ReturnType<typeof ready>>['admin'],
+    id: string,
+  ) {
+    return async () => {
+      const disabled = await call(app, 'POST', `/api/admin/connections/${id}/disable`, {
+        cookie: admin.cookie,
+      });
+      expect(disabled.status).toBe(200);
+      expect(((await disabled.json()) as { status: string }).status).toBe('disabled');
+    };
+  }
+
+  it('does not let a credential replace undo a concurrent disable', async () => {
+    const other = 'synthetic-token-other-value-0123456789';
+    const { app, admin, id, deps } = await ready();
+    deps.beforeConnectionWrite = disableDuring(app, admin, id);
+    const replace = await call(app, 'PUT', `/api/admin/connections/${id}/credential`, {
+      cookie: admin.cookie,
       json: { token: other },
     });
     expect(replace.status).toBe(409);
-    expect((await statusOf(replaced.app, replaced.admin, replaced.id))?.status).toBe('disabled');
+    expect((await statusOf(app, admin, id))?.status).toBe('disabled');
     expect(JSON.stringify(await replace.json())).not.toContain(other);
+  });
 
-    const moved = await ready();
+  it('does not let a URL change undo a concurrent disable', async () => {
+    const { app, admin, id, deps } = await ready();
     expect(
       (
-        await call(moved.app, 'POST', '/api/admin/connections/allowlist', {
-          cookie: moved.admin.cookie,
+        await call(app, 'POST', '/api/admin/connections/allowlist', {
+          cookie: admin.cookie,
           json: { origin: 'https://other.example.com' },
         })
       ).status,
     ).toBe(201);
-    moved.deps.beforeConnectionWrite = disableDuring(moved.app, moved.admin, moved.id);
-    const patch = await call(moved.app, 'PATCH', `/api/admin/connections/${moved.id}`, {
-      cookie: moved.admin.cookie,
+    deps.beforeConnectionWrite = disableDuring(app, admin, id);
+    const patch = await call(app, 'PATCH', `/api/admin/connections/${id}`, {
+      cookie: admin.cookie,
       json: { serverUrl: 'https://other.example.com/mcp' },
     });
     expect(patch.status).toBe(409);
-    const afterPatch = await statusOf(moved.app, moved.admin, moved.id);
-    expect(afterPatch?.status).toBe('disabled');
-    expect(afterPatch?.serverUrl).toBe('https://wiki.example.com/mcp');
+    const after = await statusOf(app, admin, id);
+    expect(after?.status).toBe('disabled');
+    expect(after?.serverUrl).toBe('https://wiki.example.com/mcp');
+  });
 
-    const removed = await ready();
-    removed.deps.beforeConnectionWrite = disableDuring(removed.app, removed.admin, removed.id);
+  it('does not let an allowlist removal undo a concurrent disable', async () => {
+    const { app, admin, id, deps } = await ready();
+    deps.beforeConnectionWrite = disableDuring(app, admin, id);
     const deletion = await call(
-      removed.app,
+      app,
       'DELETE',
       `/api/admin/connections/allowlist/${encodeURIComponent('https://wiki.example.com')}`,
-      { cookie: removed.admin.cookie },
+      { cookie: admin.cookie },
     );
     expect(deletion.status).toBe(409);
-    expect((await statusOf(removed.app, removed.admin, removed.id))?.status).toBe('disabled');
+    expect((await statusOf(app, admin, id))?.status).toBe('disabled');
   });
 
   it('rejects active on PATCH because status is the source of truth', async () => {

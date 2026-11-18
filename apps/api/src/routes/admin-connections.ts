@@ -110,6 +110,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     );
     if (!removed) throw new AppError('not_found', 'That origin is not on the allowlist');
     const rows = await connections.listConnections(db);
+    let interrupted = false;
     for (const row of rows) {
       let origin: string;
       try {
@@ -118,12 +119,17 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         continue;
       }
       if (origin !== checked.origin) continue;
+      if (!interrupted) {
+        interrupted = true;
+        await deps.beforeConnectionWrite?.();
+      }
       const next = transitionConnection(row.status, { type: 'origin_disallowed' });
-      await connections.updateConnection(
+      const statusAfter = next.ok ? next.state : row.status;
+      const wrote = await connections.updateConnection(
         db,
         row.id,
         {
-          ...(next.ok && next.state !== row.status ? { status: next.state } : {}),
+          ...(statusAfter !== row.status ? { status: statusAfter } : { status: row.status }),
           tools: [],
           updatedAt: at,
           updatedBy: user.id,
@@ -134,12 +140,16 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
           targetId: row.id,
           metadata: {
             statusBefore: row.status,
-            statusAfter: next.ok ? next.state : row.status,
+            statusAfter,
             serverUrl: row.serverUrl,
           },
           at,
         }),
+        row.status,
       );
+      if (!wrote) {
+        throw new AppError('conflict', 'The connection changed while it was being updated');
+      }
     }
     return c.body(null, 204);
   });
@@ -228,7 +238,8 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
       : null;
     if (moved && !moved.ok) throw new AppError('conflict', moved.reason);
     const statusAfter = moved?.ok ? moved.state : current.status;
-    await connections.updateConnection(
+    if (urlChanged) await deps.beforeConnectionWrite?.();
+    const wrote = await connections.updateConnection(
       db,
       id,
       {
@@ -258,7 +269,11 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         },
         at,
       }),
+      urlChanged ? current.status : undefined,
     );
+    if (urlChanged && !wrote) {
+      throw new AppError('conflict', 'The connection changed while it was being updated');
+    }
     const saved = await connections.findConnection(db, id);
     if (!saved) throw new AppError('not_found', 'Connection not found');
     return c.json(saved);
@@ -274,10 +289,17 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!moved.ok) throw new AppError('conflict', moved.reason);
     const at = clock.now();
     const ciphertext = await sealCredential(credentialKey(), id, body.token);
-    await connections.replaceCredential(
+    await deps.beforeConnectionWrite?.();
+    const wrote = await connections.replaceCredential(
       db,
       id,
-      { ciphertext, status: moved.state, at, actorId: user.id },
+      {
+        ciphertext,
+        status: moved.state,
+        at,
+        actorId: user.id,
+        expectedStatus: current.status,
+      },
       auditFor(deps, c, {
         action: 'connection.credential_replace',
         targetType: 'mcp_connection',
@@ -290,6 +312,9 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         at,
       }),
     );
+    if (!wrote) {
+      throw new AppError('conflict', 'The connection changed while it was being updated');
+    }
     const saved = await connections.findConnection(db, id);
     if (!saved) throw new AppError('not_found', 'Connection not found');
     return c.json(saved);

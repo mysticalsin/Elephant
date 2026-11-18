@@ -62,21 +62,6 @@ const envSchema = z
         message: 'must be at least 30 outside the e2e environment',
       });
     }
-    const mcpKey = v.MCP_CREDENTIAL_KEY;
-    if (mcpKey !== undefined && mcpKey !== '' && mcpKey.length < 32) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['MCP_CREDENTIAL_KEY'],
-        message: 'must be at least 32 characters',
-      });
-    }
-    if (mcpKey !== undefined && mcpKey !== '' && mcpKey === v.SHARE_LINK_KEY) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['MCP_CREDENTIAL_KEY'],
-        message: 'must differ from SHARE_LINK_KEY',
-      });
-    }
   });
 
 export type AuthConfig =
@@ -107,6 +92,15 @@ export interface AppConfig {
     mcpCredentialKey: string | null;
     bootstrapAdminEmail: string;
   };
+}
+
+/**
+ * A missing, empty, short, or share-link-equal MCP key is absent. The value is never returned.
+ * MCP routes then fail closed; the rest of the API still boots.
+ */
+function usableMcpKey(key: string | undefined, shareKey: string): string | null {
+  if (key === undefined || key === '' || key.length < 32 || key === shareKey) return null;
+  return key;
 }
 
 /**
@@ -156,10 +150,8 @@ export function loadConfig(source: object): AppConfig {
       mediaSecret: v.MEDIA_SECRET,
       mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
       shareLinkKey: v.SHARE_LINK_KEY,
-      mcpCredentialKey:
-        v.MCP_CREDENTIAL_KEY === undefined || v.MCP_CREDENTIAL_KEY === ''
-          ? null
-          : v.MCP_CREDENTIAL_KEY,
+      // A missing, short, or share-link-equal key leaves MCP routes closed. It does not stop boot.
+      mcpCredentialKey: usableMcpKey(v.MCP_CREDENTIAL_KEY, v.SHARE_LINK_KEY),
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

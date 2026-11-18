@@ -11,13 +11,28 @@ export const MCP_TOOL_NAME_MAX = 128;
 export type McpErrorClass =
   'unauthenticated' | 'permission' | 'timeout' | 'unreachable' | 'bad_response' | 'off_allowlist';
 
-/** Keeps at most the cap, shortens each name, and drops a name that contains the bearer token. */
+/** A stored name must not contain the token, or a piece of it this long. */
+const TOKEN_PIECE = 8;
+
+function carriesToken(value: string, token: string): boolean {
+  if (token === '' || value === '') return false;
+  if (value.includes(token)) return true;
+  if (value.length >= TOKEN_PIECE && token.includes(value)) return true;
+  if (token.length < TOKEN_PIECE) return false;
+  for (let i = 0; i + TOKEN_PIECE <= token.length; i += 1) {
+    if (value.includes(token.slice(i, i + TOKEN_PIECE))) return true;
+  }
+  return false;
+}
+
+/** Keeps at most the cap, shortens each name, and drops a name that carries the bearer token. */
 export function capToolNames(names: readonly string[], token: string): string[] {
   const kept: string[] = [];
   for (const name of names) {
     if (kept.length >= MCP_TOOL_COUNT_MAX) break;
-    if (token !== '' && name.includes(token)) continue;
-    kept.push(name.slice(0, MCP_TOOL_NAME_MAX));
+    const clipped = name.slice(0, MCP_TOOL_NAME_MAX);
+    if (carriesToken(name, token) || carriesToken(clipped, token)) continue;
+    kept.push(clipped);
   }
   return kept;
 }

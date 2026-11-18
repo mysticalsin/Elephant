@@ -92,7 +92,7 @@ describe('loadConfig', () => {
     const shared = 'same-key-value-0123456789abcdef0';
     const loaded = loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: shared, SHARE_LINK_KEY: shared });
     expect(loaded.secrets.mcpCredentialKey).toBeNull();
-    expect(JSON.stringify(loaded)).not.toContain(shared);
+    expect(loaded.secrets.shareLinkKey).toBe(shared);
   });
 
   it('fails loudly naming every missing secret, never a value', () => {

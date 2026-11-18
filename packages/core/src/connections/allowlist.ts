@@ -65,7 +65,9 @@ function ipv6Blocked(hostname: string): boolean {
 }
 
 function hostBlocked(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, '');
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
+  // `localhost..` and `foo.nip.io..` keep an empty label. One trailing dot is not enough.
+  if (host === '' || host.split('.').some((label) => label === '')) return true;
   if (BLOCKED_HOSTS.has(host) || REBIND_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
     return true;
   }

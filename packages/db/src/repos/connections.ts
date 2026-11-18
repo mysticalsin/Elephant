@@ -214,24 +214,54 @@ export async function updateConnection(
     updatedBy: string;
   },
   audit?: AuditEntry,
-): Promise<void> {
+  expectedStatus?: ConnectionStatus,
+): Promise<boolean> {
+  const set = {
+    ...patch,
+    ...(patch.status === undefined ? {} : { active: patch.status !== 'disabled' }),
+  };
+  if (patch.status === undefined || expectedStatus === undefined) {
+    const write = db.update(mcpConnections).set(set).where(eq(mcpConnections.id, id));
+    if (audit) await db.batch([write, auditInsert(db, audit)]);
+    else await write;
+    return true;
+  }
+  const live = patch.status === 'disabled' ? sql`1 = 1` : sql`status != 'disabled'`;
+  const guard = sql`EXISTS (SELECT 1 FROM mcp_connections WHERE id = ${id} AND status = ${expectedStatus} AND ${live})`;
+  const match = and(
+    eq(mcpConnections.id, id),
+    eq(mcpConnections.status, expectedStatus),
+    patch.status === 'disabled' ? undefined : ne(mcpConnections.status, 'disabled'),
+  );
   const write = db
     .update(mcpConnections)
-    .set({
-      ...patch,
-      ...(patch.status === undefined ? {} : { active: patch.status !== 'disabled' }),
-    })
-    .where(eq(mcpConnections.id, id));
-  if (audit) await db.batch([write, auditInsert(db, audit)]);
-  else await write;
+    .set(set)
+    .where(match)
+    .returning({ id: mcpConnections.id });
+  if (!audit) return (await write).length > 0;
+  const [, moved] = await db.batch([auditInsertIf(db, audit, guard), write]);
+  return moved.length > 0;
 }
 
 export async function replaceCredential(
   db: Db,
   id: string,
-  input: { ciphertext: string; status: ConnectionStatus; at: number; actorId: string },
+  input: {
+    ciphertext: string;
+    status: ConnectionStatus;
+    at: number;
+    actorId: string;
+    expectedStatus: ConnectionStatus;
+  },
   audit?: AuditEntry,
-): Promise<void> {
+): Promise<boolean> {
+  const live = input.status === 'disabled' ? sql`1 = 1` : sql`status != 'disabled'`;
+  const guard = sql`EXISTS (SELECT 1 FROM mcp_connections WHERE id = ${id} AND status = ${input.expectedStatus} AND ${live})`;
+  const match = and(
+    eq(mcpConnections.id, id),
+    eq(mcpConnections.status, input.expectedStatus),
+    input.status === 'disabled' ? undefined : ne(mcpConnections.status, 'disabled'),
+  );
   const write = db
     .update(mcpConnections)
     .set({
@@ -243,9 +273,11 @@ export async function replaceCredential(
       updatedAt: input.at,
       updatedBy: input.actorId,
     })
-    .where(eq(mcpConnections.id, id));
-  if (audit) await db.batch([write, auditInsert(db, audit)]);
-  else await write;
+    .where(match)
+    .returning({ id: mcpConnections.id });
+  if (!audit) return (await write).length > 0;
+  const [, moved] = await db.batch([auditInsertIf(db, audit, guard), write]);
+  return moved.length > 0;
 }
 
 /** Writes a test outcome only while the row is still the one the probe started from. */

@@ -136,12 +136,9 @@ describe('privacy and security page', () => {
     expect(text).toMatch(/Until the screening ends, or 7 days/);
     expect(text).toMatch(/Watch tracking waits for Allow/);
     expect(text).toMatch(/stops future tracking/);
-    if (refusalErasesStoredEvents()) {
-      expect(text).toMatch(/erases that viewer's past watch history/);
-    } else {
-      expect(text).not.toMatch(/erases that viewer's past watch history/);
-      expect(text).toMatch(/arrives with the consent change/);
-    }
+    expect(refusalErasesStoredEvents()).toBe(true);
+    expect(text).toMatch(/erases that viewer's past watch history/);
+    expect(text).not.toMatch(/arrives with the consent change/);
     expect(text).not.toMatch(/past watch history is kept/i);
     expect(screen.queryByRole('button', { name: /allow cookies/i })).not.toBeInTheDocument();
     expect(document.querySelector('[data-cookie-banner]')).toBeNull();

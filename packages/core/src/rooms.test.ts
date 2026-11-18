@@ -131,8 +131,8 @@ describe('consent', () => {
     expect(analyticsAllowed(accepted)).toBe(true);
   });
 
-  it('does not erase stored watch events until the consent change lands', () => {
-    expect(refusalErasesStoredEvents()).toBe(false);
+  it('erases stored watch events when the viewer refuses', () => {
+    expect(refusalErasesStoredEvents()).toBe(true);
   });
 
   it('records nothing optional without a choice, after Decline, or on an older policy', () => {

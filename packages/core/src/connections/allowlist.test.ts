@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAllowlistOrigin, checkServerUrl } from './allowlist.js';
+import { blockedIpv4, checkAllowlistOrigin, checkServerUrl } from './allowlist.js';
 
 const okOrigin = (input: string, origin: string) => {
   const result = checkAllowlistOrigin(input);
@@ -44,8 +44,61 @@ describe('allowlist origin', () => {
       'https://metadata.google.internal',
       'not a url',
       'https://wiki.example.com#frag',
+      'https:/allowed.com:8443/mcp',
+      'https://127.0.0.1.nip.io',
+      'https://169.254.169.254.nip.io',
+      'https://app.sslip.io',
+      'https://localtest.me',
+      'https://admin.localtest.me',
+      'https://lvh.me',
+      'https://app.lvh.me',
+      'https://foo.localhost',
+      'https://metadata.goog',
+      'https://metadata.google.internal',
     ]) {
       badOrigin(input);
+    }
+  });
+
+  it('rejects a single-slash URL that the parser would repair onto another port', () => {
+    expect(checkServerUrl('https:/allowed.com:8443/mcp', ['https://allowed.com']).ok).toBe(false);
+    expect(checkAllowlistOrigin('https:/allowed.com:8443/mcp').ok).toBe(false);
+  });
+});
+
+describe('IPv4 private-range table', () => {
+  it('pins each range the table names, including the loopback arm', () => {
+    for (const host of [
+      '0.0.0.0',
+      '10.0.0.1',
+      '10.255.255.255',
+      '127.0.0.1',
+      '127.255.255.255',
+      '100.64.0.0',
+      '100.127.255.255',
+      '169.254.0.1',
+      '169.254.169.254',
+      '172.16.0.0',
+      '172.31.255.255',
+      '192.168.0.1',
+      '224.0.0.1',
+      '255.255.255.255',
+    ]) {
+      expect(blockedIpv4(host), host).toBe(true);
+    }
+    for (const host of [
+      '1.1.1.1',
+      '8.8.8.8',
+      '100.63.255.255',
+      '100.128.0.0',
+      '172.15.255.255',
+      '172.32.0.0',
+      '192.167.1.1',
+      '192.169.1.1',
+      '169.253.1.1',
+      'not-an-ip',
+    ]) {
+      expect(blockedIpv4(host), host).toBe(false);
     }
   });
 });

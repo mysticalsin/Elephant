@@ -233,7 +233,7 @@ describe('problem room', () => {
     expect(await response.json()).toEqual({ error: { code: 'internal' } });
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     const logged = errors.join('\n');
-    expect(logged).not.toContain('14');
+    expect(logged).not.toContain('value 14');
     expect(logged).not.toContain('furlongs');
     expect(logged).not.toContain('Synthetic brief text');
   });

@@ -880,8 +880,23 @@ describe('recordEvent', () => {
       if (/update\s+"?viewers"?/i.test(query) && /last_seen_at/i.test(query)) return 'seen';
       if (/delete\s+from\s+"?view_events"?/i.test(query)) return 'events';
       if (/delete\s+from\s+"?view_stats"?/i.test(query)) return 'stats';
+      if (/delete\s+from\s+"?buyer_content_clock"?/i.test(query)) return 'clocks';
+      if (/delete\s+from\s+"?assumption_entries"?/i.test(query)) return 'entries';
+      if (/delete\s+from\s+"?calculator_opens"?/i.test(query)) return 'opens';
+      if (/delete\s+from\s+"?champion_briefs"?/i.test(query)) return 'briefs';
       return query;
     };
+    const denialBatch = [
+      'receipt',
+      'audit',
+      'seen',
+      'events',
+      'stats',
+      'clocks',
+      'entries',
+      'opens',
+      'briefs',
+    ];
     const hooked = new Proxy(db, {
       get(target, prop, receiver) {
         if (prop !== 'batch') {
@@ -891,7 +906,7 @@ describe('recordEvent', () => {
         return async (statements: readonly { toSQL(): { sql: string } }[]) => {
           const kinds = statements.map((statement) => kindOf(statement.toSQL().sql));
           // Receipt, then the audit, then the visit time, then the deletes. Moving a delete ahead of the receipt fails here.
-          expect(kinds).toEqual(['receipt', 'audit', 'seen', 'events', 'stats']);
+          expect(kinds).toEqual(denialBatch);
           const [receipt, ...rest] = statements;
           await realBatch([receipt] as unknown as Parameters<Db['batch']>[0]);
           injected = true;
@@ -1065,6 +1080,10 @@ describe('recordEvent', () => {
       if (/update\s+"?viewers"?/i.test(query) && /last_seen_at/i.test(query)) return 'seen';
       if (/delete\s+from\s+"?view_events"?/i.test(query)) return 'events';
       if (/delete\s+from\s+"?view_stats"?/i.test(query)) return 'stats';
+      if (/delete\s+from\s+"?buyer_content_clock"?/i.test(query)) return 'clocks';
+      if (/delete\s+from\s+"?assumption_entries"?/i.test(query)) return 'entries';
+      if (/delete\s+from\s+"?calculator_opens"?/i.test(query)) return 'opens';
+      if (/delete\s+from\s+"?champion_briefs"?/i.test(query)) return 'briefs';
       return query;
     };
     const realBatch = db.batch.bind(db);
@@ -1100,7 +1119,17 @@ describe('recordEvent', () => {
     }
 
     // The visit-time write sits before the delete that fails, in the same batch.
-    expect(kinds).toEqual(['receipt', 'audit', 'seen', 'events', 'stats']);
+    expect(kinds).toEqual([
+      'receipt',
+      'audit',
+      'seen',
+      'events',
+      'stats',
+      'clocks',
+      'entries',
+      'opens',
+      'briefs',
+    ]);
     expect(await lastSeen(viewerId)).toBe(watchedAt);
     expect(
       await db.select({ analytics: schema.viewerConsents.analytics }).from(schema.viewerConsents),

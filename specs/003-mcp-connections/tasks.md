@@ -1,0 +1,204 @@
+---
+description: 'Task list for MCP connections and privacy settings'
+---
+
+# Tasks: MCP Connections and Privacy Settings
+
+**Input**: Design documents from `/specs/003-mcp-connections/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/
+
+**Tests**: Required. Write each test task, run it, and see it fail before the implementation task in the same story.
+
+**This run**: Spec only. Every box stays open. Do not start T001 in the spec run.
+
+## Format: `[ID] [P?] [Story] Description`
+
+## Phase 1: Setup
+
+**Purpose**: Folders only. No behaviour.
+
+- [ ] T001 Create `packages/core/src/connections/`, `packages/cf/src/connections/`, and `apps/api/src/routes/admin-connections.ts` as empty modules that typecheck
+- [ ] T002 [P] Export the core module from `packages/core/src/index.ts` only after T003 exists; until then leave the folder unexported
+
+---
+
+## Phase 2: Foundational (blocks every story)
+
+**Purpose**: Schema, sealer, allowlist rules, status machine. No routes yet.
+
+### Tests first
+
+- [ ] T003 [P] Failing unit tests for the status machine in `packages/core/src/connections/status.test.ts` (every row of the plan's event table, including rejected tests while disabled)
+- [ ] T004 [P] Failing unit tests for the allowlist in `packages/core/src/connections/allowlist.test.ts` (https only, no userinfo, no IP, no private host, origin match)
+- [ ] T005 [P] Failing unit tests for read-only and client-facing rejection in `packages/core/src/connections/permissions.test.ts`
+- [ ] T006 [P] Failing unit tests for attribution with null title, date, and URL in `packages/core/src/connections/attribution.test.ts`
+- [ ] T007 [P] Failing round-trip test for seal and open in `packages/cf/src/connections/seal.test.ts`, asserting the ciphertext does not contain the token string
+
+### Implementation
+
+- [ ] T008 Implement `packages/core/src/connections/status.ts` using `packages/core/src/state-machine.ts` until T003 passes
+- [ ] T009 [P] Implement `allowlist.ts`, `permissions.ts`, and `attribution.ts` until T004, T005, and T006 pass
+- [ ] T010 Implement `packages/cf/src/connections/seal.ts` until T007 passes
+- [ ] T011 Add `MCP_CREDENTIAL_KEY` to `apps/api/src/config.ts` and `apps/api/src/env.ts` with the existing 32-character secret rule, and to the local test env only (not a real value in git)
+- [ ] T012 Migration `packages/db/migrations/0006_mcp_connections.sql` and Drizzle tables in `packages/db/src/schema.ts` for `mcp_connections`, `mcp_allowlist`, `mcp_test_results`
+- [ ] T013 Repository `packages/db/src/repos/connections.ts` with tests in `packages/db/test/` that insert a row and read it back without the ciphertext in the public mapper
+- [ ] T014 Add the `connection.*` actions to `packages/core/src/audit.ts` and a group in `apps/web/src/lib/admin.ts`
+
+**Checkpoint**: Machine, sealer, and tables exist. No HTTP yet.
+
+---
+
+## Phase 3: User Story 1 - List (Priority: P1)
+
+**Goal**: An administrator sees cards or an honest empty or error state. A member does not.
+
+**Independent Test**: API list and the page, with zero rows and with one row of each status.
+
+### Tests first
+
+- [ ] T015 [P] [US1] Failing API test `apps/api/test/admin-connections.test.ts` for `GET /api/admin/connections`: empty list, one synthetic row, member receives 403, response has no token field
+- [ ] T016 [P] [US1] Failing UI test for empty, error, and "Never" times in `apps/web/test/mcp-connections.test.tsx`
+
+### Implementation
+
+- [ ] T017 [US1] `GET` handler in `apps/api/src/routes/admin-connections.ts` and mount it in `apps/api/src/app.ts`
+- [ ] T018 [US1] Page `apps/web/src/routes/admin/integrations-mcp.tsx`, route in `apps/web/src/router.tsx`, nav item in `apps/web/src/components/shell/nav.ts`
+
+**Checkpoint**: Empty list is shippable on its own.
+
+---
+
+## Phase 4: User Story 2 - Add (Priority: P1)
+
+**Goal**: Allowlist plus a read-only connection. Token write-only.
+
+### Tests first
+
+- [ ] T019 [P] [US2] Failing API tests: empty allowlist rejects create; allowlisted https origin creates; non-read-only permission rejected; token absent from response and from `audit_log`
+- [ ] T020 [P] [US2] Failing UI test: the add form does not show the token after save
+
+### Implementation
+
+- [ ] T021 [US2] Allowlist routes and create route per `contracts/connections.md`
+- [ ] T022 [US2] Add form on the integrations page
+
+**Checkpoint**: A connection can be stored and is Not connected.
+
+---
+
+## Phase 5: User Story 3 - Enable, disable, test (Priority: P1)
+
+**Goal**: Status machine is reachable over HTTP. Test uses the fake transport.
+
+### Tests first
+
+- [ ] T023 [P] [US3] Failing API tests with a fake transport: success, 401, timeout, redirect off-origin, disable, enable, test while disabled. Assert the fake is not called for a rejected host
+- [ ] T024 [P] [US3] Failing unit test that the fetch adapter is not imported by `packages/core`
+
+### Implementation
+
+- [ ] T025 [US3] Fake and the `fetch` adapter in `packages/cf/src/connections/transport.ts`. Bind the fake in tests and in `ENVIRONMENT` of `development` and `e2e`. The production adapter exists but is only invoked when an administrator presses Test
+- [ ] T026 [US3] Enable, disable, credential replace, and test routes
+- [ ] T027 [US3] Result region on the card, including milliseconds and "not returned"
+
+**Checkpoint**: MVP connection behaviour is complete.
+
+---
+
+## Phase 6: User Story 4 - Data sources and client-facing lock (Priority: P1)
+
+### Tests first
+
+- [ ] T028 [P] [US4] Failing API test: `clientFacingAllowed: true` and allowed use `client_facing` are 400 and do not change the row. Selected data sources round-trip
+
+### Implementation
+
+- [ ] T029 [US4] Validation in the create and patch handlers, and the source list on the card
+
+---
+
+## Phase 7: User Story 5 - Privacy area shell (Priority: P1)
+
+### Tests first
+
+- [ ] T030 [P] [US5] Failing UI test: seven parts render, member loader 404s, `?tab=retention` and `?tab=domains` land on the new parts
+
+### Implementation
+
+- [ ] T031 [US5] `apps/web/src/routes/admin/privacy-security.tsx` and redirects from `apps/web/src/routes/admin/settings.tsx`
+
+---
+
+## Phase 8: User Story 6 - Cookies copy matches the code (Priority: P1)
+
+### Tests first
+
+- [ ] T032 [P] [US6] Failing UI test: the cookies part says there is no banner, that a later refusal stops new events, and that stored events are kept. Assert no new banner component is mounted
+- [ ] T033 [P] [US6] Re-run `apps/api/test/rooms.test.ts` "Allow then Decline" and keep its assertion that one event and one stat remain
+
+### Implementation
+
+- [ ] T034 [US6] Read-only cookies part fed by `GET /api/admin/privacy-security`, with `refusalErasesStoredEvents: false` rendered in a sentence
+
+---
+
+## Phase 9: User Story 7 - Video access, staff domains, email (Priority: P1)
+
+### Tests first
+
+- [ ] T035 [P] [US7] Failing API test that domain create still audits `allowed_domain.create` when invoked from the new page's client call
+- [ ] T036 [P] [US7] Failing UI test: video access and email parts have no save button
+
+### Implementation
+
+- [ ] T037 [US7] Move `DomainsTab` into the staff-access part. Leave its mutations on the current domain routes
+- [ ] T038 [US7] Read-only video-access and email parts from the privacy payload
+
+---
+
+## Phase 10: User Story 8 - Retention, consents, audit link (Priority: P1)
+
+### Tests first
+
+- [ ] T039 [P] [US8] Failing test: privacy notice receives 12 months when the setting is 12, in `apps/web` notice test and the payload's `retention.months`
+- [ ] T040 [P] [US8] Failing API test for `GET /api/admin/privacy-security/consents`: a refusal receipt is listed, the list has no delete route, an erased viewer has no row
+- [ ] T041 [P] [US8] Failing UI test: questions are described as kept until erase; the words calculator and champion do not appear
+
+### Implementation
+
+- [ ] T042 [US8] Pass resolved months into `apps/web/src/components/viewer/PrivacyNotice.tsx` instead of the hardcoded constant
+- [ ] T043 [US8] Consent list handler reading `viewer_consents` only
+- [ ] T044 [US8] Move `RetentionTab` into the retention part and link audit to `/admin/audit`
+
+---
+
+## Phase 11: Polish
+
+- [ ] T045 [P] Add the connection machine to `docs/state-machines.md` as a new row, after the behaviour exists
+- [ ] T046 Confirm `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`
+- [ ] T047 Walk `quickstart.md` against the e2e fake. Do not add a live origin
+
+---
+
+## Dependencies
+
+- Phase 2 blocks 3–6.
+- Stories 1–4 are sequential on the same route file. Tests marked [P] can be written together.
+- Stories 5–8 depend on Phase 2 only for nothing in core connections; they can start after Phase 1 in parallel with Phase 2, except T014's audit labels which they do not need.
+- Story 6 must not edit `recordConsent`.
+- Story 8 must not add a question-retention job.
+
+## Parallel example: Phase 2 tests
+
+```text
+T003 status.test.ts
+T004 allowlist.test.ts
+T005 permissions.test.ts
+T006 attribution.test.ts
+T007 seal.test.ts
+```
+
+## Implementation strategy
+
+Ship story 1 before the form, so the empty state is real. Ship stories 5–8 without waiting for a live MCP server: they do not call one. Stop after story 4 if the privacy section slips; the connection MVP is stories 1–4. Do not start V2 tasks. They are not in this file.

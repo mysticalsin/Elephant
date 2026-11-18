@@ -115,6 +115,19 @@ describe('server URL against the allowlist', () => {
     }
   });
 
+  it('rejects empty labels, including a host with more than one trailing dot', () => {
+    for (const input of [
+      'https://localhost../mcp',
+      'https://foo.nip.io../mcp',
+      'https://foo..nip.io/mcp',
+      'https://.localhost/mcp',
+      'https://wiki..example.com/mcp',
+    ]) {
+      expect(checkServerUrl(input, [new URL(input).origin]).ok, input).toBe(false);
+      expect(checkAllowlistOrigin(new URL(input).origin).ok, input).toBe(false);
+    }
+  });
+
   it('rejects an empty list, a different origin, userinfo, and a private host', () => {
     expect(checkServerUrl('https://wiki.example.com/mcp', []).ok).toBe(false);
     expect(checkServerUrl('https://other.example.com/mcp', list).ok).toBe(false);

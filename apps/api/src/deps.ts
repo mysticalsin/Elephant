@@ -33,6 +33,11 @@ export interface AppDeps {
   search: SearchIndex;
   /** Outbound MCP test. A fake in development and e2e; the fetch adapter in production. */
   mcp: McpTransport;
+  /**
+   * Runs after a connection's status is read and before a write that could change it.
+   * Tests use it to disable the row in that gap. Production leaves it unset.
+   */
+  beforeConnectionWrite?: () => Promise<void>;
   /** Present when AUTH_PROVIDER=cloudflare-access. */
   accessVerifier?: AccessVerifier;
 }

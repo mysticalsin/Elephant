@@ -3,7 +3,7 @@ import { sealCredential } from '@vision/cf';
 import type { McpProbe, McpProbeResult, McpTransport } from '@vision/core';
 import { connections } from '@vision/db';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { call, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
+import { call, ORIGIN, signedIn, testApp, testConfig, testDeps } from './helpers.js';
 
 const TOKEN = 'synthetic-token-never-shown-0123456789';
 const AT = 1_700_000_000_000;
@@ -202,7 +202,7 @@ describe('enable, disable, and test', () => {
     });
     expect(created.status).toBe(201);
     const id = ((await created.json()) as { id: string }).id;
-    return { app, admin, id };
+    return { app, admin, id, deps };
   }
 
   it('records a successful tool list with milliseconds and not-returned attribution', async () => {
@@ -391,6 +391,72 @@ describe('enable, disable, and test', () => {
     expect(item?.tools).toEqual([]);
   });
 
+  it('does not let a credential replace, a URL change, or an allowlist removal undo a concurrent disable', async () => {
+    const other = 'synthetic-token-other-value-0123456789';
+    const disableDuring = (
+      app: Awaited<ReturnType<typeof ready>>['app'],
+      admin: Awaited<ReturnType<typeof ready>>['admin'],
+      id: string,
+    ) => {
+      return async () => {
+        const disabled = await call(app, 'POST', `/api/admin/connections/${id}/disable`, {
+          cookie: admin.cookie,
+        });
+        expect(disabled.status).toBe(200);
+      };
+    };
+    const statusOf = async (
+      app: Awaited<ReturnType<typeof ready>>['app'],
+      admin: Awaited<ReturnType<typeof ready>>['admin'],
+      id: string,
+    ) => {
+      const listed = (await (
+        await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie })
+      ).json()) as { items: { id: string; status: string; serverUrl: string }[] };
+      return listed.items.find((item) => item.id === id);
+    };
+
+    const replaced = await ready();
+    replaced.deps.beforeConnectionWrite = disableDuring(replaced.app, replaced.admin, replaced.id);
+    const replace = await call(replaced.app, 'PUT', `/api/admin/connections/${replaced.id}/credential`, {
+      cookie: replaced.admin.cookie,
+      json: { token: other },
+    });
+    expect(replace.status).toBe(409);
+    expect((await statusOf(replaced.app, replaced.admin, replaced.id))?.status).toBe('disabled');
+    expect(JSON.stringify(await replace.json())).not.toContain(other);
+
+    const moved = await ready();
+    expect(
+      (
+        await call(moved.app, 'POST', '/api/admin/connections/allowlist', {
+          cookie: moved.admin.cookie,
+          json: { origin: 'https://other.example.com' },
+        })
+      ).status,
+    ).toBe(201);
+    moved.deps.beforeConnectionWrite = disableDuring(moved.app, moved.admin, moved.id);
+    const patch = await call(moved.app, 'PATCH', `/api/admin/connections/${moved.id}`, {
+      cookie: moved.admin.cookie,
+      json: { serverUrl: 'https://other.example.com/mcp' },
+    });
+    expect(patch.status).toBe(409);
+    const afterPatch = await statusOf(moved.app, moved.admin, moved.id);
+    expect(afterPatch?.status).toBe('disabled');
+    expect(afterPatch?.serverUrl).toBe('https://wiki.example.com/mcp');
+
+    const removed = await ready();
+    removed.deps.beforeConnectionWrite = disableDuring(removed.app, removed.admin, removed.id);
+    const deletion = await call(
+      removed.app,
+      'DELETE',
+      `/api/admin/connections/allowlist/${encodeURIComponent('https://wiki.example.com')}`,
+      { cookie: removed.admin.cookie },
+    );
+    expect(deletion.status).toBe(409);
+    expect((await statusOf(removed.app, removed.admin, removed.id))?.status).toBe('disabled');
+  });
+
   it('rejects active on PATCH because status is the source of truth', async () => {
     const { app, admin, id } = await ready();
     const res = await call(app, 'PATCH', `/api/admin/connections/${id}`, {
@@ -455,6 +521,41 @@ describe('client-facing lock', () => {
     const app = testApp();
     const res = await app.request(`${ORIGIN}/api/public/s/synthetic-token/connections`);
     expect(res.status).toBe(404);
+  });
+});
+
+describe('unusable MCP_CREDENTIAL_KEY', () => {
+  it('a short key and a key equal to SHARE_LINK_KEY boot, and MCP routes stay 503', async () => {
+    const short = 'too-short';
+    const shortConfig = testConfig({ MCP_CREDENTIAL_KEY: short });
+    expect(shortConfig.secrets.mcpCredentialKey).toBeNull();
+    const shortDeps = testDeps({ config: shortConfig });
+    const shortApp = testApp(shortDeps);
+    const shortAdmin = await signedIn(shortDeps, 'admin');
+    expect((await call(shortApp, 'GET', '/api/public/meta')).status).toBe(200);
+    const shortList = await call(shortApp, 'GET', '/api/admin/connections', {
+      cookie: shortAdmin.cookie,
+    });
+    expect(shortList.status).toBe(503);
+    const shortText = await shortList.text();
+    expect(shortText).toContain('MCP credentials are not configured');
+    expect(shortText).not.toContain(short);
+    expect(shortText).not.toContain('MCP_CREDENTIAL_KEY');
+
+    const shared = 'same-key-value-0123456789abcdef0';
+    const sharedConfig = testConfig({ MCP_CREDENTIAL_KEY: shared, SHARE_LINK_KEY: shared });
+    expect(sharedConfig.secrets.mcpCredentialKey).toBeNull();
+    const sharedDeps = testDeps({ config: sharedConfig });
+    const sharedApp = testApp(sharedDeps);
+    const sharedAdmin = await signedIn(sharedDeps, 'admin');
+    expect((await call(sharedApp, 'GET', '/api/public/meta')).status).toBe(200);
+    const sharedList = await call(sharedApp, 'GET', '/api/admin/connections', {
+      cookie: sharedAdmin.cookie,
+    });
+    expect(sharedList.status).toBe(503);
+    const sharedText = await sharedList.text();
+    expect(sharedText).not.toContain(shared);
+    expect(sharedText).not.toContain('SHARE_LINK_KEY');
   });
 });
 

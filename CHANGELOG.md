@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A denial or a withdrawal also deletes that viewer's calculator entries, the mark that they opened the room, and their champion-brief text. Their questions stay until the 90-day purge. The problem-room count leaves out viewers who denied or withdrew, and it shows the day count, the date range, and an empty or error state. The notice says those records are deleted after 90 days.
 - Migration 0006 also checks auth method and permission against the code enums.
 - Deleting an MCP connection asks for confirmation before the connection and its sealed token are removed.
 - Before Allow, a viewer page also ignores removeItem, clear, and a direct property write. Withdrawing on an ended screening clears the viewer storage keys.

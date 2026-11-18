@@ -260,3 +260,10 @@ Devin's pre-merge run on `0dc02790` failed because two problem-room checks rejec
 
 - [x] T072 Assert the problem-room audit metadata and the metric error on their own fields. The client value `14` stays absent. An id may contain those characters. Test only.
 - [x] T073 Keep those field checks, and also reject a client sentinel that no id or timestamp can contain (`leak-sentinel`) anywhere in the serialized audit rows and anywhere in the screening detail. Devin's review of `f39f689`. Test only.
+
+## Phase 13: Main 8426aeb
+
+`0006` is the connection tables. The problem room is `0007`. The upload flag is `0008`. The viewer page uses the storage guard already on main: nothing is written before Allow, and No or Withdraw clears those keys.
+
+- [x] T074 Write a failing test that a denial leaves that viewer's calculator entries, open mark, brief text, and those clocks, and that the room count includes a buyer who denied. A buyer with no receipt still counts. Questions stay.
+- [x] T075 Delete those rows in the denial batch, and leave denied or withdrawn buyers out of the room count, after T074 has failed. The notice says the 90-day delete is what the job does. (depends on T074)

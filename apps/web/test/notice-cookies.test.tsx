@@ -46,9 +46,7 @@ describe('one cookie list', () => {
   });
 
   it('lists the browser storage keys and what each one is for', () => {
-    const { container } = renderWithProviders(
-      <PrivacyNoticeFull contact="privacy@example.test" />,
-    );
+    const { container } = renderWithProviders(<PrivacyNoticeFull contact="privacy@example.test" />);
     const text = container.textContent ?? '';
     const written = customerNotice();
     for (const store of BROWSER_STORES) {

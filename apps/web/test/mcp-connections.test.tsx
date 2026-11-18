@@ -72,7 +72,9 @@ describe('MCP connections page', () => {
 
     page.unmount();
     renderRoutes(createRoutes, ['/admin/integrations/mcp']);
-    expect(await screen.findByRole('heading', { level: 2, name: 'MCP Connections' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'MCP Connections' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
   });
 

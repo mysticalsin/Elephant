@@ -237,8 +237,9 @@ describe('privacy notice retention', () => {
       /Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i,
     );
     expect(text).toMatch(
-      /Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet/,
+      /Questions you ask, numbers you enter in the calculator, and champion-brief text are kept for 90 days and then deleted fully/,
     );
+    expect(text).not.toMatch(/not running/);
     expect(text).not.toMatch(/kept with the screening until you ask us to delete them/);
     expect(text).toMatch(/Strictly necessary cookies only/);
     expect(text).not.toMatch(/Our sign-in provider's cookie/);

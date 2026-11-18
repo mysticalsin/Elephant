@@ -147,11 +147,11 @@ export function analyticsAllowed(receipt: ConsentReceipt | null): boolean {
 }
 
 /**
- * Whether "No, thanks" deletes watch events already stored. This base only stops future recording.
- * The consent change flips this to true, and the privacy copy follows it.
+ * Whether "No, thanks" deletes watch events already stored. A denial does: the consent module
+ * writes the receipt, erases that viewer's watch rows, and the privacy copy says so.
  */
 export function refusalErasesStoredEvents(): boolean {
-  return false;
+  return true;
 }
 
 /** What the viewer's choice is under the current policy: null until they chose (unknown is not "no"). */

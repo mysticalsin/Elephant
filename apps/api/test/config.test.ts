@@ -76,6 +76,15 @@ describe('loadConfig', () => {
     );
   });
 
+  it('fails closed when MCP_CREDENTIAL_KEY is missing or short, and does not echo the value', () => {
+    const rest: Record<string, string> = { ...VALID };
+    delete rest['MCP_CREDENTIAL_KEY'];
+    expect(() => loadConfig(rest)).toThrow(/MCP_CREDENTIAL_KEY/);
+    const attempt = () => loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: 'too-short' });
+    expect(attempt).toThrow(/MCP_CREDENTIAL_KEY/);
+    expect(attempt).not.toThrow(/too-short/);
+  });
+
   it('fails loudly naming every missing secret, never a value', () => {
     const rest: Record<string, string> = { ...VALID };
     delete rest['OTP_PEPPER'];

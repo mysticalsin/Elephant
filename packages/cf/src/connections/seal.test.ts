@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { openCredential, sealCredential } from './seal.js';
+
+const KEY = 'synthetic-mcp-credential-key-0123456789abcd';
+const TOKEN = 'synthetic-token-never-shown-0123456789';
+
+describe('credential seal', () => {
+  it('round-trips and the ciphertext does not contain the token', async () => {
+    const sealed = await sealCredential(KEY, TOKEN);
+    expect(sealed).not.toContain(TOKEN);
+    expect(sealed.split('.')).toHaveLength(2);
+    expect(await openCredential(KEY, sealed)).toBe(TOKEN);
+  });
+
+  it('seals the same token to a different value each time', async () => {
+    const first = await sealCredential(KEY, TOKEN);
+    const second = await sealCredential(KEY, TOKEN);
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(TOKEN);
+    expect(second).not.toContain(TOKEN);
+  });
+
+  it('fails closed when the key is missing or short, without echoing the token', async () => {
+    await expect(sealCredential('', TOKEN)).rejects.toThrow(/MCP_CREDENTIAL_KEY/);
+    await expect(sealCredential('short', TOKEN)).rejects.toThrow(/MCP_CREDENTIAL_KEY/);
+    await expect(openCredential('', 'sealed')).rejects.toThrow(/MCP_CREDENTIAL_KEY/);
+    try {
+      await sealCredential('short', TOKEN);
+    } catch (err) {
+      expect(String(err)).not.toContain(TOKEN);
+      expect(String(err)).not.toContain('short');
+    }
+  });
+
+  it('fails closed when the ciphertext was sealed with another key', async () => {
+    const sealed = await sealCredential(KEY, TOKEN);
+    await expect(openCredential(`${KEY}-other-key-pad`, sealed)).rejects.toThrow(
+      /could not be opened/,
+    );
+    try {
+      await openCredential(`${KEY}-other-key-pad`, sealed);
+    } catch (err) {
+      expect(String(err)).not.toContain(TOKEN);
+    }
+  });
+});

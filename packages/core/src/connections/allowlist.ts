@@ -100,10 +100,22 @@ function parseHttps(
     return { ok: false, message: 'Enter an https address' };
   }
   if (url.protocol !== 'https:') return { ok: false, message: 'The address must be https' };
-  if (url.username !== '' || url.password !== '') {
+  // WHATWG drops an empty username (`https://@host`) and an empty query or fragment (`?` or `#`).
+  // Reject those markers on the raw text so nothing with them is stored.
+  const authority = trimmed.slice(trimmed.indexOf('//') + 2).split(/[/?#]/)[0] ?? '';
+  if (authority.includes('@') || url.username !== '' || url.password !== '') {
     return { ok: false, message: 'The address must not contain a username or password' };
   }
-  if (url.hash !== '') return { ok: false, message: 'The address must not contain a fragment' };
+  if (
+    trimmed.includes('?') ||
+    trimmed.includes('#') ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.href.includes('?') ||
+    url.href.includes('#')
+  ) {
+    return { ok: false, message: 'The address must not contain a query or a fragment' };
+  }
   if (hostBlocked(url.hostname)) {
     return { ok: false, message: 'That address is not allowed' };
   }

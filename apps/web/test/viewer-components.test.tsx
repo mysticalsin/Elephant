@@ -107,7 +107,8 @@ describe('privacy notice', () => {
     expect(text).toMatch(
       /It updates on each sign-in and, if you allow tracking, while you watch/,
     );
-    expect(text).toMatch(/we replace your last visit time with the time of your choice/);
+    expect(text).toMatch(/we replace your last visit time with the time you said no/);
+    expect(text).not.toMatch(/time of your choice/);
     expect(text).not.toMatch(/is kept if you decline or withdraw/);
     expect(text).toMatch(/a one-way hash of the viewer id/);
     expect(text).toMatch(/without your email address or the viewer id/);

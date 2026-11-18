@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { newId } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
 import { createDb, schema, users, type Db } from '../index.js';
-import { saveAssumption } from './problem-room.js';
+import { roomMetric, saveAssumption } from './problem-room.js';
 
 const db: Db = createDb(env.DB);
 let clock = 1_700_000_000_000;
@@ -12,6 +12,7 @@ const tick = () => (clock += 1000);
 beforeEach(async () => {
   await env.DB.batch(
     [
+      'viewer_consents',
       'assumption_entries',
       'buyer_content_clock',
       'calculator_opens',
@@ -162,5 +163,97 @@ describe('buyer content clock', () => {
     });
     expect(again.firstStoredAt).toBe(1_000);
     expect(again.value).toBe(11);
+  });
+});
+
+describe('room metric', () => {
+  it('leaves out a buyer who denied or withdrew, and still counts a buyer with no receipt', async () => {
+    const { shareId, viewerId: allowed } = await seed();
+    const now = 1_700_000_000_000;
+    const denied = newId(now);
+    const quiet = newId(now + 1);
+    const refused = newId(now + 2);
+    await db.insert(schema.viewers).values([
+      {
+        id: denied,
+        shareId,
+        email: 'denied@example.test',
+        domain: 'example.test',
+        origin: 'invited',
+        firstVerifiedAt: now,
+        lastSeenAt: now,
+      },
+      {
+        id: quiet,
+        shareId,
+        email: 'quiet@example.test',
+        domain: 'example.test',
+        origin: 'invited',
+        firstVerifiedAt: now,
+        lastSeenAt: now,
+      },
+      {
+        id: refused,
+        shareId,
+        email: 'refused@example.test',
+        domain: 'example.test',
+        origin: 'invited',
+        firstVerifiedAt: now,
+        lastSeenAt: now,
+      },
+    ]);
+    const stored = now - 1_000;
+    await db.insert(schema.assumptionEntries).values([
+      {
+        id: newId(stored),
+        shareId,
+        viewerId: allowed,
+        assumptionId: 'days',
+        value: 12,
+        unit: 'days',
+        firstStoredAt: stored,
+      },
+      {
+        id: newId(stored + 1),
+        shareId,
+        viewerId: denied,
+        assumptionId: 'days',
+        value: 3,
+        unit: 'days',
+        firstStoredAt: stored,
+      },
+    ]);
+    await db.insert(schema.calculatorOpens).values([
+      { shareId, viewerId: allowed, firstStoredAt: stored },
+      { shareId, viewerId: denied, firstStoredAt: stored },
+    ]);
+    await db.insert(schema.viewerConsents).values([
+      {
+        id: newId(now),
+        viewerId: allowed,
+        analytics: true,
+        policyVersion: CONSENT_POLICY_VERSION,
+        decidedAt: now,
+      },
+      {
+        id: newId(now + 1),
+        viewerId: denied,
+        analytics: false,
+        policyVersion: CONSENT_POLICY_VERSION,
+        decidedAt: now,
+      },
+      {
+        id: newId(now + 2),
+        viewerId: refused,
+        analytics: false,
+        policyVersion: CONSENT_POLICY_VERSION,
+        decidedAt: now,
+      },
+    ]);
+
+    const metric = await roomMetric(db, shareId, now);
+    expect(metric.days30).toEqual({ opens: 1, saves: 1 });
+    expect(metric.days90).toEqual({ opens: 1, saves: 1 });
+    expect(metric.neverOpened).toBe(1);
   });
 });

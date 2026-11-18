@@ -835,9 +835,7 @@ describe('recordEvent', () => {
     const clocks = await db
       .select({ kind: schema.buyerContentClock.kind, key: schema.buyerContentClock.key })
       .from(schema.buyerContentClock);
-    const questions = await db
-      .select({ id: schema.shareQuestions.id })
-      .from(schema.shareQuestions);
+    const questions = await db.select({ id: schema.shareQuestions.id }).from(schema.shareQuestions);
     expect(assumptions).toEqual([{ viewerId: ben }]);
     expect(opens).toEqual([{ viewerId: ben }]);
     expect(briefs).toEqual([{ viewerId: ben }]);

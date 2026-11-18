@@ -118,26 +118,27 @@ Each part shows the rule Vision already enforces. Where a control already exists
 
 The Cookies part states that Vision sets two session cookies, that they are strictly necessary, and that there is no cookie banner and no tracking cookie.
 
-It states the watch-analytics rule in the words the product enforces:
+It states the watch-analytics rule Tony set on 12 November 2026:
 
 - Nothing optional is recorded until the viewer presses Allow on that screening.
 - No, thanks, or no choice yet, records nothing optional. Watching and questions still work.
-- A later No, thanks stops further watch records.
-- Records already stored are not deleted by that choice. The screening stops showing those figures. The events remain until the retention period or a privacy erase.
-- Each choice is kept. The latest choice for the current wording is the one that counts.
+- A Deny or a withdrawal stops future tracking and erases that viewer's past watch history.
+- The consent receipt is kept. The latest choice for the current wording is the one that counts.
 - An administrator cannot turn this ask off.
+
+The erasure belongs to the consent module in PR #7 (`cursor/vision-consent-withdrawal`). This page depends on that change landing. It shows what that module does. It does not delete watch rows itself, and it does not tell the administrator that past watch history is kept.
 
 The part does not add a banner, a second consent button, or a setting that skips the ask.
 
-**Why this priority**: Tony asked for cookies and the Allow gate in this section. The section is only honest if it matches the tests.
+**Why this priority**: Tony asked for cookies and the Allow gate in this section. The page is only ready once the consent module implements his rule.
 
-**Independent Test**: The page text matches the five rules above. Submitting a setting that would skip consent changes nothing. The existing Allow / No, thanks buttons on a screening are unchanged.
+**Independent Test**: The page text states both halves of the rule: future tracking stops, and that viewer's past watch history is erased. Submitting a setting that would skip consent changes nothing. The page contains no sentence that says past watch history is kept.
 
 **Acceptance Scenarios**:
 
-1. **Given** the Cookies part, **When** an administrator reads it, **Then** it says there is no cookie banner and it describes the Allow gate.
-2. **Given** a viewer who allowed tracking and then chooses No, thanks, **When** the Cookies part is used as the description of that event, **Then** it says future tracking stopped and earlier watch records were kept.
-3. **Given** any control on this part, **When** it is the only change in the release, **Then** the screening still asks every viewer and still refuses events before Allow.
+1. **Given** the Cookies part, **When** an administrator reads it, **Then** it says there is no cookie banner and it states the Allow gate and the erasure rule.
+2. **Given** a viewer who allowed tracking and then chooses No, thanks, **When** the Cookies part describes that event, **Then** it says future tracking stopped and that viewer's past watch history was erased.
+3. **Given** this settings change on its own, **When** the consent module from PR #7 is not yet present, **Then** the page is not shipped against the old behaviour. It waits for that module and then surfaces it.
 
 ---
 
@@ -163,9 +164,11 @@ Email checks are read-only. The part says an address is trimmed, lowercased, and
 
 ### User Story 8 - Retention, consent records, and the audit log (Priority: P1)
 
-Retention shows the existing control: one period, in months, from 1 to 60, default 24. The part names what that period deletes (view events and the audit log) and what it does not delete. It states the fixed periods the administrator cannot edit here: sign-in codes 24 hours, read notifications 90 days, questions kept until a privacy erase. It does not offer a 90-day control for questions, because that is not the current rule. It does not mention calculator entries or champion briefs, because Vision does not store them.
+Retention shows the existing control for view events and the audit log: one period, in months, from 1 to 60, default 24. It also states the fixed periods. Sign-in codes are 24 hours. Read notifications are 90 days. Buyer questions are kept for 90 days and then removed by a scheduled purge. Buyer calculator entries and champion-brief text are kept for 90 days and then deleted fully, once those records exist.
 
-The viewer notice that says "24 months" is updated to follow the saved period when the part is built, so the notice and the setting cannot disagree. That is a display of the same setting, not a new period.
+Tony set those 90-day rules on 11 and 12 November 2026. The privacy notes state them. The scheduled purge is a separate change: main does not run it yet, and this settings work does not add the job or a second editor. The page states the target and surfaces the retention module. It does not reimplement the purge.
+
+The viewer notice that says "24 months" for viewing activity follows the saved months setting, so the notice and that setting cannot disagree. The same notes state the 90-day buyer-data rule. That sentence belongs with the purge change, so the notes do not claim a job that has not landed. This page shows that sentence once the purge change is present.
 
 Consent records lists receipts: viewer, screening, allow or no, policy version, and the time of the choice, newest first. It is read-only. Empty means no choices yet. Export and erase stay on the privacy tools and remain the way a person's data is removed.
 
@@ -178,9 +181,9 @@ Audit log in this area opens the existing audit log. It does not render a second
 **Acceptance Scenarios**:
 
 1. **Given** retention set to 12 months, **When** a viewer opens the privacy notice, **Then** the notice says 12 months for viewing activity.
-2. **Given** a viewer who chose No, thanks, **When** an administrator opens consent records, **Then** the row shows the refusal, the policy version, and the time, and nothing is deleted.
+2. **Given** a viewer who chose No, thanks, **When** an administrator opens consent records, **Then** the row shows the refusal, the policy version, and the time. The list has no control that deletes the receipt. Watch history is erased by the consent module, not by this list.
 3. **Given** the audit part, **When** the administrator follows it, **Then** they are on the existing audit log, with the existing filters.
-4. **Given** the retention part, **When** it lists fixed periods, **Then** questions are described as kept until an erase, and calculator and champion-brief retention are absent.
+4. **Given** the retention part, **When** it lists fixed periods, **Then** buyer questions are 90 days and then a scheduled purge, and calculator entries and champion-brief text are 90 days and then fully deleted once those records exist.
 
 ---
 
@@ -213,10 +216,10 @@ Audit log in this area opens the existing audit log. It does not render a second
 - **FR-012**: Creating, updating, enabling, disabling, replacing a credential, changing the allowlist, and testing MUST append an audit row with actor, time, action, and connection id, and without the token or response body.
 - **FR-013**: Settings MUST include a Privacy and security area with Cookies, Video access, Staff access, Email checks, Retention, Consent records, and Audit log.
 - **FR-014**: Cookies MUST describe the existing session cookies and MUST state that there is no cookie banner. It MUST NOT add one.
-- **FR-015**: The Cookies part MUST describe the real Allow rule, including that a later refusal stops future watch records and does not delete records already stored.
+- **FR-015**: The Cookies part MUST state that a Deny or a withdrawal stops future tracking and erases that viewer's past watch history. It MUST surface the consent module from PR #7 and MUST NOT delete those rows itself. It MUST NOT say that past watch history is kept.
 - **FR-016**: Staff sign-in domains and the retention period MUST be edited only from Privacy and security, using the current save behaviour. Previous tab addresses MUST open those editors.
 - **FR-017**: Video access and email checks MUST be read-only explanations of the current rules.
-- **FR-018**: Retention MUST name the fixed periods, MUST NOT offer a 90-day purge for questions, and MUST NOT refer to calculator entries or champion briefs.
+- **FR-018**: Retention MUST state that buyer questions are kept 90 days and then removed by a scheduled purge, and that calculator entries and champion-brief text are kept 90 days and then deleted fully once those records exist. The purge job is a separate change. This feature MUST NOT add that job and MUST NOT describe questions as kept until a privacy erase.
 - **FR-019**: The viewer privacy notice MUST state the saved viewing-activity period, not a hardcoded 24 months, when an administrator has set a different legal value.
 - **FR-020**: Consent records MUST be a read-only list of existing receipts. Erase and export MUST stay on the current privacy tools.
 - **FR-021**: The audit entry in Privacy and security MUST navigate to the existing audit log.
@@ -229,7 +232,7 @@ Audit log in this area opens the existing audit log. It does not render a second
 - **Allowlist entry**: An https origin an administrator has approved for outbound MCP calls.
 - **Test result**: One test attempt. Status effect, timing, tool names returned, attribution, and a short error class.
 - **Consent receipt**: An existing viewer choice. Unchanged in meaning. Listed, not rewritten, by this feature.
-- **Retention period**: The existing months setting. Unchanged in meaning.
+- **Retention period**: The existing months setting for view events and the audit log. Buyer questions, calculator entries, and champion-brief text have a separate 90-day period, then a scheduled purge.
 
 ## Success Criteria _(mandatory)_
 
@@ -241,7 +244,7 @@ Audit log in this area opens the existing audit log. It does not render a second
 - **SC-004**: For each of the five statuses, a reviewer can point at the card and say which event last caused it.
 - **SC-005**: Every test result shows a response time in milliseconds and a time of the attempt. A result with no document does not show a title.
 - **SC-006**: An administrator can find cookies, the Allow rule, staff domains, the retention period, consent receipts, and the audit log from Privacy and security without being shown a second, conflicting control.
-- **SC-007**: After a viewer allows tracking and then chooses No, thanks, new watch events stop, the earlier event is still stored, and the Cookies part says both of those facts.
+- **SC-007**: After a viewer allows tracking and then chooses No, thanks, future tracking has stopped, that viewer's past watch history has been erased by the consent module, and the Cookies part says both of those facts.
 - **SC-008**: Changing the retention period changes the figure in the viewer notice to the same number of months.
 
 ## Assumptions
@@ -254,8 +257,9 @@ Audit log in this area opens the existing audit log. It does not render a second
 - "Active by default" means eligible, not Connected.
 - Allowed uses are stored and not acted on.
 - The six example searches (a known client, a case study, a video, a second brain, a project record, a draft) are not part of Test connection. Test connection lists tools.
-- Privacy and security shows current rules. It does not change consent, domain-lock, or question-retention behaviour.
-- Calculator entries and champion-brief documents are not features of Vision today, so they have no setting.
+- Privacy and security surfaces the consent module and the retention module. It does not reimplement either.
+- The consent rule is the 12 November 2026 ruling: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history. The page depends on PR #7 (`cursor/vision-consent-withdrawal`).
+- Buyer questions are kept 90 days and then purged on a schedule. Calculator entries and champion-brief text follow the same 90 days and are then deleted fully, once those records exist. The purge job is a separate change. This specification records the target and does not decide the job.
 - V2 and V3 below are out of scope for the first build.
 
 ## Out of scope
@@ -270,8 +274,6 @@ Audit log in this area opens the existing audit log. It does not render a second
 - Approval workflow: request, approve, write approval, client-facing allowlist.
 - Per-workflow routing (which connection a meeting or a recap may call).
 - OAuth and per-user credentials.
-- A 90-day deletion of buyer questions, if Tony asks for it after reading the decision. It is not the current rule.
-- Erasing watch history on No, thanks, if Tony asks for it after reading the decision. It is not the current rule.
 
 ### V3
 
@@ -285,4 +287,4 @@ Audit log in this area opens the existing audit log. It does not render a second
 
 ## Clarifications
 
-Unresolved product choices are listed in `clarify.md` and `decisions.md`. The requirements above are the defaults this specification will be built to. A change from Tony replaces the matching requirement before implementation. Nothing in this section is an open `[NEEDS CLARIFICATION]` marker.
+Consent withdrawal and the 90-day buyer-data purge are settled. See `clarify.md`. Open choices that remain are in `decisions.md` (items 1 to 6 and 9). Nothing in this section is an open `[NEEDS CLARIFICATION]` marker.

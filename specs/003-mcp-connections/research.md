@@ -49,11 +49,15 @@ Profiles, and any filter of internal notes versus approved case studies, wait un
 
 ## D7. Consent and cookies
 
-**Decision**: Do not change `analyticsAllowed`, `recordConsent`, or `ConsentChoice`. The settings page quotes the behaviour pinned by `apps/api/test/rooms.test.ts:994-1008`: a later refusal stops new events and leaves the stored event. Do not add a cookie banner. `docs/state-machines.md` row 5 and `PrivacyNotice.tsx:112-117` are the current product decision, and this feature keeps it.
+**Decision**: The rule is Tony's ruling of 12 November 2026. A Deny or a withdrawal stops future tracking and erases that viewer's past watch history. PR #7 (`cursor/vision-consent-withdrawal`) owns the module. This settings page depends on that pull request, surfaces it, and does not reimplement the delete. Do not add a cookie banner. Do not describe main's current keep-history gap as the rule. On `df6f62c4` that gap is `apps/api/test/rooms.test.ts:994-1008`.
 
 ## D8. Retention copy
 
-**Decision**: One setting, `retentionMonths`, already resolved by `resolveRetentionMonths`. The notice stops hardcoding `RETENTION = '24 months'` (`PrivacyNotice.tsx:4-5`) and receives that number. Questions, calculator entries, and champion briefs gain no new job. Read-notification 90 days stays where it is (`docs/gdpr/retention.md:24`) and is mentioned as a fixed period so it is not confused with a new question policy.
+**Decision**: View events and the audit log stay on `retentionMonths`, resolved by `resolveRetentionMonths`. The notice stops hardcoding `RETENTION = '24 months'` for viewing activity (`PrivacyNotice.tsx:4-5`) and receives that number.
+
+Buyer questions are kept 90 days and then removed by a scheduled purge. Calculator entries and champion-brief text are kept 90 days and then deleted fully, once those records exist. The privacy notes state this. Main does not purge `share_questions` (`docs/gdpr/retention.md` has no such job; `PrivacyNotice.tsx:106-107` still says questions stay until an erase). That purge is a separate change. This feature does not add it and does not keep the old sentence as the rule.
+
+Read notifications stay at 90 days (`docs/gdpr/retention.md:24`). That period is a different rule and is labelled as such.
 
 ## D9. Settings information architecture
 

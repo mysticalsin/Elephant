@@ -2,7 +2,8 @@
 
 **Date**: 2026-11-18
 **Feature**: `specs/003-mcp-connections`
-The spec is written to the recommended option in each row. Reply with the option letter to change it before anyone writes product code.
+
+Consent and the 90-day buyer-data purge are settled. They are requirements in `spec.md`, not choices. Open items are 1 to 6 and 9. Reply with the option letter to change one of those before anyone writes product code.
 
 ## 1. Credential storage
 
@@ -74,38 +75,6 @@ There is no client-facing AI answer in the product today, so there is nothing to
 | B. Rely on the model to withhold internal notes, raw transcripts, restricted pages, and unapproved client data                                   | No.                                                     |
 
 When a client-facing profile is built, it should be an allowlist of approved items, default empty, with a test that a fixture marked internal is absent from the output. That test belongs to that later release.
-
-## 7. Cookies, and what No, thanks does to history
-
-You asked to state this rule: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history.
-
-The second half is not what the code does.
-
-- Future watch events stop (`apps/api/test/rooms.test.ts:994-1008`).
-- The earlier event and the aggregate stat remain.
-- The screening hides the figures (`packages/core/src/analytics.ts:63-72`).
-- The timeline is deleted by privacy erase, or by age under the retention setting. Not by the consent click.
-- There is no cookie banner. The two session cookies are strictly necessary (`apps/web/src/components/viewer/PrivacyNotice.tsx:112-117`). The Allow / No, thanks control on the screening is the analytics gate.
-
-| Option                                                                                     | Recommendation                                                                                                             |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| A. Privacy settings describe that rule, and do not add a banner or a second consent button | **Yes**                                                                                                                    |
-| B. Change No, thanks so it also deletes stored watch events and totals                     | Not in this spec. Say if you want it. It is a change to consent recording, and it disagrees with keeping aggregate totals. |
-
-## 8. Ninety days for questions, calculator entries, champion briefs
-
-| Data                | Today                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Buyer questions     | Kept with the screening until a privacy erase (`PrivacyNotice.tsx:106-107`). Not in the daily retention job. |
-| Read notifications  | 90 days. Unread notifications stay (`docs/gdpr/retention.md:24`).                                            |
-| Calculator entries  | Not stored.                                                                                                  |
-| Champion-brief text | Not stored. Meeting-brief text is generated from questions when someone opens the screening.                 |
-
-| Option                                                                                             | Recommendation                                        |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| A. Show the real periods. Leave question lifetime alone. No controls for data that does not exist. | **Yes**                                               |
-| B. Start deleting questions 90 days after they were asked                                          | Needs a yes, a retention change, and a notice change. |
-| C. Add calculator and champion-brief settings now                                                  | No.                                                   |
 
 ## 9. Where domains and retention sit
 

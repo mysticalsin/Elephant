@@ -43,7 +43,7 @@ This repository runs on Cloudflare Workers, D1, and R2. A design that needs a ne
 ## Security and privacy constraints
 
 - Staff and viewer sessions stay as they are. MCP and settings work do not add a cookie.
-- Watch analytics stay optional and fail closed: no current Allow receipt means no new watch event.
+- Watch analytics stay optional and fail closed: no current Allow receipt means no new watch event. A Deny or a withdrawal stops future tracking and erases that viewer's past watch history. The consent module owns that erasure. Settings may show it and must not reimplement it, and must not describe the old keep-history behaviour as the rule.
 - Essential access records (who verified on a link, and when) are not optional analytics.
 - Audit rows carry ids and action names. They do not carry secrets, raw prompts, or full source bodies.
 - Personal data at rest stays in the EU jurisdiction already used for D1 and R2. Workers AI remains the documented demo exception and is not part of this feature.
@@ -61,7 +61,7 @@ This constitution is the authority for `specs/003-mcp-connections`. Where it and
 
 The code is the authority for behaviour that already shipped. A spec that describes that behaviour quotes it. It does not replace it with a rule the tests do not enforce.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-18
+**Version**: 1.0.1 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-18
 
 ## Sync Impact Report
 

@@ -60,35 +60,13 @@ Coverage of the clarify taxonomy is in `analyze.md`. The questions below are the
 
 **Default**: A.
 
-## Q7. Does No, thanks erase watch history?
+## Resolved
 
-Tony's note says a Deny or a withdrawal stops future tracking and erases past watch history.
+These are not open questions.
 
-The tests say otherwise. Allow, then No, thanks, leaves the earlier event and stat stored (`apps/api/test/rooms.test.ts:994-1008`). The screening hides the figures (`packages/core/src/analytics.ts:63-72`). Deletion of the timeline is privacy erase or the retention job.
+**Consent.** Tony, 12 November 2026: "Vision Q4: B, erase that viewer's past watch history too." The rule is: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history. The consent module is PR #7 (`cursor/vision-consent-withdrawal`). The Privacy and security page depends on it and surfaces it. This specification does not reimplement the erasure.
 
-| Option | Consequence                                                                                    |
-| ------ | ---------------------------------------------------------------------------------------------- |
-| A      | Settings describes the code: future events stop, stored events remain until retention or erase | No behaviour change. Matches "surface what exists". Recommended.                                                                                |
-| B      | Change consent so a refusal deletes that viewer's events and totals                            | New behaviour in `recordConsent`. Breaks the test that expects the row to remain. Conflicts with keeping aggregate totals. Not a settings skin. |
-
-**Default**: A. B is not in the MVP.
-
-## Q8. Ninety days for questions, calculator entries, and champion briefs?
-
-| Data                | What exists                                                                   |
-| ------------------- | ----------------------------------------------------------------------------- |
-| Buyer questions     | `share_questions`. Kept until a privacy erase. The notice says so.            |
-| Calculator entries  | No such data.                                                                 |
-| Champion-brief text | Not stored. A meeting brief is generated from questions when staff open them. |
-| Ninety days         | Already used for read notifications only.                                     |
-
-| Option | Consequence                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| A      | Show the current periods. Do not add controls for data that is not stored. Do not change question lifetime. Recommended. |
-| B      | Delete questions 90 days after they were asked                                                                           | New retention job, and the privacy notice changes. Needs an explicit yes. |
-| C      | Add settings for calculator and champion brief now                                                                       | Controls for nothing. Rejected.                                           |
-
-**Default**: A.
+**Retention.** Tony, 11 and 12 November 2026: "Keep buyer questions for 90 days" and "Keep buyer calculator entries and champion-brief text 90 days, then delete them fully." The target is 90 days, then a scheduled purge. The privacy notes document it. Calculator entries and champion-brief text follow that rule once those records exist. Main has no such purge. The job is a separate change. This specification does not decide it.
 
 ## Q9. A cookie banner?
 
@@ -101,4 +79,4 @@ The tests say otherwise. Allow, then No, thanks, leaves the earlier event and st
 
 ## Questions deliberately not asked
 
-Retention range, audit shape, session cookies, and the admin 404 for members already have one behaviour. The spec reuses them. Cache, profiles, OAuth, and per-workflow routing are V2 by Tony's own priority list.
+The view-event retention range, audit shape, session cookies, and the admin 404 for members already have one behaviour. The spec reuses them. Cache, profiles, OAuth, and per-workflow routing are V2 by Tony's own priority list. Consent erasure and the 90-day buyer-data purge are settled above.

@@ -130,16 +130,16 @@ description: 'Task list for MCP connections and privacy settings'
 
 ---
 
-## Phase 8: User Story 6 - Cookies copy matches the code (Priority: P1)
+## Phase 8: User Story 6 - Cookies state the consent rule (Priority: P1)
 
 ### Tests first
 
-- [ ] T032 [P] [US6] Failing UI test: the cookies part says there is no banner, that a later refusal stops new events, and that stored events are kept. Assert no new banner component is mounted
-- [ ] T033 [P] [US6] Re-run `apps/api/test/rooms.test.ts` "Allow then Decline" and keep its assertion that one event and one stat remain
+- [ ] T032 [P] [US6] Failing UI test: the cookies part says there is no banner, that a Deny or a withdrawal stops future tracking, and that it erases that viewer's past watch history. The test fails if the page says past watch history is kept. Assert no new banner component is mounted
+- [ ] T033 [P] [US6] Note the dependency on PR #7 in the test name. Do not add an assertion that an event remains after No, thanks. Do not edit the consent module in this feature
 
 ### Implementation
 
-- [ ] T034 [US6] Read-only cookies part fed by `GET /api/admin/privacy-security`, with `refusalErasesStoredEvents: false` rendered in a sentence
+- [ ] T034 [US6] Read-only cookies part fed by `GET /api/admin/privacy-security`, with `refusalErasesStoredEvents: true` rendered as the rule, after PR #7 has landed. The handler does not delete watch rows
 
 ---
 
@@ -163,7 +163,7 @@ description: 'Task list for MCP connections and privacy settings'
 
 - [ ] T039 [P] [US8] Failing test: privacy notice receives 12 months when the setting is 12, in `apps/web` notice test and the payload's `retention.months`
 - [ ] T040 [P] [US8] Failing API test for `GET /api/admin/privacy-security/consents`: a refusal receipt is listed, the list has no delete route, an erased viewer has no row
-- [ ] T041 [P] [US8] Failing UI test: questions are described as kept until erase; the words calculator and champion do not appear
+- [ ] T041 [P] [US8] Failing UI test: buyer questions are described as 90 days then a scheduled purge, and calculator entries and champion-brief text as 90 days then full deletion once they exist. The test does not require the purge job to exist in this branch
 
 ### Implementation
 
@@ -186,8 +186,8 @@ description: 'Task list for MCP connections and privacy settings'
 - Phase 2 blocks 3–6.
 - Stories 1–4 are sequential on the same route file. Tests marked [P] can be written together.
 - Stories 5–8 depend on Phase 2 only for nothing in core connections; they can start after Phase 1 in parallel with Phase 2, except T014's audit labels which they do not need.
-- Story 6 must not edit `recordConsent`.
-- Story 8 must not add a question-retention job.
+- Story 6 must not edit the consent module. It waits for PR #7 and surfaces it.
+- Story 8 states the 90-day target and does not add the purge job. That job is a separate change.
 
 ## Parallel example: Phase 2 tests
 

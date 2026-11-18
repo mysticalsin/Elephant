@@ -42,7 +42,7 @@ One read for the parts that are explanatory, so the page does not hardcode a sec
     "policyVersion": "viewer-analytics-v1",
     "recordsBeforeChoice": false,
     "refusalStopsFutureEvents": true,
-    "refusalErasesStoredEvents": false,
+    "refusalErasesStoredEvents": true,
     "adminCanDisable": false
   },
   "videoAccess": {
@@ -61,13 +61,15 @@ One read for the parts that are explanatory, so the page does not hardcode a sec
     "fixed": [
       { "data": "sign-in codes", "period": "24 hours" },
       { "data": "read notifications", "period": "90 days" },
-      { "data": "questions", "period": "until a privacy erase" }
+      { "data": "buyer questions", "period": "90 days, then a scheduled purge" },
+      { "data": "calculator entries", "period": "90 days, then deleted fully, once stored" },
+      { "data": "champion-brief text", "period": "90 days, then deleted fully, once stored" }
     ]
   }
 }
 ```
 
-`refusalErasesStoredEvents` is false. The UI must say that. `months` is the resolved setting. `usingDefault` is true when the stored value is missing or illegal, matching `resolveRetentionMonths`.
+`refusalErasesStoredEvents` is true. That flag reports the consent module from PR #7. This payload does not perform the delete. `months` is the resolved view-event setting. `usingDefault` is true when the stored value is missing or illegal, matching `resolveRetentionMonths`. The 90-day buyer-data periods are the target. The scheduled purge is a separate change and is not started by this route.
 
 This payload is assembled by calling the existing resolvers. It is not a new table.
 

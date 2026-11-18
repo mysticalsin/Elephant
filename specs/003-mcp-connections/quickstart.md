@@ -12,9 +12,11 @@ This run does not build the feature. When a later run does, the proof is the fol
 
 The connection tests must use the fake transport. A grep of the test run's configuration should show no external MCP origin.
 
-## Consent regression
+## Consent
 
-Run `apps/api/test/rooms.test.ts` and confirm "Allow then Decline" still expects one stored event and one stat. If that assertion changes, the spec was not followed.
+The Cookies part states Tony's rule: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history. That behaviour comes from PR #7. This page is proved only after that pull request has landed. The page must not say that past watch history is kept.
+
+Do not add a test here that expects an event to remain after No, thanks.
 
 ## What a person can click, later
 
@@ -25,8 +27,8 @@ Use synthetic data only.
 3. Add a connection with the fake transport enabled in the e2e environment. Status is Not connected. The token is not on screen.
 4. Run Test. The fake returns two tools. Status becomes Connected. The result shows milliseconds and "Title: not returned".
 5. Disable. Status is Disabled. Enable. Status is Not connected.
-6. Open Privacy and security. Cookies says there is no banner, and that No, thanks does not delete stored watch records.
-7. Set retention to 12. Open a screening privacy notice. It says 12 months.
+6. Open Privacy and security, after PR #7 has landed. Cookies says there is no banner, and that No, thanks stops future tracking and erases that viewer's past watch history.
+7. Set the view-event retention to 12 months. The notice says 12 months for viewing activity. Buyer questions are stated as 90 days, then a scheduled purge. Calculator entries and champion-brief text are stated as 90 days, then fully deleted, once those records exist. This click-through does not implement the purge.
 8. Open consent records. A fixture refusal is listed. There is no delete control.
 9. Sign in as a member. Both new addresses 404, and the network tab shows no connection payload.
 
@@ -34,5 +36,5 @@ Use synthetic data only.
 
 - A successful call to Outline, Metis, Outlook, or any host Tony has not put on the allowlist.
 - A cookie banner.
-- A 90-day question purge.
+- Building the 90-day purge in this feature. The purge is a separate change. The page only states the target.
 - A client-facing page that reads a connection.

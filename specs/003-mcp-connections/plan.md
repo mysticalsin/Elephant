@@ -6,9 +6,9 @@
 
 ## Summary
 
-Administrators get two settings areas. Integrations → MCP Connections is a new module: list, add, seal a service token, allowlist, read-only permission, selected data sources, enable, disable, and a tool-list test with attribution. Privacy and security surfaces rules that already exist (cookies, Allow gate, domain lock, staff domains, email normalisation, retention, consent receipts, audit log) and moves the two editors that already save (domains, retention) so they have one home.
+Administrators get two settings areas. Integrations → MCP Connections is a new module: list, add, seal a service token, allowlist, read-only permission, selected data sources, enable, disable, and a tool-list test with attribution. Privacy and security surfaces cookies, the consent rule, domain lock, staff domains, email normalisation, retention, consent receipts, and the audit log.
 
-No workflow calls a connection. No cookie banner is added. No, thanks does not start deleting history. Questions stay until erase.
+The consent rule is Tony's: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history. The page depends on PR #7 and does not reimplement it. Buyer questions are kept 90 days and then purged on a schedule. Calculator entries and champion-brief text follow the same 90 days and are then deleted fully, once those records exist. That purge is a separate change. This plan does not add the job. No workflow calls a connection. No cookie banner is added.
 
 ## Technical Context
 
@@ -138,18 +138,19 @@ There is no clock that moves a row to `expired_credentials` by itself in the MVP
 
 ## Privacy behaviour this plan will not reimplement
 
-| Rule                         | Owner to call or render                                                     |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| Allow gate                   | `analyticsAllowed` in `packages/core/src/rooms.ts`                          |
-| Receipt insert               | `recordConsent` in `packages/db/src/repos/rooms.ts`                         |
-| Hide figures after a refusal | `summarizeViewers` in `packages/core/src/analytics.ts`                      |
-| Domain lock                  | `domainLockAllows` in `packages/core/src/rooms.ts`, edited on the screening |
-| Staff domains                | existing domains routes and `DomainsTab`                                    |
-| Email form                   | `EmailSchema`                                                               |
-| Retention period             | `PUT /api/admin/settings` and `RetentionTab`                                |
-| Consent list                 | read `viewer_consents`                                                      |
-| Audit                        | existing `/admin/audit`                                                     |
-| Erase                        | existing privacy erase                                                      |
+| Rule                                         | Owner to call or render                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Allow gate                                   | `analyticsAllowed` in `packages/core/src/rooms.ts`                                             |
+| Receipt insert                               | `recordConsent` in `packages/db/src/repos/rooms.ts`                                            |
+| Allow gate and erasure of past watch history | The consent module in PR #7. This page reads the outcome and does not delete the rows.         |
+| Hide figures after a refusal                 | `summarizeViewers` in `packages/core/src/analytics.ts`, until PR #7 replaces that presentation |
+| Domain lock                                  | `domainLockAllows` in `packages/core/src/rooms.ts`, edited on the screening                    |
+| Staff domains                                | existing domains routes and `DomainsTab`                                                       |
+| Email form                                   | `EmailSchema`                                                                                  |
+| Retention period                             | `PUT /api/admin/settings` and `RetentionTab`                                                   |
+| Consent list                                 | read `viewer_consents`                                                                         |
+| Audit                                        | existing `/admin/audit`                                                                        |
+| Erase                                        | existing privacy erase                                                                         |
 
 The notice text in `PrivacyNotice.tsx` currently hardcodes 24 months. The implementation passes the resolved `retentionMonths` into that view. It does not add a second setting.
 
@@ -165,8 +166,9 @@ API tests use the existing in-memory D1 test app. The transport is a fake that c
 - `clientFacingAllowed: true` is 400 and the row stays false.
 - Permission other than `read_only` is 400.
 - A host that fails `allowlist.ts` never reaches the fake transport (the test counts calls).
-- Consent tests that already exist (`rooms.test.ts` Allow-then-Decline) still pass, unchanged.
-- Retention notice test: setting 12 months renders "12 months".
+- This feature does not edit the consent tests. It does not add an assertion that watch history remains after No, thanks. Erasure is proved in PR #7.
+- The cookies part text states both halves of the rule once PR #7 has landed.
+- Retention notice test: setting 12 months renders "12 months" for viewing activity. Buyer questions are described as 90 days, then a scheduled purge. This suite does not implement that purge.
 
 No test uses a network fixture that dials a real MCP host. The Cloudflare transport adapter has a unit test with a mocked `fetch` only.
 
@@ -178,7 +180,7 @@ Two admin pages, same shell as Settings.
 
 **Privacy and security** (`/admin/privacy-security`): six parts, a tab or a short side list. Cookies, video access, and email checks are text. Staff domains and retention are the current components. Consent records is a table. Audit is a link to `/admin/audit`.
 
-Copy is the fact. Example: "No, thanks stops new watch records. Records already stored stay until retention or an erase."
+Copy states the fact. Example: "No, thanks stops future tracking and erases that viewer's past watch history."
 
 ## Complexity Tracking
 

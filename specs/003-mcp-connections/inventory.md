@@ -140,19 +140,21 @@ Optional watch analytics are recorded only after the viewer allows them under th
 
 Receipts live in `viewer_consents` (`packages/db/src/schema.ts:509-522`).
 
-### What a Deny or a withdrawal actually does
+### The consent rule
 
-Tony's note says a Deny or a withdrawal stops future tracking and erases that viewer's past watch history.
+Tony's ruling of 12 November 2026 is the rule: a Deny or a withdrawal stops future tracking and erases that viewer's past watch history.
 
-The code does the first half and not the second.
+The consent module that implements it is PR #7, branch `cursor/vision-consent-withdrawal` (https://github.com/mysticalsin/vision/pull/7). It is not merged. The Privacy and security page depends on that change. It surfaces that module. It does not delete watch rows itself.
 
-- Future events stop. After Allow, one event is stored; a later Decline leaves that event and that stat in place and drops the next post (`apps/api/test/rooms.test.ts:994-1008`). The test name is "follows the latest choice: Allow then Decline stops recording, and each choice is kept".
-- A Decline with no earlier Allow stores nothing (`rooms.test.ts:962-979`).
-- Staff-facing totals are hidden when the latest receipt is a refusal: `summarizeViewers` returns null opens, plays, and watch time (`packages/core/src/analytics.ts:63-72`), and the share detail uses that function (`apps/api/src/routes/shares.ts:357`). The rows are still in `view_events` and `view_stats`.
-- Erasure of the timeline is the privacy-erase path, not the consent path. Erase deletes `view_events` and keeps `view_stats` totals, anonymises the viewer, and deletes questions and consent receipts (`packages/db/src/repos/privacy.ts:241-249`).
-- Age-based deletion of events is the retention job, default 24 months (`docs/gdpr/retention.md:22`). Totals in `view_stats` stay (`retention.md:40`).
+On `df6f62c4`, main still leaves the earlier event and stat in place after Allow then Decline (`apps/api/test/rooms.test.ts:994-1008`). That is a known gap, not the rule. `summarizeViewers` hides the figures when the latest receipt is a refusal (`packages/core/src/analytics.ts:63-72`, used from `apps/api/src/routes/shares.ts:357`). Privacy erase is a separate path: it deletes `view_events` for an address and keeps `view_stats` totals (`packages/db/src/repos/privacy.ts:241-249`).
 
-So the existing rule is: a Deny or a later withdrawal stops future watch events, keeps every receipt, hides the figures on the screening, and leaves the stored events and totals until retention or a privacy erase.
+What already holds, and what the page also states:
+
+- Nothing optional is recorded before Allow (`rooms.ts:140-147`, `apps/api/src/routes/public-share.ts:411-414`).
+- The buttons are "No, thanks" and "Allow" (`apps/web/src/components/viewer/ConsentChoice.tsx:40-48`).
+- A receipt is inserted, not rewritten (`packages/db/src/repos/rooms.ts:257-268`).
+- Watching and questions work after a refusal (`apps/api/test/rooms.test.ts:962-991`).
+- An administrator cannot turn the ask off (`rooms.test.ts:1024-1045`).
 
 ### Video access rules
 
@@ -168,27 +170,35 @@ Staff access to the library is the role plus the allowed-domain list above, not 
 
 `EmailSchema` trims, lowercases, checks the address, and caps it at 254 characters (`packages/core/src/schemas/common.ts:5`). `normalizeEmail` and `emailDomain` live in `packages/core/src/ids.ts:42-48`. The same normal form is used for OTP, recipients, and the domain lock. There is no separate "email validation" setting.
 
-### Retention that exists
+### Retention
 
-| Data                                 | Rule                                      | Source                      |
-| ------------------------------------ | ----------------------------------------- | --------------------------- |
-| OTP and admin links                  | 24 hours                                  | `docs/gdpr/retention.md:17` |
-| Staff sessions                       | 7 days absolute, 8 hours idle             | `:18`                       |
-| Viewer sessions                      | Screening end or 7 days                   | `:19`                       |
-| Rate-limit counters                  | 24 hours                                  | `:20`                       |
-| View events                          | `retentionMonths`, default 24, range 1–60 | `:22`, `:30-32`             |
-| Audit log                            | Same `retentionMonths`                    | `:23`                       |
-| Read notifications                   | 90 days; unread kept                      | `:24`                       |
-| Viewer email after a screening ended | Anonymised after `retentionMonths`        | `:25`                       |
-| Questions and answers                | Kept with the screening until an erase    | `PrivacyNotice.tsx:106-107` |
+The target, from Tony's rulings on 11 and 12 November 2026:
 
-The editor is `RetentionTab` (`apps/web/src/components/admin/settings/RetentionTab.tsx:77`). The notice hardcodes "24 months" (`PrivacyNotice.tsx:4-5`). If an admin sets another value, the notice does not follow it. That is a real gap. Surfacing retention must not add a second clock; it should show the value `resolveRetentionMonths` already uses (`admin-settings.ts:27`).
+| Data                | Target                                                                 |
+| ------------------- | ---------------------------------------------------------------------- |
+| Buyer questions     | Kept 90 days, then a scheduled purge. The privacy notes document this. |
+| Calculator entries  | Kept 90 days, then deleted fully, once those records exist.            |
+| Champion-brief text | Kept 90 days, then deleted fully, once those records exist.            |
 
-Buyer questions are `share_questions` (`packages/db/src/schema.ts:485`, migration `packages/db/migrations/0005_screening_rooms.sql:23`). The retention store does not delete them. Privacy erase does (`privacy.ts:247`, test `rooms.test.ts:1082`).
+What main does today, which is a gap owned by a separate change and not a decision of this spec:
 
-Calculator entries do not exist. No table, route, or setting.
+| Data                                 | On `df6f62c4`                                                      | Source                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| OTP and admin links                  | 24 hours                                                           | `docs/gdpr/retention.md:17`                                                   |
+| Staff sessions                       | 7 days absolute, 8 hours idle                                      | `:18`                                                                         |
+| Viewer sessions                      | Screening end or 7 days                                            | `:19`                                                                         |
+| Rate-limit counters                  | 24 hours                                                           | `:20`                                                                         |
+| View events                          | `retentionMonths`, default 24, range 1–60                          | `:22`, `:30-32`                                                               |
+| Audit log                            | Same `retentionMonths`                                             | `:23`                                                                         |
+| Read notifications                   | 90 days; unread kept                                               | `:24`                                                                         |
+| Viewer email after a screening ended | Anonymised after `retentionMonths`                                 | `:25`                                                                         |
+| Questions and answers                | Kept until a privacy erase. No 90-day purge.                       | `PrivacyNotice.tsx:106-107`                                                   |
+| Calculator entries                   | Not stored                                                         | No table or route                                                             |
+| Champion-brief text                  | Not stored. A meeting brief is generated when staff open questions | `packages/core/src/rooms.ts:194-206`, `apps/api/src/routes/shares.ts:453-475` |
 
-Champion-brief text does not exist as stored data. The meeting brief is computed when a staff member opens a screening's questions (`packages/core/src/rooms.ts:194-206`, `apps/api/src/routes/shares.ts:453-475`). It is not a row with its own age.
+The editor for `retentionMonths` is `RetentionTab` (`apps/web/src/components/admin/settings/RetentionTab.tsx:77`). The notice hardcodes "24 months" for viewing activity (`PrivacyNotice.tsx:4-5`). Surfacing that control must keep using `resolveRetentionMonths` (`admin-settings.ts:27`).
+
+Buyer questions are `share_questions` (`packages/db/src/schema.ts:485`, migration `packages/db/migrations/0005_screening_rooms.sql:23`). `retention.ts` does not delete them. Privacy erase does (`privacy.ts:247`, test `rooms.test.ts:1082`). The 90-day scheduled purge is the target. Building it is outside this spec.
 
 ### Consent records and DSAR
 
@@ -219,14 +229,9 @@ The MVP can be built as a module. No refactor of the current boundaries is requi
 | Routes                                                                                    | `apps/api/src/routes/admin-connections.ts`, mounted beside the other admin routers (`app.ts:65-81`) | `/api/admin/*` is already admin-only.                                                                                |
 | UI                                                                                        | `/admin/integrations/mcp` and `/admin/privacy`, using `PageHeader`, tabs, empty and error states    | New pages on the existing admin gate (`router.tsx:109-114`).                                                         |
 
-Privacy and security is not a second implementation of consent or retention. The section renders the existing domains editor, the existing retention editor, a read-only account of cookies and the Allow rule, a read-only list of consent receipts, and a link to the audit log. Writers stay `recordConsent`, `runRetention`, `allowedDomains`, and `recordAudit`.
+Privacy and security is not a second implementation of consent or retention. The section renders the existing domains editor, the existing months editor for view events and the audit log, a read-only account of cookies and the consent rule, a read-only list of consent receipts, and a link to the audit log.
 
-Two sentences in the brief describe behaviour the code does not have. They are not a reason to refactor, and they are not specified as current fact:
-
-1. Deny or withdrawal does not erase watch history (`rooms.test.ts:994-1008`).
-2. Questions are not deleted at 90 days, and calculator entries and champion-brief text are not stored.
-
-Building either behaviour would be a change inside the modules that already own it (`recordConsent`, `retention.ts`), after Tony decides. It is recorded under decisions. It is not part of the MVP, because the MVP surfaces the rules that exist.
+The consent rule is implemented by PR #7. This page depends on that pull request and surfaces it. The 90-day purge of buyer questions, calculator entries, and champion-brief text is the target. Main has no such purge. That job is a separate change. This page states the target and does not add the job.
 
 What this feature must not do, because it would be a bolt-on:
 

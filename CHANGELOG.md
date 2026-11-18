@@ -5,6 +5,7 @@
 - A server URL with userinfo, a query, or a fragment is rejected, including an empty `@`, `?`, or `#` that the URL parser would otherwise drop. Nothing is stored and the address is not written to the audit log.
 - Removing an allowlisted host updates the connections on that host and deletes the host in one batch. A retry does not 404, and a connection is not left Connected. A concurrent disable stays disabled.
 - Migration 0006 checks connection status and server type against the code enums. D1 has no down migration; the file header has the manual rollback SQL.
+- An `MCP_CREDENTIAL_KEY` that matches `SHARE_LINK_KEY` or another secret after trimming, or as a base64 or percent-encoding of those bytes, is treated as missing. MCP routes answer 503 and the rest of the API stays up.
 - A denial erases that viewer's stored watch history, and Privacy and security says so.
 - The privacy notice lists the last visit time with the access and sign-in data and says it updates on each sign-in. A denial says we replace your last visit time with the time of your choice.
 - A denial sets that viewer's last-seen time to the deny time, in the same batch as the erasure, so the earlier visit time is gone. A repeat denial does not move it.

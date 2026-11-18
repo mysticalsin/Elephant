@@ -639,6 +639,23 @@ describe('unusable MCP_CREDENTIAL_KEY', () => {
     const sharedText = await sharedList.text();
     expect(sharedText).not.toContain(shared);
     expect(sharedText).not.toContain('SHARE_LINK_KEY');
+
+    const padded = ` \n${shared} `;
+    const paddedConfig = testConfig({ MCP_CREDENTIAL_KEY: padded, SHARE_LINK_KEY: shared });
+    expect(paddedConfig.secrets.mcpCredentialKey).toBeNull();
+    const paddedDeps = testDeps({ config: paddedConfig });
+    const paddedApp = testApp(paddedDeps);
+    const paddedAdmin = await signedIn(paddedDeps, 'admin');
+    expect((await call(paddedApp, 'GET', '/api/public/meta')).status).toBe(200);
+    const paddedList = await call(paddedApp, 'GET', '/api/admin/connections', {
+      cookie: paddedAdmin.cookie,
+    });
+    expect(paddedList.status).toBe(503);
+    const paddedText = await paddedList.text();
+    expect(paddedText).not.toContain(shared);
+    expect(paddedText).not.toContain(padded.trim());
+    expect(paddedText).not.toContain('SHARE_LINK_KEY');
+    expect(paddedText).not.toContain('OTP_PEPPER');
   });
 });
 

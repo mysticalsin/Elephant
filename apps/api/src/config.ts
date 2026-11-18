@@ -95,12 +95,67 @@ export interface AppConfig {
 }
 
 /**
- * A missing, empty, short, or share-link-equal MCP key is absent. The value is never returned.
- * MCP routes then fail closed; the rest of the API still boots.
+ * A missing, empty, short, or colliding MCP key is absent. The value is never returned.
+ * Collision is the trimmed, Unicode-normalised bytes, or a base64 or percent-encoding of them,
+ * against the share-link key and the other secrets. MCP routes then fail closed; the rest of the API still boots.
  */
-function usableMcpKey(key: string | undefined, shareKey: string): string | null {
-  if (key === undefined || key === '' || key.length < 32 || key === shareKey) return null;
-  return key;
+function usableMcpKey(key: string | undefined, others: readonly string[]): string | null {
+  if (key === undefined) return null;
+  const canonical = canonicalSecret(key);
+  if (canonical === null || canonical.length < 32) return null;
+  const mine = secretForms(canonical);
+  for (const other of others) {
+    const otherCanonical = canonicalSecret(other);
+    if (otherCanonical === null) continue;
+    for (const form of secretForms(otherCanonical)) {
+      for (const mineForm of mine) {
+        if (sameBytes(mineForm, form)) return null;
+      }
+    }
+  }
+  return canonical;
+}
+
+function canonicalSecret(value: string): string | null {
+  const trimmed = value.trim().replace(/^\uFEFF/u, '').normalize('NFC');
+  return trimmed === '' ? null : trimmed;
+}
+
+function secretForms(value: string): Uint8Array[] {
+  const forms = [new TextEncoder().encode(value)];
+  const decoded = decodeBase64(value);
+  if (decoded) forms.push(decoded);
+  if (value.includes('%')) {
+    try {
+      const text = decodeURIComponent(value).normalize('NFC');
+      if (text !== value) forms.push(new TextEncoder().encode(text));
+    } catch {
+      // Not a percent-encoding of a secret. Ignore it.
+    }
+  }
+  return forms;
+}
+
+function decodeBase64(value: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(value) || value.length < 4) return null;
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/');
+  const remainder = padded.length % 4;
+  const body = remainder === 0 ? padded : padded + '='.repeat(4 - remainder);
+  try {
+    const binary = atob(body);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.length > 0 ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  let diff = 0;
+  for (let i = 0; i < left.byteLength; i += 1) diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  return diff === 0;
 }
 
 /**
@@ -150,8 +205,15 @@ export function loadConfig(source: object): AppConfig {
       mediaSecret: v.MEDIA_SECRET,
       mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
       shareLinkKey: v.SHARE_LINK_KEY,
-      // A missing, short, or share-link-equal key leaves MCP routes closed. It does not stop boot.
-      mcpCredentialKey: usableMcpKey(v.MCP_CREDENTIAL_KEY, v.SHARE_LINK_KEY),
+      // A missing, short, or colliding key leaves MCP routes closed. It does not stop boot.
+      mcpCredentialKey: usableMcpKey(v.MCP_CREDENTIAL_KEY, [
+        v.SHARE_LINK_KEY,
+        v.OTP_PEPPER,
+        v.SESSION_PEPPER,
+        v.PLAYBACK_SECRET,
+        v.MEDIA_SECRET,
+        v.MEDIA_TOKEN_SECRET,
+      ]),
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

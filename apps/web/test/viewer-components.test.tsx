@@ -101,7 +101,11 @@ describe('privacy notice', () => {
     expect(text).toMatch(/the person who shared it is told/);
     expect(text).toMatch(/You can withdraw that permission at any time/);
     expect(text).toMatch(/we erase the viewing activity already stored for you on that screening/);
-    expect(text).toMatch(/how far you get and when you were last here/);
+    expect(text).toMatch(/how far you get/);
+    expect(text).not.toMatch(/when you were last here/);
+    expect(text).toMatch(/last visit time, kept with the access and sign-in data/);
+    expect(text).toMatch(/It updates on each sign-in/);
+    expect(text).toMatch(/we replace your last visit time with the time of your choice/);
     expect(text).not.toMatch(/is kept if you decline or withdraw/);
     expect(text).toMatch(/a one-way hash of the viewer id/);
     expect(text).toMatch(/without your email address or the viewer id/);

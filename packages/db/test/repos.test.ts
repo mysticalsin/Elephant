@@ -554,6 +554,14 @@ describe('recordEvent', () => {
       at,
     });
 
+  const lastSeen = async (viewerId: string) => {
+    const [viewer] = await db
+      .select({ lastSeenAt: schema.viewers.lastSeenAt })
+      .from(schema.viewers)
+      .where(eq(schema.viewers.id, viewerId));
+    return viewer?.lastSeenAt;
+  };
+
   it('writes an event while analytics are allowed, and erases it when the viewer withdraws', async () => {
     const owner = await seedUser();
     const share = await shares.create(db, {
@@ -873,5 +881,43 @@ describe('recordEvent', () => {
       viewEvents: 1,
       viewStats: 1,
     });
+  });
+
+  it('a denial sets last_seen_at to the deny time, not the earlier visit', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'seen-deny',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada.seen@client.example');
+    const otherId = await viewerOn(share.id, 'ben.seen@client.example');
+    const otherSeen = await lastSeen(otherId);
+    const beforeAllow = await lastSeen(viewerId);
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+    expect(await lastSeen(viewerId)).toBe(beforeAllow);
+
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+    expect(await lastSeen(viewerId)).toBe(watchedAt);
+
+    const deniedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: deniedAt,
+    });
+    expect(await lastSeen(viewerId)).toBe(deniedAt);
+    expect(await lastSeen(viewerId)).not.toBe(watchedAt);
+    expect(await lastSeen(otherId)).toBe(otherSeen);
   });
 });

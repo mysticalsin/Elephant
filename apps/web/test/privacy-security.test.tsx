@@ -1,5 +1,6 @@
 import { refusalErasesStoredEvents } from '@vision/core';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
 import { createRoutes } from '@/router';
@@ -171,6 +172,54 @@ describe('privacy and security page', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
+  });
+
+  it('lists the viewer, the time of the choice, and a next page', async () => {
+    const at = 1_700_000_000_000;
+    const zoned = new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(new Date(at));
+    const cursor = `${at}:01ARZ3NDEKTSV4RRFFQ69G5FAV`;
+    const paths: string[] = [];
+    const fetchMock = stubPrivacy();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      paths.push(url);
+      const path = url.split('?')[0] ?? '';
+      if (path === '/api/me') return json({ user: ADMIN });
+      if (path === '/api/notifications') return json({ items: [], nextCursor: null });
+      if (path === '/api/admin/privacy-security') return json(privacy);
+      if (path === '/api/admin/privacy-security/consents') {
+        if (url.includes('cursor=')) return json({ items: [], nextCursor: null });
+        return json({
+          items: [
+            {
+              id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+              decidedAt: at,
+              analytics: false,
+              policyVersion: 'viewer-analytics-v1',
+              shareTitle: 'Synthetic screening',
+              email: 'buyer@client.test',
+            },
+          ],
+          nextCursor: cursor,
+        });
+      }
+      if (path === '/api/admin/settings') {
+        return json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' });
+      }
+      return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=consent']);
+    expect(await screen.findByText(/buyer@client.test/)).toBeInTheDocument();
+    expect(screen.getByText(zoned)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(paths.some((path) => path.includes('cursor='))).toBe(true));
   });
 });
 

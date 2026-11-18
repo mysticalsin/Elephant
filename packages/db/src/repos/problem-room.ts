@@ -20,6 +20,7 @@ import {
   viewers,
 } from '../schema.js';
 import { factsOf, rightsOf } from './rooms.js';
+import { countedViewerSql } from './shares.js';
 
 const ERASED = 'erased';
 
@@ -441,10 +442,13 @@ export async function briefsFor(db: Db, shareId: string) {
   }));
 }
 
-/** Counts buyers who saved, and rooms that opened. A purged or erased row is already gone. */
+/** Counts buyers who saved, and rooms that opened. A buyer who denied or withdrew is left out. A purged or erased row is already gone. */
 export async function roomMetric(db: Db, shareId: string, now: number) {
   const since30 = now - 30 * DAY_MS;
   const since90 = now - 90 * DAY_MS;
+  const countedOpen = countedViewerSql(sql`calculator_opens.viewer_id`);
+  const countedSave = countedViewerSql(sql`assumption_entries.viewer_id`);
+  const countedViewer = countedViewerSql(sql`v.id`);
   const [row] = await db.all<{
     opens30: number;
     saves30: number;
@@ -453,11 +457,11 @@ export async function roomMetric(db: Db, shareId: string, now: number) {
     neverOpened: number;
   }>(sql`
     SELECT
-      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS opens30,
-      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since30}) AS saves30,
-      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS opens90,
-      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since90}) AS saves90,
-      (SELECT COUNT(*) FROM viewers v WHERE v.share_id = ${shareId} AND NOT EXISTS (
+      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since30} AND ${countedOpen}) AS opens30,
+      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since30} AND ${countedSave}) AS saves30,
+      (SELECT COUNT(*) FROM calculator_opens WHERE share_id = ${shareId} AND first_stored_at >= ${since90} AND ${countedOpen}) AS opens90,
+      (SELECT COUNT(DISTINCT viewer_id) FROM assumption_entries WHERE share_id = ${shareId} AND first_stored_at >= ${since90} AND ${countedSave}) AS saves90,
+      (SELECT COUNT(*) FROM viewers v WHERE v.share_id = ${shareId} AND ${countedViewer} AND NOT EXISTS (
         SELECT 1 FROM calculator_opens o WHERE o.share_id = v.share_id AND o.viewer_id = v.id
       )) AS neverOpened
   `);

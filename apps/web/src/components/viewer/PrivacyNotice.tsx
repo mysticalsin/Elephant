@@ -54,7 +54,8 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
           <li>The email address you use to open the screening.</li>
           <li>
             Your viewing activity: when you open the screening, which videos you play, how long you
-            watch, how far you get and when you were last here.
+            watch and how far you get. When you were last here is kept if you decline or withdraw
+            that permission.
           </li>
           <li>
             Viewing activity is recorded only after you allow it in the screening. If you withdraw

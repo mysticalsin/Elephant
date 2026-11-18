@@ -21,11 +21,11 @@ export function PrivacyNoticeShort({
     <p className="flex items-start gap-3 text-xs leading-relaxed text-muted-foreground">
       <Lock className="mt-0.5 size-4 shrink-0 text-link" aria-hidden="true" />
       <span>
-        We keep your email address and what you watch (when you open and play a video, and for how
-        long) so {sender} knows the videos were seen, whether you were invited or opened a forwarded
-        link (the sender is told about forwarded links), and a shortened IP address to protect
-        access. We keep this for {keptFor(retentionMonths)}. Mantu Group is responsible for your
-        data.{' '}
+        We keep your email address, and what you watch is kept only after you allow it (when you
+        open and play a video, and for how long), so {sender} knows the videos were seen, whether
+        you were invited or opened a forwarded link (the sender is told about forwarded links), and
+        a shortened IP address to protect access. We keep this for {keptFor(retentionMonths)}. Mantu
+        Group is responsible for your data.{' '}
         <a
           href={fullHref}
           target="_blank"

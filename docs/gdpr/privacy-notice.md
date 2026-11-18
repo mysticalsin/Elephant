@@ -8,7 +8,7 @@ Before this text goes live in a customer-facing channel, the Mantu DPO reviews i
 
 ## Short version (verify step)
 
-We keep your email address and what you watch (when you open and play a video, and for how long) so the sender knows the videos were seen, and a shortened IP address to protect access. We keep this for 24 months. Mantu Group is responsible for your data. Read the full privacy notice.
+We keep your email address, and what you watch is kept only after you allow it (when you open and play a video, and for how long), so the sender knows the videos were seen, and a shortened IP address to protect access. We keep this for 24 months. Mantu Group is responsible for your data. Read the full privacy notice.
 
 ## Privacy notice
 

@@ -41,6 +41,14 @@ function adminApi(extra: Record<string, () => Response | Promise<Response>> = {}
 }
 
 describe('MCP connections page', () => {
+  it('shows Loading while the connection list is still in flight', () => {
+    adminApi({ '/api/admin/connections': () => new Promise(() => undefined) });
+    renderRoutes(createRoutes, ['/admin/integrations/mcp']);
+    expect(screen.getByRole('heading', { name: 'MCP Connections' })).toBeInTheDocument();
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.queryByText('No connections')).not.toBeInTheDocument();
+  });
+
   it('shows an empty list, an error with retry, and Never when a time has not happened', async () => {
     adminApi({ '/api/admin/connections': () => json({ items: [] }) });
     const empty = renderRoutes(createRoutes, ['/admin/integrations/mcp']);

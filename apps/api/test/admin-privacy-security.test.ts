@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId, refusalErasesStoredEvents } from '@vision/core';
 import { createDb, rooms, schema } from '@vision/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
@@ -47,13 +47,22 @@ describe('privacy and security', () => {
       '__Host-vision_viewer',
     ]);
     expect(body.consentRule.refusalStopsFutureEvents).toBe(true);
-    expect(body.consentRule.refusalErasesStoredEvents).toBe(true);
+    expect(body.consentRule.refusalErasesStoredEvents).toBe(refusalErasesStoredEvents());
     expect(body.retention.months).toBe(12);
     expect(body.retention.fixed).toEqual(
       expect.arrayContaining([
-        { data: 'buyer questions', period: '90 days, then a scheduled purge' },
-        { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
-        { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+        {
+          data: 'buyer questions',
+          period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
+        },
+        {
+          data: 'calculator entries',
+          period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+        },
+        {
+          data: 'champion-brief text',
+          period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+        },
       ]),
     );
     const meta = await app.request('https://vision.test/api/public/meta');

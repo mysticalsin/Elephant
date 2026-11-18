@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyticsAllowed,
   CONSENT_POLICY_VERSION,
+  refusalErasesStoredEvents,
   currentConsent,
   domainLockAllows,
   meetingBrief,
@@ -128,6 +129,10 @@ describe('consent', () => {
   const accepted = { analytics: true, policyVersion: CONSENT_POLICY_VERSION };
   it('records optional analytics only after Allow under the current policy', () => {
     expect(analyticsAllowed(accepted)).toBe(true);
+  });
+
+  it('does not erase stored watch events until the consent change lands', () => {
+    expect(refusalErasesStoredEvents()).toBe(false);
   });
 
   it('records nothing optional without a choice, after Decline, or on an older policy', () => {

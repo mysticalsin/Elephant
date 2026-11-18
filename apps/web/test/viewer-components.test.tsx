@@ -114,7 +114,9 @@ describe('privacy notice', () => {
       /Cloudflare, which runs the sign-in step for us, also sees your email address/,
     );
     expect(text).toMatch(/Cloudflare keeps its own sign-in log/);
-    expect(text).toMatch(/Two cookies, both strictly necessary/);
+    expect(text).toMatch(/Three cookies, all strictly necessary/);
+    expect(text).toMatch(/as long as Cloudflare Access is configured to keep it/);
+    expect(text).not.toMatch(/30 minutes/);
   });
 
   it('the short version names the forwarded-link record and notification too', () => {

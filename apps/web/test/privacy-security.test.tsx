@@ -1,3 +1,4 @@
+import { refusalErasesStoredEvents } from '@vision/core';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
@@ -34,7 +35,7 @@ const privacy = {
     policyVersion: 'viewer-analytics-v1',
     recordsBeforeChoice: false,
     refusalStopsFutureEvents: true,
-    refusalErasesStoredEvents: true,
+    refusalErasesStoredEvents: refusalErasesStoredEvents(),
     adminCanDisable: false,
   },
   videoAccess: {
@@ -50,9 +51,18 @@ const privacy = {
     fixed: [
       { data: 'sign-in codes', period: '24 hours' },
       { data: 'read notifications', period: '90 days' },
-      { data: 'buyer questions', period: '90 days, then a scheduled purge' },
-      { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
-      { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+      {
+        data: 'buyer questions',
+        period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
+      },
+      {
+        data: 'calculator entries',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
+      {
+        data: 'champion-brief text',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
     ],
   },
 };
@@ -126,7 +136,12 @@ describe('privacy and security page', () => {
     expect(text).toMatch(/Until the screening ends, or 7 days/);
     expect(text).toMatch(/Watch tracking waits for Allow/);
     expect(text).toMatch(/stops future tracking/);
-    expect(text).toMatch(/erases that viewer's past watch history/);
+    if (refusalErasesStoredEvents()) {
+      expect(text).toMatch(/erases that viewer's past watch history/);
+    } else {
+      expect(text).not.toMatch(/erases that viewer's past watch history/);
+      expect(text).toMatch(/arrives with the consent change/);
+    }
     expect(text).not.toMatch(/past watch history is kept/i);
     expect(screen.queryByRole('button', { name: /allow cookies/i })).not.toBeInTheDocument();
     expect(document.querySelector('[data-cookie-banner]')).toBeNull();
@@ -150,8 +165,14 @@ describe('privacy and security page', () => {
   it('states the 90-day buyer-data target and does not require the purge job', async () => {
     stubPrivacy();
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
-    expect(await screen.findByText(/90 days, then a scheduled purge/)).toBeInTheDocument();
-    expect(screen.getByText(/90 days, then deleted fully, once stored/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /Stated target: 90 days, then a scheduled purge. Not automated yet./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Stated target: 90 days, then deleted fully, once stored. Not automated yet./),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
   });
 });
@@ -169,7 +190,10 @@ describe('privacy notice retention', () => {
     expect(text).toMatch(
       /Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i,
     );
-    expect(text).toMatch(/90 days/);
+    expect(text).toMatch(/until you ask us to delete them/);
+    expect(text).not.toMatch(/90 days/);
+    expect(text).toMatch(/Three cookies, all strictly necessary/);
+    expect(text).not.toMatch(/30 minutes/);
     full.unmount();
 
     const short = renderWithProviders(

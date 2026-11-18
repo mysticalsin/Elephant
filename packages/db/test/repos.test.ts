@@ -742,6 +742,116 @@ describe('recordEvent', () => {
     });
   });
 
+  it("a denial erases that viewer's calculator, brief, and clock rows and leaves the other buyer", async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'buyer-erase',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const ada = await viewerOn(share.id, 'ada.room@client.example');
+    const ben = await viewerOn(share.id, 'ben.room@client.example');
+    const at = tick();
+    const questionId = newId(at);
+    await db.insert(schema.shareQuestions).values({
+      id: questionId,
+      shareId: share.id,
+      viewerId: ada,
+      videoId,
+      body: 'How many days?',
+      createdAt: at,
+    });
+    await db.insert(schema.buyerContentClock).values([
+      { kind: 'question', key: `${ada}:${questionId}`, firstStoredAt: at },
+      { kind: 'entry', key: `${share.id}:${ada}:days`, firstStoredAt: at },
+      { kind: 'open', key: `${share.id}:${ada}`, firstStoredAt: at },
+      { kind: 'brief', key: `${share.id}:${ada}`, firstStoredAt: at },
+      { kind: 'entry', key: `${share.id}:${ben}:days`, firstStoredAt: at },
+      { kind: 'open', key: `${share.id}:${ben}`, firstStoredAt: at },
+      { kind: 'brief', key: `${share.id}:${ben}`, firstStoredAt: at },
+    ]);
+    await db.insert(schema.assumptionEntries).values([
+      {
+        id: newId(at),
+        shareId: share.id,
+        viewerId: ada,
+        assumptionId: 'days',
+        value: 12,
+        unit: 'days',
+        firstStoredAt: at,
+      },
+      {
+        id: newId(at + 1),
+        shareId: share.id,
+        viewerId: ben,
+        assumptionId: 'days',
+        value: 4,
+        unit: 'days',
+        firstStoredAt: at,
+      },
+    ]);
+    await db.insert(schema.calculatorOpens).values([
+      { shareId: share.id, viewerId: ada, firstStoredAt: at },
+      { shareId: share.id, viewerId: ben, firstStoredAt: at },
+    ]);
+    await db.insert(schema.championBriefs).values([
+      {
+        id: newId(at),
+        shareId: share.id,
+        viewerId: ada,
+        status: 'draft',
+        body: 'Ada brief',
+        firstStoredAt: at,
+      },
+      {
+        id: newId(at + 1),
+        shareId: share.id,
+        viewerId: ben,
+        status: 'draft',
+        body: 'Ben brief',
+        firstStoredAt: at,
+      },
+    ]);
+
+    await rooms.recordConsent(db, {
+      viewerId: ada,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    const assumptions = await db
+      .select({ viewerId: schema.assumptionEntries.viewerId })
+      .from(schema.assumptionEntries);
+    const opens = await db
+      .select({ viewerId: schema.calculatorOpens.viewerId })
+      .from(schema.calculatorOpens);
+    const briefs = await db
+      .select({ viewerId: schema.championBriefs.viewerId })
+      .from(schema.championBriefs);
+    const clocks = await db
+      .select({ kind: schema.buyerContentClock.kind, key: schema.buyerContentClock.key })
+      .from(schema.buyerContentClock);
+    const questions = await db
+      .select({ id: schema.shareQuestions.id })
+      .from(schema.shareQuestions);
+    expect(assumptions).toEqual([{ viewerId: ben }]);
+    expect(opens).toEqual([{ viewerId: ben }]);
+    expect(briefs).toEqual([{ viewerId: ben }]);
+    expect(clocks.sort((a, b) => `${a.kind}:${a.key}`.localeCompare(`${b.kind}:${b.key}`))).toEqual(
+      [
+        { kind: 'brief', key: `${share.id}:${ben}` },
+        { kind: 'entry', key: `${share.id}:${ben}:days` },
+        { kind: 'open', key: `${share.id}:${ben}` },
+        { kind: 'question', key: `${ada}:${questionId}` },
+      ].sort((a, b) => `${a.kind}:${a.key}`.localeCompare(`${b.kind}:${b.key}`)),
+    );
+    expect(questions).toEqual([{ id: questionId }]);
+  });
+
   it('a play injected between the receipt and the deletes does not remain, and the receipt is first', async () => {
     const owner = await seedUser();
     const share = await shares.create(db, {

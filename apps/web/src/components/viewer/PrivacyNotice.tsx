@@ -96,10 +96,10 @@ export function PrivacyNoticeFull({
             opened a forwarded link, the person who shared it is told.
           </li>
           <li>
-            When you sign in, our sign-in provider also sees your email address, your full IP
-            address and your user agent (the details your browser sends about itself), and keeps a
-            log of the attempt. The link you opened is part of that step, so it appears in the log
-            too.
+            When a separate sign-in provider sends the code, our sign-in provider also sees your
+            email address, your full IP address and your user agent (the details your browser sends
+            about itself), and keeps a log of the attempt. The link you opened is part of that step,
+            so it appears in the log too. Otherwise Vision sends the code itself.
           </li>
           <li>{NOTICE_COOKIES.map((cookie) => cookieSentence(cookie)).join(' ')}</li>
         </ul>
@@ -117,11 +117,10 @@ export function PrivacyNoticeFull({
       </Section>
       <Section title="Who sees it">
         <p className={body}>
-          The person who shared the screening, and the Mantu staff who run Vision. Our sign-in
-          provider hosts the service and runs the email-code sign-in for us under a data processing
-          agreement. We store data in the European Union; requests are handled at the nearest
-          location our sign-in provider uses, which can be outside it, under standard contractual
-          clauses. We do not sell your data or use it for advertising.
+          The person who shared the screening, and the Mantu staff who run Vision. Video files are
+          stored in the European Union. A sign-in code is sent by Vision, unless a separate sign-in
+          provider is in use for that step. You can ask us for the agreements that cover people who
+          process data for us. We do not sell your data or use it for advertising.
         </p>
       </Section>
       <Section title="How videos are prepared">
@@ -138,8 +137,8 @@ export function PrivacyNoticeFull({
           until you ask us to delete them. The target is to remove them after 90 days, and that
           scheduled removal is not running yet. Sign-in codes are deleted after 24 hours. Our
           sign-in provider keeps its own sign-in log for as long as its own schedule says, which we
-          do not control; ask us if you want it erased. Your session ends when the screening does,
-          or after 7 days.
+          do not control, and only when that provider sends the code; ask us if you want it erased.
+          Your session ends when the screening does, or after 7 days.
         </p>
       </Section>
       <Section title="Cookies">

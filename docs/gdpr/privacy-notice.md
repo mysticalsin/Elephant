@@ -25,7 +25,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - Viewing activity is recorded only after you allow it in the screening. If you withdraw that permission, we erase the viewing activity already stored for you on that screening, and we replace your last visit time with the time you said no. Your choice (allow or no) is kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission at any time.
 - A shortened IP address (its last part is removed), for security.
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
-- When you sign in, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
+- When a separate sign-in provider sends the code, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too. Otherwise Vision sends the code itself.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
 - __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it.
 
@@ -35,7 +35,7 @@ So the person who shared the screening can see that the videos were seen, and by
 
 ### Who sees it
 
-The person who shared the screening, and the Mantu staff who run Vision. Our sign-in provider hosts the service and runs the email-code sign-in for us under a data processing agreement. We store data in the European Union; requests are handled at the nearest location our sign-in provider uses, which can be outside it, under standard contractual clauses. We do not sell your data or use it for advertising.
+The person who shared the screening, and the Mantu staff who run Vision. Video files are stored in the European Union. A sign-in code is sent by Vision, unless a separate sign-in provider is in use for that step. You can ask us for the agreements that cover people who process data for us. We do not sell your data or use it for advertising.
 
 ### How videos are prepared
 
@@ -43,7 +43,7 @@ When a video is prepared for the library, its speech, its on-screen text and a f
 
 ### How long we keep it
 
-Viewing activity is deleted after 24 months. Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule says, which we do not control; ask us if you want it erased. Your session ends when the screening does, or after 7 days.
+Viewing activity is deleted after 24 months. Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule says, which we do not control, and only when that provider sends the code; ask us if you want it erased. Your session ends when the screening does, or after 7 days.
 
 ### Cookies
 

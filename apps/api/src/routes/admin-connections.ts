@@ -97,60 +97,58 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     const checked = checkAllowlistOrigin(origin);
     if (!checked.ok) throw new AppError('validation', checked.message);
     const at = clock.now();
-    const removed = await connections.removeAllowlist(
-      db,
-      checked.origin,
-      auditFor(deps, c, {
-        action: 'connection.allowlist_remove',
-        targetType: 'mcp_allowlist',
-        targetId: checked.origin,
-        metadata: { origin: checked.origin },
-        at,
-      }),
+    const listed = (await connections.listAllowlist(db)).some(
+      (row) => row.origin === checked.origin,
     );
-    if (!removed) throw new AppError('not_found', 'That origin is not on the allowlist');
-    const rows = await connections.listConnections(db);
-    let interrupted = false;
-    for (const row of rows) {
-      let origin: string;
+    const onOrigin = (row: { serverUrl: string }) => {
       try {
-        origin = new URL(row.serverUrl).origin;
+        return new URL(row.serverUrl).origin === checked.origin;
       } catch {
-        continue;
+        return false;
       }
-      if (origin !== checked.origin) continue;
-      if (!interrupted) {
-        interrupted = true;
-        await deps.beforeConnectionWrite?.();
-      }
-      const next = transitionConnection(row.status, { type: 'origin_disallowed' });
-      const statusAfter = next.ok ? next.state : row.status;
-      const wrote = await connections.updateConnection(
-        db,
-        row.id,
-        {
-          ...(statusAfter !== row.status ? { status: statusAfter } : { status: row.status }),
-          tools: [],
-          updatedAt: at,
-          updatedBy: user.id,
-        },
-        auditFor(deps, c, {
-          action: 'connection.origin_disallowed',
+    };
+    let affected = (await connections.listConnections(db)).filter(onOrigin);
+    const settled = (status: string) => status === 'disabled' || status === 'connection_error';
+    if (!listed && affected.length === 0) {
+      throw new AppError('not_found', 'That origin is not on the allowlist');
+    }
+    if (!listed && affected.every((row) => settled(row.status))) {
+      return c.body(null, 204);
+    }
+    if (affected.length > 0) await deps.beforeConnectionWrite?.();
+    affected = (await connections.listConnections(db)).filter(onOrigin);
+    const audits = [
+      ...(listed
+        ? [
+            auditFor(deps, c, {
+              action: 'connection.allowlist_remove' as const,
+              targetType: 'mcp_allowlist',
+              targetId: checked.origin,
+              metadata: { origin: checked.origin },
+              at,
+            }),
+          ]
+        : []),
+      ...affected.map((row) => {
+        const next = transitionConnection(row.status, { type: 'origin_disallowed' });
+        return auditFor(deps, c, {
+          action: 'connection.origin_disallowed' as const,
           targetType: 'mcp_connection',
           targetId: row.id,
           metadata: {
             statusBefore: row.status,
-            statusAfter,
+            statusAfter: next.ok ? next.state : row.status,
             serverUrl: row.serverUrl,
           },
           at,
-        }),
-        row.status,
-      );
-      if (!wrote) {
-        throw new AppError('conflict', 'The connection changed while it was being updated');
-      }
-    }
+        });
+      }),
+    ];
+    await connections.disallowAllowlistOrigin(
+      db,
+      { origin: checked.origin, at, actorId: user.id },
+      audits,
+    );
     return c.body(null, 204);
   });
 

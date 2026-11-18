@@ -6,7 +6,7 @@ import type {
   StoredUse,
 } from '@vision/core';
 import { newId } from '@vision/core';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { mcpAllowlist, mcpConnections, mcpTestResults, users } from '../schema.js';
 import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
@@ -385,6 +385,47 @@ export async function addAllowlist(
   });
   if (audit) await db.batch([write, auditInsert(db, audit)]);
   else await write;
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (part) => `\\${part}`);
+}
+
+/** Connections whose saved URL is exactly this origin or a path, query, or fragment under it. */
+export function serverUrlOnOrigin(origin: string) {
+  const escaped = escapeLike(origin);
+  return or(
+    eq(mcpConnections.serverUrl, origin),
+    sql`${mcpConnections.serverUrl} LIKE ${`${escaped}/%`} ESCAPE '\\'`,
+    sql`${mcpConnections.serverUrl} LIKE ${`${escaped}?%`} ESCAPE '\\'`,
+    sql`${mcpConnections.serverUrl} LIKE ${`${escaped}#%`} ESCAPE '\\'`,
+  );
+}
+
+/**
+ * Moves every connection on the origin off Connected and deletes the allowlist row in one batch.
+ * A disabled row stays disabled. Safe to run again after a partial removal.
+ */
+export async function disallowAllowlistOrigin(
+  db: Db,
+  input: { origin: string; at: number; actorId: string },
+  audits: AuditEntry[],
+): Promise<void> {
+  const match = serverUrlOnOrigin(input.origin);
+  await db.batch([
+    db
+      .update(mcpConnections)
+      .set({
+        status: sql`CASE WHEN ${mcpConnections.status} = 'disabled' THEN 'disabled' ELSE 'connection_error' END`,
+        active: sql`CASE WHEN ${mcpConnections.status} = 'disabled' THEN 0 ELSE 1 END`,
+        tools: [],
+        updatedAt: input.at,
+        updatedBy: input.actorId,
+      })
+      .where(match),
+    db.delete(mcpAllowlist).where(eq(mcpAllowlist.origin, input.origin)),
+    ...audits.map((entry) => auditInsert(db, entry)),
+  ]);
 }
 
 export async function removeAllowlist(

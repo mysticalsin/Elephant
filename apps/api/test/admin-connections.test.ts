@@ -501,8 +501,12 @@ describe('enable, disable, and test', () => {
       `/api/admin/connections/allowlist/${encodeURIComponent('https://wiki.example.com')}`,
       { cookie: admin.cookie },
     );
-    expect(deletion.status).toBe(409);
+    expect(deletion.status).toBe(204);
     expect((await statusOf(app, admin, id))?.status).toBe('disabled');
+    const listed = (await (
+      await call(app, 'GET', '/api/admin/connections/allowlist', { cookie: admin.cookie })
+    ).json()) as { items: { origin: string }[] };
+    expect(listed.items.map((row) => row.origin)).not.toContain('https://wiki.example.com');
   });
 
   it('retries an allowlist removal without a 404 once the connections are already moved', async () => {

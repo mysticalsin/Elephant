@@ -105,6 +105,14 @@ describe('privacy notice', () => {
     expect(text).toMatch(/without your email address or the viewer id/);
   });
 
+  it('does not say a denial erases when you were last here', () => {
+    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    // Staff lists still sort and show this time, so the notice must not fold it into the erasure.
+    expect(text).toMatch(/When you were last here is kept if you decline or withdraw/);
+    expect(text).not.toMatch(/how far you get and when you were last here/);
+  });
+
   it('names Cloudflare as running the sign-in step, with its own log and cookie', () => {
     const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');

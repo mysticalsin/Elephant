@@ -505,6 +505,37 @@ describe('enable, disable, and test', () => {
     expect((await statusOf(app, admin, id))?.status).toBe('disabled');
   });
 
+  it('retries an allowlist removal without a 404 once the connections are already moved', async () => {
+    const { app, admin, id } = await ready();
+    const path = `/api/admin/connections/allowlist/${encodeURIComponent('https://wiki.example.com')}`;
+    const first = await call(app, 'DELETE', path, { cookie: admin.cookie });
+    expect(first.status).toBe(204);
+    expect((await statusOf(app, admin, id))?.status).toBe('connection_error');
+    const retry = await call(app, 'DELETE', path, { cookie: admin.cookie });
+    expect(retry.status).toBe(204);
+    expect((await statusOf(app, admin, id))?.status).toBe('connection_error');
+  });
+
+  it('finishes an allowlist removal that already deleted the origin and does not leave a connection connected', async () => {
+    const { app, admin, id } = await ready();
+    await env.DB.prepare(`UPDATE mcp_connections SET status = 'connected' WHERE id = ?`)
+      .bind(id)
+      .run();
+    await env.DB.prepare(`DELETE FROM mcp_allowlist WHERE origin = ?`)
+      .bind('https://wiki.example.com')
+      .run();
+    const finish = await call(
+      app,
+      'DELETE',
+      `/api/admin/connections/allowlist/${encodeURIComponent('https://wiki.example.com')}`,
+      { cookie: admin.cookie },
+    );
+    expect(finish.status).toBe(204);
+    const after = await statusOf(app, admin, id);
+    expect(after?.status).not.toBe('connected');
+    expect(after?.status).toBe('connection_error');
+  });
+
   it('rejects active on PATCH because status is the source of truth', async () => {
     const { app, admin, id } = await ready();
     const res = await call(app, 'PATCH', `/api/admin/connections/${id}`, {

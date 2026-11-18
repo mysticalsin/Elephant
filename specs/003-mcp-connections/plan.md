@@ -127,10 +127,12 @@ Events:
 | `disable`              | any except `disabled`                                      | `disabled`            |                                                      |
 | `enable`               | `disabled`                                                 | `not_connected`       | A new test is required                               |
 | `replace_credential`   | any except `disabled`                                      | `not_connected`       | Disabled stays disabled; the secret still changes    |
-| `test_succeeded`       | `not_connected`, `connection_error`, `expired_credentials` | `connected`           | Sets last success and last request                   |
-| `test_unauthenticated` | those same three                                           | `expired_credentials` | Sets last request only                               |
-| `test_failed`          | those same three                                           | `connection_error`    | Timeout, HTTP error, bad response, redirect off-list |
+| `test_succeeded`       | `not_connected`, `connection_error`, `expired_credentials`, `connected` | `connected`           | Sets last success, last request, and the tool names  |
+| `test_unauthenticated` | those same four                                            | `expired_credentials` | HTTP 401. Sets last request only. Tools stay         |
+| `test_failed`          | those same four                                            | `connection_error`    | Timeout, HTTP error including 403, bad response, redirect. Tools stay |
 | `test_*`               | `disabled`                                                 | rejected              | Enable first                                         |
+| `server_url_changed`   | any except `disabled`                                      | `not_connected`       | Disabled stays disabled. Tools are cleared           |
+| `origin_disallowed`    | any except `disabled`                                      | `connection_error`    | Disabled stays disabled. Tools are cleared           |
 
 `connected` without a last-success time is not a state the reducer can produce. Callers persist the effect and the times in one write.
 

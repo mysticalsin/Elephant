@@ -178,6 +178,7 @@ description: 'Task list for MCP connections and privacy settings'
 - [x] T045 [P] Add the connection machine to `docs/state-machines.md` as a new row, after the behaviour exists
 - [x] T046 Confirm `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`
 - [x] T047 Walk `quickstart.md` against the e2e fake. Do not add a live origin
+- [ ] T048 Deferred: a route that deletes a connection. The review asked for it and this change does not add it. Disable remains the way to stop a connection.
 
 ---
 

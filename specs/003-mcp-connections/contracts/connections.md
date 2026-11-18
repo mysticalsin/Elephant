@@ -26,7 +26,7 @@ Empty `items` is a successful empty list, not an error.
 
 ### `DELETE /api/admin/connections/allowlist/:origin`
 
-204. Connections that used that origin are not deleted. Their next test fails with `off_allowlist` until the origin returns. The status is unchanged until that test.
+204. Connections that used that origin are not deleted. A live one moves to `connection_error` and its cached tools are cleared. A disabled one stays disabled and its tools are cleared too.
 
 ## Connections
 

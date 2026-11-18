@@ -1,7 +1,7 @@
 # Data model: MCP Connections
 
 **Date**: 2026-11-18
-**Migration**: `packages/db/migrations/0006_mcp_connections.sql` (does not exist yet; this is the design)
+**Migration**: `packages/db/migrations/0006_mcp_connections.sql` (present; applied by Wrangler from the SQL file, and listed in `packages/db/migrations/meta/_journal.json`)
 
 Conventions match `packages/db/src/schema.ts:40-42`: text ULID primary keys, integer epoch milliseconds, booleans as 0/1, JSON as text, no SQL defaults for time or ids.
 
@@ -29,8 +29,8 @@ Privacy and consent do not gain tables. `viewer_consents`, `settings`, `allowed_
 | credential_set_by     | text null    | FK `users.id`                                                                                           |
 | last_success_at       | integer null | Last `test_succeeded`                                                                                   |
 | last_request_at       | integer null | Last test attempt, success or failure                                                                   |
-| last_error_class      | text null    | Short class: `unauthenticated`, `timeout`, `unreachable`, `bad_response`, `off_allowlist`. Never a body |
-| tools                 | text JSON    | Names from the last successful test. `[]` until then                                                    |
+| last_error_class      | text null    | Short class: `unauthenticated`, `permission`, `timeout`, `unreachable`, `bad_response`, `off_allowlist`. Never a body |
+| tools                 | text JSON    | Names from the last successful test. `[]` until the first success. A failed retest leaves them          |
 | created_at            | integer      |                                                                                                         |
 | created_by            | text         | FK `users.id`                                                                                           |
 | updated_at            | integer      |                                                                                                         |

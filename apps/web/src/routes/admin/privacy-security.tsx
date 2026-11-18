@@ -86,7 +86,7 @@ const FACTS: PrivacySecurity = {
   },
 };
 
-export default function PrivacySecurityPage() {
+export default function PrivacySecurityPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('part');
   const part: Part = isPart(requested) ? requested : 'cookies';
@@ -120,7 +120,7 @@ export default function PrivacySecurityPage() {
 
   return (
     <>
-      <PageHeader title="Privacy and security" />
+      <PageHeader title="Privacy and security" level={headingLevel} />
       <Tabs
         value={part}
         onValueChange={(next) => {

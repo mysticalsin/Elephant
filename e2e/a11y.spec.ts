@@ -191,7 +191,7 @@ const adminRoutes: Route[] = [
   {
     name: 'integrations: MCP connections',
     path: () => '/admin/integrations/mcp',
-    ready: heading('MCP Connections'),
+    ready: (p) => p.getByRole('heading', { name: 'MCP Connections' }),
   },
   {
     name: 'privacy and security: cookies',

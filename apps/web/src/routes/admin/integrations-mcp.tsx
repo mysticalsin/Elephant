@@ -87,7 +87,7 @@ function cited(value: string | null): string {
   return value === null ? 'not returned' : value;
 }
 
-export default function McpConnectionsPage() {
+export default function McpConnectionsPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
   const client = useQueryClient();
   const connections = useQuery({
     queryKey: ['admin', 'connections'],
@@ -256,7 +256,7 @@ export default function McpConnectionsPage() {
 
   return (
     <>
-      <PageHeader title="MCP Connections" />
+      <PageHeader title="MCP Connections" level={headingLevel} />
       {connections.isPending ? (
         <p>Loading</p>
       ) : connections.isError ? (

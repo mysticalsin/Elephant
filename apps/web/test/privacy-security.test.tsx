@@ -128,7 +128,7 @@ describe('privacy and security page', () => {
   it('depends on PR #7: a Deny erases past watch history, and the page does not say that history is kept', async () => {
     stubPrivacy();
     renderRoutes(createRoutes, ['/admin/privacy-security']);
-    const cookies = await screen.findByRole('tabpanel');
+    const cookies = await screen.findByRole('tabpanel', { name: 'Cookies' });
     const text = cookies.textContent ?? '';
     expect(text).toMatch(/no cookie banner/i);
     expect(text).toMatch(/__Host-vision_session/);

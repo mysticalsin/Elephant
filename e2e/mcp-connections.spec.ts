@@ -78,17 +78,17 @@ test.describe('administrator', () => {
 
     await page.goto('/admin/settings');
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    await nav(page).getByRole('link', { name: 'MCP Connections' }).click();
-    await expect(page).toHaveURL(/\/admin\/integrations\/mcp$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'MCP Connections' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await expect(page).toHaveURL(/tab=integrations/);
+    await expect(page.getByRole('heading', { level: 2, name: 'MCP Connections' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: NAME })).toBeVisible();
     await expect(page.getByText('Credential: Stored')).toBeVisible();
     await expectTokenAbsent(page);
 
-    await nav(page).getByRole('link', { name: 'Privacy and security' }).click();
-    await expect(page).toHaveURL(/\/admin\/privacy-security$/);
+    await page.getByRole('tab', { name: 'Privacy and security' }).click();
+    await expect(page).toHaveURL(/tab=privacy/);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Privacy and security' }),
+      page.getByRole('heading', { level: 2, name: 'Privacy and security' }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Cookies' })).toBeVisible();
     await expect(page.getByText('There is no cookie banner.')).toBeVisible();

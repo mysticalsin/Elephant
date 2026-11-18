@@ -6,6 +6,8 @@ import { RoomPolicyTab } from '@/components/admin/settings/RoomPolicyTab';
 import { TaxonomyTab } from '@/components/admin/settings/TaxonomyTab';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import McpConnectionsPage from '@/routes/admin/integrations-mcp';
+import PrivacySecurityPage from '@/routes/admin/privacy-security';
 
 const TABS = [
   { value: 'service-lines', label: 'Service lines' },
@@ -14,6 +16,8 @@ const TABS = [
   { value: 'customers', label: 'Customers' },
   { value: 'not-a-customer', label: 'Not a customer' },
   { value: 'rooms', label: 'Screening rooms' },
+  { value: 'integrations', label: 'Integrations' },
+  { value: 'privacy', label: 'Privacy and security' },
   { value: 'ai', label: 'AI provider' },
 ] as const;
 
@@ -25,10 +29,10 @@ export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   if (tabParam === 'domains') {
-    return <Navigate to="/admin/privacy-security?part=staff-access" replace />;
+    return <Navigate to="/admin/settings?tab=privacy&part=staff-access" replace />;
   }
   if (tabParam === 'retention') {
-    return <Navigate to="/admin/privacy-security?part=retention" replace />;
+    return <Navigate to="/admin/settings?tab=privacy&part=retention" replace />;
   }
   const tab: TabValue = isTab(tabParam) ? tabParam : 'service-lines';
 
@@ -36,7 +40,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Service lines, customers, screening rooms, and the AI provider."
+        description="Service lines, customers, screening rooms, integrations, privacy, and the AI provider."
       />
       <Tabs
         value={tab}
@@ -89,6 +93,12 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="rooms">
           <RoomPolicyTab />
+        </TabsContent>
+        <TabsContent value="integrations">
+          <McpConnectionsPage headingLevel={2} />
+        </TabsContent>
+        <TabsContent value="privacy">
+          <PrivacySecurityPage headingLevel={2} />
         </TabsContent>
         <TabsContent value="ai">
           <AiTab />

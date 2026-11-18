@@ -1,4 +1,10 @@
-import { BROWSER_STORE_RULE, BROWSER_STORES, NOTICE_COOKIES, cookieSentence } from '@vision/core';
+import {
+  BROWSER_STORE_RULE,
+  BROWSER_STORES,
+  cookieSentence,
+  noticeCookies,
+  type NoticeAuthProvider,
+} from '@vision/core';
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -55,10 +61,13 @@ const body = 'text-base leading-relaxed text-white/80';
 export function PrivacyNoticeFull({
   contact,
   retentionMonths = null,
+  authProvider = 'otp',
 }: {
   contact: string | null;
   retentionMonths?: number | null;
+  authProvider?: NoticeAuthProvider;
 }) {
+  const cookies = noticeCookies(authProvider);
   return (
     <div className="grid gap-8">
       <Section title="Who is responsible">
@@ -101,7 +110,7 @@ export function PrivacyNoticeFull({
             about itself), and keeps a log of the attempt. The link you opened is part of that step,
             so it appears in the log too. Otherwise Vision sends the code itself.
           </li>
-          <li>{NOTICE_COOKIES.map((cookie) => cookieSentence(cookie)).join(' ')}</li>
+          <li>{cookies.map((cookie) => cookieSentence(cookie)).join(' ')}</li>
         </ul>
       </Section>
       <Section title="Why we collect it">
@@ -143,9 +152,9 @@ export function PrivacyNoticeFull({
       </Section>
       <Section title="Cookies">
         <p className={body}>
-          Three cookies, all strictly necessary. {NOTICE_COOKIES.map(cookieSentence).join(' ')}{' '}
-          Watch tracking waits until you choose Allow. There are no tracking or advertising cookies,
-          so there is no cookie banner.
+          Strictly necessary cookies only. {cookies.map(cookieSentence).join(' ')} Watch tracking
+          waits until you choose Allow. There are no tracking or advertising cookies, so there is no
+          cookie banner.
         </p>
       </Section>
       <Section title="Saved in this browser">

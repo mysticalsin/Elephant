@@ -27,7 +27,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
 - When a separate sign-in provider sends the code, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too. Otherwise Vision sends the code itself.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
-- __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it.
+- __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it. That last cookie is listed only when a separate sign-in provider sends the code.
 
 ### Why we collect it
 
@@ -47,7 +47,7 @@ Viewing activity is deleted after 24 months. Questions and answers stay until yo
 
 ### Cookies
 
-Three cookies, all strictly necessary. __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it. Watch tracking waits until you choose Allow. There are no tracking or advertising cookies, so there is no cookie banner.
+Strictly necessary cookies only. __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it. That last cookie is listed only when a separate sign-in provider sends the code. Watch tracking waits until you choose Allow. There are no tracking or advertising cookies, so there is no cookie banner.
 
 ### Saved in this browser
 

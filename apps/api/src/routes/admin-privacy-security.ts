@@ -2,7 +2,7 @@ import {
   assertCan,
   ConsentListQuery,
   CONSENT_POLICY_VERSION,
-  NOTICE_COOKIES,
+  noticeCookies,
   refusalErasesStoredEvents,
   resolveRetentionMonths,
 } from '@vision/core';
@@ -33,7 +33,7 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
         banner: false,
         trackingCookies: false,
         trackingWaitsForAllow: true,
-        necessary: NOTICE_COOKIES.map((cookie) => ({ ...cookie })),
+        necessary: noticeCookies(deps.config.auth.provider).map((cookie) => ({ ...cookie })),
       },
       consentRule: {
         policyVersion: CONSENT_POLICY_VERSION,

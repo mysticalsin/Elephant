@@ -22,6 +22,7 @@ export default function ScreeningPrivacy() {
         <PrivacyNoticeFull
           contact={meta.data?.privacyContactEmail ?? null}
           retentionMonths={meta.data?.retentionMonths ?? null}
+          authProvider={meta.data?.authProvider ?? 'otp'}
         />
         <p>
           <a

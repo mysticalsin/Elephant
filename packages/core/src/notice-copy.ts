@@ -11,24 +11,36 @@ export interface NoticeCookie {
   lifetime: string;
 }
 
-/** Staff session, viewer session, and the sign-in provider's cookie. No host name. */
-export const NOTICE_COOKIES: readonly NoticeCookie[] = [
-  {
-    name: '__Host-vision_session',
-    purpose: 'Staff session',
-    lifetime: `${SESSION_ABSOLUTE_MS / DAY_MS} days, or ${SESSION_IDLE_MS / HOUR_MS} hours idle`,
-  },
-  {
-    name: '__Host-vision_viewer',
-    purpose: 'Viewer session',
-    lifetime: `Until the screening ends, or ${VIEWER_SESSION_MAX_MS / DAY_MS} days`,
-  },
-  {
-    name: "Our sign-in provider's cookie",
-    purpose: 'Sign-in',
-    lifetime: 'Kept for as long as our sign-in provider is configured to keep it',
-  },
-];
+/** How sign-in codes are sent. Only `cloudflare-access` sets a provider cookie. */
+export type NoticeAuthProvider = 'otp' | 'cloudflare-access';
+
+const STAFF_COOKIE: NoticeCookie = {
+  name: '__Host-vision_session',
+  purpose: 'Staff session',
+  lifetime: `${SESSION_ABSOLUTE_MS / DAY_MS} days, or ${SESSION_IDLE_MS / HOUR_MS} hours idle`,
+};
+
+const VIEWER_COOKIE: NoticeCookie = {
+  name: '__Host-vision_viewer',
+  purpose: 'Viewer session',
+  lifetime: `Until the screening ends, or ${VIEWER_SESSION_MAX_MS / DAY_MS} days`,
+};
+
+const SIGN_IN_COOKIE: NoticeCookie = {
+  name: "Our sign-in provider's cookie",
+  purpose: 'Sign-in',
+  lifetime: 'Kept for as long as our sign-in provider is configured to keep it',
+};
+
+/**
+ * The one cookie list. The sign-in provider's cookie is included only when that provider sends the code.
+ * No host name.
+ */
+export function noticeCookies(provider: NoticeAuthProvider): readonly NoticeCookie[] {
+  return provider === 'cloudflare-access'
+    ? [STAFF_COOKIE, VIEWER_COOKIE, SIGN_IN_COOKIE]
+    : [STAFF_COOKIE, VIEWER_COOKIE];
+}
 
 export function cookieSentence(cookie: NoticeCookie): string {
   return `${cookie.name}: ${cookie.purpose}. ${cookie.lifetime}.`;

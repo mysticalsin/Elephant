@@ -129,8 +129,13 @@ describe('privacy notice', () => {
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toMatch(/our sign-in provider also sees your email address/);
     expect(text).toMatch(/Our sign-in provider keeps its own sign-in log/);
-    expect(text).toMatch(/Three cookies, all strictly necessary/);
-    expect(text).toMatch(/as long as our sign-in provider is configured to keep it/);
+    expect(text).toMatch(/Strictly necessary cookies only/);
+    const access = render(
+      <PrivacyNoticeFull contact="privacy@mantu.com" authProvider="cloudflare-access" />,
+    );
+    expect(access.container.textContent).toMatch(
+      /as long as our sign-in provider is configured to keep it/,
+    );
     expect(text).not.toMatch(/cloudflare/i);
     expect(text).not.toMatch(/30 minutes/);
   });

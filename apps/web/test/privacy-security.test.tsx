@@ -240,7 +240,8 @@ describe('privacy notice retention', () => {
       /Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet/,
     );
     expect(text).not.toMatch(/kept with the screening until you ask us to delete them/);
-    expect(text).toMatch(/Three cookies, all strictly necessary/);
+    expect(text).toMatch(/Strictly necessary cookies only/);
+    expect(text).not.toMatch(/Our sign-in provider's cookie/);
     expect(text).not.toMatch(/30 minutes/);
     full.unmount();
 

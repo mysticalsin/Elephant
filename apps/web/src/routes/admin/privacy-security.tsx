@@ -1,4 +1,4 @@
-import { NOTICE_COOKIES, refusalErasesStoredEvents } from '@vision/core';
+import { noticeCookies, refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -53,7 +53,7 @@ const FACTS: PrivacySecurity = {
   cookies: {
     banner: false,
     trackingWaitsForAllow: true,
-    necessary: NOTICE_COOKIES.map((cookie) => ({ ...cookie })),
+    necessary: noticeCookies('otp').map((cookie) => ({ ...cookie })),
   },
   consentRule: {
     refusalStopsFutureEvents: true,

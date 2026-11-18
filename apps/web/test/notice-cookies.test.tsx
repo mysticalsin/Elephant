@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BROWSER_STORES, NOTICE_COOKIES, cookieSentence } from '@vision/core';
+import { BROWSER_STORES, cookieSentence, noticeCookies } from '@vision/core';
 import { describe, expect, it } from 'vitest';
 import { PrivacyNoticeFull } from '@/components/viewer/PrivacyNotice';
 import { renderWithProviders } from './helpers';
@@ -18,12 +18,6 @@ function section(text: string, title: string, next: string): string {
 
 describe('one cookie list', () => {
   it('uses the same cookie sentences in both notice sections, the written notice, and the spec', () => {
-    const { container } = renderWithProviders(
-      <PrivacyNoticeFull contact="privacy@example.test" retentionMonths={24} />,
-    );
-    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
-    const collected = section(text, 'What we collect', 'Why we collect it');
-    const cookies = section(text, 'Cookies', 'Your rights');
     const written = customerNotice().replace(/\s+/g, ' ');
     const spec = readFileSync(
       join(process.cwd(), '../../specs/003-mcp-connections/spec.md'),
@@ -33,15 +27,32 @@ describe('one cookie list', () => {
       join(process.cwd(), '../../specs/003-mcp-connections/decisions.md'),
       'utf8',
     );
-    for (const cookie of NOTICE_COOKIES) {
-      const sentence = cookieSentence(cookie);
-      expect(collected, sentence).toContain(sentence);
-      expect(cookies, sentence).toContain(sentence);
-      expect(written, sentence).toContain(sentence);
-      expect(spec, cookie.name).toContain(cookie.name);
-      expect(decisions, cookie.name).toContain(cookie.name);
+    for (const provider of ['otp', 'cloudflare-access'] as const) {
+      const { container } = renderWithProviders(
+        <PrivacyNoticeFull
+          contact="privacy@example.test"
+          retentionMonths={24}
+          authProvider={provider}
+        />,
+      );
+      const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+      const collected = section(text, 'What we collect', 'Why we collect it');
+      const cookies = section(text, 'Cookies', 'Your rights');
+      for (const cookie of noticeCookies(provider)) {
+        const sentence = cookieSentence(cookie);
+        expect(collected, sentence).toContain(sentence);
+        expect(cookies, sentence).toContain(sentence);
+        expect(written, sentence).toContain(sentence);
+        expect(spec, cookie.name).toContain(cookie.name);
+        expect(decisions, cookie.name).toContain(cookie.name);
+      }
+      expect(text).not.toMatch(/cloudflare/i);
     }
-    expect(text).not.toMatch(/cloudflare/i);
+    const otp = renderWithProviders(
+      <PrivacyNoticeFull contact="privacy@example.test" authProvider="otp" />,
+    );
+    expect(otp.container.textContent).not.toMatch(/Our sign-in provider's cookie/);
+    expect(written).toMatch(/only when a separate sign-in provider sends the code/);
     expect(written).not.toMatch(/cloudflare/i);
   });
 

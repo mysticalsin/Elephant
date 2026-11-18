@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import {
   CONSENT_POLICY_VERSION,
-  NOTICE_COOKIES,
+  noticeCookies,
   newId,
   refusalErasesStoredEvents,
 } from '@vision/core';
@@ -47,7 +47,7 @@ describe('privacy and security', () => {
       };
     };
     expect(body.cookies.banner).toBe(false);
-    expect(body.cookies.necessary).toEqual([...NOTICE_COOKIES]);
+    expect(body.cookies.necessary).toEqual([...noticeCookies('otp')]);
     expect(body.consentRule.refusalStopsFutureEvents).toBe(true);
     expect(body.consentRule.refusalErasesStoredEvents).toBe(refusalErasesStoredEvents());
     expect(body.retention.months).toBe(12);
@@ -78,9 +78,25 @@ describe('privacy and security', () => {
     const res = await call(app, 'GET', '/api/admin/privacy-security', { cookie: admin.cookie });
     const body = (await res.json()) as { cookies: { necessary: { name: string }[] } };
     expect(deps.config.auth.provider).toBe('otp');
-    expect(body.cookies.necessary.map((cookie) => cookie.name)).not.toContain(
-      "Our sign-in provider's cookie",
-    );
+    expect(body.cookies.necessary).toEqual([...noticeCookies('otp')]);
+    const access = testDeps({
+      config: {
+        ...deps.config,
+        auth: {
+          provider: 'cloudflare-access',
+          teamDomain: 'team.example',
+          audStaff: 'staff-aud',
+          audViewer: 'viewer-aud',
+        },
+      },
+    });
+    const accessApp = testApp(access);
+    const accessAdmin = await signedIn(access, 'admin');
+    const accessRes = await call(accessApp, 'GET', '/api/admin/privacy-security', {
+      cookie: accessAdmin.cookie,
+    });
+    const accessBody = (await accessRes.json()) as { cookies: { necessary: { name: string }[] } };
+    expect(accessBody.cookies.necessary).toEqual([...noticeCookies('cloudflare-access')]);
   });
 
   it('lists a refusal receipt, has no delete route, and drops the row when the viewer is erased', async () => {

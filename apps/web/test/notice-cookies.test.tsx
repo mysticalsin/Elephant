@@ -55,5 +55,11 @@ describe('one cookie list', () => {
       expect(written, store.key).toContain(store.key);
     }
     expect(text).not.toMatch(/cloudflare/i);
+    expect(text).toContain(
+      'Nothing is saved in this browser until you click Allow. No, thanks or a withdrawal removes it.',
+    );
+    expect(written).toContain(
+      'Nothing is saved in this browser until you click Allow. No, thanks or a withdrawal removes it.',
+    );
   });
 });

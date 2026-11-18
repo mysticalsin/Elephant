@@ -124,8 +124,8 @@ function canonicalSecret(value: string): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-function secretForms(value: string): Uint8Array[] {
-  const forms = [new TextEncoder().encode(value)];
+function secretForms(value: string): Uint8Array<ArrayBufferLike>[] {
+  const forms: Uint8Array<ArrayBufferLike>[] = [new TextEncoder().encode(value)];
   const decoded = decodeBase64(value);
   if (decoded) forms.push(decoded);
   if (value.includes('%')) {
@@ -154,7 +154,7 @@ function decodeBase64(value: string): Uint8Array | null {
   }
 }
 
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+function sameBytes(left: Uint8Array<ArrayBufferLike>, right: Uint8Array<ArrayBufferLike>): boolean {
   if (left.byteLength !== right.byteLength) return false;
   let diff = 0;
   for (let i = 0; i < left.byteLength; i += 1) diff |= (left[i] ?? 0) ^ (right[i] ?? 0);

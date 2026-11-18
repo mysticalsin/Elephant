@@ -998,4 +998,56 @@ describe('recordEvent', () => {
     ).toEqual([{ createdAt: watchedAt }]);
     expect((await stats.get(db, { shareId: share.id, viewerId, videoId }))?.plays).toBe(1);
   });
+
+  it('a repeated denial does not move last_seen_at or write again', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'seen-repeat',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada.repeat@client.example');
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+    await play(share.id, viewerId, videoId, tick());
+    const deniedAt = tick();
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: deniedAt,
+    });
+    const seen = await lastSeen(viewerId);
+    const receipts = await db.select({ id: schema.viewerConsents.id }).from(schema.viewerConsents);
+    const audits = await db
+      .select({ id: schema.auditLog.id })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'viewer.watch_erasure'));
+
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    expect(await lastSeen(viewerId)).toBe(seen);
+    expect(await db.select({ id: schema.viewerConsents.id }).from(schema.viewerConsents)).toEqual(
+      receipts,
+    );
+    expect(
+      await db
+        .select({ id: schema.auditLog.id })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'viewer.watch_erasure')),
+    ).toEqual(audits);
+    expect(await stats.get(db, { shareId: share.id, viewerId, videoId })).toBeNull();
+  });
 });

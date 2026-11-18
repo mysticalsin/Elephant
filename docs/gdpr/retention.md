@@ -5,7 +5,7 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 ## How it runs
 
 - A cron trigger runs the job daily at **03:00 UTC** (`"crons": ["0 3 * * *"]` in `apps/api/wrangler.jsonc`). It does not run in the `dev` and `e2e` environments.
-- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, plus at most 8 statements for abandoned uploads and one settings read: **889**. The buyer purge below reserves **9** more (two deletes for each of four concerns, and one observation), so the worst case is **898**. A statement that would pass 898 is not started. Erasure is a separate request and is not under this cap. A bigger backlog drains over the following days.
+- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, plus at most 8 statements for abandoned uploads and one settings read: **889**. The buyer purge below reserves **9** more (two deletes for each of four concerns, and one observation), so the worst case is **898**. Re-checked against main `8426aeb`: that merge added no retention statements. The cap is **900**, so two statements stay unused. A statement that would pass 898 is not started. Erasure is a separate request and is not under this cap. A bigger backlog drains over the following days.
 - A failing table is logged by name (`retention.failed`, with the error class only) and skipped. The others still run. The run then fails so the cron history shows it. The next run retries.
 - Logs carry table names and counts, never row content (`retention.done`).
 - Check it: `cd apps/api && npx wrangler tail vision --search retention`.

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 
-describe('0006_problem_room', () => {
+describe('0007_problem_room', () => {
   it('creates the room tables and the content-free clock, and adds videos.synthetic defaulting to 0', async () => {
     const tables = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (

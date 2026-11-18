@@ -32,13 +32,13 @@
 
 - [x] T002 [P] Write a failing test in `packages/core/src/problem-room-state.test.ts` for FR-010's status rules: `edit` stays `draft`, `release` moves `draft` to `released`, a second `release` is refused, a buyer event cannot release, an unknown stored status loads as `draft`.
 - [x] T004 [P] Write a failing test in `packages/core/src/problem-room.test.ts` for FR-001, FR-002 and FR-012: no template means unavailable; an illustrative, unreviewed, revoked, expired, stale, internal-only or channel-excluded proof is refused; a cleared proof is allowed; a later block means the proof is not evidence.
-- [x] T006 [P] Write a failing test in `packages/db/src/problem-room.test.ts` that `0006_problem_room.sql` creates the template, binding, assumption, calculator-open and brief tables and `buyer_content_clock`, each with a first-stored time, adds `videos.synthetic`, and that applying it does not insert, delete, or alter `share_questions`.
+- [x] T006 [P] Write a failing test in `packages/db/src/problem-room.test.ts` that `0007_problem_room.sql` creates the template, binding, assumption, calculator-open and brief tables and `buyer_content_clock`, each with a first-stored time, adds `videos.synthetic`, and that applying it does not insert, delete, or alter `share_questions`.
 
 ### Implementation (only after the named test is red)
 
 - [x] T003 Implement the pure transition in `packages/core/src/problem-room-state.ts` after T002 has failed. One writer of `released`, as data-model.md describes. (depends on T002)
 - [x] T005 Implement assembly rules in `packages/core/src/problem-room.ts` after T004 has failed. Call the existing `rightsVerdict`. Do not add a second rights decision. (depends on T004)
-- [x] T007 Add `packages/db/migrations/0006_problem_room.sql` and the matching `packages/db/src/schema.ts` tables after T006 has failed. Do not rewrite `0001` through `0005`. Do not add a column to `share_questions`. (depends on T006)
+- [x] T007 Add `packages/db/migrations/0007_problem_room.sql` and the matching `packages/db/src/schema.ts` tables after T006 has failed. Do not rewrite `0001` through `0006`. Do not add a column to `share_questions`. (depends on T006)
 - [x] T008 Write a failing repository test in `packages/db/src/repos/problem-room.test.ts` that a replaced in-range assumption keeps one row per buyer (FR-004, FR-005), that the replace is an in-place update, that `first_stored_at` does not move, and that a missing row is not stored as zero. This test is listed after T007 because it needs the tables. (depends on T007)
 - [x] T032 Write a failing test in `packages/db/src/repos/problem-room.test.ts` for FR-022: deleting a content row and inserting the same key again reuses `first_stored_at` from `buyer_content_clock`; that clock row has no value, unit, body, or brief text; a content delete that is not the purge or erasure leaves the clock row. (depends on T007)
 - [x] T009 Implement `packages/db/src/repos/problem-room.ts` after T008 and T032 have failed. Upserts update value columns only. (depends on T007, T008, T032)
@@ -143,8 +143,8 @@
 
 - [x] T024 [P] Add the brief machine to the inventory in `docs/state-machines.md` as a new row that references `packages/core/src/problem-room-state.ts`. Do not copy `STATE-MACHINE-STANDARD.md` or the existing inventory into the spec. Do this in the implementation change, not in the spec-only commit. (depends on T003)
 - [x] T025 Run the journey in `specs/001-buyer-experience/quickstart.md`, including the existing `e2e/rooms.spec.ts` question path and the purge steps, and record each step as pass or NOT RUN. (depends on T013, T017, T019, T023, T028, T030, T039)
-- [x] T041 Write a failing test in `packages/db/src/problem-room.test.ts` that the down migration for `0006` drops only the new tables and `videos.synthetic`, and does not drop `share_questions`, `viewer_consents`, `video_rights`, or `search_fts`. (depends on T007)
-- [x] T042 Write that down migration after T041 has failed, and do not apply it. It is written before any production apply of `0006`. (depends on T007, T041)
+- [x] T041 Write a failing test in `packages/db/src/problem-room.test.ts` that the down migration for `0007` drops only the new tables and `videos.synthetic`, and does not drop `share_questions`, `viewer_consents`, `video_rights`, or `search_fts`. (depends on T007)
+- [x] T042 Write that down migration after T041 has failed, and do not apply it. It is written before any production apply of `0007`. (depends on T007, T041)
 
 ---
 
@@ -193,7 +193,7 @@ These are recorded here. The plan was not rewritten.
 - The Worker error-rate alert is not configured in `apps/api/wrangler.jsonc` or the CI workflows. `docs/runbook.md` says it must be on so `retention.overdue` shows up. No alerter was added.
 - T016 was not a separate red commit. The unknown rendering was already in the component from T013, so the new assertion passed on the first run.
 - T035 was red before T028 (`t035-red.txt` expected a batch of length at least 2 and got none). That failing test was not committed until after the purge commit, so the git history does not show a red commit for it. The assertion is a batch-length spy plus a save after a completed purge and a save after erasure. A concurrent interleave is not forced.
-- T041's prescribed file cannot read `packages/db/down` under workerd. The assertion is `packages/core/src/down-0006.test.ts`. The down SQL is `packages/db/down/0006_problem_room.sql` and it is not applied.
+- T041's prescribed file cannot read `packages/db/down` under workerd. The assertion is `packages/core/src/down-0007.test.ts`. The down SQL is `packages/db/down/0007_problem_room.sql` and it is not applied.
 - T034 asserts the 400 validation path. It does not force a 500. `loggableError` still strips failed-query parameter text.
 - The green retention unit test calls `purgeBuyerConcern` once per concern (two deletes inside that call) and `observeBuyerBacklog` once. The red commits still show the earlier eight-method assertions failing.
 - Erasure is not under the 898 cap. The hard stop applies only to `runRetention`.

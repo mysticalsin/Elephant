@@ -22,6 +22,7 @@ export const MONTH_MS = 30.44 * DAY_MS;
 /**
  * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
  * is 889. The buyer purge then reserves 9 (two deletes for each of four concerns, plus one observation), worst case 898.
+ * Re-checked against main 8426aeb: that merge added no retention statements. The cap is 900. Two statements stay unused.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
  */
 export const RETENTION_BATCH = 500;

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-describe('0006 down migration', () => {
+describe('0007 down migration', () => {
   it('drops only the new tables and videos.synthetic', () => {
     const down = readFileSync(
-      new URL('../../db/down/0006_problem_room.sql', import.meta.url),
+      new URL('../../db/down/0007_problem_room.sql', import.meta.url),
       'utf8',
     );
     expect(down).toContain('DROP TABLE IF EXISTS `buyer_content_clock`');

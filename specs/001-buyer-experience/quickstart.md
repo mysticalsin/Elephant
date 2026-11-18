@@ -1,6 +1,6 @@
 # Quickstart: proving the problem room
 
-Validation record for the build on `cursor/vision-speckit-pilot`. No production data. Synthetic stories and `.example` addresses only. No mail was sent. Nothing was deployed. Migration `0006` was not applied remotely.
+Validation record for the build on `cursor/vision-speckit-pilot`. No production data. Synthetic stories and `.example` addresses only. No mail was sent. Nothing was deployed. Migrations `0007` and `0008` were not applied remotely. `0006` is already the connection tables.
 
 ## Before
 
@@ -33,4 +33,4 @@ Each implementation task was preceded by a failing test, except the deviations r
 
 ## After
 
-Do not deploy. An admin deploys, per `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`. `0006` is not applied to a remote database.
+Do not deploy. An admin deploys, per `CONTRIBUTING.md` and `docs/deploy-cloudflare.md`. `0007` and `0008` are not applied to a remote database.

@@ -93,7 +93,7 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
 - T001 checks that no dependency, cron, or binding is added.
 - T024 adds the inventory row in `docs/state-machines.md` during implementation.
 - T025 runs the quickstart.
-- T041 and T042 are the down migration for `0006`. The plan requires it before any production apply. It is not a functional requirement of the buyer room.
+- T041 and T042 are the down migration for `0007`. The plan requires it before any production apply. It is not a functional requirement of the buyer room.
 
 **Metrics:**
 
@@ -117,5 +117,5 @@ The statement budget was re-counted from `packages/core/src/retention.ts`: 1 + (
   - T035's red run is in the proof log. The committed test landed after the purge commit.
   - The down-migration assertion is in `packages/core` because workerd cannot read `packages/db/down`. The SQL file is not applied.
 - The open is recorded when the available room is read. The metric says "save" and "room". The watch report's Opens stays the video-open count.
-- Do not merge. Do not deploy. Do not apply `0006` remotely. Do not run `/speckit-implement`.
+- Do not merge. Do not deploy. Do not apply `0007` or `0008` remotely. `0006` is the connection tables already on main. Do not run `/speckit-implement`.
 - Do not add a cron, a binding, an alerter, or other infrastructure. The overdue signal uses the log and the failure path `runRetention` already has. FR-031 adds no new permission constant. It reuses `video.write` and story ownership.

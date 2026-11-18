@@ -428,6 +428,20 @@ export async function disallowAllowlistOrigin(
   ]);
 }
 
+/** Deletes the connection row. Test results go with it through the foreign key. The ciphertext is the row. */
+export async function deleteConnection(db: Db, id: string, audit?: AuditEntry): Promise<boolean> {
+  const existing = await db
+    .select({ id: mcpConnections.id })
+    .from(mcpConnections)
+    .where(eq(mcpConnections.id, id))
+    .limit(1);
+  if (!existing[0]) return false;
+  const write = db.delete(mcpConnections).where(eq(mcpConnections.id, id));
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+  return true;
+}
+
 export async function removeAllowlist(
   db: Db,
   origin: string,

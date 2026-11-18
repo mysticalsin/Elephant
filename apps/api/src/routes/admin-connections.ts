@@ -352,6 +352,23 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json(saved);
   }
 
+  app.delete('/api/admin/connections/:id', async (c) => {
+    actor(c);
+    const id = idParam(c, 'id');
+    const removed = await connections.deleteConnection(
+      db,
+      id,
+      auditFor(deps, c, {
+        action: 'connection.delete',
+        targetType: 'mcp_connection',
+        targetId: id,
+        at: clock.now(),
+      }),
+    );
+    if (!removed) throw new AppError('not_found', 'That connection does not exist');
+    return c.body(null, 204);
+  });
+
   app.post('/api/admin/connections/:id/enable', (c) => move(c, idParam(c, 'id'), 'enable'));
   app.post('/api/admin/connections/:id/disable', (c) => move(c, idParam(c, 'id'), 'disable'));
 

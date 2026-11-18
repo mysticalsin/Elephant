@@ -6,6 +6,8 @@
 - Removing an allowlisted host updates the connections on that host and deletes the host in one batch. A retry does not 404, and a connection is not left Connected. A concurrent disable stays disabled.
 - Migration 0006 checks connection status and server type against the code enums. D1 has no down migration; the file header has the manual rollback SQL.
 - An `MCP_CREDENTIAL_KEY` that matches `SHARE_LINK_KEY` or another secret after trimming, or as a base64 or percent-encoding of those bytes, is treated as missing. MCP routes answer 503 and the rest of the API stays up.
+- The written privacy notice matches the page: three strictly necessary cookies, and the Cloudflare Access cookie lasts as long as Access is configured to keep it.
+- An administrator can delete a connection. The sealed token goes with the row, test results are removed with it, and the audit entry does not contain the token.
 - A denial erases that viewer's stored watch history, and Privacy and security says so.
 - The privacy notice lists the last visit time with the access and sign-in data and says it updates on each sign-in and, if tracking is allowed, while you watch. A denial says we replace your last visit time with the time you said no.
 - A denial sets that viewer's last-seen time to the deny time, in the same batch as the erasure, so the earlier visit time is gone. A repeat denial does not move it.

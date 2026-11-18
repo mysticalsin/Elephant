@@ -920,4 +920,82 @@ describe('recordEvent', () => {
     expect(await lastSeen(viewerId)).not.toBe(watchedAt);
     expect(await lastSeen(otherId)).toBe(otherSeen);
   });
+
+  it('a later failure rolls the last_seen change back with the receipt, the audit and the deletes', async () => {
+    const owner = await seedUser();
+    const share = await shares.create(db, {
+      tokenHash: 'seen-rollback',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: tick(),
+    });
+    const videoId = await seedVideo();
+    const viewerId = await viewerOn(share.id, 'ada.rollback@client.example');
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: true,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+    const watchedAt = tick();
+    await play(share.id, viewerId, videoId, watchedAt);
+
+    const kindOf = (query: string) => {
+      if (/insert\s+into\s+"?viewer_consents"?/i.test(query)) return 'receipt';
+      if (/insert\s+into\s+"?audit_log"?/i.test(query)) return 'audit';
+      if (/update\s+"?viewers"?/i.test(query) && /last_seen_at/i.test(query)) return 'seen';
+      if (/delete\s+from\s+"?view_events"?/i.test(query)) return 'events';
+      if (/delete\s+from\s+"?view_stats"?/i.test(query)) return 'stats';
+      return query;
+    };
+    const realBatch = db.batch.bind(db);
+    let kinds: string[] = [];
+    const hooked = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== 'batch') {
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return async (statements: readonly { toSQL(): { sql: string } }[]) => {
+          kinds = statements.map((statement) => kindOf(statement.toSQL().sql));
+          await realBatch(statements as unknown as Parameters<Db['batch']>[0]);
+        };
+      },
+    }) as Db;
+
+    const deniedAt = tick();
+    await env.DB.exec(
+      `CREATE TRIGGER fail_event_erase BEFORE DELETE ON view_events BEGIN SELECT RAISE(ABORT, 'events down'); END`,
+    );
+    try {
+      await expect(
+        rooms.recordConsent(hooked, {
+          viewerId,
+          analytics: false,
+          policyVersion: CONSENT_POLICY_VERSION,
+          at: deniedAt,
+        }),
+      ).rejects.toThrow(/events down/);
+    } finally {
+      await env.DB.exec('DROP TRIGGER IF EXISTS fail_event_erase');
+    }
+
+    // The visit-time write sits before the delete that fails, in the same batch.
+    expect(kinds).toEqual(['receipt', 'audit', 'seen', 'events', 'stats']);
+    expect(await lastSeen(viewerId)).toBe(watchedAt);
+    expect(
+      await db.select({ analytics: schema.viewerConsents.analytics }).from(schema.viewerConsents),
+    ).toEqual([{ analytics: true }]);
+    expect(
+      await db
+        .select({ id: schema.auditLog.id })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'viewer.watch_erasure')),
+    ).toEqual([]);
+    expect(
+      await db.select({ createdAt: schema.viewEvents.createdAt }).from(schema.viewEvents),
+    ).toEqual([{ createdAt: watchedAt }]);
+    expect((await stats.get(db, { shareId: share.id, viewerId, videoId }))?.plays).toBe(1);
+  });
 });

@@ -13,7 +13,11 @@ import {
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
+  assumptionEntries,
   auditLog,
+  buyerContentClock,
+  calculatorOpens,
+  championBriefs,
   shareQuestions,
   shareRecipients,
   shares,
@@ -274,10 +278,11 @@ export async function recordConsent(
     decidedAt: input.at,
   });
   // Allow only appends the receipt. A denial appends it, records the erasure, replaces this
-  // viewer's earlier visit time with the deny time, and deletes the watch history, in one batch.
-  // The receipt is first, so a play in the gap cannot write those rows back. The visit-time write
-  // is before the deletes: if a later statement fails, the time, the receipt and the audit roll
-  // back together, and a retry is not treated as a repeat.
+  // viewer's earlier visit time with the deny time, and deletes the watch history and this
+  // viewer's calculator entries, open marks, brief text, and those clocks, in one batch.
+  // Question rows stay for the 90-day purge. The receipt is first, so a play in the gap cannot
+  // write those rows back. The visit-time write is before the deletes: if a later statement fails,
+  // the time, the receipt and the audit roll back together, and a retry is not treated as a repeat.
   if (input.analytics) {
     await receipt;
     return;
@@ -301,6 +306,21 @@ export async function recordConsent(
     db.update(viewers).set({ lastSeenAt: input.at }).where(eq(viewers.id, input.viewerId)),
     db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
     db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
+    db.delete(buyerContentClock).where(sql`
+      (kind = 'entry' AND key IN (
+        SELECT share_id || ':' || viewer_id || ':' || assumption_id
+        FROM assumption_entries WHERE viewer_id = ${input.viewerId}
+      ))
+      OR (kind = 'open' AND key IN (
+        SELECT share_id || ':' || viewer_id FROM calculator_opens WHERE viewer_id = ${input.viewerId}
+      ))
+      OR (kind = 'brief' AND key IN (
+        SELECT share_id || ':' || viewer_id FROM champion_briefs WHERE viewer_id = ${input.viewerId}
+      ))
+    `),
+    db.delete(assumptionEntries).where(eq(assumptionEntries.viewerId, input.viewerId)),
+    db.delete(calculatorOpens).where(eq(calculatorOpens.viewerId, input.viewerId)),
+    db.delete(championBriefs).where(eq(championBriefs.viewerId, input.viewerId)),
   ]);
 }
 

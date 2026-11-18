@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -127,6 +129,26 @@ describe('privacy notice', () => {
     const { container } = render(<PrivacyNoticeShort sender="Ann" fullHref="/privacy" />);
     expect(container.textContent).toMatch(/forwarded link \(the sender is told/);
     expect(container.textContent).not.toMatch(/browser/i);
+  });
+
+  it('states only the EU storage the config proves, and does not say the sign-in provider hosts the service', () => {
+    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    const written = readFileSync(join(process.cwd(), '../../docs/gdpr/privacy-notice.md'), 'utf8')
+      .split('## Maintainer notes')[0]
+      ?.replace(/\s+/g, ' ');
+    for (const copy of [text, written]) {
+      expect(copy).not.toMatch(/hosts the service/i);
+      expect(copy).not.toMatch(/data processing agreement/i);
+      expect(copy).not.toMatch(/standard contractual clauses/i);
+      expect(copy).not.toMatch(/store data in the European Union/i);
+      expect(copy).not.toMatch(/certif/i);
+      expect(copy).not.toMatch(/compliant/i);
+      expect(copy).toMatch(/Video files are stored in the European Union/);
+      expect(copy).toMatch(/Vision sends the code itself/);
+      expect(copy).toMatch(/You can ask us for the agreements/);
+      expect(copy).not.toMatch(/cloudflare/i);
+    }
   });
 
   it('the short version says what you watch is kept only after you allow it', () => {

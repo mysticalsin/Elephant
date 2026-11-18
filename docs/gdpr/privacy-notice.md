@@ -43,7 +43,7 @@ When a video is prepared for the library, its speech, its on-screen text and a f
 
 ### How long we keep it
 
-Viewing activity is deleted after 24 months. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule says, which we do not control; ask us if you want it erased. Your session ends when the screening does, or after 7 days.
+Viewing activity is deleted after 24 months. Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule says, which we do not control; ask us if you want it erased. Your session ends when the screening does, or after 7 days.
 
 ### Cookies
 

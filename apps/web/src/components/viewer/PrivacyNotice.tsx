@@ -76,7 +76,7 @@ export function PrivacyNoticeFull({
           <li>
             Viewing activity is recorded only after you allow it in the screening. If you withdraw
             that permission, we erase the viewing activity already stored for you on that screening,
-            and we replace your last visit time with the time of your choice. Your choice (allow or
+            and we replace your last visit time with the time you said no. Your choice (allow or
             no) is kept as a record. We also record that the erasure happened: a one-way hash of the
             viewer id, how many viewing rows were removed, and the time, without your email address
             or the viewer id. You can withdraw that permission at any time.

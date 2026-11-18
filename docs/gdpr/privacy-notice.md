@@ -22,7 +22,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 
 - The email address you use to open the screening.
 - Your viewing activity: when you open the screening, which videos you play, how long you watch, and how far you get.
-- Viewing activity is recorded only after you allow it in the screening. If you withdraw that permission, we erase the viewing activity already stored for you on that screening, and we replace your last visit time with the time of your choice. Your choice (allow or no) is kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission at any time.
+- Viewing activity is recorded only after you allow it in the screening. If you withdraw that permission, we erase the viewing activity already stored for you on that screening, and we replace your last visit time with the time you said no. Your choice (allow or no) is kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission at any time.
 - A shortened IP address (its last part is removed), for security.
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
 - When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.

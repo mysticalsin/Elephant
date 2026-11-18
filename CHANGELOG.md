@@ -8,6 +8,7 @@
 - An `MCP_CREDENTIAL_KEY` that matches `SHARE_LINK_KEY` or another secret after trimming, or as a base64 or percent-encoding of those bytes, is treated as missing. MCP routes answer 503 and the rest of the API stays up.
 - The written privacy notice matches the page: three strictly necessary cookies, and our sign-in provider's cookie lasts as long as that provider is configured to keep it.
 - Sign-in pages and the privacy notice say "our sign-in provider" instead of naming the host. The staff line is "We'll email you a 6-digit code to confirm it's you."
+- The demo AI banner, the Demo badge, and the "Workers AI (demo)" label are gone. The privacy notice says speech, on-screen text and a few frames are sent to our AI provider when a video is prepared.
 - An administrator can delete a connection. The sealed token goes with the row, test results are removed with it, and the audit entry does not contain the token.
 - A denial erases that viewer's stored watch history, and Privacy and security says so.
 - The privacy notice lists the last visit time with the access and sign-in data and says it updates on each sign-in and, if tracking is allowed, while you watch. A denial says we replace your last visit time with the time you said no.

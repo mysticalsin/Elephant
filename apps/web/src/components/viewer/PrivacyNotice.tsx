@@ -127,6 +127,14 @@ export function PrivacyNoticeFull({
           clauses. We do not sell your data or use it for advertising.
         </p>
       </Section>
+      <Section title="How videos are prepared">
+        <p className={body}>
+          When a video is prepared for the library, its speech, its on-screen text and a few frames
+          are sent to our AI provider. Vision stores the transcript, summary and chapters with the
+          video, and stores search embeddings of that text. Vision does not set how long the
+          provider keeps that material, or whether the provider uses it to train a model.
+        </p>
+      </Section>
       <Section title="How long we keep it">
         <p className={body}>
           Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers are

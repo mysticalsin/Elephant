@@ -268,18 +268,17 @@ test.describe('settings', () => {
     await expect(toastText(page, 'Retention set to 24 months')).toBeVisible();
   });
 
-  test('the demo-AI banner shows on the upload and review pages, and on the AI provider tab', async ({
-    page,
-  }) => {
-    // The e2e server runs the fake AI, which has no banner: answer the settings request as the demo provider would.
+  test('upload, review, and the AI provider tab do not show a demo banner', async ({ page }) => {
     await page.route('**/api/admin/settings', (route) =>
       route.fulfill({
-        json: { retentionMonths: 24, aiProvider: 'workers-ai', demoAiBanner: true },
+        json: { retentionMonths: 24, aiProvider: 'workers-ai' },
       }),
     );
     for (const path of ['/admin/upload', '/admin/review', '/admin/settings?tab=ai']) {
       await page.goto(path);
-      await expect(page.getByText('Demo AI: use non-confidential videos only.')).toBeVisible();
+      if (path.endsWith('tab=ai')) await expect(page.getByText('In use')).toBeVisible();
+      await expect(page.getByText('Demo AI: use non-confidential videos only.')).toHaveCount(0);
+      await expect(page.getByText('Workers AI (demo)')).toHaveCount(0);
     }
   });
 });

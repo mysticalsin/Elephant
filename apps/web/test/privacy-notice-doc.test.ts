@@ -18,5 +18,7 @@ describe('privacy notice document', () => {
       /It updates on each sign-in and, if you allow tracking, while you watch/,
     );
     expect(customer).toMatch(/we replace your last visit time with the time you said no/);
+    expect(customer).toMatch(/sent to our AI provider/);
+    expect(customer).not.toMatch(/demo/i);
   });
 });

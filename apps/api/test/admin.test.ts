@@ -1536,7 +1536,6 @@ describe('settings', () => {
       retentionMonths: 24,
       rightsGate: 'off',
       aiProvider: 'fake',
-      demoAiBanner: false,
     });
 
     const put = await call(ctx.app, 'PUT', '/api/admin/settings', {
@@ -1575,12 +1574,13 @@ describe('settings', () => {
     }
   });
 
-  it('shows the demo banner flag when the provider is Workers AI', async () => {
+  it('reports Workers AI without a demo flag', async () => {
     const ctx = await setup({ config: testConfig({ AI_PROVIDER: 'workers-ai' }) });
     const res = await json(
       await call(ctx.app, 'GET', '/api/admin/settings', { cookie: ctx.admin.cookie }),
     );
-    expect(res).toMatchObject({ aiProvider: 'workers-ai', demoAiBanner: true });
+    expect(res).toMatchObject({ aiProvider: 'workers-ai' });
+    expect(res).not.toHaveProperty('demoAiBanner');
   });
 
   it('falls back to the default when the stored value is out of range', async () => {

@@ -73,7 +73,7 @@ function stubPrivacy() {
     '/api/admin/privacy-security': () => json(privacy),
     '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
     '/api/admin/settings': () =>
-      json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake', demoAiBanner: false }),
+      json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
     '/api/admin/allowed-domains': () => json({ items: [] }),
     '/api/admin/users': () => json({ items: [], nextCursor: null }),
   });

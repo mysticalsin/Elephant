@@ -37,6 +37,10 @@ So the person who shared the screening can see that the videos were seen, and by
 
 The person who shared the screening, and the Mantu staff who run Vision. Our sign-in provider hosts the service and runs the email-code sign-in for us under a data processing agreement. We store data in the European Union; requests are handled at the nearest location our sign-in provider uses, which can be outside it, under standard contractual clauses. We do not sell your data or use it for advertising.
 
+### How videos are prepared
+
+When a video is prepared for the library, its speech, its on-screen text and a few frames are sent to our AI provider. Vision stores the transcript, summary and chapters with the video, and stores search embeddings of that text. Vision does not set how long the provider keeps that material, or whether the provider uses it to train a model.
+
 ### How long we keep it
 
 Viewing activity is deleted after 24 months. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule says, which we do not control; ask us if you want it erased. Your session ends when the screening does, or after 7 days.

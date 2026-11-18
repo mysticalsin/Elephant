@@ -298,4 +298,49 @@ describe('MCP connections page', () => {
       ),
     );
   });
+
+  it('asks for confirmation before deleting a connection', async () => {
+    const user = userEvent.setup();
+    const calls: { method: string; path: string }[] = [];
+    const fetchMock = stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/connections/allowlist': () => json({ items: [] }),
+      '/api/admin/users': () =>
+        json({
+          items: [{ ...ADMIN, disabledAt: null, createdAt: 1, lastLoginAt: null }],
+          nextCursor: null,
+        }),
+      '/api/admin/connections': () => json({ items: [tested] }),
+    });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split('?')[0] ?? '';
+      const method = init?.method ?? 'GET';
+      calls.push({ method, path });
+      if (path === `/api/admin/connections/${tested.id}` && method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (path === '/api/me') return json({ user: ADMIN });
+      if (path === '/api/notifications') return json({ items: [], nextCursor: null });
+      if (path === '/api/admin/connections/allowlist') return json({ items: [] });
+      if (path === '/api/admin/users') {
+        return json({
+          items: [{ ...ADMIN, disabledAt: null, createdAt: 1, lastLoginAt: null }],
+          nextCursor: null,
+        });
+      }
+      if (path === '/api/admin/connections') return json({ items: [tested] });
+      return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    renderRoutes(createRoutes, ['/admin/integrations/mcp']);
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: 'Delete this connection?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete connection' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'DELETE',
+        path: `/api/admin/connections/${tested.id}`,
+      }),
+    );
+  });
 });

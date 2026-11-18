@@ -12,7 +12,13 @@ import { Input, Label } from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
 import { useCountdown } from '@/lib/countdown';
-import { formatWait, retryAfterSeconds, useAuthProvider, viewerBase } from '@/lib/viewer';
+import {
+  formatWait,
+  retryAfterSeconds,
+  useAuthProvider,
+  useViewerMeta,
+  viewerBase,
+} from '@/lib/viewer';
 
 export const RESEND_AFTER_SECONDS = 30;
 
@@ -27,6 +33,17 @@ const wait = (err: unknown) => {
 // Shown wherever the server refuses a verified address: it must not say why, or that a lock exists.
 const REFUSED =
   'We could not open this screening for that address. Check the address you used, or ask the person who shared it.';
+
+function Notice({ sender, token }: { sender: string; token: string }) {
+  const meta = useViewerMeta();
+  return (
+    <PrivacyNoticeShort
+      sender={sender}
+      fullHref={`/s/${token}/privacy`}
+      retentionMonths={meta.data?.retentionMonths ?? null}
+    />
+  );
+}
 
 function accessLimited(err: ApiError): boolean {
   return (
@@ -129,7 +146,7 @@ function EmailStep({
         {request.isPending ? 'Sending code' : 'Send code'}
       </Button>
       <div className="border-t border-white/10 pt-5">
-        <PrivacyNoticeShort sender={sender} fullHref={`/s/${token}/privacy`} />
+        <Notice sender={sender} token={token} />
       </div>
     </form>
   );
@@ -280,7 +297,7 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
         Verify my email
       </Button>
       <div className="border-t border-white/10 pt-5">
-        <PrivacyNoticeShort sender={sender} fullHref={`/s/${token}/privacy`} />
+        <Notice sender={sender} token={token} />
       </div>
     </form>
   );
@@ -302,7 +319,7 @@ export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
         <div className="grid gap-6">
           <SignInUnavailable onRetry={retry} retrying={retrying} />
           <div className="border-t border-white/10 pt-5">
-            <PrivacyNoticeShort sender={sender} fullHref={`/s/${token}/privacy`} />
+            <Notice sender={sender} token={token} />
           </div>
         </div>
       ) : provider === 'cloudflare-access' ? (

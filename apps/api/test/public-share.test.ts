@@ -47,6 +47,7 @@ beforeEach(async () => {
       'videos',
       'sessions',
       'users',
+      'settings',
     ].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
   ]);
 });
@@ -222,6 +223,7 @@ describe('GET /api/public/meta', () => {
     expect(await res.json()).toEqual({
       privacyContactEmail: 'privacy@mantu.com',
       authProvider: 'otp',
+      retentionMonths: 24,
     });
   });
 });

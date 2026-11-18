@@ -24,6 +24,7 @@ import {
   sha256Hex,
   shareState,
   nativeGrantTtlSeconds,
+  resolveRetentionMonths,
   signGrant,
   statDeltaOf,
   verifyOtp,
@@ -38,7 +39,7 @@ import {
   withNewViewerToken,
   type OtpDeps,
 } from '@vision/core';
-import { recordAudit, rooms, viewers } from '@vision/db';
+import { recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
@@ -121,9 +122,14 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   // ------------------------------------------------------------ landing
 
   /** Facts every screening page shows, whatever the link: no token, no session, nothing about any screening. */
-  app.get('/api/public/meta', (c) =>
-    c.json({ privacyContactEmail: config.privacyContactEmail, authProvider: config.auth.provider }),
-  );
+  app.get('/api/public/meta', async (c) => {
+    const stored = await settingsRepo.get(deps.db, 'retentionMonths');
+    return c.json({
+      privacyContactEmail: config.privacyContactEmail,
+      authProvider: config.auth.provider,
+      retentionMonths: resolveRetentionMonths(stored),
+    });
+  });
 
   app.get(base, async (c) => {
     const { share } = await lookup(c);

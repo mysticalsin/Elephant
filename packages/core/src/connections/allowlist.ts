@@ -58,50 +58,88 @@ function hostBlocked(hostname: string): boolean {
   return false;
 }
 
-function parseHttps(input: string): { ok: true; url: URL } | { ok: false; message: string } {
+interface ParsedAddress {
+  hostname: string;
+  port: string;
+  pathname: string;
+  search: string;
+  href: string;
+}
+
+function parseHttps(
+  input: string,
+): { ok: true; parsed: ParsedAddress } | { ok: false; message: string } {
+  const trimmed = input.trim();
   let url: URL;
   try {
-    url = new URL(input);
+    url = new URL(trimmed);
   } catch {
     return { ok: false, message: 'Enter an https address' };
   }
   if (url.protocol !== 'https:') return { ok: false, message: 'The address must be https' };
-  if (url.username !== '' || url.password !== '') {
+  const scheme = trimmed.toLowerCase().indexOf('https://');
+  const rest = scheme === -1 ? trimmed : trimmed.slice(scheme + 'https://'.length);
+  if (rest.includes('@')) {
     return { ok: false, message: 'The address must not contain a username or password' };
   }
-  if (url.hash !== '') return { ok: false, message: 'The address must not contain a fragment' };
+  if (trimmed.includes('#'))
+    return { ok: false, message: 'The address must not contain a fragment' };
+  const end = rest.search(/[/?]/);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  const tail = end === -1 ? '' : rest.slice(end);
+  let port = '';
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']');
+    const after = close === -1 ? '' : authority.slice(close + 1);
+    if (after.startsWith(':')) port = after.slice(1);
+  } else {
+    const colon = authority.lastIndexOf(':');
+    if (colon !== -1) port = authority.slice(colon + 1);
+  }
   if (hostBlocked(url.hostname)) {
     return { ok: false, message: 'That address is not allowed' };
   }
-  return { ok: true, url };
+  const path = tail.startsWith('/') ? (tail.split('?')[0] ?? '/') : '/';
+  const search = tail.includes('?') ? tail.slice(tail.indexOf('?')) : '';
+  return {
+    ok: true,
+    parsed: {
+      hostname: url.hostname,
+      port,
+      pathname: path === '' ? '/' : path,
+      search,
+      href: url.toString(),
+    },
+  };
 }
 
-function originOf(url: URL): string {
-  const port = url.port === '' || url.port === '443' ? '' : `:${url.port}`;
-  return `https://${url.hostname.toLowerCase()}${port}`;
+function originOf(parsed: ParsedAddress): string {
+  const port = parsed.port === '' || parsed.port === '443' ? '' : `:${parsed.port}`;
+  return `https://${parsed.hostname.toLowerCase()}${port}`;
 }
 
 /** An allowlist row: https origin, no userinfo, no path, no IP, no private host. */
 export function checkAllowlistOrigin(input: string): AllowlistCheck {
-  const parsed = parseHttps(input.trim());
+  const parsed = parseHttps(input);
   if (!parsed.ok) return parsed;
-  const { url } = parsed;
-  if (url.pathname !== '/' || url.search !== '') {
+  const address = parsed.parsed;
+  if (address.pathname !== '/' || address.search !== '') {
     return { ok: false, message: 'An allowlist entry is an origin, with no path' };
   }
-  return { ok: true, origin: originOf(url) };
+  return { ok: true, origin: originOf(address) };
 }
 
 /** The saved server URL: https, no userinfo, and its origin is on the allowlist. */
 export function checkServerUrl(input: string, allowlist: readonly string[]): ServerUrlCheck {
-  const parsed = parseHttps(input.trim());
+  const parsed = parseHttps(input);
   if (!parsed.ok) return parsed;
-  const { url } = parsed;
-  if (url.search !== '')
+  const address = parsed.parsed;
+  if (address.search !== '') {
     return { ok: false, message: 'The server address must not contain a query' };
-  const origin = originOf(url);
+  }
+  const origin = originOf(address);
   if (!allowlist.includes(origin)) {
     return { ok: false, message: 'That host is not on the allowlist' };
   }
-  return { ok: true, origin, url: url.toString() };
+  return { ok: true, origin, url: address.href };
 }

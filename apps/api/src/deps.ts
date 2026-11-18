@@ -4,6 +4,7 @@ import type {
   Clock,
   Mailer,
   MediaJobs,
+  McpTransport,
   OtpStore,
   RateLimiter,
   SearchIndex,
@@ -30,6 +31,8 @@ export interface AppDeps {
   media: MediaJobs;
   ai: Ai;
   search: SearchIndex;
+  /** Outbound MCP test. A fake in development and e2e; the fetch adapter in production. */
+  mcp: McpTransport;
   /** Present when AUTH_PROVIDER=cloudflare-access. */
   accessVerifier?: AccessVerifier;
 }

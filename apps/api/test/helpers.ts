@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { createMailer, FakeAi, MemorySearchIndex, R2Storage } from '@vision/cf';
+import { createMailer, FakeAi, FakeMcpTransport, MemorySearchIndex, R2Storage } from '@vision/cf';
 import { createSession, type MediaJobs, type Workflow } from '@vision/core';
 import { createDb, createOtpStore, createRateLimiter, createSessionStore, users } from '@vision/db';
 import { createApp } from '../src/app.js';
@@ -51,6 +51,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     media: recordingMedia(),
     ai: new FakeAi(),
     search: new MemorySearchIndex(),
+    mcp: new FakeMcpTransport(),
     ...overrides,
   };
 }

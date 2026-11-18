@@ -44,6 +44,8 @@ const adminPages = (): RouteObject[] => [
   lazyPage('analytics', () => import('@/routes/admin/analytics')),
   lazyPage('users', () => import('@/routes/admin/users')),
   lazyPage('settings', () => import('@/routes/admin/settings')),
+  lazyPage('integrations/mcp', () => import('@/routes/admin/integrations-mcp')),
+  lazyPage('privacy-security', () => import('@/routes/admin/privacy-security')),
   lazyPage('audit', () => import('@/routes/admin/audit')),
   lazyPage('privacy', () => import('@/routes/admin/privacy')),
 ];

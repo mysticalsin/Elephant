@@ -36,9 +36,14 @@ async function auditText(): Promise<string> {
 describe('GET /api/admin/connections', () => {
   beforeEach(async () => {
     await env.DB.batch(
-      ['mcp_test_results', 'mcp_connections', 'mcp_allowlist', 'audit_log', 'sessions', 'users'].map(
-        (table) => env.DB.prepare(`DELETE FROM ${table}`),
-      ),
+      [
+        'mcp_test_results',
+        'mcp_connections',
+        'mcp_allowlist',
+        'audit_log',
+        'sessions',
+        'users',
+      ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     );
   });
 
@@ -90,9 +95,14 @@ describe('allowlist and create', () => {
   beforeEach(async () => {
     transport = new ScriptedTransport();
     await env.DB.batch(
-      ['mcp_test_results', 'mcp_connections', 'mcp_allowlist', 'audit_log', 'sessions', 'users'].map(
-        (table) => env.DB.prepare(`DELETE FROM ${table}`),
-      ),
+      [
+        'mcp_test_results',
+        'mcp_connections',
+        'mcp_allowlist',
+        'audit_log',
+        'sessions',
+        'users',
+      ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     );
   });
 
@@ -159,9 +169,14 @@ describe('enable, disable, and test', () => {
   beforeEach(async () => {
     transport = new ScriptedTransport();
     await env.DB.batch(
-      ['mcp_test_results', 'mcp_connections', 'mcp_allowlist', 'audit_log', 'sessions', 'users'].map(
-        (table) => env.DB.prepare(`DELETE FROM ${table}`),
-      ),
+      [
+        'mcp_test_results',
+        'mcp_connections',
+        'mcp_allowlist',
+        'audit_log',
+        'sessions',
+        'users',
+      ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     );
   });
 
@@ -286,9 +301,14 @@ describe('enable, disable, and test', () => {
 describe('client-facing lock', () => {
   beforeEach(async () => {
     await env.DB.batch(
-      ['mcp_test_results', 'mcp_connections', 'mcp_allowlist', 'audit_log', 'sessions', 'users'].map(
-        (table) => env.DB.prepare(`DELETE FROM ${table}`),
-      ),
+      [
+        'mcp_test_results',
+        'mcp_connections',
+        'mcp_allowlist',
+        'audit_log',
+        'sessions',
+        'users',
+      ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     );
   });
 
@@ -320,14 +340,12 @@ describe('client-facing lock', () => {
       json: { dataSources: ['case_studies', 'recruitment'] },
     });
     expect(sources.status).toBe(200);
-    expect(((await sources.json()) as { dataSources: string[]; clientFacingAllowed: boolean }).dataSources).toEqual([
-      'case_studies',
-      'recruitment',
-    ]);
+    const saved = (await sources.json()) as { dataSources: string[]; clientFacingAllowed: boolean };
+    expect(saved.dataSources).toEqual(['case_studies', 'recruitment']);
     const row = await connections.findConnection(deps.db, id);
     expect(row?.clientFacingAllowed).toBe(false);
     expect(row?.dataSources).toEqual(['case_studies', 'recruitment']);
-    noToken(await sources.json());
+    noToken(saved);
   });
 
   it('has no public route that reads connections', async () => {

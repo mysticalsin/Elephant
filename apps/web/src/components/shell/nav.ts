@@ -1,4 +1,5 @@
 import {
+  Cable,
   ChartColumn,
   Building2,
   Clapperboard,
@@ -42,6 +43,8 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { to: '/admin/analytics', label: 'Analytics', icon: ChartColumn },
   { to: '/admin/users', label: 'Users', icon: Users },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin/integrations/mcp', label: 'MCP Connections', icon: Cable },
+  { to: '/admin/privacy-security', label: 'Privacy and security', icon: ShieldCheck },
   { to: '/admin/audit', label: 'Audit log', icon: ScrollText },
   { to: '/admin/privacy', label: 'Privacy', icon: Lock },
 ];

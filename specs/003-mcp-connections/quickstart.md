@@ -1,6 +1,6 @@
-# Quickstart: proving the spec later
+# Quickstart: proving the feature
 
-This run does not build the feature. When a later run does, the proof is the following. Do it on a branch from this spec. Do not deploy. Do not point the transport at a real server.
+Do not deploy. Do not point the transport at a real server.
 
 ## Automated
 

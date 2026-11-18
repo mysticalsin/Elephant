@@ -17,7 +17,10 @@ export default function ScreeningPrivacy() {
             How Vision handles your data when you watch a Mantu screening.
           </p>
         </header>
-        <PrivacyNoticeFull contact={meta.data?.privacyContactEmail ?? null} />
+        <PrivacyNoticeFull
+          contact={meta.data?.privacyContactEmail ?? null}
+          retentionMonths={meta.data?.retentionMonths ?? null}
+        />
         <p>
           <a
             href={`/s/${token}`}

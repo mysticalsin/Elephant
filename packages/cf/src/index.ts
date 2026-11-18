@@ -19,3 +19,4 @@ export { FakeAi } from './ai/fake.js';
 export { CloudflareAccessVerifier } from './access/verifier.js';
 export type { CloudflareAccessVerifierOptions } from './access/verifier.js';
 export { openCredential, sealCredential } from './connections/seal.js';
+export { FakeMcpTransport, FetchMcpTransport } from './connections/transport.js';

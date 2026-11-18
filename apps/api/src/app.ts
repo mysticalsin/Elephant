@@ -11,6 +11,8 @@ import { isApiPath, isInternalPath, isPlayPath } from './paths.js';
 import { adminAnalysisRoutes } from './routes/admin-analysis.js';
 import { adminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { adminPrivacyRoutes } from './routes/admin-privacy.js';
+import { adminPrivacySecurityRoutes } from './routes/admin-privacy-security.js';
+import { adminConnectionRoutes } from './routes/admin-connections.js';
 import { adminReviewRoutes } from './routes/admin-review.js';
 import { adminSettingsRoutes } from './routes/admin-settings.js';
 import { adminSourceRoutes } from './routes/admin-sources.js';
@@ -72,6 +74,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
+  app.route('/', adminConnectionRoutes(deps));
+  app.route('/', adminPrivacySecurityRoutes(deps));
   app.route('/', adminPrivacyRoutes(deps));
   app.route('/', libraryRoutes(deps));
   app.route('/', shareRoutes(deps));

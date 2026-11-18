@@ -1,0 +1,385 @@
+import {
+  AllowlistBody,
+  AppError,
+  assertCan,
+  checkAllowlistOrigin,
+  checkServerUrl,
+  connectionAttribution,
+  CreateConnectionBody,
+  PatchConnectionBody,
+  ReplaceCredentialBody,
+  transitionConnection,
+  validateConnectionChoices,
+  type ConnectionEvent,
+  type McpProbeResult,
+} from '@vision/core';
+import { connections, isUniqueViolation, recordAudit, users } from '@vision/db';
+import { sealCredential, openCredential } from '@vision/cf';
+import { Hono } from 'hono';
+import { auditFor } from '../admin-audit.js';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { idParam, parseJson } from '../validate.js';
+
+/** Admin MCP connections. The token is accepted on create and credential replace and is never returned. */
+export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  const { db, clock, config } = deps;
+
+  function actor(c: Parameters<typeof currentUser>[0]) {
+    const user = currentUser(c);
+    assertCan(user.role, 'settings.write');
+    return user;
+  }
+
+  async function requireAdminUser(id: string) {
+    const user = await users.findById(db, id);
+    if (!user || user.role !== 'admin' || user.disabledAt !== null) {
+      throw new AppError('validation', 'The responsible person must be an active administrator');
+    }
+    return user;
+  }
+
+  async function origins() {
+    return connections.allowlistOrigins(db);
+  }
+
+  app.get('/api/admin/connections/allowlist', async (c) => {
+    actor(c);
+    return c.json({ items: await connections.listAllowlist(db) });
+  });
+
+  app.post('/api/admin/connections/allowlist', async (c) => {
+    const user = actor(c);
+    const body = await parseJson(c, AllowlistBody);
+    const checked = checkAllowlistOrigin(body.origin);
+    if (!checked.ok) throw new AppError('validation', checked.message);
+    const at = clock.now();
+    try {
+      await connections.addAllowlist(
+        db,
+        { origin: checked.origin, actorId: user.id, at },
+        auditFor(deps, c, {
+          action: 'connection.allowlist_add',
+          targetType: 'mcp_allowlist',
+          targetId: checked.origin,
+          metadata: { origin: checked.origin },
+          at,
+        }),
+      );
+    } catch (err) {
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'That origin is already on the allowlist');
+      throw err;
+    }
+    return c.json({ origin: checked.origin, createdAt: at }, 201);
+  });
+
+  app.delete('/api/admin/connections/allowlist/*', async (c) => {
+    const user = actor(c);
+    const raw = c.req.path.slice('/api/admin/connections/allowlist/'.length);
+    let origin: string;
+    try {
+      origin = decodeURIComponent(raw);
+    } catch {
+      throw new AppError('validation', 'That origin is not valid');
+    }
+    const checked = checkAllowlistOrigin(origin);
+    if (!checked.ok) throw new AppError('validation', checked.message);
+    const at = clock.now();
+    const removed = await connections.removeAllowlist(
+      db,
+      checked.origin,
+      auditFor(deps, c, {
+        action: 'connection.allowlist_remove',
+        targetType: 'mcp_allowlist',
+        targetId: checked.origin,
+        metadata: { origin: checked.origin },
+        at,
+      }),
+    );
+    if (!removed) throw new AppError('not_found', 'That origin is not on the allowlist');
+    void user;
+    return c.body(null, 204);
+  });
+
+  app.get('/api/admin/connections', async (c) => {
+    actor(c);
+    return c.json({ items: await connections.listConnections(db) });
+  });
+
+  app.post('/api/admin/connections', async (c) => {
+    const user = actor(c);
+    const body = await parseJson(c, CreateConnectionBody);
+    const choices = validateConnectionChoices(body);
+    if (!choices.ok) throw new AppError('validation', choices.message);
+    const url = checkServerUrl(body.serverUrl, await origins());
+    if (!url.ok) throw new AppError('validation', url.message);
+    await requireAdminUser(body.responsibleUserId);
+    const created = transitionConnection(null, { type: 'create', active: body.active });
+    if (!created.ok) throw new AppError('validation', created.reason);
+    const at = clock.now();
+    const ciphertext = await sealCredential(config.secrets.mcpCredentialKey, body.token);
+    let saved;
+    try {
+      saved = await connections.insertConnection(db, {
+        name: body.name,
+        description: body.description,
+        serverType: body.serverType,
+        serverUrl: url.url,
+        status: created.state,
+        dataSources: [...body.dataSources],
+        allowedUses: [...body.allowedUses],
+        responsibleUserId: body.responsibleUserId,
+        credentialCiphertext: ciphertext,
+        actorId: user.id,
+        at,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'A connection with that name already exists');
+      throw err;
+    }
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'connection.create',
+        targetType: 'mcp_connection',
+        targetId: saved.id,
+        metadata: {
+          statusAfter: created.state,
+          dataSources: body.dataSources,
+          permission: 'read_only',
+        },
+        at,
+      }),
+    );
+    return c.json(saved, 201);
+  });
+
+  app.patch('/api/admin/connections/:id', async (c) => {
+    const user = actor(c);
+    const id = idParam(c, 'id');
+    const current = await connections.findConnectionRecord(db, id);
+    if (!current) throw new AppError('not_found', 'Connection not found');
+    const body = await parseJson(c, PatchConnectionBody);
+    const next = {
+      permission: body.permission ?? current.permission,
+      clientFacingAllowed: body.clientFacingAllowed ?? current.clientFacingAllowed,
+      dataSources: body.dataSources ?? current.dataSources,
+      allowedUses: body.allowedUses ?? current.allowedUses,
+    };
+    const choices = validateConnectionChoices(next);
+    if (!choices.ok) throw new AppError('validation', choices.message);
+    let serverUrl = current.serverUrl;
+    if (body.serverUrl !== undefined) {
+      const url = checkServerUrl(body.serverUrl, await origins());
+      if (!url.ok) throw new AppError('validation', url.message);
+      serverUrl = url.url;
+    }
+    if (body.responsibleUserId !== undefined) await requireAdminUser(body.responsibleUserId);
+    const at = clock.now();
+    await connections.updateConnection(
+      db,
+      id,
+      {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.description === undefined ? {} : { description: body.description }),
+        ...(body.serverType === undefined ? {} : { serverType: body.serverType }),
+        ...(body.serverUrl === undefined ? {} : { serverUrl }),
+        ...(body.dataSources === undefined ? {} : { dataSources: [...body.dataSources] }),
+        ...(body.allowedUses === undefined ? {} : { allowedUses: [...body.allowedUses] }),
+        ...(body.responsibleUserId === undefined
+          ? {}
+          : { responsibleUserId: body.responsibleUserId }),
+        updatedAt: at,
+        updatedBy: user.id,
+      },
+      auditFor(deps, c, {
+        action: 'connection.update',
+        targetType: 'mcp_connection',
+        targetId: id,
+        metadata: {
+          statusBefore: current.status,
+          statusAfter: current.status,
+          dataSources: next.dataSources,
+          permission: 'read_only',
+        },
+        at,
+      }),
+    );
+    const saved = await connections.findConnection(db, id);
+    if (!saved) throw new AppError('not_found', 'Connection not found');
+    return c.json(saved);
+  });
+
+  app.put('/api/admin/connections/:id/credential', async (c) => {
+    const user = actor(c);
+    const id = idParam(c, 'id');
+    const current = await connections.findConnectionRecord(db, id);
+    if (!current) throw new AppError('not_found', 'Connection not found');
+    const body = await parseJson(c, ReplaceCredentialBody);
+    const moved = transitionConnection(current.status, { type: 'replace_credential' });
+    if (!moved.ok) throw new AppError('conflict', moved.reason);
+    const at = clock.now();
+    const ciphertext = await sealCredential(config.secrets.mcpCredentialKey, body.token);
+    await connections.replaceCredential(
+      db,
+      id,
+      { ciphertext, status: moved.state, at, actorId: user.id },
+      auditFor(deps, c, {
+        action: 'connection.credential_replace',
+        targetType: 'mcp_connection',
+        targetId: id,
+        metadata: {
+          statusBefore: current.status,
+          statusAfter: moved.state,
+          permission: 'read_only',
+        },
+        at,
+      }),
+    );
+    const saved = await connections.findConnection(db, id);
+    if (!saved) throw new AppError('not_found', 'Connection not found');
+    return c.json(saved);
+  });
+
+  async function move(
+    c: Parameters<typeof currentUser>[0],
+    id: string,
+    type: 'enable' | 'disable',
+  ) {
+    const user = actor(c);
+    const current = await connections.findConnectionRecord(db, id);
+    if (!current) throw new AppError('not_found', 'Connection not found');
+    const moved = transitionConnection(current.status, { type });
+    if (!moved.ok) throw new AppError('conflict', moved.reason);
+    const at = clock.now();
+    await connections.setConnectionStatus(
+      db,
+      id,
+      { status: moved.state, at, actorId: user.id },
+      auditFor(deps, c, {
+        action: type === 'enable' ? 'connection.enable' : 'connection.disable',
+        targetType: 'mcp_connection',
+        targetId: id,
+        metadata: {
+          statusBefore: current.status,
+          statusAfter: moved.state,
+          dataSources: current.dataSources,
+          permission: 'read_only',
+        },
+        at,
+      }),
+    );
+    const saved = await connections.findConnection(db, id);
+    if (!saved) throw new AppError('not_found', 'Connection not found');
+    void user;
+    return c.json(saved);
+  }
+
+  app.post('/api/admin/connections/:id/enable', (c) => move(c, idParam(c, 'id'), 'enable'));
+  app.post('/api/admin/connections/:id/disable', (c) => move(c, idParam(c, 'id'), 'disable'));
+
+  app.post('/api/admin/connections/:id/test', async (c) => {
+    const user = actor(c);
+    const id = idParam(c, 'id');
+    const current = await connections.findConnectionRecord(db, id);
+    if (!current) throw new AppError('not_found', 'Connection not found');
+    const allowed = transitionConnection(current.status, { type: 'test_failed' });
+    if (!allowed.ok) throw new AppError('conflict', allowed.reason);
+    const at = clock.now();
+    const url = checkServerUrl(current.serverUrl, await origins());
+    let result: McpProbeResult;
+    if (!url.ok) {
+      result = { outcome: 'failed', errorClass: 'off_allowlist', elapsedMs: 0 };
+    } else if (!current.credentialCiphertext) {
+      result = { outcome: 'unauthenticated', errorClass: 'unauthenticated', elapsedMs: 0 };
+    } else {
+      let token: string;
+      try {
+        token = await openCredential(config.secrets.mcpCredentialKey, current.credentialCiphertext);
+      } catch {
+        throw new AppError('validation', 'The stored credential could not be opened');
+      }
+      result = await deps.mcp.probe({ serverUrl: url.url, token, allowlist: await origins() });
+    }
+    const event: ConnectionEvent =
+      result.outcome === 'success'
+        ? { type: 'test_succeeded' }
+        : result.outcome === 'unauthenticated'
+          ? { type: 'test_unauthenticated' }
+          : { type: 'test_failed' };
+    const moved = transitionConnection(current.status, event);
+    if (!moved.ok) throw new AppError('conflict', moved.reason);
+    const tools = result.outcome === 'success' ? result.tools : [];
+    const errorClass = result.outcome === 'success' ? null : result.errorClass;
+    const attribution = connectionAttribution({
+      connectionName: current.name,
+      serverType: current.serverType,
+      retrievedAt: at,
+      title: null,
+      sourceDate: null,
+      sourceUrl: null,
+    });
+    await connections.setConnectionStatus(
+      db,
+      id,
+      {
+        status: moved.state,
+        at,
+        actorId: user.id,
+        lastRequestAt: at,
+        ...(result.outcome === 'success'
+          ? { lastSuccessAt: at, tools, lastErrorClass: null }
+          : { lastErrorClass: errorClass, tools }),
+      },
+      auditFor(deps, c, {
+        action: 'connection.test',
+        targetType: 'mcp_connection',
+        targetId: id,
+        metadata: {
+          statusBefore: current.status,
+          statusAfter: moved.state,
+          outcome: result.outcome,
+          elapsedMs: result.elapsedMs,
+          toolCount: tools.length,
+          permission: 'read_only',
+        },
+        at,
+      }),
+    );
+    const resultId = await connections.addTestResult(db, {
+      connectionId: id,
+      actorId: user.id,
+      startedAt: at,
+      elapsedMs: result.elapsedMs,
+      outcome: result.outcome,
+      toolNames: tools,
+      attribution,
+      errorClass,
+    });
+    const saved = await connections.findConnection(db, id);
+    if (!saved) throw new AppError('not_found', 'Connection not found');
+    return c.json({
+      connection: saved,
+      result: {
+        id: resultId,
+        startedAt: at,
+        elapsedMs: result.elapsedMs,
+        outcome: result.outcome,
+        call: 'tools/list',
+        dataSources: saved.dataSources,
+        toolCount: tools.length,
+        toolNames: tools,
+        permissionIssue: false,
+        authIssue: result.outcome === 'unauthenticated',
+        errorClass,
+        attribution,
+      },
+    });
+  });
+
+  return app;
+}

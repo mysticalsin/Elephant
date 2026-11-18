@@ -1,11 +1,21 @@
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-/** Retention periods, as set in the global constraints: view events 24 months, codes 24 hours. */
-const RETENTION = '24 months';
+function keptFor(months: number | null): string {
+  if (months === null) return 'the retention period';
+  return `${months} ${months === 1 ? 'month' : 'months'}`;
+}
 
 /** The one-paragraph version shown where the viewer gives their email address (spec §11). */
-export function PrivacyNoticeShort({ sender, fullHref }: { sender: string; fullHref: string }) {
+export function PrivacyNoticeShort({
+  sender,
+  fullHref,
+  retentionMonths = null,
+}: {
+  sender: string;
+  fullHref: string;
+  retentionMonths?: number | null;
+}) {
   return (
     <p className="flex items-start gap-3 text-xs leading-relaxed text-muted-foreground">
       <Lock className="mt-0.5 size-4 shrink-0 text-link" aria-hidden="true" />
@@ -13,7 +23,8 @@ export function PrivacyNoticeShort({ sender, fullHref }: { sender: string; fullH
         We keep your email address and what you watch (when you open and play a video, and for how
         long) so {sender} knows the videos were seen, whether you were invited or opened a forwarded
         link (the sender is told about forwarded links), and a shortened IP address to protect
-        access. We keep this for {RETENTION}. Mantu Group is responsible for your data.{' '}
+        access. We keep this for {keptFor(retentionMonths)}. Mantu Group is responsible for your
+        data.{' '}
         <a
           href={fullHref}
           target="_blank"
@@ -40,7 +51,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const body = 'text-base leading-relaxed text-white/80';
 
 /** The full notice: what is collected, why, for how long, who is responsible, how to reach them. */
-export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
+export function PrivacyNoticeFull({
+  contact,
+  retentionMonths = null,
+}: {
+  contact: string | null;
+  retentionMonths?: number | null;
+}) {
   return (
     <div className="grid gap-8">
       <Section title="Who is responsible">
@@ -107,8 +124,9 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
-          Viewing activity is deleted after {RETENTION}. Questions and answers are kept with the
-          screening until you ask us to delete them. Sign-in codes are deleted after 24 hours.
+          Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers are
+          kept for 90 days, then deleted. Calculator entries and champion-brief text are kept for 90
+          days, then deleted fully, once stored. Sign-in codes are deleted after 24 hours.
           Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
           control; ask us if you want it erased. Your session ends when the screening does, or after
           7 days.
@@ -116,8 +134,10 @@ export function PrivacyNoticeFull({ contact }: { contact: string | null }) {
       </Section>
       <Section title="Cookies">
         <p className={body}>
-          Two cookies, both strictly necessary: ours keeps you signed in to the screening and
-          Cloudflare's remembers that you completed the sign-in step. There are no tracking or
+          Two cookies, both strictly necessary. __Host-vision_viewer is the viewer session, kept
+          until the screening ends, or 7 days. __Host-vision_session is the staff session, kept for
+          7 days, or 8 hours idle. Watch tracking waits until you choose Allow. Cloudflare's cookie
+          (30 minutes) remembers that you completed the sign-in step. There are no tracking or
           advertising cookies, so there is no cookie banner.
         </p>
       </Section>

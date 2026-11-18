@@ -46,3 +46,4 @@ export * from './connections/allowlist.js';
 export * from './connections/permissions.js';
 export * from './connections/attribution.js';
 export * from './connections/transport.js';
+export * from './notice-copy.js';

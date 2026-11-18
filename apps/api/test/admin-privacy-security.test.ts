@@ -1,5 +1,10 @@
 import { env } from 'cloudflare:test';
-import { CONSENT_POLICY_VERSION, newId, refusalErasesStoredEvents } from '@vision/core';
+import {
+  CONSENT_POLICY_VERSION,
+  NOTICE_COOKIES,
+  newId,
+  refusalErasesStoredEvents,
+} from '@vision/core';
 import { createDb, rooms, schema } from '@vision/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
@@ -42,10 +47,7 @@ describe('privacy and security', () => {
       };
     };
     expect(body.cookies.banner).toBe(false);
-    expect(body.cookies.necessary.map((cookie) => cookie.name)).toEqual([
-      '__Host-vision_session',
-      '__Host-vision_viewer',
-    ]);
+    expect(body.cookies.necessary).toEqual([...NOTICE_COOKIES]);
     expect(body.consentRule.refusalStopsFutureEvents).toBe(true);
     expect(body.consentRule.refusalErasesStoredEvents).toBe(refusalErasesStoredEvents());
     expect(body.retention.months).toBe(12);

@@ -41,10 +41,10 @@ function adminApi(extra: Record<string, () => Response | Promise<Response>> = {}
 }
 
 describe('MCP connections page', () => {
-  it('shows Loading while the connection list is still in flight', () => {
+  it('shows Loading while the connection list is still in flight', async () => {
     adminApi({ '/api/admin/connections': () => new Promise(() => undefined) });
     renderRoutes(createRoutes, ['/admin/integrations/mcp']);
-    expect(screen.getByRole('heading', { name: 'MCP Connections' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'MCP Connections' })).toBeInTheDocument();
     expect(screen.getByText('Loading')).toBeInTheDocument();
     expect(screen.queryByText('No connections')).not.toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe('MCP connections page', () => {
     adminApi({ '/api/admin/connections': () => json({ items: [] }) });
     const empty = renderRoutes(createRoutes, ['/admin/integrations/mcp']);
     expect(await screen.findByRole('heading', { name: 'MCP Connections' })).toBeInTheDocument();
-    expect(screen.getByText('No connections')).toBeInTheDocument();
+    expect(await screen.findByText('No connections')).toBeInTheDocument();
     expect(screen.queryByText('Example wiki')).not.toBeInTheDocument();
     empty.unmount();
 

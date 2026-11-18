@@ -2,6 +2,7 @@ import {
   assertCan,
   ConsentListQuery,
   CONSENT_POLICY_VERSION,
+  refusalErasesStoredEvents,
   resolveRetentionMonths,
   SESSION_ABSOLUTE_MS,
   SESSION_IDLE_MS,
@@ -52,7 +53,7 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
         policyVersion: CONSENT_POLICY_VERSION,
         recordsBeforeChoice: false,
         refusalStopsFutureEvents: true,
-        refusalErasesStoredEvents: true,
+        refusalErasesStoredEvents: refusalErasesStoredEvents(),
         adminCanDisable: false,
       },
       videoAccess: {
@@ -68,9 +69,18 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
         fixed: [
           { data: 'sign-in codes', period: '24 hours' },
           { data: 'read notifications', period: '90 days' },
-          { data: 'buyer questions', period: '90 days, then a scheduled purge' },
-          { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
-          { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+          {
+            data: 'buyer questions',
+            period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
+          },
+          {
+            data: 'calculator entries',
+            period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+          },
+          {
+            data: 'champion-brief text',
+            period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+          },
         ],
       },
     });

@@ -97,8 +97,8 @@ export function PrivacyNoticeFull({
             appears in the log too.
           </li>
           <li>
-            One session cookie that keeps you signed in to this screening, and a short-lived cookie
-            from Cloudflare (30 minutes) that remembers you passed the sign-in step.
+            One session cookie that keeps you signed in to this screening, and a cookie from
+            Cloudflare that is kept for as long as Cloudflare Access is configured to keep it.
           </li>
         </ul>
       </Section>
@@ -125,8 +125,8 @@ export function PrivacyNoticeFull({
       <Section title="How long we keep it">
         <p className={body}>
           Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers are
-          kept for 90 days, then deleted. Calculator entries and champion-brief text are kept for 90
-          days, then deleted fully, once stored. Sign-in codes are deleted after 24 hours.
+          kept with the screening until you ask us to delete them. Sign-in codes are deleted after
+          24 hours.
           Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
           control; ask us if you want it erased. Your session ends when the screening does, or after
           7 days.
@@ -134,11 +134,11 @@ export function PrivacyNoticeFull({
       </Section>
       <Section title="Cookies">
         <p className={body}>
-          Two cookies, both strictly necessary. __Host-vision_viewer is the viewer session, kept
+          Three cookies, all strictly necessary. __Host-vision_viewer is the viewer session, kept
           until the screening ends, or 7 days. __Host-vision_session is the staff session, kept for
-          7 days, or 8 hours idle. Watch tracking waits until you choose Allow. Cloudflare's cookie
-          (30 minutes) remembers that you completed the sign-in step. There are no tracking or
-          advertising cookies, so there is no cookie banner.
+          7 days, or 8 hours idle. Cloudflare's cookie is kept for as long as Cloudflare Access is
+          configured to keep it. Watch tracking waits until you choose Allow. There are no tracking
+          or advertising cookies, so there is no cookie banner.
         </p>
       </Section>
       <Section title="Your rights and how to reach us">

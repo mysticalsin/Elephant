@@ -74,7 +74,6 @@ export default function McpConnectionsPage() {
   const connections = useQuery({
     queryKey: ['admin', 'connections'],
     queryFn: ({ signal }) => api<{ items: ConnectionItem[] }>('/api/admin/connections', { signal }),
-    placeholderData: { items: [] },
     retry: false,
   });
   const [token, setToken] = useState('');
@@ -193,7 +192,9 @@ export default function McpConnectionsPage() {
   return (
     <>
       <PageHeader title="MCP Connections" />
-      {connections.isError ? (
+      {connections.isPending ? (
+        <p>Loading</p>
+      ) : connections.isError ? (
         <EmptyState
           title="The list could not be loaded"
           action={

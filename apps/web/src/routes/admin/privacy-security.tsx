@@ -1,3 +1,4 @@
+import { refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { DomainsTab } from '@/components/admin/settings/DomainsTab';
@@ -64,7 +65,7 @@ const FACTS: PrivacySecurity = {
   },
   consentRule: {
     refusalStopsFutureEvents: true,
-    refusalErasesStoredEvents: true,
+    refusalErasesStoredEvents: refusalErasesStoredEvents(),
     adminCanDisable: false,
   },
   videoAccess: {
@@ -77,9 +78,18 @@ const FACTS: PrivacySecurity = {
     fixed: [
       { data: 'sign-in codes', period: '24 hours' },
       { data: 'read notifications', period: '90 days' },
-      { data: 'buyer questions', period: '90 days, then a scheduled purge' },
-      { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
-      { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+      {
+        data: 'buyer questions',
+        period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
+      },
+      {
+        data: 'calculator entries',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
+      {
+        data: 'champion-brief text',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
     ],
   },
 };
@@ -147,7 +157,9 @@ export default function PrivacySecurityPage() {
             ) : null}
             {facts.consentRule.refusalErasesStoredEvents ? (
               <p>No, thanks erases that viewer's past watch history.</p>
-            ) : null}
+            ) : (
+              <p>Erasure of past watch history arrives with the consent change.</p>
+            )}
             {facts.consentRule.adminCanDisable ? null : (
               <p>An administrator cannot turn this ask off.</p>
             )}

@@ -32,6 +32,14 @@ describe('credential seal', () => {
     }
   });
 
+  it('binds the row id, tags the version, and does not open under another id', async () => {
+    const sealed = await sealCredential(KEY, 'row-1', TOKEN);
+    expect(sealed.startsWith('v1.')).toBe(true);
+    expect(sealed).not.toContain(TOKEN);
+    expect(await openCredential(KEY, 'row-1', sealed)).toBe(TOKEN);
+    await expect(openCredential(KEY, 'row-2', sealed)).rejects.toThrow(/could not be opened/);
+  });
+
   it('fails closed when the ciphertext was sealed with another key', async () => {
     const sealed = await sealCredential(KEY, TOKEN);
     await expect(openCredential(`${KEY}-other-key-pad`, sealed)).rejects.toThrow(

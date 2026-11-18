@@ -71,21 +71,24 @@ export function PrivacyNoticeFull({
           <li>The email address you use to open the screening.</li>
           <li>
             Your viewing activity: when you open the screening, which videos you play, how long you
-            watch, how far you get and when you were last here.
+            watch, and how far you get.
           </li>
           <li>
             Viewing activity is recorded only after you allow it in the screening. If you withdraw
-            that permission, we erase the viewing activity already stored for you on that screening.
-            Your choice (allow or no) is kept as a record. We also record that the erasure happened:
-            a one-way hash of the viewer id, how many viewing rows were removed, and the time,
-            without your email address or the viewer id. You can withdraw that permission at any
-            time.
+            that permission, we erase the viewing activity already stored for you on that screening,
+            and we replace your last visit time with the time of your choice. Your choice (allow or
+            no) is kept as a record. We also record that the erasure happened: a one-way hash of the
+            viewer id, how many viewing rows were removed, and the time, without your email address
+            or the viewer id. You can withdraw that permission at any time.
           </li>
           <li>
             Questions you ask in the screening and the answers you receive. Only you, the people who
             shared the screening and the Mantu staff who run Vision see them.
           </li>
           <li>A shortened IP address (its last part is removed), for security.</li>
+          <li>
+            Your last visit time, kept with the access and sign-in data. It updates on each sign-in.
+          </li>
           <li>
             Whether you were invited directly or opened a link that was forwarded to you. If you
             opened a forwarded link, the person who shared it is told.

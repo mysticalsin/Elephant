@@ -42,7 +42,7 @@ they refused. If that save fails: "Your choice was not saved."
 If saving the first choice fails: "Your choice was not saved. Nothing optional is recorded until it is."
 
 Privacy notice: "Viewing activity is recorded only after you allow it in the screening. If you withdraw that
-permission, we erase the viewing activity already stored for you on that screening. Your choice (allow or no) is
+permission, we erase the viewing activity already stored for you on that screening, and we replace your last visit time with the time of your choice. Your choice (allow or no) is
 kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing
 rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission
 at any time." and "Viewing activity is recorded on your permission,

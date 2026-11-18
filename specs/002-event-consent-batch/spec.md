@@ -56,12 +56,12 @@ A viewer has allowed analytics, and a play from that period is stored. A further
 
 **Why this priority**: A save that finishes after the erasure would put the watch history back.
 
-**Independent Test**: Store a play while allowed. Record the withdrawal as separate statements, and attempt another play and another total in the gap after the choice record and before the deletes. The choice record is the first statement. The viewer has no watch events and no totals afterwards. Reversing the statement order leaves that attempted play in place, so the test fails. The in-flight play does not move the access timestamp.
+**Independent Test**: Store a play while allowed. Record the withdrawal as separate statements, and attempt another play and another total in the gap after the choice record and before the deletes. The choice record is the first statement. The viewer has no watch events and no totals afterwards. Reversing the statement order leaves that attempted play in place, so the test fails. The access timestamp is the deny time. The in-flight play does not move it.
 
 **Acceptance Scenarios**:
 
 1. **Given** a play stored while allowed, and another play attempted after the choice record is saved and before the deletes run, **When** the withdrawal finishes, **Then** neither play is present afterwards.
-2. **Given** that in-flight play, **When** the withdrawal finishes, **Then** the viewer's access timestamp does not move to the in-flight play.
+2. **Given** that in-flight play, **When** the withdrawal finishes, **Then** the viewer's access timestamp is the deny time, not the earlier visit and not the in-flight play.
 3. **Given** the same withdrawal, **When** the deletes are placed before the choice record, **Then** the check fails.
 
 ---
@@ -122,7 +122,7 @@ A new denial or withdrawal erases watch history and records that this happened. 
 - **FR-007**: Erasure MUST be limited to the denying viewer's watch history. Every other viewer's watches and totals on that screening stay.
 - **FR-008**: The denial and the erasure MUST take effect together, and the choice MUST be recorded before the watch history is deleted, so that a watch in flight cannot be present after the erasure. A watch or a total attempted in that gap MUST NOT be present afterwards. A check that reverses that order MUST fail.
 - **FR-009**: A denial when the viewer has no watch history MUST still record the choice.
-- **FR-010**: A denial MUST NOT erase the viewer's access record, questions, or choice records, and MUST NOT move the access timestamp backward or forward to an in-flight watch.
+- **FR-010**: A denial MUST NOT erase the viewer's access record, questions, or choice records. It MUST set that viewer's last-seen time to the deny time, and MUST NOT move that time to an in-flight watch.
 - **FR-011**: A watch total MUST be written only when the latest choice for the current policy wording is allow. There is no way to write that total while skipping the check.
 - **FR-012**: A new denial MUST store one erasure record in the same save as the choice and the deletion. The record contains a one-way hash of the viewer id, the number of watch events removed, the number of per-video totals removed, and the time. It MUST NOT contain the viewer id, the email address, or any other direct identifier.
 - **FR-013**: If that erasure record cannot be stored, the denial and the deletion MUST NOT be stored either. A later denial MUST still erase, because the failed attempt left no denial to treat as a repeat.
@@ -151,7 +151,7 @@ A new denial or withdrawal erases watch history and records that this happened. 
 
 - Rule B is the owner's decision for this product. The previous rule, which kept watches stored during an earlier allow, is withdrawn.
 - Watch history means watch events and per-video totals for that viewer on that screening. It does not include the access record, questions, choice records, or sign-in records.
-- "When they were last here" lives on the access record. A denial does not rewrite it. An in-flight watch must not move it either.
+- "When they were last here" lives on the access record. A denial replaces that time with the deny time, so the earlier visit time is gone. An in-flight watch must not move it to the in-flight time. A repeated denial leaves it.
 - One viewer is one person on one screening. The same email on another screening is a different viewer and is out of this erasure.
 - A repeated identical denial does not erase again, because no new choice is recorded and watches cannot be stored while the latest choice is a denial.
 - The hourly allow budget, the identical-choice rule, the re-check of a watch before it is saved, and the rule that a total cannot skip that check are already shipped and stay.

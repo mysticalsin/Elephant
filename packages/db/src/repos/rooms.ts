@@ -272,10 +272,11 @@ export async function recordConsent(
     policyVersion: input.policyVersion,
     decidedAt: input.at,
   });
-  // Allow only appends the receipt. A denial appends it, records the erasure, and deletes this
-  // viewer's watch history in the same batch. The receipt is first, so a play in the gap cannot
-  // write those rows back. The audit insert is in that batch: if it fails, the receipt and the
-  // deletes roll back with it, and a retry is not treated as a repeat.
+  // Allow only appends the receipt. A denial appends it, records the erasure, replaces this
+  // viewer's earlier visit time with the deny time, and deletes the watch history, in one batch.
+  // The receipt is first, so a play in the gap cannot write those rows back. The visit-time write
+  // is before the deletes: if a later statement fails, the time, the receipt and the audit roll
+  // back together, and a retry is not treated as a repeat.
   if (input.analytics) {
     await receipt;
     return;
@@ -296,6 +297,7 @@ export async function recordConsent(
       ))`,
       at: input.at,
     }),
+    db.update(viewers).set({ lastSeenAt: input.at }).where(eq(viewers.id, input.viewerId)),
     db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
     db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
   ]);

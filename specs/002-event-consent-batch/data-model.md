@@ -7,7 +7,7 @@ No new table, column, or migration. The rule changes which rows a denial deletes
 - **Table**: `viewers`
 - **Identity**: `id`. Unique `(share_id, email)`. One row is one person on one screening.
 - **Fields that matter here**: `share_id`, `email`, `first_verified_at`, `last_seen_at`.
-- **On denial**: The row stays. `last_seen_at` is not rewritten by the denial. An in-flight watch must not move it either.
+- **On denial**: The row stays. `last_seen_at` becomes the deny time, in the same batch as the receipt and the deletes, scoped to this `viewer_id`. An in-flight watch must not move it to the in-flight time. A repeated denial does not move it again.
 - **Validation**: A choice record references `viewer_id`. A denial for an unknown viewer still fails the existing foreign key. This slice does not add a check.
 
 ## Choice record

@@ -762,6 +762,7 @@ describe('recordEvent', () => {
     const kindOf = (query: string) => {
       if (/insert\s+into\s+"?viewer_consents"?/i.test(query)) return 'receipt';
       if (/insert\s+into\s+"?audit_log"?/i.test(query)) return 'audit';
+      if (/update\s+"?viewers"?/i.test(query) && /last_seen_at/i.test(query)) return 'seen';
       if (/delete\s+from\s+"?view_events"?/i.test(query)) return 'events';
       if (/delete\s+from\s+"?view_stats"?/i.test(query)) return 'stats';
       return query;
@@ -774,8 +775,8 @@ describe('recordEvent', () => {
         }
         return async (statements: readonly { toSQL(): { sql: string } }[]) => {
           const kinds = statements.map((statement) => kindOf(statement.toSQL().sql));
-          // Receipt, then the audit, then the deletes. Moving a delete ahead of the receipt fails here.
-          expect(kinds).toEqual(['receipt', 'audit', 'events', 'stats']);
+          // Receipt, then the audit, then the visit time, then the deletes. Moving a delete ahead of the receipt fails here.
+          expect(kinds).toEqual(['receipt', 'audit', 'seen', 'events', 'stats']);
           const [receipt, ...rest] = statements;
           await realBatch([receipt] as unknown as Parameters<Db['batch']>[0]);
           injected = true;
@@ -808,7 +809,9 @@ describe('recordEvent', () => {
       .select({ lastSeenAt: schema.viewers.lastSeenAt })
       .from(schema.viewers)
       .where(eq(schema.viewers.id, viewerId));
-    expect(viewer?.lastSeenAt).toBe(watchedAt);
+    expect(viewer?.lastSeenAt).toBe(withdrawnAt);
+    expect(viewer?.lastSeenAt).not.toBe(watchedAt);
+    expect(viewer?.lastSeenAt).not.toBe(racedAt);
     await expectErasureAudit(viewerId, 'ada.race@client.example', withdrawnAt, {
       viewEvents: 1,
       viewStats: 1,

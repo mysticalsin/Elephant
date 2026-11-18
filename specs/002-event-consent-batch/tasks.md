@@ -75,11 +75,11 @@ T009 covers this story. The deletes use `viewer_id` only, which is one person on
 
 **Goal**: A play that passed the allow check cannot be present after the denial, and cannot be inserted in a gap between a standalone delete and the receipt.
 
-**Independent Test**: Store a play, then run `recordEvent` whose batch records the denial before the event statements. If a `DELETE FROM view_events` runs as its own statement, a play is attempted immediately after it. Afterwards that viewer has no events and no totals, and `last_seen_at` is not the in-flight time.
+**Independent Test**: Store a play, then run `recordEvent` whose batch records the denial before the event statements. If a `DELETE FROM view_events` runs as its own statement, a play is attempted immediately after it. Afterwards that viewer has no events and no totals, and `last_seen_at` is the deny time, not the in-flight time.
 
 ### Tests for User Story 3
 
-- [x] T008 [US3] Rewrite the in-flight withdrawal test in `packages/db/test/repos.test.ts` so the earlier play and the racing play are both absent, `last_seen_at` stays at the allowed play's time, and a play attempted after a standalone `view_events` delete cannot remain when the receipt is not yet stored.
+- [x] T008 [US3] Rewrite the in-flight withdrawal test in `packages/db/test/repos.test.ts` so the earlier play and the racing play are both absent, `last_seen_at` is the deny time rather than the allowed play's time or the in-flight time, and a play attempted after a standalone `view_events` delete cannot remain when the receipt is not yet stored.
 
 ### Implementation for User Story 3
 

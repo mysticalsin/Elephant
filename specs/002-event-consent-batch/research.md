@@ -24,11 +24,11 @@
 
 **Alternatives considered**: Also filter by `share_id` after a lookup. It matches the same rows and adds a read before the batch. Not needed for correctness. Deleting every row for the email was rejected: that would cross screenings.
 
-## Decision: Do not rewrite `viewers.last_seen_at`
+## Decision: A denial sets `viewers.last_seen_at` to the deny time
 
-**Rationale**: The access timestamp is a column on the viewer row, not a watch-history row (FR-010). The in-flight event's `last_seen_at` update is already guarded by `latestAnalyticsSql = 1`, so a play that loses the race does not move it. The denial does not move it either.
+**Rationale**: The earlier visit time is part of the watch history rule B erases. The column stays on the viewer row and stays `NOT NULL`, so staff lists can still order by it. The denial batch sets it to the same time as the consent receipt. That time is the consent event, not an earlier visit. The in-flight event's `last_seen_at` update is guarded by `latestAnalyticsSql = 1`, so a play that loses the race does not move it to the in-flight time. A repeated denial returns before the batch and leaves the time where the first denial put it.
 
-**Alternatives considered**: Set `last_seen_at` back to `first_verified_at` on denial. That rewrites the access record and was not part of rule B. Staff summaries already hide plays for a declined viewer while still showing when they were last here.
+**Alternatives considered**: Leave the earlier visit time in place. That keeps history the notice says is erased, and staff would still show it. Setting it to NULL was rejected: the column is `NOT NULL`, and a NULL write would abort the denial batch. Setting it back to `first_verified_at` was rejected: that is still an earlier visit time.
 
 ## Decision: Leave the shipped guards in place
 

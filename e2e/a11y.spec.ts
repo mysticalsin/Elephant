@@ -180,22 +180,22 @@ const adminRoutes: Route[] = [
   },
   {
     name: 'settings: sign-in domains',
-    path: () => '/admin/privacy-security?part=staff-access',
+    path: () => '/admin/settings?tab=privacy&part=staff-access',
     ready: (p) => p.getByText('mantu.com'),
   },
   {
     name: 'settings: retention',
-    path: () => '/admin/privacy-security?part=retention',
+    path: () => '/admin/settings?tab=privacy&part=retention',
     ready: (p) => p.getByText('What is deleted'),
   },
   {
     name: 'integrations: MCP connections',
-    path: () => '/admin/integrations/mcp',
+    path: () => '/admin/settings?tab=integrations',
     ready: (p) => p.getByRole('heading', { name: 'MCP Connections' }),
   },
   {
     name: 'privacy and security: cookies',
-    path: () => '/admin/privacy-security',
+    path: () => '/admin/settings?tab=privacy',
     ready: (p) => p.getByText('There is no cookie banner.'),
   },
   {

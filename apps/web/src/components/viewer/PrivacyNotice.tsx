@@ -95,14 +95,15 @@ export function PrivacyNoticeFull({
             opened a forwarded link, the person who shared it is told.
           </li>
           <li>
-            When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email
-            address, your full IP address and your user agent (the details your browser sends about
-            itself), and keeps a log of the attempt. The link you opened is part of that step, so it
-            appears in the log too.
+            When you sign in, our sign-in provider also sees your email address, your full IP
+            address and your user agent (the details your browser sends about itself), and keeps a
+            log of the attempt. The link you opened is part of that step, so it appears in the log
+            too.
           </li>
           <li>
-            One session cookie that keeps you signed in to this screening, and a cookie from
-            Cloudflare that is kept for as long as Cloudflare Access is configured to keep it.
+            One session cookie that keeps you signed in to this screening, and a cookie from our
+            sign-in provider that is kept for as long as our sign-in provider is configured to keep
+            it.
           </li>
         </ul>
       </Section>
@@ -119,29 +120,29 @@ export function PrivacyNoticeFull({
       </Section>
       <Section title="Who sees it">
         <p className={body}>
-          The person who shared the screening, and the Mantu staff who run Vision. Cloudflare hosts
-          the service and runs the email-code sign-in for us under a data processing agreement. We
-          store data in the European Union; requests are handled at the nearest Cloudflare location,
-          which can be outside it, under standard contractual clauses. We do not sell your data or
-          use it for advertising.
+          The person who shared the screening, and the Mantu staff who run Vision. Our sign-in
+          provider hosts the service and runs the email-code sign-in for us under a data processing
+          agreement. We store data in the European Union; requests are handled at the nearest
+          location our sign-in provider uses, which can be outside it, under standard contractual
+          clauses. We do not sell your data or use it for advertising.
         </p>
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
           Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers are
           kept with the screening until you ask us to delete them. Sign-in codes are deleted after
-          24 hours. Cloudflare keeps its own sign-in log for as long as its own schedule says, which
-          we do not control; ask us if you want it erased. Your session ends when the screening
-          does, or after 7 days.
+          24 hours. Our sign-in provider keeps its own sign-in log for as long as its own schedule
+          says, which we do not control; ask us if you want it erased. Your session ends when the
+          screening does, or after 7 days.
         </p>
       </Section>
       <Section title="Cookies">
         <p className={body}>
           Three cookies, all strictly necessary. __Host-vision_viewer is the viewer session, kept
           until the screening ends, or 7 days. __Host-vision_session is the staff session, kept for
-          7 days, or 8 hours idle. Cloudflare's cookie is kept for as long as Cloudflare Access is
-          configured to keep it. Watch tracking waits until you choose Allow. There are no tracking
-          or advertising cookies, so there is no cookie banner.
+          7 days, or 8 hours idle. Our sign-in provider's cookie is kept for as long as our sign-in
+          provider is configured to keep it. Watch tracking waits until you choose Allow. There are
+          no tracking or advertising cookies, so there is no cookie banner.
         </p>
       </Section>
       <Section title="Your rights and how to reach us">

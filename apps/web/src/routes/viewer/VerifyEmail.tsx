@@ -313,7 +313,7 @@ function AccessVerify({
       <div>
         <h2 className="text-2xl font-bold text-white">Watch the screening</h2>
         <p className="mt-2 text-muted-foreground">
-          You&apos;ll get a 6-digit code by email (sent by Cloudflare, our security partner).
+          You&apos;ll get a 6-digit code by email to confirm it&apos;s you.
         </p>
       </div>
       {failed ? <ErrorLine>We could not verify your email. Try again.</ErrorLine> : null}

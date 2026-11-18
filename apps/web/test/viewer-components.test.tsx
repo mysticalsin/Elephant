@@ -112,15 +112,14 @@ describe('privacy notice', () => {
     expect(text).toMatch(/without your email address or the viewer id/);
   });
 
-  it('names Cloudflare as running the sign-in step, with its own log and cookie', () => {
+  it('names our sign-in provider for the sign-in step, its log, and its cookie', () => {
     const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
-    expect(text).toMatch(
-      /Cloudflare, which runs the sign-in step for us, also sees your email address/,
-    );
-    expect(text).toMatch(/Cloudflare keeps its own sign-in log/);
+    expect(text).toMatch(/our sign-in provider also sees your email address/);
+    expect(text).toMatch(/Our sign-in provider keeps its own sign-in log/);
     expect(text).toMatch(/Three cookies, all strictly necessary/);
-    expect(text).toMatch(/as long as Cloudflare Access is configured to keep it/);
+    expect(text).toMatch(/as long as our sign-in provider is configured to keep it/);
+    expect(text).not.toMatch(/cloudflare/i);
     expect(text).not.toMatch(/30 minutes/);
   });
 

@@ -12,7 +12,8 @@ describe('privacy notice document', () => {
     expect(customer).toMatch(/Three cookies, all strictly necessary/);
     expect(customer).toMatch(/__Host-vision_viewer/);
     expect(customer).toMatch(/__Host-vision_session/);
-    expect(customer).toMatch(/as long as Cloudflare Access is configured to keep it/);
+    expect(customer).toMatch(/as long as our sign-in provider is configured to keep it/);
+    expect(customer).not.toMatch(/cloudflare/i);
     expect(customer).toMatch(
       /It updates on each sign-in and, if you allow tracking, while you watch/,
     );

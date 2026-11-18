@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
+  check,
   index,
   integer,
   primaryKey,
@@ -670,6 +671,11 @@ export const mcpConnections = sqliteTable(
   (t) => [
     index('idx_mcp_connections_status').on(t.status),
     index('idx_mcp_connections_responsible_user_id').on(t.responsibleUserId),
+    check(
+      'mcp_connections_status_check',
+      sql`${t.status} IN ('not_connected', 'connected', 'connection_error', 'expired_credentials', 'disabled')`,
+    ),
+    check('mcp_connections_server_type_check', sql`${t.serverType} IN ('outline', 'http', 'other')`),
   ],
 );
 

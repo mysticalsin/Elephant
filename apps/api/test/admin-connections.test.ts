@@ -15,8 +15,10 @@ class ScriptedTransport implements McpTransport {
     tools: ['search', 'read'],
     elapsedMs: 840,
   };
+  during: ((input: McpProbe) => Promise<void>) | null = null;
   async probe(input: McpProbe): Promise<McpProbeResult> {
     this.calls.push(input);
+    if (this.during) await this.during(input);
     return this.result;
   }
 }
@@ -297,6 +299,105 @@ describe('enable, disable, and test', () => {
       cookie: admin.cookie,
     });
     expect(again.status).toBe(409);
+  });
+
+  it('does not write a stale Connected status if the connection is disabled during the test', async () => {
+    const { app, admin, id } = await ready();
+    transport.during = async () => {
+      const disabled = await call(app, 'POST', `/api/admin/connections/${id}/disable`, {
+        cookie: admin.cookie,
+      });
+      expect(disabled.status).toBe(200);
+    };
+    const res = await call(app, 'POST', `/api/admin/connections/${id}/test`, {
+      cookie: admin.cookie,
+    });
+    expect(res.status).toBe(409);
+    const listed = (await (
+      await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie })
+    ).json()) as { items: { id: string; status: string }[] };
+    expect(listed.items.find((item) => item.id === id)?.status).toBe('disabled');
+    noToken(await res.json());
+  });
+
+  it('keeps the last successful tools when a later test fails, and reports a permission failure', async () => {
+    const { app, admin, id } = await ready();
+    const ok = await call(app, 'POST', `/api/admin/connections/${id}/test`, {
+      cookie: admin.cookie,
+    });
+    expect(((await ok.json()) as { connection: { tools: string[] } }).connection.tools).toEqual([
+      'search',
+      'read',
+    ]);
+    transport.result = { outcome: 'failed', errorClass: 'permission', elapsedMs: 20 };
+    const denied = await call(app, 'POST', `/api/admin/connections/${id}/test`, {
+      cookie: admin.cookie,
+    });
+    const body = (await denied.json()) as {
+      connection: { status: string; tools: string[] };
+      result: { permissionIssue: boolean; authIssue: boolean; errorClass: string };
+    };
+    expect(body.connection.status).toBe('connection_error');
+    expect(body.connection.tools).toEqual(['search', 'read']);
+    expect(body.result.permissionIssue).toBe(true);
+    expect(body.result.authIssue).toBe(false);
+    expect(body.result.errorClass).toBe('permission');
+  });
+
+  it('leaves Connected when the server URL changes or its origin leaves the allowlist', async () => {
+    const { app, admin, id } = await ready();
+    expect(
+      (
+        await call(app, 'POST', '/api/admin/connections/allowlist', {
+          cookie: admin.cookie,
+          json: { origin: 'https://other.example.com' },
+        })
+      ).status,
+    ).toBe(201);
+    const connected = await call(app, 'POST', `/api/admin/connections/${id}/test`, {
+      cookie: admin.cookie,
+    });
+    expect(((await connected.json()) as { connection: { status: string } }).connection.status).toBe(
+      'connected',
+    );
+    const moved = await call(app, 'PATCH', `/api/admin/connections/${id}`, {
+      cookie: admin.cookie,
+      json: { serverUrl: 'https://other.example.com/mcp' },
+    });
+    const afterUrl = (await moved.json()) as { status: string; tools: string[] };
+    expect(afterUrl.status).toBe('not_connected');
+    expect(afterUrl.tools).toEqual([]);
+    const log = await auditText();
+    expect(log).toContain('https://wiki.example.com/mcp');
+    expect(log).toContain('https://other.example.com/mcp');
+    const tested = await call(app, 'POST', `/api/admin/connections/${id}/test`, {
+      cookie: admin.cookie,
+    });
+    expect(((await tested.json()) as { connection: { status: string } }).connection.status).toBe(
+      'connected',
+    );
+    const removed = await call(
+      app,
+      'DELETE',
+      `/api/admin/connections/allowlist/${encodeURIComponent('https://other.example.com')}`,
+      { cookie: admin.cookie },
+    );
+    expect(removed.status).toBe(204);
+    const listed = (await (
+      await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie })
+    ).json()) as { items: { id: string; status: string; tools: string[] }[] };
+    const item = listed.items.find((row) => row.id === id);
+    expect(item?.status).toBe('connection_error');
+    expect(item?.tools).toEqual([]);
+  });
+
+  it('rejects active on PATCH because status is the source of truth', async () => {
+    const { app, admin, id } = await ready();
+    const res = await call(app, 'PATCH', `/api/admin/connections/${id}`, {
+      cookie: admin.cookie,
+      json: { active: false },
+    });
+    expect(res.status).toBe(400);
   });
 });
 

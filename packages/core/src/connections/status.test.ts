@@ -83,6 +83,26 @@ describe('connection status', () => {
     }
   });
 
+  it('changing the server URL returns a live connection to Not connected and leaves Disabled', () => {
+    for (const status of STATUSES) {
+      accept(
+        status,
+        { type: 'server_url_changed' },
+        status === 'disabled' ? 'disabled' : 'not_connected',
+      );
+    }
+  });
+
+  it('losing the allowlist origin is a connection error, and Disabled stays disabled', () => {
+    for (const status of STATUSES) {
+      accept(
+        status,
+        { type: 'origin_disallowed' },
+        status === 'disabled' ? 'disabled' : 'connection_error',
+      );
+    }
+  });
+
   it('rejects every test while disabled and does not change the state', () => {
     reject('disabled', { type: 'test_succeeded' });
     reject('disabled', { type: 'test_unauthenticated' });

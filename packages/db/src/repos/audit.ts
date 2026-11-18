@@ -13,6 +13,11 @@ export interface AuditEntry {
   targetId?: string | null;
   /** Small JSON detail. Never put secrets or file contents here. */
   metadata?: Record<string, unknown> | null;
+  /**
+   * SQL expression stored instead of `metadata`. The expression must evaluate to JSON text, so a batch can
+   * count rows in the same statement. Ignored when unset.
+   */
+  metadataSql?: SQL;
   /** Truncated client address (see the API's `ipPrefix`), never a full IP. */
   ipPrefix?: string | null;
   /** Epoch ms. */
@@ -28,7 +33,7 @@ export function auditInsert(db: Db, entry: AuditEntry) {
     action: entry.action,
     targetType: entry.targetType ?? null,
     targetId: entry.targetId ?? null,
-    metadata: entry.metadata ?? null,
+    metadata: entry.metadataSql ?? entry.metadata ?? null,
     ipPrefix: entry.ipPrefix ?? null,
     createdAt: entry.at,
   });

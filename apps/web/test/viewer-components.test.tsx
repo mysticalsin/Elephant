@@ -99,6 +99,12 @@ describe('privacy notice', () => {
     expect(text).not.toMatch(/browser type/i);
     expect(text).toMatch(/invited directly or opened a link that was forwarded/);
     expect(text).toMatch(/the person who shared it is told/);
+    expect(text).toMatch(/You can withdraw that permission at any time/);
+    expect(text).toMatch(/we erase the viewing activity already stored for you on that screening/);
+    expect(text).toMatch(/how far you get and when you were last here/);
+    expect(text).not.toMatch(/is kept if you decline or withdraw/);
+    expect(text).toMatch(/a one-way hash of the viewer id/);
+    expect(text).toMatch(/without your email address or the viewer id/);
   });
 
   it('names Cloudflare as running the sign-in step, with its own log and cookie', () => {

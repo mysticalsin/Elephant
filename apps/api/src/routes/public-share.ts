@@ -7,6 +7,7 @@ import {
   currentConsent,
   domainLockAllows,
   emailDomain,
+  enforceConsentLimit,
   enforceQuestionLimit,
   ViewerConsentBody,
   ViewerQuestionBody,
@@ -431,6 +432,8 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post(`${base}/consent`, async (c) => {
     const { session } = await viewerContext(c);
     const body = await parseJson(c, ViewerConsentBody);
+    // A withdrawal is not part of the allow budget. Spending that budget must not block it.
+    if (body.analytics) await enforceConsentLimit(deps.rateLimiter, session.viewerId);
     await rooms.recordConsent(db, {
       viewerId: session.viewerId,
       analytics: body.analytics,

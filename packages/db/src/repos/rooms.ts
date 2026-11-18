@@ -2,6 +2,7 @@ import {
   applyTransition,
   loadQuestionThread,
   newId,
+  sha256Hex,
   OPEN_QUESTIONS_PER_VIEWER,
   transitionQuestionThread,
   type ConsentReceipt,
@@ -17,6 +18,8 @@ import {
   shareRecipients,
   videoRights,
   videos,
+  viewEvents,
+  viewStats,
   viewerConsents,
   viewers,
 } from '../schema.js';
@@ -258,11 +261,44 @@ export async function recordConsent(
   db: Db,
   input: { viewerId: string; analytics: boolean; policyVersion: string; at: number },
 ): Promise<void> {
-  await db.insert(viewerConsents).values({
+  const current = await latestConsent(db, input.viewerId);
+  // A repeat of the current receipt is not a new decision. Past rows are never updated.
+  if (current?.policyVersion === input.policyVersion && current.analytics === input.analytics)
+    return;
+  const receipt = db.insert(viewerConsents).values({
     id: newId(input.at),
     viewerId: input.viewerId,
     analytics: input.analytics,
     policyVersion: input.policyVersion,
     decidedAt: input.at,
   });
+  // Allow only appends the receipt. A denial appends it, records the erasure, replaces this
+  // viewer's earlier visit time with the deny time, and deletes the watch history, in one batch.
+  // The receipt is first, so a play in the gap cannot write those rows back. The visit-time write
+  // is before the deletes: if a later statement fails, the time, the receipt and the audit roll
+  // back together, and a retry is not treated as a repeat.
+  if (input.analytics) {
+    await receipt;
+    return;
+  }
+  const viewerIdHash = await sha256Hex(input.viewerId);
+  await db.batch([
+    receipt,
+    auditInsert(db, {
+      actorType: 'viewer',
+      actorId: viewerIdHash,
+      action: 'viewer.watch_erasure',
+      targetType: 'viewer',
+      targetId: viewerIdHash,
+      metadataSql: sql`(SELECT json_object(
+        'viewerIdHash', ${viewerIdHash},
+        'viewEvents', (SELECT COUNT(*) FROM view_events WHERE viewer_id = ${input.viewerId}),
+        'viewStats', (SELECT COUNT(*) FROM view_stats WHERE viewer_id = ${input.viewerId})
+      ))`,
+      at: input.at,
+    }),
+    db.update(viewers).set({ lastSeenAt: input.at }).where(eq(viewers.id, input.viewerId)),
+    db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
+    db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
+  ]);
 }

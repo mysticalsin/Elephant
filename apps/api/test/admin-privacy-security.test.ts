@@ -71,6 +71,18 @@ describe('privacy and security', () => {
     expect(((await meta.json()) as { retentionMonths: number }).retentionMonths).toBe(12);
   });
 
+  it('lists the sign-in provider cookie only when AUTH_PROVIDER is cloudflare-access', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const res = await call(app, 'GET', '/api/admin/privacy-security', { cookie: admin.cookie });
+    const body = (await res.json()) as { cookies: { necessary: { name: string }[] } };
+    expect(deps.config.auth.provider).toBe('otp');
+    expect(body.cookies.necessary.map((cookie) => cookie.name)).not.toContain(
+      "Our sign-in provider's cookie",
+    );
+  });
+
   it('lists a refusal receipt, has no delete route, and drops the row when the viewer is erased', async () => {
     const deps = testDeps({ clock: { now: () => AT } });
     const app = testApp(deps);

@@ -114,6 +114,16 @@ describe('privacy notice', () => {
     expect(text).toMatch(/without your email address or the viewer id/);
   });
 
+  it('lists the sign-in provider cookie only when that provider sends the code', () => {
+    const otp = render(<PrivacyNoticeFull contact="privacy@mantu.com" authProvider="otp" />);
+    expect(otp.container.textContent).not.toMatch(/Our sign-in provider's cookie/);
+    const access = render(
+      <PrivacyNoticeFull contact="privacy@mantu.com" authProvider="cloudflare-access" />,
+    );
+    expect(access.container.textContent).toMatch(/Our sign-in provider's cookie/);
+    expect(access.container.textContent).not.toMatch(/cloudflare/i);
+  });
+
   it('names our sign-in provider for the sign-in step, its log, and its cookie', () => {
     const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');

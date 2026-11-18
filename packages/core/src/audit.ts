@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS = [
   'connection.test',
   'connection.allowlist_add',
   'connection.allowlist_remove',
+  'connection.origin_disallowed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

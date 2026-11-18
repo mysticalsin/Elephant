@@ -9,12 +9,7 @@ export const MCP_TOOL_COUNT_MAX = 64;
 export const MCP_TOOL_NAME_MAX = 128;
 
 export type McpErrorClass =
-  | 'unauthenticated'
-  | 'permission'
-  | 'timeout'
-  | 'unreachable'
-  | 'bad_response'
-  | 'off_allowlist';
+  'unauthenticated' | 'permission' | 'timeout' | 'unreachable' | 'bad_response' | 'off_allowlist';
 
 /** Keeps at most the cap, shortens each name, and drops a name that contains the bearer token. */
 export function capToolNames(names: readonly string[], token: string): string[] {

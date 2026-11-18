@@ -366,7 +366,6 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
           : { type: 'test_failed' };
     const moved = transitionConnection(current.status, event);
     if (!moved.ok) throw new AppError('conflict', moved.reason);
-    const tools = result.outcome === 'success' ? result.tools : undefined;
     const errorClass = result.outcome === 'success' ? null : result.errorClass;
     const attribution = connectionAttribution({
       connectionName: current.name,
@@ -390,7 +389,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         actorId: user.id,
         lastRequestAt: at,
         ...(result.outcome === 'success'
-          ? { lastSuccessAt: at, tools, lastErrorClass: null }
+          ? { lastSuccessAt: at, tools: result.tools, lastErrorClass: null }
           : { lastErrorClass: errorClass }),
       },
       auditFor(deps, c, {
@@ -402,7 +401,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
           statusAfter: moved.state,
           outcome: result.outcome,
           elapsedMs: result.elapsedMs,
-          toolCount: tools?.length ?? 0,
+          toolCount: result.outcome === 'success' ? result.tools.length : 0,
           permission: 'read_only',
         },
         at,
@@ -411,7 +410,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!wrote) {
       throw new AppError('conflict', 'The connection changed while the test was running');
     }
-    const savedTools = tools ?? [];
+    const savedTools = result.outcome === 'success' ? result.tools : [];
     const resultId = await connections.addTestResult(db, {
       connectionId: id,
       actorId: user.id,

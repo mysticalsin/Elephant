@@ -9,32 +9,32 @@ Privacy and consent do not gain tables. `viewer_consents`, `settings`, `allowed_
 
 ## mcp_connections
 
-| Column                | Type         | Notes                                                                                                   |
-| --------------------- | ------------ | ------------------------------------------------------------------------------------------------------- |
-| id                    | text pk      | ULID                                                                                                    |
-| name                  | text         | Required, 1–80 characters, unique                                                                       |
-| description           | text         | Required, 1–280 characters. The card uses it as the only descriptive line                               |
-| server_type           | text         | `outline`, `http`, or `other`. A label, not a behaviour switch in the MVP                               |
-| server_url            | text         | Absolute https URL, no userinfo, origin must match an allowlist row                                     |
-| auth_method           | text         | `token` only                                                                                            |
-| status                | text         | One of the five states in the plan                                                                      |
-| active                | integer      | 1 when not disabled. Kept in step with status by the reducer, not edited alone                          |
-| permission            | text         | `read_only` only                                                                                        |
-| client_facing_allowed | integer      | Always 0                                                                                                |
-| data_sources          | text JSON    | Array of the vocabulary below. Default `[]`                                                             |
-| allowed_uses          | text JSON    | Array of the vocabulary below. Labels only. Default `[]`                                                |
-| responsible_user_id   | text         | FK `users.id`, must be an admin at save time                                                            |
-| credential_ciphertext | text null    | Sealed token. Null when no credential                                                                   |
-| credential_set_at     | integer null |                                                                                                         |
-| credential_set_by     | text null    | FK `users.id`                                                                                           |
-| last_success_at       | integer null | Last `test_succeeded`                                                                                   |
-| last_request_at       | integer null | Last test attempt, success or failure                                                                   |
+| Column                | Type         | Notes                                                                                                                 |
+| --------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| id                    | text pk      | ULID                                                                                                                  |
+| name                  | text         | Required, 1–80 characters, unique                                                                                     |
+| description           | text         | Required, 1–280 characters. The card uses it as the only descriptive line                                             |
+| server_type           | text         | `outline`, `http`, or `other`. A label, not a behaviour switch in the MVP                                             |
+| server_url            | text         | Absolute https URL, no userinfo, origin must match an allowlist row                                                   |
+| auth_method           | text         | `token` only                                                                                                          |
+| status                | text         | One of the five states in the plan                                                                                    |
+| active                | integer      | 1 when not disabled. Kept in step with status by the reducer, not edited alone                                        |
+| permission            | text         | `read_only` only                                                                                                      |
+| client_facing_allowed | integer      | Always 0                                                                                                              |
+| data_sources          | text JSON    | Array of the vocabulary below. Default `[]`                                                                           |
+| allowed_uses          | text JSON    | Array of the vocabulary below. Labels only. Default `[]`                                                              |
+| responsible_user_id   | text         | FK `users.id`, must be an admin at save time                                                                          |
+| credential_ciphertext | text null    | Sealed token. Null when no credential                                                                                 |
+| credential_set_at     | integer null |                                                                                                                       |
+| credential_set_by     | text null    | FK `users.id`                                                                                                         |
+| last_success_at       | integer null | Last `test_succeeded`                                                                                                 |
+| last_request_at       | integer null | Last test attempt, success or failure                                                                                 |
 | last_error_class      | text null    | Short class: `unauthenticated`, `permission`, `timeout`, `unreachable`, `bad_response`, `off_allowlist`. Never a body |
-| tools                 | text JSON    | Names from the last successful test. `[]` until the first success. A failed retest leaves them          |
-| created_at            | integer      |                                                                                                         |
-| created_by            | text         | FK `users.id`                                                                                           |
-| updated_at            | integer      |                                                                                                         |
-| updated_by            | text         |                                                                                                         |
+| tools                 | text JSON    | Names from the last successful test. `[]` until the first success. A failed retest leaves them                        |
+| created_at            | integer      |                                                                                                                       |
+| created_by            | text         | FK `users.id`                                                                                                         |
+| updated_at            | integer      |                                                                                                                       |
+| updated_by            | text         |                                                                                                                       |
 
 Index: `status`, `responsible_user_id`.
 

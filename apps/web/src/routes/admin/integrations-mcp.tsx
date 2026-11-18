@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONNECTION_STATUS_LABELS, type ConnectionStatus } from '@vision/core';
 import { useState, type FormEvent } from 'react';
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
@@ -122,6 +123,7 @@ export default function McpConnectionsPage({ headingLevel = 1 }: { headingLevel?
   const responsible = responsibleUserId || admins[0]?.id || '';
   const [results, setResults] = useState<Record<string, TestResult>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editType, setEditType] = useState<'outline' | 'http' | 'other'>('http');
@@ -213,6 +215,7 @@ export default function McpConnectionsPage({ headingLevel = 1 }: { headingLevel?
     mutationFn: (id: string) => api(`/api/admin/connections/${id}`, { method: 'DELETE' }),
     onSuccess: async () => {
       setEditingId(null);
+      setDeletingId(null);
       await client.invalidateQueries({ queryKey: ['admin', 'connections'] });
     },
   });
@@ -360,7 +363,7 @@ export default function McpConnectionsPage({ headingLevel = 1 }: { headingLevel?
                   <Button type="button" variant="secondary" onClick={() => beginEdit(item)}>
                     Edit
                   </Button>
-                  <Button type="button" variant="secondary" onClick={() => remove.mutate(item.id)}>
+                  <Button type="button" variant="secondary" onClick={() => setDeletingId(item.id)}>
                     Delete
                   </Button>
                 </div>
@@ -595,6 +598,20 @@ export default function McpConnectionsPage({ headingLevel = 1 }: { headingLevel?
           </Button>
         </div>
       </form>
+      <ConfirmDialog
+        open={deletingId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingId(null);
+        }}
+        title="Delete this connection?"
+        description="This removes the connection and its sealed token. Test results go with it."
+        confirmLabel="Delete connection"
+        danger
+        pending={remove.isPending}
+        onConfirm={() => {
+          if (deletingId) remove.mutate(deletingId);
+        }}
+      />
     </>
   );
 }

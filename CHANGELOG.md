@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Deleting an MCP connection asks for confirmation before the connection and its sealed token are removed.
 - Before Allow, a viewer page also ignores removeItem, clear, and a direct property write. Withdrawing on an ended screening clears the viewer storage keys.
 - The sign-in provider's cookie is on the shared cookie list only when that provider sends the code. The built-in code path lists the two session cookies.
 - The privacy notice no longer says the sign-in provider hosts the service. Video files are the only store it places in the European Union. Agreements are something you can ask for. It does not state a data processing agreement or standard contractual clauses.

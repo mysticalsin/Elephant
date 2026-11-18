@@ -289,6 +289,8 @@ describe('MCP connections page', () => {
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Delete connection' }));
     await waitFor(() =>
       expect(calls).toContainEqual(
         expect.objectContaining({

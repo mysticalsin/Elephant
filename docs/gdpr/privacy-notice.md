@@ -27,7 +27,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
 - When you sign in, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
-- One session cookie that keeps you signed in to this screening, and a cookie from our sign-in provider that is kept for as long as our sign-in provider is configured to keep it.
+- __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it.
 
 ### Why we collect it
 
@@ -47,7 +47,14 @@ Viewing activity is deleted after 24 months. Sign-in codes are deleted after 24 
 
 ### Cookies
 
-Three cookies, all strictly necessary. __Host-vision_viewer is the viewer session, kept until the screening ends, or 7 days. __Host-vision_session is the staff session, kept for 7 days, or 8 hours idle. Our sign-in provider's cookie is kept for as long as our sign-in provider is configured to keep it. Watch tracking waits until you choose Allow. There are no tracking or advertising cookies, so there is no cookie banner.
+Three cookies, all strictly necessary. __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it. Watch tracking waits until you choose Allow. There are no tracking or advertising cookies, so there is no cookie banner.
+
+### Saved in this browser
+
+- vision.watched: How far you got in a video during this visit. It stays in this browser and is not sent to us.
+- vision.reel: The videos you picked for a reel during this visit. It stays in this browser and is not sent to us.
+- vision-theme: The light or dark theme for staff pages. It stays in this browser.
+- vision.uploads: Where an interrupted staff upload should resume. It stays in this browser.
 
 ### Your rights and how to reach us
 

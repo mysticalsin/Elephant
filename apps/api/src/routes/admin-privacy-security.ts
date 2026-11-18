@@ -2,11 +2,9 @@ import {
   assertCan,
   ConsentListQuery,
   CONSENT_POLICY_VERSION,
+  NOTICE_COOKIES,
   refusalErasesStoredEvents,
   resolveRetentionMonths,
-  SESSION_ABSOLUTE_MS,
-  SESSION_IDLE_MS,
-  VIEWER_SESSION_MAX_MS,
 } from '@vision/core';
 import { rooms, settingsRepo } from '@vision/db';
 import { Hono } from 'hono';
@@ -15,7 +13,6 @@ import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { cursorOf, parseCursor, parseQuery } from '../validate.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_KEY = 'retentionMonths';
 
 /** Read side of Privacy and security. It does not delete watch rows and it does not purge buyer data. */
@@ -36,18 +33,7 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
         banner: false,
         trackingCookies: false,
         trackingWaitsForAllow: true,
-        necessary: [
-          {
-            name: '__Host-vision_session',
-            purpose: 'Staff session',
-            lifetime: `${SESSION_ABSOLUTE_MS / DAY_MS} days, or ${SESSION_IDLE_MS / (60 * 60 * 1000)} hours idle`,
-          },
-          {
-            name: '__Host-vision_viewer',
-            purpose: 'Viewer session',
-            lifetime: `Until the screening ends, or ${VIEWER_SESSION_MAX_MS / DAY_MS} days`,
-          },
-        ],
+        necessary: NOTICE_COOKIES.map((cookie) => ({ ...cookie })),
       },
       consentRule: {
         policyVersion: CONSENT_POLICY_VERSION,

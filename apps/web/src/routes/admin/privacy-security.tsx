@@ -1,4 +1,4 @@
-import { refusalErasesStoredEvents } from '@vision/core';
+import { NOTICE_COOKIES, refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { DomainsTab } from '@/components/admin/settings/DomainsTab';
@@ -50,18 +50,7 @@ const FACTS: PrivacySecurity = {
   cookies: {
     banner: false,
     trackingWaitsForAllow: true,
-    necessary: [
-      {
-        name: '__Host-vision_session',
-        purpose: 'Staff session',
-        lifetime: '7 days, or 8 hours idle',
-      },
-      {
-        name: '__Host-vision_viewer',
-        purpose: 'Viewer session',
-        lifetime: 'Until the screening ends, or 7 days',
-      },
-    ],
+    necessary: NOTICE_COOKIES.map((cookie) => ({ ...cookie })),
   },
   consentRule: {
     refusalStopsFutureEvents: true,

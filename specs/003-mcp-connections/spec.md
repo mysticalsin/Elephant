@@ -116,7 +116,7 @@ Each part shows the rule Vision already enforces. Where a control already exists
 
 ### User Story 6 - Cookies and the Allow choice are explained, not rebuilt (Priority: P1)
 
-The Cookies part states that Vision sets two strictly necessary session cookies and no tracking cookie, and that there is no cookie banner. It lists each cookie by name, purpose, and lifetime: `__Host-vision_session` (staff session; 7 days, or 8 hours idle) and `__Host-vision_viewer` (viewer session; until the screening ends, or 7 days). The same list is in the viewer privacy notice. Watch tracking waits for Allow.
+The Cookies part states that Vision sets two strictly necessary session cookies and no tracking cookie, and that there is no cookie banner. It lists each cookie by name, purpose, and lifetime: `__Host-vision_session` (staff session; 7 days, or 8 hours idle), `__Host-vision_viewer` (viewer session; until the screening ends, or 7 days), and Our sign-in provider's cookie (kept for as long as our sign-in provider is configured to keep it). The same list is in the viewer privacy notice. Watch tracking waits for Allow.
 
 It states the watch-analytics rule Tony set on 12 November 2026:
 

@@ -16,7 +16,7 @@ Tony took the recommendation on every item that was still open. Nothing in this 
 6. **Client-facing.** Locked off. `client_facing_allowed` stays false, `client_facing` is rejected, and no public route reads connections.
 7. **Settings.** The domain-lock editor and the retention editor move into Privacy and security. Each keeps the save path it has today.
 
-**Cookies.** There is no site-wide banner. The privacy notice and Settings → Privacy and security list the two strictly necessary session cookies by name, purpose, and lifetime, and say watch tracking waits for Allow.
+**Cookies.** There is no site-wide banner. The privacy notice and Settings → Privacy and security list `__Host-vision_session`, `__Host-vision_viewer`, and Our sign-in provider's cookie by name, purpose, and lifetime, and say watch tracking waits for Allow.
 
 Consent (a Deny or a withdrawal stops future tracking and erases that viewer's past watch history) and the 90-day buyer-data purge stay requirements owned elsewhere: PR #7 and a separate purge change. This feature does not reimplement either.
 

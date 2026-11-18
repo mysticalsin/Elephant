@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Regenerates the fake media pipeline's fixture (run offline; the output is committed).
 
-Builds a 10 s, 854x480 source (three still cards with a sine tone), runs the real media service
+Builds a 10 s, 864x480 source (three still cards with a sine tone), runs the real media service
 (services/media) over it against a local directory instead of the Worker's storage endpoints, and keeps
 the outputs: one 480p HLS rendition + master.m3u8, poster.jpg, the keyframes, one audio chunk and
 analysis/media.json (whose OCR text includes "ACME Logistics" on frame 0).
@@ -35,7 +35,11 @@ from vision_media.job import JobSpec, JobStatus, run_job  # noqa: E402
 
 FIXTURE_PREFIX = "videos/fixture/versions/fixture/"
 SOURCE_KEY = "videos/fixture/source/original.mp4"
-SIZE = (854, 480)
+# 864, not 854. The committed HLS segments were re-encoded offline with ffmpeg
+# (scale to 864x480, audio copied, original timestamps kept). They did not come from this
+# script or from the media-service ladder. 854 is stored as 864 with a 10px right crop, and
+# gst-libav 1.24 aborts on seek when the coded width and the cropped width disagree.
+SIZE = (864, 480)
 SECONDS_PER_CARD = 10 / 3
 FONTS = [
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",

@@ -1,11 +1,14 @@
 import { NOTICE_COOKIES, refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DomainsTab } from '@/components/admin/settings/DomainsTab';
 import { RetentionTab } from '@/components/admin/settings/RetentionTab';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
+import { formatDateTimeWithZone } from '@/lib/format';
+import { Button } from '@/components/ui/button';
 
 interface PrivacySecurity {
   cookies: {
@@ -87,23 +90,30 @@ export default function PrivacySecurityPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('part');
   const part: Part = isPart(requested) ? requested : 'cookies';
+  const [consentCursor, setConsentCursor] = useState<string | null>(null);
   const privacy = useQuery({
     queryKey: ['admin', 'privacy-security'],
     queryFn: ({ signal }) => api<PrivacySecurity>('/api/admin/privacy-security', { signal }),
     placeholderData: FACTS,
   });
   const consents = useQuery({
-    queryKey: ['admin', 'privacy-security', 'consents'],
-    queryFn: ({ signal }) =>
-      api<{
+    queryKey: ['admin', 'privacy-security', 'consents', consentCursor],
+    queryFn: ({ signal }) => {
+      const search = new URLSearchParams();
+      if (consentCursor) search.set('cursor', consentCursor);
+      const query = search.size === 0 ? '' : `?${search}`;
+      return api<{
         items: {
           id: string;
           decidedAt: number;
           analytics: boolean;
           policyVersion: string;
           shareTitle: string | null;
+          email?: string;
         }[];
-      }>('/api/admin/privacy-security/consents', { signal }),
+        nextCursor: string | null;
+      }>(`/api/admin/privacy-security/consents${query}`, { signal });
+    },
     enabled: part === 'consent',
   });
   const facts = privacy.data ?? FACTS;
@@ -198,11 +208,20 @@ export default function PrivacySecurityPage() {
               <ul className="grid gap-2">
                 {consents.data.items.map((item) => (
                   <li key={item.id}>
-                    {item.analytics ? 'Allow' : 'No, thanks'} · {item.policyVersion} ·{' '}
-                    {item.shareTitle}
+                    {item.email ?? 'Viewer'} · {item.analytics ? 'Allow' : 'No, thanks'} ·{' '}
+                    {item.policyVersion} · {item.shareTitle} ·{' '}
+                    <span>{formatDateTimeWithZone(item.decidedAt)}</span>
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {consents.data?.nextCursor ? (
+              <Button
+                type="button"
+                onClick={() => setConsentCursor(consents.data?.nextCursor ?? null)}
+              >
+                Next
+              </Button>
             ) : null}
           </section>
         </TabsContent>

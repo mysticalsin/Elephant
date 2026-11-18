@@ -349,11 +349,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     } else {
       let token: string;
       try {
-        token = await openCredential(
-          credentialKey(),
-          current.id,
-          current.credentialCiphertext,
-        );
+        token = await openCredential(credentialKey(), current.id, current.credentialCiphertext);
       } catch {
         throw new AppError('validation', 'The stored credential could not be opened');
       }

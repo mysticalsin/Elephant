@@ -126,10 +126,9 @@ export function PrivacyNoticeFull({
         <p className={body}>
           Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers are
           kept with the screening until you ask us to delete them. Sign-in codes are deleted after
-          24 hours.
-          Cloudflare keeps its own sign-in log for as long as its own schedule says, which we do not
-          control; ask us if you want it erased. Your session ends when the screening does, or after
-          7 days.
+          24 hours. Cloudflare keeps its own sign-in log for as long as its own schedule says, which
+          we do not control; ask us if you want it erased. Your session ends when the screening
+          does, or after 7 days.
         </p>
       </Section>
       <Section title="Cookies">

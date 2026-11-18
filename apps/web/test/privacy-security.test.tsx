@@ -166,12 +166,12 @@ describe('privacy and security page', () => {
     stubPrivacy();
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
     expect(
-      await screen.findByText(
-        /Stated target: 90 days, then a scheduled purge. Not automated yet./,
-      ),
+      await screen.findByText(/Stated target: 90 days, then a scheduled purge. Not automated yet./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Stated target: 90 days, then deleted fully, once stored. Not automated yet./),
+      screen.getByText(
+        /Stated target: 90 days, then deleted fully, once stored. Not automated yet./,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
   });

@@ -2,7 +2,15 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
 import { createRoutes } from '@/router';
-import { ADMIN, json, MEMBER, renderRoutes, renderWithProviders, signedInAs, stubApi } from './helpers';
+import {
+  ADMIN,
+  json,
+  MEMBER,
+  renderRoutes,
+  renderWithProviders,
+  signedInAs,
+  stubApi,
+} from './helpers';
 
 const privacy = {
   cookies: {
@@ -65,7 +73,9 @@ describe('privacy and security page', () => {
   it('renders the seven parts and sends a member to not-found', async () => {
     stubPrivacy();
     const page = renderRoutes(createRoutes, ['/admin/privacy-security']);
-    expect(await screen.findByRole('heading', { name: 'Privacy and security' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Privacy and security' }),
+    ).toBeInTheDocument();
     for (const label of [
       'Cookies',
       'Video access',
@@ -82,13 +92,19 @@ describe('privacy and security page', () => {
     const fetchMock = stubApi(signedInAs(MEMBER));
     renderRoutes(createRoutes, ['/admin/privacy-security']);
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((path) => path.startsWith('/api/admin'))).toEqual([]);
+    expect(
+      fetchMock.mock.calls
+        .map(([input]) => String(input))
+        .filter((path) => path.startsWith('/api/admin')),
+    ).toEqual([]);
   });
 
   it('opens the old retention and domain tabs on the new parts', async () => {
     stubPrivacy();
     const retention = renderRoutes(createRoutes, ['/admin/settings?tab=retention']);
-    expect(await screen.findByRole('heading', { name: 'Privacy and security' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Privacy and security' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Retention' })).toBeInTheDocument();
     retention.unmount();
 
@@ -142,13 +158,17 @@ describe('privacy and security page', () => {
 
 describe('privacy notice retention', () => {
   it('says 12 months when the setting is 12, and names the two session cookies', () => {
-    const full = renderWithProviders(<PrivacyNoticeFull contact="privacy@mantu.com" retentionMonths={12} />);
+    const full = renderWithProviders(
+      <PrivacyNoticeFull contact="privacy@mantu.com" retentionMonths={12} />,
+    );
     const text = (full.container.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toMatch(/12 months/);
     expect(text).not.toMatch(/24 months/);
     expect(text).toMatch(/__Host-vision_viewer/);
     expect(text).toMatch(/__Host-vision_session/);
-    expect(text).toMatch(/Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i);
+    expect(text).toMatch(
+      /Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i,
+    );
     expect(text).toMatch(/90 days/);
     full.unmount();
 

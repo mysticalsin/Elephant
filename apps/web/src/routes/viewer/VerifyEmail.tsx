@@ -34,13 +34,20 @@ const wait = (err: unknown) => {
 const REFUSED =
   'We could not open this screening for that address. Check the address you used, or ask the person who shared it.';
 
-function Notice({ sender, token }: { sender: string; token: string }) {
-  const meta = useViewerMeta();
+function Notice({
+  sender,
+  token,
+  retentionMonths,
+}: {
+  sender: string;
+  token: string;
+  retentionMonths: number | null;
+}) {
   return (
     <PrivacyNoticeShort
       sender={sender}
       fullHref={`/s/${token}/privacy`}
-      retentionMonths={meta.data?.retentionMonths ?? null}
+      retentionMonths={retentionMonths}
     />
   );
 }
@@ -90,7 +97,13 @@ function EmailStep({
   sender,
   initialEmail,
   onSent,
-}: StepProps & { sender: string; initialEmail: string; onSent: (email: string) => void }) {
+  retentionMonths,
+}: StepProps & {
+  sender: string;
+  initialEmail: string;
+  onSent: (email: string) => void;
+  retentionMonths: number | null;
+}) {
   const {
     register,
     handleSubmit,
@@ -146,7 +159,7 @@ function EmailStep({
         {request.isPending ? 'Sending code' : 'Send code'}
       </Button>
       <div className="border-t border-white/10 pt-5">
-        <Notice sender={sender} token={token} />
+        <Notice sender={sender} token={token} retentionMonths={retentionMonths} />
       </div>
     </form>
   );
@@ -157,7 +170,11 @@ function CodeStep({
   email,
   onBack,
   onVerified,
-}: StepProps & { email: string; onBack: () => void; onVerified: () => Promise<void> }) {
+}: StepProps & {
+  email: string;
+  onBack: () => void;
+  onVerified: () => Promise<void>;
+}) {
   const [code, setCode] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
@@ -274,7 +291,15 @@ export interface VerifyEmailProps {
 }
 
 /** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser to /auth/s/:token. */
-function AccessVerify({ token, sender }: { token: string; sender: string }) {
+function AccessVerify({
+  token,
+  sender,
+  retentionMonths,
+}: {
+  token: string;
+  sender: string;
+  retentionMonths: number | null;
+}) {
   const error = new URLSearchParams(window.location.search).get('error');
   const failed = error === 'verify';
   return (
@@ -297,7 +322,7 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
         Verify my email
       </Button>
       <div className="border-t border-white/10 pt-5">
-        <Notice sender={sender} token={token} />
+        <Notice sender={sender} token={token} retentionMonths={retentionMonths} />
       </div>
     </form>
   );
@@ -306,6 +331,8 @@ function AccessVerify({ token, sender }: { token: string; sender: string }) {
 /** The glass card of the landing page: email, then the six-digit code (or one button when Cloudflare Access sends it). */
 export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
   const { provider, retry, retrying } = useAuthProvider();
+  const meta = useViewerMeta();
+  const retentionMonths = meta.data?.retentionMonths ?? null;
   const [email, setEmail] = useState<string | null>(null);
   // "Use a different email" brings the last address back to edit, not an empty field.
   const [last, setLast] = useState('');
@@ -319,16 +346,17 @@ export function VerifyEmail({ token, sender, onVerified }: VerifyEmailProps) {
         <div className="grid gap-6">
           <SignInUnavailable onRetry={retry} retrying={retrying} />
           <div className="border-t border-white/10 pt-5">
-            <Notice sender={sender} token={token} />
+            <Notice sender={sender} token={token} retentionMonths={retentionMonths} />
           </div>
         </div>
       ) : provider === 'cloudflare-access' ? (
-        <AccessVerify token={token} sender={sender} />
+        <AccessVerify token={token} sender={sender} retentionMonths={retentionMonths} />
       ) : email === null ? (
         <EmailStep
           token={token}
           sender={sender}
           initialEmail={last}
+          retentionMonths={retentionMonths}
           onSent={(value) => {
             setLast(value);
             setEmail(value);

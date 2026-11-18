@@ -14,7 +14,7 @@ Tony took the recommendation on every item that was still open. Nothing in this 
 4. **Examples.** No example servers are seeded or called.
 5. **Administrator.** The existing Vision `admin` role. Members are refused by the existing admin gate.
 6. **Client-facing.** Locked off. `client_facing_allowed` stays false, `client_facing` is rejected, and no public route reads connections.
-9. **Settings.** The domain-lock editor and the retention editor move into Privacy and security. Each keeps the save path it has today.
+7. **Settings.** The domain-lock editor and the retention editor move into Privacy and security. Each keeps the save path it has today.
 
 **Cookies.** There is no site-wide banner. The privacy notice and Settings → Privacy and security list the two strictly necessary session cookies by name, purpose, and lifetime, and say watch tracking waits for Allow.
 

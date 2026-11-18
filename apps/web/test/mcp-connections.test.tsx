@@ -31,7 +31,11 @@ function adminApi(extra: Record<string, () => Response | Promise<Response>> = {}
   return stubApi({
     ...signedInAs(ADMIN),
     '/api/admin/connections/allowlist': () => json({ items: [] }),
-    '/api/admin/users': () => json({ items: [{ ...ADMIN, disabledAt: null, createdAt: 1, lastLoginAt: null }], nextCursor: null }),
+    '/api/admin/users': () =>
+      json({
+        items: [{ ...ADMIN, disabledAt: null, createdAt: 1, lastLoginAt: null }],
+        nextCursor: null,
+      }),
     ...extra,
   });
 }
@@ -76,7 +80,8 @@ describe('MCP connections page', () => {
     });
     const fetchMock = stubApi({
       ...signedInAs(ADMIN),
-      '/api/admin/connections/allowlist': () => json({ items: [{ origin: 'https://wiki.example.com', createdAt: 1 }] }),
+      '/api/admin/connections/allowlist': () =>
+        json({ items: [{ origin: 'https://wiki.example.com', createdAt: 1 }] }),
       '/api/admin/users': () =>
         json({
           items: [{ ...ADMIN, disabledAt: null, createdAt: 1, lastLoginAt: null }],

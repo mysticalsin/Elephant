@@ -14,7 +14,7 @@ import {
   type McpProbeResult,
 } from '@vision/core';
 import { connections, isUniqueViolation, recordAudit, users } from '@vision/db';
-import { sealCredential, openCredential } from '@vision/cf';
+import { openCredential, sealCredential } from '@vision/cf/seal';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';

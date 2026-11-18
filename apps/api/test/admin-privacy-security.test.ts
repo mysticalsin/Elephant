@@ -31,7 +31,10 @@ describe('privacy and security', () => {
     const res = await call(app, 'GET', '/api/admin/privacy-security', { cookie: admin.cookie });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      cookies: { banner: boolean; necessary: { name: string; purpose: string; lifetime: string }[] };
+      cookies: {
+        banner: boolean;
+        necessary: { name: string; purpose: string; lifetime: string }[];
+      };
       consentRule: { refusalErasesStoredEvents: boolean; refusalStopsFutureEvents: boolean };
       retention: {
         months: number;

@@ -34,6 +34,10 @@ export function cookieSentence(cookie: NoticeCookie): string {
   return `${cookie.name}: ${cookie.purpose}. ${cookie.lifetime}.`;
 }
 
+/** Nothing is written in the viewer's browser until they click Allow, and a refusal removes it. */
+export const BROWSER_STORE_RULE =
+  'Nothing is saved in this browser until you click Allow. No, thanks or a withdrawal removes it. The viewer session cookie stays.';
+
 /** Keys this browser keeps. They are not cookies and they are not sent as a session. */
 export interface BrowserStore {
   key: string;

@@ -4,6 +4,7 @@ import { useParams } from 'react-router';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useViewerStorageGuard } from '@/lib/viewer-storage';
 import { isStatus, useLanding, useScreeningReel, useViewerDocument } from '@/lib/viewer';
 import { ScreeningEnded } from './viewer/ScreeningEnded';
 import { ScreeningLanding } from './viewer/ScreeningLanding';
@@ -48,6 +49,7 @@ function LoadError({ retry, busy }: { retry: () => void; busy: boolean }) {
 export default function ViewerPage() {
   const { token = '' } = useParams();
   useViewerDocument();
+  useViewerStorageGuard();
   const landing = useLanding(token);
   const reel = useScreeningReel(token);
   const [lost, setLost] = useState<'ended' | 'session' | null>(null);

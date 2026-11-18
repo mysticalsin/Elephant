@@ -51,6 +51,8 @@ Three cookies, all strictly necessary. __Host-vision_session: Staff session. 7 d
 
 ### Saved in this browser
 
+Nothing is saved in this browser until you click Allow. No, thanks or a withdrawal removes it. The viewer session cookie stays.
+
 - vision.watched: How far you got in a video during this visit. It stays in this browser and is not sent to us.
 - vision.reel: The videos you picked for a reel during this visit. It stays in this browser and is not sent to us.
 - vision-theme: The light or dark theme for staff pages. It stays in this browser.

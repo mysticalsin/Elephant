@@ -1,4 +1,4 @@
-import { BROWSER_STORES, NOTICE_COOKIES, cookieSentence } from '@vision/core';
+import { BROWSER_STORE_RULE, BROWSER_STORES, NOTICE_COOKIES, cookieSentence } from '@vision/core';
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -150,6 +150,7 @@ export function PrivacyNoticeFull({
         </p>
       </Section>
       <Section title="Saved in this browser">
+        <p className={body}>{BROWSER_STORE_RULE}</p>
         <ul className={`${body} grid list-disc gap-1.5 pl-5`}>
           {BROWSER_STORES.map((store) => (
             <li key={store.key}>

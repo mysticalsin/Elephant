@@ -62,6 +62,20 @@ const tested = {
 };
 
 describe('MCP connections page', () => {
+  it('opens under Settings, with the old address, and not as its own menu item', async () => {
+    adminApi({ '/api/admin/connections': () => json({ items: [] }) });
+    const page = renderRoutes(createRoutes, ['/admin/settings?tab=integrations']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'MCP Connections' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'MCP Connections' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Privacy and security' })).not.toBeInTheDocument();
+
+    page.unmount();
+    renderRoutes(createRoutes, ['/admin/integrations/mcp']);
+    expect(await screen.findByRole('heading', { level: 2, name: 'MCP Connections' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  });
+
   it('shows Loading while the connection list is still in flight', async () => {
     adminApi({ '/api/admin/connections': () => new Promise(() => undefined) });
     renderRoutes(createRoutes, ['/admin/integrations/mcp']);

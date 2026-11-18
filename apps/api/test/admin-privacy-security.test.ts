@@ -1,0 +1,128 @@
+import { env } from 'cloudflare:test';
+import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
+import { createDb, rooms, schema } from '@vision/db';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { call, signedIn, testApp, testDeps } from './helpers.js';
+
+const AT = 1_700_000_000_000;
+
+describe('privacy and security', () => {
+  beforeEach(async () => {
+    await env.DB.batch(
+      [
+        'viewer_consents',
+        'viewers',
+        'shares',
+        'audit_log',
+        'sessions',
+        'users',
+        'settings',
+        'allowed_domains',
+      ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    );
+  });
+
+  it('reports the resolved retention months and the erasure rule without deleting watch rows', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const db = createDb(env.DB);
+    await db.insert(schema.settings).values({ key: 'retentionMonths', value: 12 });
+    const res = await call(app, 'GET', '/api/admin/privacy-security', { cookie: admin.cookie });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      cookies: { banner: boolean; necessary: { name: string; purpose: string; lifetime: string }[] };
+      consentRule: { refusalErasesStoredEvents: boolean; refusalStopsFutureEvents: boolean };
+      retention: {
+        months: number;
+        fixed: { data: string; period: string }[];
+      };
+    };
+    expect(body.cookies.banner).toBe(false);
+    expect(body.cookies.necessary.map((cookie) => cookie.name)).toEqual([
+      '__Host-vision_session',
+      '__Host-vision_viewer',
+    ]);
+    expect(body.consentRule.refusalStopsFutureEvents).toBe(true);
+    expect(body.consentRule.refusalErasesStoredEvents).toBe(true);
+    expect(body.retention.months).toBe(12);
+    expect(body.retention.fixed).toEqual(
+      expect.arrayContaining([
+        { data: 'buyer questions', period: '90 days, then a scheduled purge' },
+        { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
+        { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+      ]),
+    );
+    const meta = await app.request('https://vision.test/api/public/meta');
+    expect(((await meta.json()) as { retentionMonths: number }).retentionMonths).toBe(12);
+  });
+
+  it('lists a refusal receipt, has no delete route, and drops the row when the viewer is erased', async () => {
+    const deps = testDeps({ clock: { now: () => AT } });
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const db = createDb(env.DB);
+    const shareId = newId(AT);
+    const viewerId = newId(AT + 1);
+    await db.insert(schema.shares).values({
+      id: shareId,
+      tokenHash: 'b'.repeat(64),
+      createdBy: admin.user.id,
+      title: 'Synthetic screening',
+      createdAt: AT,
+    });
+    await db.insert(schema.viewers).values({
+      id: viewerId,
+      shareId,
+      email: 'buyer@client.test',
+      domain: 'client.test',
+      origin: 'invited',
+      firstVerifiedAt: AT,
+      lastSeenAt: AT,
+    });
+    await rooms.recordConsent(db, {
+      viewerId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: AT,
+    });
+    const listed = await call(app, 'GET', '/api/admin/privacy-security/consents', {
+      cookie: admin.cookie,
+    });
+    expect(listed.status).toBe(200);
+    const body = (await listed.json()) as {
+      items: { analytics: boolean; policyVersion: string; shareTitle: string; email?: string }[];
+    };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      shareTitle: 'Synthetic screening',
+      email: 'buyer@client.test',
+    });
+    const removed = await call(app, 'DELETE', '/api/admin/privacy-security/consents', {
+      cookie: admin.cookie,
+    });
+    expect(removed.status).toBe(404);
+    await env.DB.prepare('DELETE FROM viewers WHERE id = ?').bind(viewerId).run();
+    const after = await call(app, 'GET', '/api/admin/privacy-security/consents', {
+      cookie: admin.cookie,
+    });
+    expect(((await after.json()) as { items: unknown[] }).items).toEqual([]);
+  });
+
+  it('still audits allowed_domain.create on the existing domain route', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const res = await call(app, 'POST', '/api/admin/allowed-domains', {
+      cookie: admin.cookie,
+      json: { domain: 'example.com' },
+    });
+    expect(res.status).toBe(201);
+    const rows = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'allowed_domain.create'`,
+    ).all<{ n: number }>();
+    expect(rows.results[0]?.n).toBe(1);
+  });
+});

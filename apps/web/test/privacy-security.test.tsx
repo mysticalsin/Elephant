@@ -1,0 +1,160 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
+import { createRoutes } from '@/router';
+import { ADMIN, json, MEMBER, renderRoutes, renderWithProviders, signedInAs, stubApi } from './helpers';
+
+const privacy = {
+  cookies: {
+    banner: false,
+    trackingCookies: false,
+    trackingWaitsForAllow: true,
+    necessary: [
+      {
+        name: '__Host-vision_session',
+        purpose: 'Staff session',
+        lifetime: '7 days, or 8 hours idle',
+      },
+      {
+        name: '__Host-vision_viewer',
+        purpose: 'Viewer session',
+        lifetime: 'Until the screening ends, or 7 days',
+      },
+    ],
+  },
+  consentRule: {
+    policyVersion: 'viewer-analytics-v1',
+    recordsBeforeChoice: false,
+    refusalStopsFutureEvents: true,
+    refusalErasesStoredEvents: true,
+    adminCanDisable: false,
+  },
+  videoAccess: {
+    editedOn: 'screening',
+    emptyLockMeans: 'anyone with the link',
+    lockMeans: 'exact domains, plus invited addresses',
+  },
+  email: { normalises: true, maxCharacters: 254 },
+  retention: {
+    months: 12,
+    usingDefault: false,
+    appliesTo: ['view events', 'audit log'],
+    fixed: [
+      { data: 'sign-in codes', period: '24 hours' },
+      { data: 'read notifications', period: '90 days' },
+      { data: 'buyer questions', period: '90 days, then a scheduled purge' },
+      { data: 'calculator entries', period: '90 days, then deleted fully, once stored' },
+      { data: 'champion-brief text', period: '90 days, then deleted fully, once stored' },
+    ],
+  },
+};
+
+function stubPrivacy() {
+  return stubApi({
+    ...signedInAs(ADMIN),
+    '/api/admin/privacy-security': () => json(privacy),
+    '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+    '/api/admin/settings': () =>
+      json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake', demoAiBanner: false }),
+    '/api/admin/allowed-domains': () => json({ items: [] }),
+    '/api/admin/users': () => json({ items: [], nextCursor: null }),
+  });
+}
+
+describe('privacy and security page', () => {
+  it('renders the seven parts and sends a member to not-found', async () => {
+    stubPrivacy();
+    const page = renderRoutes(createRoutes, ['/admin/privacy-security']);
+    expect(await screen.findByRole('heading', { name: 'Privacy and security' })).toBeInTheDocument();
+    for (const label of [
+      'Cookies',
+      'Video access',
+      'Staff access',
+      'Email checks',
+      'Retention',
+      'Consent records',
+      'Audit log',
+    ]) {
+      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+    }
+    page.unmount();
+
+    const fetchMock = stubApi(signedInAs(MEMBER));
+    renderRoutes(createRoutes, ['/admin/privacy-security']);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((path) => path.startsWith('/api/admin'))).toEqual([]);
+  });
+
+  it('opens the old retention and domain tabs on the new parts', async () => {
+    stubPrivacy();
+    const retention = renderRoutes(createRoutes, ['/admin/settings?tab=retention']);
+    expect(await screen.findByRole('heading', { name: 'Privacy and security' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Retention' })).toBeInTheDocument();
+    retention.unmount();
+
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/settings?tab=domains']);
+    expect(await screen.findByRole('heading', { name: 'Sign-in domains' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Privacy and security' })).toBeInTheDocument();
+  });
+
+  it('depends on PR #7: a Deny erases past watch history, and the page does not say that history is kept', async () => {
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/privacy-security']);
+    const cookies = await screen.findByRole('tabpanel');
+    const text = cookies.textContent ?? '';
+    expect(text).toMatch(/no cookie banner/i);
+    expect(text).toMatch(/__Host-vision_session/);
+    expect(text).toMatch(/__Host-vision_viewer/);
+    expect(text).toMatch(/7 days, or 8 hours idle/);
+    expect(text).toMatch(/Until the screening ends, or 7 days/);
+    expect(text).toMatch(/Watch tracking waits for Allow/);
+    expect(text).toMatch(/stops future tracking/);
+    expect(text).toMatch(/erases that viewer's past watch history/);
+    expect(text).not.toMatch(/past watch history is kept/i);
+    expect(screen.queryByRole('button', { name: /allow cookies/i })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-cookie-banner]')).toBeNull();
+  });
+
+  it('gives video access and email checks no save button', async () => {
+    stubPrivacy();
+    const video = renderRoutes(createRoutes, ['/admin/privacy-security?part=video-access']);
+    expect(await screen.findByRole('heading', { name: 'Video access' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/anyone with the link/)).toBeInTheDocument();
+    video.unmount();
+
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=email']);
+    expect(await screen.findByRole('heading', { name: 'Email checks' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/254/)).toBeInTheDocument();
+  });
+
+  it('states the 90-day buyer-data target and does not require the purge job', async () => {
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText(/90 days, then a scheduled purge/)).toBeInTheDocument();
+    expect(screen.getByText(/90 days, then deleted fully, once stored/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
+  });
+});
+
+describe('privacy notice retention', () => {
+  it('says 12 months when the setting is 12, and names the two session cookies', () => {
+    const full = renderWithProviders(<PrivacyNoticeFull contact="privacy@mantu.com" retentionMonths={12} />);
+    const text = (full.container.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toMatch(/12 months/);
+    expect(text).not.toMatch(/24 months/);
+    expect(text).toMatch(/__Host-vision_viewer/);
+    expect(text).toMatch(/__Host-vision_session/);
+    expect(text).toMatch(/Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i);
+    expect(text).toMatch(/90 days/);
+    full.unmount();
+
+    const short = renderWithProviders(
+      <PrivacyNoticeShort sender="Ann" fullHref="/privacy" retentionMonths={12} />,
+    );
+    expect(short.container.textContent).toMatch(/12 months/);
+  });
+});

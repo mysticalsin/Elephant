@@ -355,6 +355,23 @@ describe('client-facing lock', () => {
   });
 });
 
+describe('missing MCP_CREDENTIAL_KEY', () => {
+  it('answers MCP routes with 503 and leaves a non-MCP route working', async () => {
+    const deps = testDeps();
+    deps.config.secrets.mcpCredentialKey = null;
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const meta = await call(app, 'GET', '/api/public/meta');
+    expect(meta.status).toBe(200);
+    const list = await call(app, 'GET', '/api/admin/connections', { cookie: admin.cookie });
+    expect(list.status).toBe(503);
+    const text = await list.text();
+    expect(text).toContain('MCP credentials are not configured');
+    expect(text).not.toContain('MCP_CREDENTIAL_KEY');
+    expect(text).not.toMatch(/[A-Za-z0-9+/]{32,}/);
+  });
+});
+
 function connectionBody(responsibleUserId: string) {
   return {
     name: 'Example wiki',

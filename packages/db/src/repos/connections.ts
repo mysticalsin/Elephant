@@ -33,6 +33,8 @@ export interface ConnectionPublic {
 }
 
 export interface NewConnection {
+  /** Set by the route so the sealed credential can be bound to this id before insert. */
+  id?: string;
   name: string;
   description: string;
   serverType: ServerType;
@@ -161,7 +163,7 @@ export async function insertConnection(
   input: NewConnection,
   audit?: AuditEntry,
 ): Promise<ConnectionPublic> {
-  const id = newId(input.at);
+  const id = input.id ?? newId(input.at);
   const values = {
     id,
     name: input.name,

@@ -64,7 +64,9 @@ describe('GET /api/admin/connections', () => {
     const deps = testDeps();
     const app = testApp(deps);
     const admin = await signedIn(deps, 'admin');
-    const sealed = await sealCredential(deps.config.secrets.mcpCredentialKey, TOKEN);
+    const key = deps.config.secrets.mcpCredentialKey;
+    if (key === null) throw new Error('the test binding sets MCP_CREDENTIAL_KEY');
+    const sealed = await sealCredential(key, 'row-for-list', TOKEN);
     await connections.insertConnection(deps.db, {
       name: 'Example wiki',
       description: 'Synthetic wiki for tests',

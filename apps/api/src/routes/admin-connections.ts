@@ -8,6 +8,7 @@ import {
   CreateConnectionBody,
   PatchConnectionBody,
   ReplaceCredentialBody,
+  newId,
   transitionConnection,
   validateConnectionChoices,
   type ConnectionEvent,
@@ -27,7 +28,14 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db, clock, config } = deps;
 
+  function credentialKey(): string {
+    const key = config.secrets.mcpCredentialKey;
+    if (key === null) throw new AppError('unavailable', 'MCP credentials are not configured');
+    return key;
+  }
+
   function actor(c: Parameters<typeof currentUser>[0]) {
+    credentialKey();
     const user = currentUser(c);
     assertCan(user.role, 'settings.write');
     return user;
@@ -120,10 +128,12 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     const created = transitionConnection(null, { type: 'create', active: body.active });
     if (!created.ok) throw new AppError('validation', created.reason);
     const at = clock.now();
-    const ciphertext = await sealCredential(config.secrets.mcpCredentialKey, body.token);
+    const id = newId(at);
+    const ciphertext = await sealCredential(credentialKey(), id, body.token);
     let saved;
     try {
       saved = await connections.insertConnection(db, {
+        id,
         name: body.name,
         description: body.description,
         serverType: body.serverType,
@@ -223,7 +233,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     const moved = transitionConnection(current.status, { type: 'replace_credential' });
     if (!moved.ok) throw new AppError('conflict', moved.reason);
     const at = clock.now();
-    const ciphertext = await sealCredential(config.secrets.mcpCredentialKey, body.token);
+    const ciphertext = await sealCredential(credentialKey(), id, body.token);
     await connections.replaceCredential(
       db,
       id,
@@ -299,7 +309,11 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     } else {
       let token: string;
       try {
-        token = await openCredential(config.secrets.mcpCredentialKey, current.credentialCiphertext);
+        token = await openCredential(
+          credentialKey(),
+          current.id,
+          current.credentialCiphertext,
+        );
       } catch {
         throw new AppError('validation', 'The stored credential could not be opened');
       }

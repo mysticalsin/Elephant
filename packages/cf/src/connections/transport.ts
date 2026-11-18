@@ -1,4 +1,5 @@
 import {
+  capToolNames,
   checkServerUrl,
   MCP_RESPONSE_MAX_BYTES,
   MCP_TEST_TIMEOUT_MS,
@@ -119,9 +120,13 @@ async function rpc(
     if (!allowed) return { ok: false, errorClass: 'off_allowlist' };
     return { ok: false, errorClass: 'bad_response' };
   }
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     await response.body?.cancel();
     return { ok: false, errorClass: 'unauthenticated' };
+  }
+  if (response.status === 403) {
+    await response.body?.cancel();
+    return { ok: false, errorClass: 'permission' };
   }
   const body = await readCapped(response);
   if (body === 'too_big') return { ok: false, errorClass: 'bad_response' };
@@ -162,10 +167,16 @@ export class FetchMcpTransport implements McpTransport {
           errorClass: opened.errorClass,
           elapsedMs: elapsed(started),
         };
-      await rpc(this.fetchImpl, gate.url, input.token, signal, input.allowlist, {
+      const noted = await rpc(this.fetchImpl, gate.url, input.token, signal, input.allowlist, {
         jsonrpc: '2.0',
         method: 'notifications/initialized',
       });
+      if (!noted.ok)
+        return {
+          outcome: noted.errorClass === 'unauthenticated' ? 'unauthenticated' : 'failed',
+          errorClass: noted.errorClass,
+          elapsedMs: elapsed(started),
+        };
       const listed = await rpc(this.fetchImpl, gate.url, input.token, signal, input.allowlist, {
         jsonrpc: '2.0',
         id: 2,
@@ -178,10 +189,14 @@ export class FetchMcpTransport implements McpTransport {
           elapsedMs: elapsed(started),
         };
       }
-      const tools = toolNames(listed.body, listed.contentType);
-      if (!tools)
+      const parsed = toolNames(listed.body, listed.contentType);
+      if (!parsed)
         return { outcome: 'failed', errorClass: 'bad_response', elapsedMs: elapsed(started) };
-      return { outcome: 'success', tools, elapsedMs: elapsed(started) };
+      return {
+        outcome: 'success',
+        tools: capToolNames(parsed, input.token),
+        elapsedMs: elapsed(started),
+      };
     } catch (err) {
       const errorClass: McpErrorClass = isTimeout(err) ? 'timeout' : 'unreachable';
       return { outcome: 'failed', errorClass, elapsedMs: elapsed(started) };

@@ -108,8 +108,8 @@ describe('FetchMcpTransport', () => {
   it('caps tool names and drops any name that contains the bearer token', async () => {
     const long = 'n'.repeat(200);
     const names = [
-      ...Array.from({ length: 80 }, (_, i) => `${long}-${i}`),
       `search-${TOKEN}`,
+      ...Array.from({ length: 80 }, (_, i) => `${long}-${i}`),
     ];
     let calls = 0;
     const mcp = transport(async () => {

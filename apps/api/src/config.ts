@@ -35,8 +35,11 @@ const envSchema = z
     MEDIA_SECRET: secret,
     MEDIA_TOKEN_SECRET: secret,
     SHARE_LINK_KEY: secret,
-    /** Seals MCP connection tokens at rest. Losing it makes stored tokens unreadable. Not a token. */
-    MCP_CREDENTIAL_KEY: secret,
+    /**
+     * Seals MCP connection tokens at rest. Optional at boot: only MCP routes need it.
+     * Losing it makes stored tokens unreadable. Not a token.
+     */
+    MCP_CREDENTIAL_KEY: z.string().optional(),
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
   })
   .superRefine((v, ctx) => {
@@ -57,6 +60,21 @@ const envSchema = z
         code: 'custom',
         path: ['PLAYBACK_GRANT_TTL_SECONDS'],
         message: 'must be at least 30 outside the e2e environment',
+      });
+    }
+    const mcpKey = v.MCP_CREDENTIAL_KEY;
+    if (mcpKey !== undefined && mcpKey !== '' && mcpKey.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MCP_CREDENTIAL_KEY'],
+        message: 'must be at least 32 characters',
+      });
+    }
+    if (mcpKey !== undefined && mcpKey !== '' && mcpKey === v.SHARE_LINK_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MCP_CREDENTIAL_KEY'],
+        message: 'must differ from SHARE_LINK_KEY',
       });
     }
   });
@@ -85,7 +103,8 @@ export interface AppConfig {
     /** Seals share tokens at rest so their creators can copy a link again. Losing it makes old links unrecoverable. */
     shareLinkKey: string;
     /** Seals MCP connection tokens at rest (AES-GCM). Losing it makes stored tokens unreadable. */
-    mcpCredentialKey: string;
+    /** Null when the secret is absent. MCP routes then fail closed; the rest of the API still boots. */
+    mcpCredentialKey: string | null;
     bootstrapAdminEmail: string;
   };
 }
@@ -137,7 +156,10 @@ export function loadConfig(source: object): AppConfig {
       mediaSecret: v.MEDIA_SECRET,
       mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
       shareLinkKey: v.SHARE_LINK_KEY,
-      mcpCredentialKey: v.MCP_CREDENTIAL_KEY,
+      mcpCredentialKey:
+        v.MCP_CREDENTIAL_KEY === undefined || v.MCP_CREDENTIAL_KEY === ''
+          ? null
+          : v.MCP_CREDENTIAL_KEY,
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

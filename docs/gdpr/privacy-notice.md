@@ -27,7 +27,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
 - When you sign in, Cloudflare, which runs the sign-in step for us, also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
-- One session cookie that keeps you signed in to this screening, and a short-lived cookie from Cloudflare (30 minutes) that remembers you passed the sign-in step.
+- One session cookie that keeps you signed in to this screening, and a cookie from Cloudflare that is kept for as long as Cloudflare Access is configured to keep it.
 
 ### Why we collect it
 
@@ -43,7 +43,7 @@ Viewing activity is deleted after 24 months. Sign-in codes are deleted after 24 
 
 ### Cookies
 
-Two cookies, both strictly necessary: ours keeps you signed in to the screening and Cloudflare's remembers that you completed the sign-in step. There are no tracking or advertising cookies, so there is no cookie banner.
+Three cookies, all strictly necessary. __Host-vision_viewer is the viewer session, kept until the screening ends, or 7 days. __Host-vision_session is the staff session, kept for 7 days, or 8 hours idle. Cloudflare's cookie is kept for as long as Cloudflare Access is configured to keep it. Watch tracking waits until you choose Allow. There are no tracking or advertising cookies, so there is no cookie banner.
 
 ### Your rights and how to reach us
 

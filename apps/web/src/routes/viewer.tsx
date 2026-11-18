@@ -78,7 +78,7 @@ export default function ViewerPage() {
       <ScreeningRoom token={token} reel={reel.data} onGone={onGone} onSessionLost={onSessionLost} />
     );
   }
-  if (ended) return <ScreeningEnded />;
+  if (ended) return <ScreeningEnded token={token} />;
   if (reel.isPending || landing.isPending) {
     // A failed landing request with an answered reel never gets here; both answers are needed to choose a page.
     if (!landing.isError && !(reel.isError && !isStatus(reel.error, 401))) return <Loading />;

@@ -453,8 +453,20 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       });
       return c.json({ analytics: false, policyVersion: body.policyVersion });
     }
-    const { session } = await viewerContext(c);
+    const session = await viewers.findSession(db, await viewerHashes(c), share.id, clock.now());
+    if (!session) throw new AppError('unauthenticated', 'Verify your email to continue');
     const body = await parseJson(c, ViewerConsentBody);
+    // A domain lock added after they verified still lets them erase. Allow, playback and events stay closed.
+    if (!(await mayOpen(share, session.email))) {
+      if (body.analytics) throw accessLimited();
+      await rooms.recordConsent(db, {
+        viewerId: session.viewerId,
+        analytics: false,
+        policyVersion: body.policyVersion,
+        at: clock.now(),
+      });
+      return c.json({ analytics: false, policyVersion: body.policyVersion });
+    }
     // A withdrawal is not part of the allow budget. Spending that budget must not block it.
     if (body.analytics) await enforceConsentLimit(deps.rateLimiter, session.viewerId);
     await rooms.recordConsent(db, {

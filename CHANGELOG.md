@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An ended screening has a Withdraw control. It uses the same erasure as a denial after the link has ended. A viewer whose domain lock now excludes them can still deny or withdraw. Allow, playback, and events stay closed.
 - A viewer screening saves nothing in the browser until the viewer clicks Allow. No, thanks or a withdrawal removes those keys. The viewer session cookie stays. Staff pages are unchanged.
 - The org-wide new-forwards count and the recent-forwards list leave out viewers who denied or withdrew, using the same check as the screening total. The denier's domain is not shown.
 - A viewer who still holds their cookie can withdraw after the screening is revoked or has expired. That erases their watch history. Playback, events, and a later Allow stay closed.

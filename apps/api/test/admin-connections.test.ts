@@ -116,6 +116,47 @@ describe('allowlist and create', () => {
     return { deps, app: testApp(deps) };
   }
 
+  it('rejects a server URL with userinfo, a query, or a fragment and stores nothing', async () => {
+    const ctx = app();
+    const admin = await signedIn(ctx.deps, 'admin');
+    expect(
+      (
+        await call(ctx.app, 'POST', '/api/admin/connections/allowlist', {
+          cookie: admin.cookie,
+          json: { origin: 'https://wiki.example.com' },
+        })
+      ).status,
+    ).toBe(201);
+    const bad = [
+      'https://@wiki.example.com/mcp',
+      'https://wiki.example.com/mcp?',
+      'https://wiki.example.com/mcp#',
+      'https://user:secret@wiki.example.com/mcp',
+      'https://wiki.example.com/mcp?token=secret',
+      'https://wiki.example.com/mcp#secret',
+    ];
+    for (const [index, serverUrl] of bad.entries()) {
+      const res = await call(ctx.app, 'POST', '/api/admin/connections', {
+        cookie: admin.cookie,
+        json: { ...connectionBody(admin.user.id), serverUrl, name: `Bad URL ${index}` },
+      });
+      expect(res.status, serverUrl).toBe(400);
+      const text = await res.text();
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain(serverUrl);
+    }
+    const rows = await env.DB.prepare('SELECT server_url FROM mcp_connections').all<{
+      server_url: string;
+    }>();
+    expect(rows.results).toEqual([]);
+    const audit = await auditText();
+    expect(audit).not.toContain('secret');
+    expect(audit).not.toContain('mcp?');
+    expect(audit).not.toContain('mcp#');
+    expect(audit).not.toContain('@wiki');
+  });
+
   it('rejects create while the allowlist is empty and does not call the transport', async () => {
     const ctx = app();
     const admin = await signedIn(ctx.deps, 'admin');

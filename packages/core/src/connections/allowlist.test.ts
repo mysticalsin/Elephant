@@ -136,4 +136,19 @@ describe('server URL against the allowlist', () => {
     expect(checkServerUrl('https://127.0.0.1/mcp', ['https://127.0.0.1']).ok).toBe(false);
     expect(checkServerUrl('https://10.0.0.8/mcp', ['https://10.0.0.8']).ok).toBe(false);
   });
+
+  it('rejects userinfo, a query, or a fragment even when the parser would drop them', () => {
+    for (const input of [
+      'https://@wiki.example.com/mcp',
+      'https://wiki.example.com/mcp?',
+      'https://wiki.example.com/mcp#',
+      'https://wiki.example.com/mcp?#',
+      'https://wiki.example.com/mcp?q=1',
+      'https://wiki.example.com/mcp#frag',
+    ]) {
+      const result = checkServerUrl(input, list);
+      expect(result.ok, input).toBe(false);
+      if (!result.ok) expect(result.message).not.toContain(input);
+    }
+  });
 });

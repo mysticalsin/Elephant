@@ -128,4 +128,9 @@ describe('privacy notice', () => {
     expect(container.textContent).toMatch(/forwarded link \(the sender is told/);
     expect(container.textContent).not.toMatch(/browser/i);
   });
+
+  it('the short version says what you watch is kept only after you allow it', () => {
+    const { container } = render(<PrivacyNoticeShort sender="Ann" fullHref="/privacy" />);
+    expect(container.textContent).toMatch(/what you watch is kept only after you allow it/);
+  });
 });

@@ -33,5 +33,7 @@ export interface Env {
   MEDIA_TOKEN_SECRET: string;
   /** Seals share tokens at rest (AES-GCM) so a screening's creator can copy its link later. */
   SHARE_LINK_KEY: string;
+  /** Seals MCP connection tokens at rest (AES-GCM). The value is a Worker secret, never committed. */
+  MCP_CREDENTIAL_KEY: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
 }

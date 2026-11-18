@@ -35,6 +35,8 @@ const envSchema = z
     MEDIA_SECRET: secret,
     MEDIA_TOKEN_SECRET: secret,
     SHARE_LINK_KEY: secret,
+    /** Seals MCP connection tokens at rest. Losing it makes stored tokens unreadable. Not a token. */
+    MCP_CREDENTIAL_KEY: secret,
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
   })
   .superRefine((v, ctx) => {
@@ -82,6 +84,8 @@ export interface AppConfig {
     mediaTokenSecret: string;
     /** Seals share tokens at rest so their creators can copy a link again. Losing it makes old links unrecoverable. */
     shareLinkKey: string;
+    /** Seals MCP connection tokens at rest (AES-GCM). Losing it makes stored tokens unreadable. */
+    mcpCredentialKey: string;
     bootstrapAdminEmail: string;
   };
 }
@@ -133,6 +137,7 @@ export function loadConfig(source: object): AppConfig {
       mediaSecret: v.MEDIA_SECRET,
       mediaTokenSecret: v.MEDIA_TOKEN_SECRET,
       shareLinkKey: v.SHARE_LINK_KEY,
+      mcpCredentialKey: v.MCP_CREDENTIAL_KEY,
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
     },
   };

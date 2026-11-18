@@ -1,0 +1,357 @@
+import type {
+  ConnectionAttribution,
+  ConnectionStatus,
+  DataSource,
+  ServerType,
+  StoredUse,
+} from '@vision/core';
+import { newId } from '@vision/core';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Db } from '../client.js';
+import { mcpAllowlist, mcpConnections, mcpTestResults, users } from '../schema.js';
+import { auditInsert, type AuditEntry } from './audit.js';
+
+export interface ConnectionPublic {
+  id: string;
+  name: string;
+  description: string;
+  serverType: ServerType;
+  serverUrl: string;
+  authMethod: 'token';
+  status: ConnectionStatus;
+  permission: 'read_only';
+  clientFacingAllowed: false;
+  dataSources: DataSource[];
+  allowedUses: StoredUse[];
+  responsible: { id: string; name: string };
+  credential: { set: false } | { set: true; setAt: number };
+  lastSuccessAt: number | null;
+  lastRequestAt: number | null;
+  lastErrorClass: string | null;
+  tools: string[];
+  updatedAt: number;
+}
+
+export interface NewConnection {
+  name: string;
+  description: string;
+  serverType: ServerType;
+  serverUrl: string;
+  status: ConnectionStatus;
+  dataSources: DataSource[];
+  allowedUses: StoredUse[];
+  responsibleUserId: string;
+  credentialCiphertext: string;
+  actorId: string;
+  at: number;
+}
+
+/** Server-side row. The ciphertext never leaves this process through a public mapper. */
+export interface ConnectionRecord extends ConnectionPublic {
+  credentialCiphertext: string | null;
+  responsibleUserId: string;
+}
+
+const publicSelection = {
+  id: mcpConnections.id,
+  name: mcpConnections.name,
+  description: mcpConnections.description,
+  serverType: mcpConnections.serverType,
+  serverUrl: mcpConnections.serverUrl,
+  authMethod: mcpConnections.authMethod,
+  status: mcpConnections.status,
+  permission: mcpConnections.permission,
+  clientFacingAllowed: mcpConnections.clientFacingAllowed,
+  dataSources: mcpConnections.dataSources,
+  allowedUses: mcpConnections.allowedUses,
+  responsibleId: users.id,
+  responsibleName: sql<string>`COALESCE(${users.name}, ${users.email})`,
+  credentialSetAt: mcpConnections.credentialSetAt,
+  lastSuccessAt: mcpConnections.lastSuccessAt,
+  lastRequestAt: mcpConnections.lastRequestAt,
+  lastErrorClass: mcpConnections.lastErrorClass,
+  tools: mcpConnections.tools,
+  updatedAt: mcpConnections.updatedAt,
+};
+
+type PublicRow = {
+  id: string;
+  name: string;
+  description: string;
+  serverType: ServerType;
+  serverUrl: string;
+  authMethod: string;
+  status: ConnectionStatus;
+  permission: string;
+  clientFacingAllowed: boolean;
+  dataSources: DataSource[];
+  allowedUses: StoredUse[];
+  responsibleId: string;
+  responsibleName: string;
+  credentialSetAt: number | null;
+  lastSuccessAt: number | null;
+  lastRequestAt: number | null;
+  lastErrorClass: string | null;
+  tools: string[];
+  updatedAt: number;
+};
+
+function toPublic(row: PublicRow): ConnectionPublic {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    serverType: row.serverType,
+    serverUrl: row.serverUrl,
+    authMethod: 'token',
+    status: row.status,
+    permission: 'read_only',
+    clientFacingAllowed: false,
+    dataSources: row.dataSources,
+    allowedUses: row.allowedUses,
+    responsible: { id: row.responsibleId, name: row.responsibleName },
+    credential:
+      row.credentialSetAt === null ? { set: false } : { set: true, setAt: row.credentialSetAt },
+    lastSuccessAt: row.lastSuccessAt,
+    lastRequestAt: row.lastRequestAt,
+    lastErrorClass: row.lastErrorClass,
+    tools: row.tools,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function publicQuery(db: Db) {
+  return db
+    .select(publicSelection)
+    .from(mcpConnections)
+    .innerJoin(users, eq(users.id, mcpConnections.responsibleUserId));
+}
+
+export async function listConnections(db: Db): Promise<ConnectionPublic[]> {
+  const rows = await publicQuery(db).orderBy(
+    desc(mcpConnections.updatedAt),
+    desc(mcpConnections.id),
+  );
+  return rows.map((row) => toPublic(row as PublicRow));
+}
+
+export async function findConnection(db: Db, id: string): Promise<ConnectionPublic | null> {
+  const [row] = await publicQuery(db).where(eq(mcpConnections.id, id)).limit(1);
+  return row ? toPublic(row as PublicRow) : null;
+}
+
+export async function findConnectionRecord(db: Db, id: string): Promise<ConnectionRecord | null> {
+  const [row] = await db
+    .select({
+      ...publicSelection,
+      credentialCiphertext: mcpConnections.credentialCiphertext,
+      responsibleUserId: mcpConnections.responsibleUserId,
+    })
+    .from(mcpConnections)
+    .innerJoin(users, eq(users.id, mcpConnections.responsibleUserId))
+    .where(eq(mcpConnections.id, id))
+    .limit(1);
+  if (!row) return null;
+  const { credentialCiphertext, responsibleUserId, ...rest } = row;
+  return { ...toPublic(rest as PublicRow), credentialCiphertext, responsibleUserId };
+}
+
+export async function insertConnection(
+  db: Db,
+  input: NewConnection,
+  audit?: AuditEntry,
+): Promise<ConnectionPublic> {
+  const id = newId(input.at);
+  const values = {
+    id,
+    name: input.name,
+    description: input.description,
+    serverType: input.serverType,
+    serverUrl: input.serverUrl,
+    authMethod: 'token' as const,
+    status: input.status,
+    active: input.status !== 'disabled',
+    permission: 'read_only' as const,
+    clientFacingAllowed: false,
+    dataSources: input.dataSources,
+    allowedUses: input.allowedUses,
+    responsibleUserId: input.responsibleUserId,
+    credentialCiphertext: input.credentialCiphertext,
+    credentialSetAt: input.at,
+    credentialSetBy: input.actorId,
+    tools: [] as string[],
+    createdAt: input.at,
+    createdBy: input.actorId,
+    updatedAt: input.at,
+    updatedBy: input.actorId,
+  };
+  if (audit) {
+    await db.batch([db.insert(mcpConnections).values(values), auditInsert(db, audit)]);
+  } else {
+    await db.insert(mcpConnections).values(values);
+  }
+  const saved = await findConnection(db, id);
+  if (!saved) throw new Error('The connection was not stored');
+  return saved;
+}
+
+export async function updateConnection(
+  db: Db,
+  id: string,
+  patch: {
+    name?: string;
+    description?: string;
+    serverType?: ServerType;
+    serverUrl?: string;
+    dataSources?: DataSource[];
+    allowedUses?: StoredUse[];
+    responsibleUserId?: string;
+    updatedAt: number;
+    updatedBy: string;
+  },
+  audit?: AuditEntry,
+): Promise<void> {
+  const write = db.update(mcpConnections).set(patch).where(eq(mcpConnections.id, id));
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+}
+
+export async function replaceCredential(
+  db: Db,
+  id: string,
+  input: { ciphertext: string; status: ConnectionStatus; at: number; actorId: string },
+  audit?: AuditEntry,
+): Promise<void> {
+  const write = db
+    .update(mcpConnections)
+    .set({
+      credentialCiphertext: input.ciphertext,
+      credentialSetAt: input.at,
+      credentialSetBy: input.actorId,
+      status: input.status,
+      active: input.status !== 'disabled',
+      updatedAt: input.at,
+      updatedBy: input.actorId,
+    })
+    .where(eq(mcpConnections.id, id));
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+}
+
+export async function setConnectionStatus(
+  db: Db,
+  id: string,
+  input: {
+    status: ConnectionStatus;
+    at: number;
+    actorId: string;
+    lastRequestAt?: number;
+    lastSuccessAt?: number;
+    lastErrorClass?: string | null;
+    tools?: string[];
+  },
+  audit?: AuditEntry,
+): Promise<void> {
+  const write = db
+    .update(mcpConnections)
+    .set({
+      status: input.status,
+      active: input.status !== 'disabled',
+      updatedAt: input.at,
+      updatedBy: input.actorId,
+      ...(input.lastRequestAt === undefined ? {} : { lastRequestAt: input.lastRequestAt }),
+      ...(input.lastSuccessAt === undefined ? {} : { lastSuccessAt: input.lastSuccessAt }),
+      ...(input.lastErrorClass === undefined ? {} : { lastErrorClass: input.lastErrorClass }),
+      ...(input.tools === undefined ? {} : { tools: input.tools }),
+    })
+    .where(eq(mcpConnections.id, id));
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+}
+
+export async function listAllowlist(db: Db): Promise<{ origin: string; createdAt: number }[]> {
+  return db
+    .select({ origin: mcpAllowlist.origin, createdAt: mcpAllowlist.createdAt })
+    .from(mcpAllowlist)
+    .orderBy(mcpAllowlist.origin);
+}
+
+export async function allowlistOrigins(db: Db): Promise<string[]> {
+  const rows = await db.select({ origin: mcpAllowlist.origin }).from(mcpAllowlist);
+  return rows.map((row) => row.origin);
+}
+
+export async function addAllowlist(
+  db: Db,
+  input: { origin: string; actorId: string; at: number },
+  audit?: AuditEntry,
+): Promise<void> {
+  const write = db.insert(mcpAllowlist).values({
+    origin: input.origin,
+    createdAt: input.at,
+    createdBy: input.actorId,
+  });
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+}
+
+export async function removeAllowlist(
+  db: Db,
+  origin: string,
+  audit?: AuditEntry,
+): Promise<boolean> {
+  const existing = await db
+    .select({ origin: mcpAllowlist.origin })
+    .from(mcpAllowlist)
+    .where(eq(mcpAllowlist.origin, origin))
+    .limit(1);
+  if (!existing[0]) return false;
+  const write = db.delete(mcpAllowlist).where(eq(mcpAllowlist.origin, origin));
+  if (audit) await db.batch([write, auditInsert(db, audit)]);
+  else await write;
+  return true;
+}
+
+const TEST_KEEP = 20;
+
+export async function addTestResult(
+  db: Db,
+  input: {
+    connectionId: string;
+    actorId: string;
+    startedAt: number;
+    elapsedMs: number;
+    outcome: 'success' | 'unauthenticated' | 'failed';
+    toolNames: string[];
+    attribution: ConnectionAttribution;
+    errorClass: string | null;
+  },
+): Promise<string> {
+  const id = newId(input.startedAt);
+  await db.insert(mcpTestResults).values({
+    id,
+    connectionId: input.connectionId,
+    actorId: input.actorId,
+    startedAt: input.startedAt,
+    elapsedMs: input.elapsedMs,
+    outcome: input.outcome,
+    toolCount: input.toolNames.length,
+    toolNames: input.toolNames,
+    attribution: input.attribution,
+    errorClass: input.errorClass,
+  });
+  const rows = await db
+    .select({ id: mcpTestResults.id })
+    .from(mcpTestResults)
+    .where(eq(mcpTestResults.connectionId, input.connectionId))
+    .orderBy(desc(mcpTestResults.startedAt), desc(mcpTestResults.id));
+  const drop = rows.slice(TEST_KEEP).map((row) => row.id);
+  if (drop.length > 0) {
+    await db
+      .delete(mcpTestResults)
+      .where(
+        and(eq(mcpTestResults.connectionId, input.connectionId), inArray(mcpTestResults.id, drop)),
+      );
+  }
+  return id;
+}

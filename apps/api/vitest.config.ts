@@ -46,6 +46,7 @@ export default defineConfig(async () => {
             MEDIA_SECRET: 'test-media-secret-0123456789abcdef0123456789abc',
             SHARE_LINK_KEY: 'test-share-link-key-0123456789abcdef0123456789',
             MEDIA_TOKEN_SECRET: 'test-media-token-secret-0123456789abcdef012345',
+            MCP_CREDENTIAL_KEY: 'test-mcp-credential-key-0123456789abcdef0123',
             BOOTSTRAP_ADMIN_EMAIL: 'admin@mantu.com',
           },
         },

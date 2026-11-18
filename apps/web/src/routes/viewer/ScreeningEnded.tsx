@@ -2,6 +2,7 @@ import { CONSENT_POLICY_VERSION } from '@vision/core';
 import { VideoOff } from 'lucide-react';
 import { ViewerShell } from '@/components/viewer/ViewerShell';
 import { Button } from '@/components/ui/button';
+import { clearViewerStorage } from '@/lib/viewer-storage';
 import { useConsentChoice } from '@/lib/viewer';
 
 /**
@@ -30,7 +31,10 @@ export function ScreeningEnded({ token }: { token: string }) {
             variant="secondary"
             loading={choose.isPending}
             onClick={() =>
-              choose.mutate({ analytics: false, policyVersion: CONSENT_POLICY_VERSION })
+              choose.mutate(
+                { analytics: false, policyVersion: CONSENT_POLICY_VERSION },
+                { onSuccess: () => clearViewerStorage() },
+              )
             }
           >
             Withdraw

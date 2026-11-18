@@ -798,6 +798,58 @@ describe('GET /reel', () => {
     expect((await req(ctx, 'GET', share.token, '/reel', { cookie })).status).toBe(410);
   });
 
+  it('still lets a verified viewer withdraw after a revoke or an expiry, without reopening the screening', async () => {
+    const withdraw = async (ended: 'revoked' | 'expired') => {
+      const { ctx, v, share } = await standard({ expiresAt: START + DAY });
+      const { cookie } = await allowedAs(ctx, share.token, 'jane@client.com');
+      expect(
+        (
+          await req(ctx, 'POST', share.token, '/events', {
+            json: { videoId: v.videoId, type: 'play', positionMs: 0, watchedDeltaMs: 0 },
+            cookie,
+          })
+        ).status,
+      ).toBe(204);
+      if (ended === 'revoked') {
+        await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
+          .bind(START + 1000, share.id)
+          .run();
+      } else {
+        clock.t = START + DAY;
+      }
+
+      const denial = await req(ctx, 'POST', share.token, '/consent', {
+        json: { analytics: false, policyVersion: CONSENT_POLICY_VERSION },
+        cookie,
+      });
+      expect(denial.status).toBe(200);
+      expect(await rows('SELECT id FROM view_events WHERE share_id = ?', share.id)).toEqual([]);
+      expect(await rows('SELECT share_id FROM view_stats WHERE share_id = ?', share.id)).toEqual(
+        [],
+      );
+      expect((await req(ctx, 'GET', share.token, '/reel', { cookie })).status).toBe(410);
+      expect(
+        (
+          await req(ctx, 'POST', share.token, '/events', {
+            json: { videoId: v.videoId, type: 'play', positionMs: 0, watchedDeltaMs: 0 },
+            cookie,
+          })
+        ).status,
+      ).toBe(410);
+      expect(
+        (
+          await req(ctx, 'POST', share.token, '/consent', {
+            json: { analytics: true, policyVersion: CONSENT_POLICY_VERSION },
+            cookie,
+          })
+        ).status,
+      ).toBe(410);
+    };
+
+    await withdraw('revoked');
+    await withdraw('expired');
+  });
+
   it('is 410 for an unknown token, like a revoked one', async () => {
     const { ctx } = await standard();
     expect((await req(ctx, 'GET', (await newShareToken()).token, '/reel')).status).toBe(410);

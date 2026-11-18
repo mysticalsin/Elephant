@@ -4,14 +4,24 @@ import {
   ContainerMediaJobs,
   createMailer,
   FakeAi,
+  FakeMcpTransport,
   FakeMediaJobs,
+  FetchMcpTransport,
   MemorySearchIndex,
   ProcessVideoWorkflowBase,
   R2Storage,
   VectorizeSearchIndex,
   WorkersAi,
 } from '@vision/cf';
-import type { Ai, Clock, MediaJobs, PipelineDeps, SearchIndex, Storage } from '@vision/core';
+import type {
+  Ai,
+  Clock,
+  McpTransport,
+  MediaJobs,
+  PipelineDeps,
+  SearchIndex,
+  Storage,
+} from '@vision/core';
 import {
   createDb,
   createOtpStore,
@@ -40,6 +50,12 @@ function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock
     appOrigin: config.appOrigin,
     clock,
   });
+}
+
+function createMcp(config: AppConfig): McpTransport {
+  if (config.environment === 'development' || config.environment === 'e2e')
+    return new FakeMcpTransport();
+  return new FetchMcpTransport();
 }
 
 function createAi(env: Env, config: AppConfig): Ai {
@@ -101,6 +117,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
       search: createSearch(env, config),
+      mcp: createMcp(config),
       ...(config.auth.provider === 'cloudflare-access'
         ? {
             accessVerifier: new CloudflareAccessVerifier({

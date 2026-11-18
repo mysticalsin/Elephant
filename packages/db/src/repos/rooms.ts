@@ -10,12 +10,13 @@ import {
   type RightsFacts,
   type TransitionLog,
 } from '@vision/core';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   auditLog,
   shareQuestions,
   shareRecipients,
+  shares,
   videoRights,
   videos,
   viewEvents,
@@ -301,4 +302,49 @@ export async function recordConsent(
     db.delete(viewEvents).where(eq(viewEvents.viewerId, input.viewerId)),
     db.delete(viewStats).where(eq(viewStats.viewerId, input.viewerId)),
   ]);
+}
+
+export async function listConsentReceipts(
+  db: Db,
+  f: { limit: number; cursor?: { at: number; id: string } },
+) {
+  const rows = await db
+    .select({
+      id: viewerConsents.id,
+      decidedAt: viewerConsents.decidedAt,
+      analytics: viewerConsents.analytics,
+      policyVersion: viewerConsents.policyVersion,
+      viewerId: viewerConsents.viewerId,
+      shareId: viewers.shareId,
+      shareTitle: shares.title,
+      email: viewers.email,
+    })
+    .from(viewerConsents)
+    .innerJoin(viewers, eq(viewers.id, viewerConsents.viewerId))
+    .innerJoin(shares, eq(shares.id, viewers.shareId))
+    .where(
+      f.cursor
+        ? or(
+            lt(viewerConsents.decidedAt, f.cursor.at),
+            and(eq(viewerConsents.decidedAt, f.cursor.at), lt(viewerConsents.id, f.cursor.id)),
+          )
+        : undefined,
+    )
+    .orderBy(desc(viewerConsents.decidedAt), desc(viewerConsents.id))
+    .limit(f.limit + 1);
+  const items = rows.slice(0, f.limit).map((row) => ({
+    id: row.id,
+    decidedAt: row.decidedAt,
+    analytics: row.analytics,
+    policyVersion: row.policyVersion,
+    viewerId: row.viewerId,
+    shareId: row.shareId,
+    shareTitle: row.shareTitle,
+    ...(row.email ? { email: row.email } : {}),
+  }));
+  const last = items[items.length - 1];
+  return {
+    items,
+    nextCursor: rows.length > f.limit && last ? { at: last.decidedAt, id: last.id } : null,
+  };
 }

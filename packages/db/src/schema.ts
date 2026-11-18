@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
+  check,
   index,
   integer,
   primaryKey,
@@ -13,8 +14,12 @@ import {
   QUESTION_STATUSES,
   RIGHTS_AUDIENCES,
   RIGHTS_STATUSES,
+  type ConnectionStatus,
+  type DataSource,
   type RightsChannel,
   type Role,
+  type ServerType,
+  type StoredUse,
 } from '@vision/core';
 import {
   ACTOR_TYPES,
@@ -609,6 +614,93 @@ export const searchChunks = sqliteTable(
     index('idx_search_chunks_video_id').on(t.videoId),
     index('idx_search_chunks_version_id').on(t.versionId),
   ],
+);
+
+// ---------------------------------------------------------------- MCP connections
+
+export const mcpAllowlist = sqliteTable('mcp_allowlist', {
+  origin: text('origin').primaryKey(),
+  createdAt: integer('created_at').notNull(),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+});
+
+export const mcpConnections = sqliteTable(
+  'mcp_connections',
+  {
+    id: id(),
+    name: text('name').notNull().unique(),
+    description: text('description').notNull(),
+    serverType: text('server_type').$type<ServerType>().notNull(),
+    serverUrl: text('server_url').notNull(),
+    authMethod: text('auth_method').notNull(),
+    status: text('status').$type<ConnectionStatus>().notNull(),
+    active: integer('active', { mode: 'boolean' }).notNull(),
+    permission: text('permission').notNull(),
+    clientFacingAllowed: integer('client_facing_allowed', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    dataSources: text('data_sources', { mode: 'json' })
+      .$type<DataSource[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    allowedUses: text('allowed_uses', { mode: 'json' })
+      .$type<StoredUse[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    responsibleUserId: text('responsible_user_id')
+      .notNull()
+      .references(() => users.id),
+    credentialCiphertext: text('credential_ciphertext'),
+    credentialSetAt: integer('credential_set_at'),
+    credentialSetBy: text('credential_set_by').references(() => users.id),
+    lastSuccessAt: integer('last_success_at'),
+    lastRequestAt: integer('last_request_at'),
+    lastErrorClass: text('last_error_class'),
+    tools: text('tools', { mode: 'json' }).$type<string[]>().notNull().default(jsonDefault('[]')),
+    createdAt: integer('created_at').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedAt: integer('updated_at').notNull(),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    index('idx_mcp_connections_status').on(t.status),
+    index('idx_mcp_connections_responsible_user_id').on(t.responsibleUserId),
+    check(
+      'mcp_connections_status_check',
+      sql`${t.status} IN ('not_connected', 'connected', 'connection_error', 'expired_credentials', 'disabled')`,
+    ),
+    check(
+      'mcp_connections_server_type_check',
+      sql`${t.serverType} IN ('outline', 'http', 'other')`,
+    ),
+  ],
+);
+
+export const mcpTestResults = sqliteTable(
+  'mcp_test_results',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => mcpConnections.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id),
+    startedAt: integer('started_at').notNull(),
+    elapsedMs: integer('elapsed_ms').notNull(),
+    outcome: text('outcome').notNull(),
+    toolCount: integer('tool_count').notNull(),
+    toolNames: text('tool_names', { mode: 'json' }).$type<string[]>().notNull(),
+    attribution: text('attribution', { mode: 'json' }).$type<unknown>().notNull(),
+    errorClass: text('error_class'),
+  },
+  (t) => [index('idx_mcp_test_results_connection_started').on(t.connectionId, t.startedAt)],
 );
 
 /** Development-only mail outbox (the dev Mailer adapter writes here). */

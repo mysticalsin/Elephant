@@ -40,6 +40,16 @@ export const AUDIT_ACTIONS = [
   'staff.signin',
   'privacy.export',
   'privacy.erase',
+  'connection.create',
+  'connection.update',
+  'connection.enable',
+  'connection.disable',
+  'connection.credential_replace',
+  'connection.test',
+  'connection.allowlist_add',
+  'connection.allowlist_remove',
+  'connection.origin_disallowed',
+  'connection.delete',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

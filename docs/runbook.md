@@ -56,6 +56,7 @@ Wrangler deploys a new Worker version with the new value. Values are at least 32
 | `SHARE_LINK_KEY` | Almost never | **Stored links become unrecoverable.** The "Copy link" button can no longer show the link of existing screenings. The links themselves still work for recipients (lookup is by hash). Creators must create a new screening to get a copyable link. Rotating is irreversible: only do it after a confirmed compromise of the key. |
 | `MEDIA_TOKEN_SECRET` | Suspected token leak | Tokens for jobs in flight stop working, so those jobs fail. Rotate when no video is processing, then reprocess any failure. |
 | `MEDIA_SECRET` | Suspected leak between Worker and container | The Worker and the container must agree. A running container keeps its old value until it restarts (it sleeps after 15 minutes idle). Rotate when nothing is processing, then wait 15 minutes or redeploy. A mismatch shows as a job status of `unknown`. |
+| `MCP_CREDENTIAL_KEY` | Suspected leak of a stored MCP token | Stored connection tokens can no longer be opened. Replace each token in MCP Connections. The connections stay; the secret value is not recoverable from D1. |
 | `BOOTSTRAP_ADMIN_EMAIL` | The bootstrap person leaves | See above. |
 
 Check afterwards: `npx wrangler secret list`, sign in, play a video.

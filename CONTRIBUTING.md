@@ -16,7 +16,7 @@ Create the local secrets file (git-ignored) and the local database, build the we
 
 ```bash
 cd apps/api
-{ for n in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY; do echo "$n=$(openssl rand -base64 48)"; done; echo "BOOTSTRAP_ADMIN_EMAIL=you@mantu.com"; } > .dev.vars.dev
+{ for n in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY MCP_CREDENTIAL_KEY; do echo "$n=$(openssl rand -base64 48)"; done; echo "BOOTSTRAP_ADMIN_EMAIL=you@mantu.com"; } > .dev.vars.dev
 npx wrangler d1 migrations apply DB --local --env dev
 cd ../..
 npm run build

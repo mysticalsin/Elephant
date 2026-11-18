@@ -30,7 +30,6 @@ export function adminSettingsRoutes(deps: AppDeps): Hono<AppEnv> {
       retentionMonths,
       rightsGate: resolveRightsGate(rightsGate),
       aiProvider: config.aiProvider,
-      demoAiBanner: config.aiProvider === 'workers-ai',
     };
   }
 

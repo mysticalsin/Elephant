@@ -1,0 +1,238 @@
+import { noticeCookies, refusalErasesStoredEvents } from '@vision/core';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { DomainsTab } from '@/components/admin/settings/DomainsTab';
+import { RetentionTab } from '@/components/admin/settings/RetentionTab';
+import { PageHeader } from '@/components/shell/PageHeader';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { api } from '@/lib/api';
+import { formatDateTimeWithZone } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+
+interface PrivacySecurity {
+  cookies: {
+    banner: boolean;
+    trackingWaitsForAllow: boolean;
+    necessary: { name: string; purpose: string; lifetime: string }[];
+  };
+  consentRule: {
+    refusalStopsFutureEvents: boolean;
+    refusalErasesStoredEvents: boolean;
+    adminCanDisable: boolean;
+  };
+  videoAccess: { emptyLockMeans: string; lockMeans: string };
+  email: { normalises: boolean; maxCharacters: number };
+  retention: { months: number; fixed: { data: string; period: string }[] };
+}
+
+const PARTS = [
+  { value: 'cookies', label: 'Cookies' },
+  { value: 'video-access', label: 'Video access' },
+  { value: 'staff-access', label: 'Staff access' },
+  { value: 'email', label: 'Email checks' },
+  { value: 'retention', label: 'Retention' },
+  { value: 'consent', label: 'Consent records' },
+  { value: 'audit', label: 'Audit log' },
+] as const;
+
+type Part = (typeof PARTS)[number]['value'];
+const isPart = (value: string | null): value is Part => PARTS.some((part) => part.value === value);
+
+function groupPeriods(fixed: { data: string; period: string }[]): Map<string, string[]> {
+  const grouped = new Map<string, string[]>();
+  for (const item of fixed) {
+    const names = grouped.get(item.period) ?? [];
+    names.push(item.data);
+    grouped.set(item.period, names);
+  }
+  return grouped;
+}
+
+const FACTS: PrivacySecurity = {
+  cookies: {
+    banner: false,
+    trackingWaitsForAllow: true,
+    necessary: noticeCookies('otp').map((cookie) => ({ ...cookie })),
+  },
+  consentRule: {
+    refusalStopsFutureEvents: true,
+    refusalErasesStoredEvents: refusalErasesStoredEvents(),
+    adminCanDisable: false,
+  },
+  videoAccess: {
+    emptyLockMeans: 'anyone with the link',
+    lockMeans: 'exact domains, plus invited addresses',
+  },
+  email: { normalises: true, maxCharacters: 254 },
+  retention: {
+    months: 24,
+    fixed: [
+      { data: 'sign-in codes', period: '24 hours' },
+      { data: 'read notifications', period: '90 days' },
+      {
+        data: 'buyer questions',
+        period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
+      },
+      {
+        data: 'calculator entries',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
+      {
+        data: 'champion-brief text',
+        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
+      },
+    ],
+  },
+};
+
+export default function PrivacySecurityPage({ headingLevel = 1 }: { headingLevel?: 1 | 2 }) {
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('part');
+  const part: Part = isPart(requested) ? requested : 'cookies';
+  const [consentCursor, setConsentCursor] = useState<string | null>(null);
+  const privacy = useQuery({
+    queryKey: ['admin', 'privacy-security'],
+    queryFn: ({ signal }) => api<PrivacySecurity>('/api/admin/privacy-security', { signal }),
+    placeholderData: FACTS,
+  });
+  const consents = useQuery({
+    queryKey: ['admin', 'privacy-security', 'consents', consentCursor],
+    queryFn: ({ signal }) => {
+      const search = new URLSearchParams();
+      if (consentCursor) search.set('cursor', consentCursor);
+      const query = search.size === 0 ? '' : `?${search}`;
+      return api<{
+        items: {
+          id: string;
+          decidedAt: number;
+          analytics: boolean;
+          policyVersion: string;
+          shareTitle: string | null;
+          email?: string;
+        }[];
+        nextCursor: string | null;
+      }>(`/api/admin/privacy-security/consents${query}`, { signal });
+    },
+    enabled: part === 'consent',
+  });
+  const facts = privacy.data ?? FACTS;
+
+  return (
+    <>
+      <PageHeader title="Privacy and security" level={headingLevel} />
+      <Tabs
+        value={part}
+        onValueChange={(next) => {
+          const search = new URLSearchParams(params);
+          if (next === 'cookies') search.delete('part');
+          else search.set('part', next);
+          setParams(search, { replace: true });
+        }}
+      >
+        <TabsList aria-label="Privacy and security">
+          {PARTS.map((item) => (
+            <TabsTrigger key={item.value} value={item.value}>
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <TabsContent value="cookies">
+          <section className="grid gap-3">
+            <h2 className="text-xl">Cookies</h2>
+            {facts.cookies.banner ? null : <p>There is no cookie banner.</p>}
+            <p>There are no tracking cookies.</p>
+            {facts.cookies.trackingWaitsForAllow ? <p>Watch tracking waits for Allow.</p> : null}
+            <ul className="grid gap-2">
+              {facts.cookies.necessary.map((cookie) => (
+                <li key={cookie.name}>
+                  {cookie.name}: {cookie.purpose}. {cookie.lifetime}.
+                </li>
+              ))}
+            </ul>
+            {facts.consentRule.refusalStopsFutureEvents ? (
+              <p>No, thanks stops future tracking.</p>
+            ) : null}
+            {facts.consentRule.refusalErasesStoredEvents ? (
+              <p>No, thanks erases that viewer's past watch history.</p>
+            ) : (
+              <p>Erasure of past watch history arrives with the consent change.</p>
+            )}
+            {facts.consentRule.adminCanDisable ? null : (
+              <p>An administrator cannot turn this ask off.</p>
+            )}
+          </section>
+        </TabsContent>
+
+        <TabsContent value="video-access">
+          <section className="grid gap-3">
+            <h2 className="text-xl">Video access</h2>
+            <p>An empty domain lock means {facts.videoAccess.emptyLockMeans}.</p>
+            <p>A domain lock means {facts.videoAccess.lockMeans}.</p>
+            <p>The list is edited on the screening.</p>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="staff-access">
+          <DomainsTab />
+        </TabsContent>
+
+        <TabsContent value="email">
+          <section className="grid gap-3">
+            <h2 className="text-xl">Email checks</h2>
+            <p>
+              An address is trimmed and lowercased
+              {facts.email.normalises ? '' : ' is not normalised'} and must be a valid email of at
+              most {facts.email.maxCharacters} characters.
+            </p>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="retention">
+          <RetentionTab />
+          <ul className="mt-6 grid gap-2">
+            {[...groupPeriods(facts.retention.fixed)].map(([period, names]) => (
+              <li key={period}>
+                {names.join(', ')}: {period}
+              </li>
+            ))}
+          </ul>
+        </TabsContent>
+
+        <TabsContent value="consent">
+          <section className="grid gap-3">
+            <h2 className="text-xl">Consent records</h2>
+            {consents.data && consents.data.items.length === 0 ? <p>No choices yet.</p> : null}
+            {consents.data && consents.data.items.length > 0 ? (
+              <ul className="grid gap-2">
+                {consents.data.items.map((item) => (
+                  <li key={item.id}>
+                    {item.email ?? 'Viewer'} · {item.analytics ? 'Allow' : 'No, thanks'} ·{' '}
+                    {item.policyVersion} · {item.shareTitle} ·{' '}
+                    <span>{formatDateTimeWithZone(item.decidedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {consents.data?.nextCursor ? (
+              <Button
+                type="button"
+                onClick={() => setConsentCursor(consents.data?.nextCursor ?? null)}
+              >
+                Next
+              </Button>
+            ) : null}
+          </section>
+        </TabsContent>
+
+        <TabsContent value="audit">
+          <section className="grid gap-3">
+            <h2 className="text-xl">Audit log</h2>
+            <Link to="/admin/audit">Audit log</Link>
+          </section>
+        </TabsContent>
+      </Tabs>
+    </>
+  );
+}

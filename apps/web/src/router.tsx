@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { ComponentType } from 'react';
-import { createBrowserRouter, type RouteObject } from 'react-router';
+import { Navigate, createBrowserRouter, useSearchParams, type RouteObject } from 'react-router';
 import { fetchMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
 import { RequireAdmin, RequireUser, Splash } from '@/components/guards';
@@ -44,6 +44,19 @@ const adminPages = (): RouteObject[] => [
   lazyPage('analytics', () => import('@/routes/admin/analytics')),
   lazyPage('users', () => import('@/routes/admin/users')),
   lazyPage('settings', () => import('@/routes/admin/settings')),
+  {
+    path: 'integrations/mcp',
+    Component: () => <Navigate to="/admin/settings?tab=integrations" replace />,
+  },
+  {
+    path: 'privacy-security',
+    Component: function PrivacyRedirect() {
+      const [params] = useSearchParams();
+      const next = new URLSearchParams(params);
+      next.set('tab', 'privacy');
+      return <Navigate to={`/admin/settings?${next.toString()}`} replace />;
+    },
+  },
   lazyPage('audit', () => import('@/routes/admin/audit')),
   lazyPage('privacy', () => import('@/routes/admin/privacy')),
 ];

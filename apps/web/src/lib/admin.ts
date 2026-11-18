@@ -325,6 +325,16 @@ const ACTION_LABEL: Record<string, string> = {
   'settings.rooms_update': 'changed the screening room policy',
   'privacy.export': 'exported personal data',
   'privacy.erase': 'erased personal data',
+  'connection.create': 'added a connection',
+  'connection.update': 'changed a connection',
+  'connection.enable': 'enabled a connection',
+  'connection.disable': 'disabled a connection',
+  'connection.credential_replace': 'replaced a connection credential',
+  'connection.test': 'tested a connection',
+  'connection.allowlist_add': 'allowed a connection host',
+  'connection.allowlist_remove': 'removed a connection host',
+  'connection.origin_disallowed': 'moved a connection off an allowed host',
+  'connection.delete': 'deleted a connection',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -343,6 +353,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'allowed_domain.', label: 'Sign-in domains' },
   { prefix: 'settings.', label: 'Settings' },
   { prefix: 'privacy.', label: 'Privacy' },
+  { prefix: 'connection.', label: 'Connections' },
 ];
 
 /** `video.publish` -> `published a video`; unknown actions are shown as written. */

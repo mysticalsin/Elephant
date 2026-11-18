@@ -239,7 +239,7 @@ function AccessStep({ next, refused }: { next: string; refused: boolean }) {
       <div>
         <h1 className="text-3xl text-white">Sign in to Vision</h1>
         <p className="mt-2 text-muted-foreground">
-          We&apos;ll email you a 6-digit code (from Cloudflare) to confirm it&apos;s you.
+          We&apos;ll email you a 6-digit code to confirm it&apos;s you.
         </p>
       </div>
       {refused ? (

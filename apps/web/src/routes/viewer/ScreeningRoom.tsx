@@ -26,6 +26,7 @@ import {
   type Reel,
   type ReelItem,
 } from '@/lib/viewer';
+import { clearViewerStorage, setViewerPersistence } from '@/lib/viewer-storage';
 
 export interface ScreeningRoomProps {
   token: string;
@@ -198,6 +199,11 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
   );
   // Optional analytics leave the browser only when allowed (the server drops them otherwise anyway).
   const reporting = analyticsOn(reel.consent);
+  const choice = reel.consent?.analytics;
+  useEffect(() => {
+    setViewerPersistence(choice === true);
+    if (choice === false) clearViewerStorage();
+  }, [choice]);
   const report = useCallback(
     (videoId: string, event: Parameters<typeof sendViewerEvent>[2]) => {
       if (!reporting) return;

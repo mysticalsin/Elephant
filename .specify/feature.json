@@ -1,1 +1,3 @@
-{ "feature_directory": "specs/002-event-consent-batch" }
+{
+  "feature_directory": "specs/003-mcp-connections"
+}

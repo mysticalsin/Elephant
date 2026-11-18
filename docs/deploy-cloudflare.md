@@ -63,7 +63,7 @@ npx wrangler vectorize create-metadata-index vision-chunks --propertyName videoI
 
 ### 4. Secrets
 
-Vision refuses to start unless all seven are set, each at least 32 characters (`apps/api/src/config.ts`).
+Vision refuses to start unless all eight are set, each at least 32 characters (`apps/api/src/config.ts`).
 
 | Secret | Purpose |
 |---|---|
@@ -73,12 +73,13 @@ Vision refuses to start unless all seven are set, each at least 32 characters (`
 | `MEDIA_SECRET` | Worker to container authentication. Also passed to the container. |
 | `MEDIA_TOKEN_SECRET` | Signs storage tokens for the container. Worker only. |
 | `SHARE_LINK_KEY` | Seals share tokens at rest so creators can copy a link again. |
+| `MCP_CREDENTIAL_KEY` | Seals MCP connection tokens at rest. Losing it means each stored token must be replaced. |
 | `BOOTSTRAP_ADMIN_EMAIL` | First admin. Not random: your work address. |
 
 Generate and store each one. Wrangler cannot show a secret again, so keep a copy of at least `SHARE_LINK_KEY` in the Mantu password manager. Losing it makes every stored screening link unrecoverable.
 
 ```bash
-for name in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY; do
+for name in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY MCP_CREDENTIAL_KEY; do
   openssl rand -base64 48 | npx wrangler secret put "$name"
 done
 echo "you@mantu.com" | npx wrangler secret put BOOTSTRAP_ADMIN_EMAIL
@@ -86,7 +87,7 @@ echo "you@mantu.com" | npx wrangler secret put BOOTSTRAP_ADMIN_EMAIL
 
 Replace `you@mantu.com` with your address. Use different values for every secret. To see what is set: `npx wrangler secret list`.
 
-If wrangler says the Worker `vision` does not exist yet, it offers to create it: accept. If your wrangler version refuses, do step 5 first and set the secrets afterwards. Until all seven exist, every request answers 500.
+If wrangler says the Worker `vision` does not exist yet, it offers to create it: accept. If your wrangler version refuses, do step 5 first and set the secrets afterwards. Until all eight exist, every request answers 500.
 
 Under Cloudflare Access sign-in `OTP_PEPPER` is still required to start (the config check does not know it is unused) but nothing reads it. See [Email-code sign-in with Cloudflare Access](#email-code-sign-in-with-cloudflare-access).
 

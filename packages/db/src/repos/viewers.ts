@@ -167,6 +167,30 @@ export async function findSession(
   return null;
 }
 
+/**
+ * The session for this share among `idHashes`, even after it has expired. Used only so a viewer who still holds
+ * their cookie can withdraw once the screening itself has ended. Playback keeps the live-session lookup.
+ */
+export async function findSessionForWithdrawal(
+  db: Db,
+  idHashes: readonly string[],
+  shareId: string,
+) {
+  if (idHashes.length === 0) return null;
+  const rows = await db
+    .select({
+      idHash: viewerSessions.idHash,
+      viewerId: viewerSessions.viewerId,
+    })
+    .from(viewerSessions)
+    .where(and(inArray(viewerSessions.idHash, [...idHashes]), eq(viewerSessions.shareId, shareId)));
+  for (const hash of idHashes) {
+    const row = rows.find((r) => r.idHash === hash);
+    if (row) return row;
+  }
+  return null;
+}
+
 /** The share's videos in order. Only a published video has a version, duration, poster or chapters. */
 export async function reelOf(db: Db, shareId: string) {
   return db

@@ -135,7 +135,6 @@ export interface PlatformSettings {
   retentionMonths: number;
   rightsGate?: 'off' | 'enforce';
   aiProvider: string;
-  demoAiBanner: boolean;
 }
 
 export const useSettings = () =>

@@ -100,6 +100,13 @@ async function enterRoom(page: Page, token: string, email: string, title = TITLE
   await expect(page.getByRole('group', { name: /video player/i })).toBeVisible();
 }
 
+async function browserStores(page: Page) {
+  return page.evaluate(() => ({
+    local: Object.keys(localStorage).sort(),
+    session: Object.keys(sessionStorage).sort(),
+  }));
+}
+
 /** Optional watch analytics wait for the viewer's choice: tests that read reported events choose Allow. */
 async function allowAnalytics(page: Page) {
   const ask = page.getByRole('region', { name: 'Share how you watch?' });
@@ -240,6 +247,42 @@ test.describe('landing and verification', () => {
     });
     await expect(row.getByText('Invited')).toBeVisible();
     await staff.context.close();
+  });
+
+  test('saves nothing in the browser before Allow', async ({ page }) => {
+    const share = await createShare([ids.one], `Storage before ${tag}`);
+    await enterRoom(page, share.token, share.invited, TITLES.one);
+    await play(page);
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(1);
+    expect(await browserStores(page)).toEqual({ local: [], session: [] });
+    const viewer = (await page.context().cookies()).find((c) => c.name === '__Host-vision_viewer');
+    expect(viewer?.httpOnly).toBe(true);
+  });
+
+  test('a Deny or a withdrawal clears viewer storage and keeps the viewer cookie', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('vision-theme', 'dark');
+      localStorage.setItem('vision.uploads', '{}');
+      sessionStorage.setItem('vision.watched', '{"seed":{"ratio":1,"done":true}}');
+      sessionStorage.setItem('vision.reel', '["seed"]');
+    });
+    const share = await createShare([ids.one], `Storage deny ${tag}`);
+    await enterRoom(page, share.token, share.invited, TITLES.one);
+    await page.getByRole('button', { name: 'No, thanks' }).click();
+    await expect(page.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
+    await expect.poll(() => browserStores(page)).toEqual({ local: [], session: [] });
+
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+    await play(page);
+    await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(1);
+    await expect.poll(async () => (await browserStores(page)).session).toContain('vision.watched');
+    await page.getByRole('button', { name: 'Withdraw' }).click();
+    await expect.poll(() => browserStores(page)).toEqual({ local: [], session: [] });
+    const viewer = (await page.context().cookies()).find((c) => c.name === '__Host-vision_viewer');
+    expect(viewer?.httpOnly).toBe(true);
   });
 
   test('a viewer withdraws consent and can allow it again', async ({ page }) => {

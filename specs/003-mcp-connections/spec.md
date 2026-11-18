@@ -116,7 +116,7 @@ Each part shows the rule Vision already enforces. Where a control already exists
 
 ### User Story 6 - Cookies and the Allow choice are explained, not rebuilt (Priority: P1)
 
-The Cookies part states that Vision sets two session cookies, that they are strictly necessary, and that there is no cookie banner and no tracking cookie.
+The Cookies part states that Vision sets two strictly necessary session cookies and no tracking cookie, and that there is no cookie banner. It lists each cookie by name, purpose, and lifetime: `__Host-vision_session` (staff session; 7 days, or 8 hours idle) and `__Host-vision_viewer` (viewer session; until the screening ends, or 7 days). The same list is in the viewer privacy notice. Watch tracking waits for Allow.
 
 It states the watch-analytics rule Tony set on 12 November 2026:
 
@@ -136,7 +136,7 @@ The part does not add a banner, a second consent button, or a setting that skips
 
 **Acceptance Scenarios**:
 
-1. **Given** the Cookies part, **When** an administrator reads it, **Then** it says there is no cookie banner and it states the Allow gate and the erasure rule.
+1. **Given** the Cookies part, **When** an administrator reads it, **Then** it says there is no cookie banner, lists both session cookies by name, purpose, and lifetime, and states the Allow gate and the erasure rule.
 2. **Given** a viewer who allowed tracking and then chooses No, thanks, **When** the Cookies part describes that event, **Then** it says future tracking stopped and that viewer's past watch history was erased.
 3. **Given** this settings change on its own, **When** the consent module from PR #7 is not yet present, **Then** the page is not shipped against the old behaviour. It waits for that module and then surfaces it.
 
@@ -253,8 +253,9 @@ Audit log in this area opens the existing audit log. It does not render a second
 - Authentication for the MVP is a service token. OAuth, per-user tokens, and Outlook are later.
 - The Worker calls MCP servers over remote HTTPS only. Stdio servers are out of reach and out of scope.
 - The allowlist is empty until an administrator fills it. No example host is pre-approved.
-- Credentials are sealed with a key held as a Worker secret, using the same class of encryption already used for share links. A cloud vault from another vendor is not introduced in this release. See decisions.
+- Credentials are sealed in D1 with AES-GCM under the Worker secret `MCP_CREDENTIAL_KEY`. The value of that secret is not in the repository. A cloud vault from another vendor is not introduced in this release. Settled in `decisions.md`.
 - "Active by default" means eligible, not Connected.
+- Cookies: no site-wide banner. The privacy notice and Privacy and security list `__Host-vision_session` and `__Host-vision_viewer` with purpose and lifetime, and say watch tracking waits for Allow.
 - Allowed uses are stored and not acted on.
 - The six example searches (a known client, a case study, a video, a second brain, a project record, a draft) are not part of Test connection. Test connection lists tools.
 - Privacy and security surfaces the consent module and the retention module. It does not reimplement either.

@@ -1,9 +1,26 @@
 # Decisions for Tony
 
 **Date**: 2026-11-18
+**Settled**: 2026-11-18
 **Feature**: `specs/003-mcp-connections`
 
-Consent and the 90-day buyer-data purge are settled. They are requirements in `spec.md`, not choices. Open items are 1 to 6 and 9. Reply with the option letter to change one of those before anyone writes product code.
+Tony took the recommendation on every item that was still open. Nothing in this file is waiting on a choice.
+
+## Settled
+
+1. **Credential storage.** Seal tokens in D1 with AES-GCM under one new Worker secret, `MCP_CREDENTIAL_KEY`.
+2. **Authentication.** A service token only for the MVP. The outbound call sends `Authorization: Bearer`. OAuth is rejected.
+3. **Transport.** Remote HTTPS only. The allowlist starts empty. No stdio, and no call to a host that is not on the allowlist.
+4. **Examples.** No example servers are seeded or called.
+5. **Administrator.** The existing Vision `admin` role. Members are refused by the existing admin gate.
+6. **Client-facing.** Locked off. `client_facing_allowed` stays false, `client_facing` is rejected, and no public route reads connections.
+9. **Settings.** The domain-lock editor and the retention editor move into Privacy and security. Each keeps the save path it has today.
+
+**Cookies.** There is no site-wide banner. The privacy notice and Settings → Privacy and security list the two strictly necessary session cookies by name, purpose, and lifetime, and say watch tracking waits for Allow.
+
+Consent (a Deny or a withdrawal stops future tracking and erases that viewer's past watch history) and the 90-day buyer-data purge stay requirements owned elsewhere: PR #7 and a separate purge change. This feature does not reimplement either.
+
+The tables below are the comparison that led to those choices.
 
 ## 1. Credential storage
 

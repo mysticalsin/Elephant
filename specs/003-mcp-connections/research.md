@@ -3,7 +3,7 @@
 **Date**: 2026-11-18
 **Spec**: [spec.md](spec.md)
 
-No technical item is left as NEEDS CLARIFICATION. Product defaults are in [decisions.md](decisions.md).
+No technical item is left as NEEDS CLARIFICATION. Tony settled every open product choice on 2026-11-18 by taking the recommendation. The record is [decisions.md](decisions.md).
 
 ## D1. Credential storage
 

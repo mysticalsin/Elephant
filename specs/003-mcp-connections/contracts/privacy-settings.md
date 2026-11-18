@@ -36,7 +36,19 @@ One read for the parts that are explanatory, so the page does not hardcode a sec
   "cookies": {
     "banner": false,
     "trackingCookies": false,
-    "necessary": ["staff session", "viewer session"]
+    "trackingWaitsForAllow": true,
+    "necessary": [
+      {
+        "name": "__Host-vision_session",
+        "purpose": "Staff session",
+        "lifetime": "7 days, or 8 hours idle"
+      },
+      {
+        "name": "__Host-vision_viewer",
+        "purpose": "Viewer session",
+        "lifetime": "Until the screening ends, or 7 days"
+      }
+    ]
   },
   "consentRule": {
     "policyVersion": "viewer-analytics-v1",

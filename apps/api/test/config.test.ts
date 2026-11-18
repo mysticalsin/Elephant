@@ -95,6 +95,22 @@ describe('loadConfig', () => {
     expect(loaded.secrets.shareLinkKey).toBe(shared);
   });
 
+  it('treats whitespace and encoding variants of the other secrets as a missing MCP key', () => {
+    const share = 'l'.repeat(32);
+    const padded = loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: ` \n${share} ` });
+    expect(padded.secrets.mcpCredentialKey).toBeNull();
+    expect(JSON.stringify(padded)).not.toContain(` \n${share} `);
+    const pepper = 'o'.repeat(32);
+    const samePepper = loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: pepper });
+    expect(samePepper.secrets.mcpCredentialKey).toBeNull();
+    const encoded = btoa(share);
+    const asEncoded = loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: encoded });
+    expect(asEncoded.secrets.mcpCredentialKey).toBeNull();
+    expect(JSON.stringify(asEncoded)).not.toContain(encoded);
+    const spacedDistinct = loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: `  ${'k'.repeat(32)}\n` });
+    expect(spacedDistinct.secrets.mcpCredentialKey).toBe('k'.repeat(32));
+  });
+
   it('fails loudly naming every missing secret, never a value', () => {
     const rest: Record<string, string> = { ...VALID };
     delete rest['OTP_PEPPER'];

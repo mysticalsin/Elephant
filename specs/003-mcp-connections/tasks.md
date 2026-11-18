@@ -176,7 +176,7 @@ description: 'Task list for MCP connections and privacy settings'
 ## Phase 11: Polish
 
 - [x] T045 [P] Add the connection machine to `docs/state-machines.md` as a new row, after the behaviour exists
-- [ ] T046 Confirm `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`
+- [x] T046 Confirm `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`
 - [x] T047 Walk `quickstart.md` against the e2e fake. Do not add a live origin
 
 ---

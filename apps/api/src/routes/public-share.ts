@@ -92,14 +92,15 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
    * token is not told apart from a revoked one); a live link without a session of its own is 401, which also
    * covers a session of another share.
    */
+  async function viewerHashes(c: Context<AppEnv>) {
+    const tokens = parseViewerCookie(getCookie(c, VIEWER_COOKIE));
+    return Promise.all(tokens.map((t) => sessionIdHash(config.secrets.sessionPepper, t)));
+  }
+
   async function viewerContext(c: Context<AppEnv>) {
     const { share } = await lookup(c);
     if (!isActive(share)) throw new AppError('gone', 'This screening has ended');
-    const tokens = parseViewerCookie(getCookie(c, VIEWER_COOKIE));
-    const hashes = await Promise.all(
-      tokens.map((t) => sessionIdHash(config.secrets.sessionPepper, t)),
-    );
-    const session = await viewers.findSession(db, hashes, share.id, clock.now());
+    const session = await viewers.findSession(db, await viewerHashes(c), share.id, clock.now());
     if (!session) throw new AppError('unauthenticated', 'Verify your email to continue');
     if (!(await mayOpen(share, session.email))) throw accessLimited();
     return { share, session };
@@ -436,6 +437,22 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   /** Records the viewer's choice about optional analytics. Watching and questions never depend on it. */
   app.post(`${base}/consent`, async (c) => {
+    const { share } = await lookup(c);
+    // Denial after the screening has ended still erases history. Allow, playback and events stay closed.
+    if (!isActive(share)) {
+      if (!share) throw new AppError('gone', 'This screening has ended');
+      const session = await viewers.findSessionForWithdrawal(db, await viewerHashes(c), share.id);
+      if (!session) throw new AppError('gone', 'This screening has ended');
+      const body = await parseJson(c, ViewerConsentBody);
+      if (body.analytics) throw new AppError('gone', 'This screening has ended');
+      await rooms.recordConsent(db, {
+        viewerId: session.viewerId,
+        analytics: false,
+        policyVersion: body.policyVersion,
+        at: clock.now(),
+      });
+      return c.json({ analytics: false, policyVersion: body.policyVersion });
+    }
     const { session } = await viewerContext(c);
     const body = await parseJson(c, ViewerConsentBody);
     // A withdrawal is not part of the allow budget. Spending that budget must not block it.

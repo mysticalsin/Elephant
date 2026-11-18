@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migration 0006 also checks auth method and permission against the code enums.
 - Deleting an MCP connection asks for confirmation before the connection and its sealed token are removed.
 - Before Allow, a viewer page also ignores removeItem, clear, and a direct property write. Withdrawing on an ended screening clears the viewer storage keys.
 - The sign-in provider's cookie is on the shared cookie list only when that provider sends the code. The built-in code path lists the two session cookies.

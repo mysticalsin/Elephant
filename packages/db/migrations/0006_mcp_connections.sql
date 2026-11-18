@@ -1,6 +1,6 @@
 -- MCP connections: sealed service tokens, an empty https allowlist, and the latest test attempts.
 -- No seed. Tokens are ciphertext only.
--- status and server_type are checked against the code enums. D1 has no down migration.
+-- status, server_type, auth_method and permission are checked against the code enums. D1 has no down migration.
 -- Manual rollback, only while these tables are still unused:
 -- DROP TABLE IF EXISTS mcp_test_results;
 -- DROP TABLE IF EXISTS mcp_connections;
@@ -19,10 +19,10 @@ CREATE TABLE `mcp_connections` (
 	`description` text NOT NULL,
 	`server_type` text NOT NULL CHECK (`server_type` IN ('outline', 'http', 'other')),
 	`server_url` text NOT NULL,
-	`auth_method` text NOT NULL,
+	`auth_method` text NOT NULL CHECK (`auth_method` IN ('token')),
 	`status` text NOT NULL CHECK (`status` IN ('not_connected', 'connected', 'connection_error', 'expired_credentials', 'disabled')),
 	`active` integer NOT NULL,
-	`permission` text NOT NULL,
+	`permission` text NOT NULL CHECK (`permission` IN ('read_only')),
 	`client_facing_allowed` integer DEFAULT 0 NOT NULL,
 	`data_sources` text DEFAULT '[]' NOT NULL,
 	`allowed_uses` text DEFAULT '[]' NOT NULL,

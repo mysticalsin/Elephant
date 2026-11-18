@@ -87,7 +87,8 @@ export function PrivacyNoticeFull({
           </li>
           <li>A shortened IP address (its last part is removed), for security.</li>
           <li>
-            Your last visit time, kept with the access and sign-in data. It updates on each sign-in.
+            Your last visit time, kept with the access and sign-in data. It updates on each
+            sign-in and, if you allow tracking, while you watch.
           </li>
           <li>
             Whether you were invited directly or opened a link that was forwarded to you. If you

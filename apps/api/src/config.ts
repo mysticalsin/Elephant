@@ -117,7 +117,10 @@ function usableMcpKey(key: string | undefined, others: readonly string[]): strin
 }
 
 function canonicalSecret(value: string): string | null {
-  const trimmed = value.trim().replace(/^\uFEFF/u, '').normalize('NFC');
+  const trimmed = value
+    .trim()
+    .replace(/^\uFEFF/u, '')
+    .normalize('NFC');
   return trimmed === '' ? null : trimmed;
 }
 

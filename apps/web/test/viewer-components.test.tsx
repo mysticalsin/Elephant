@@ -104,9 +104,7 @@ describe('privacy notice', () => {
     expect(text).toMatch(/how far you get/);
     expect(text).not.toMatch(/when you were last here/);
     expect(text).toMatch(/last visit time, kept with the access and sign-in data/);
-    expect(text).toMatch(
-      /It updates on each sign-in and, if you allow tracking, while you watch/,
-    );
+    expect(text).toMatch(/It updates on each sign-in and, if you allow tracking, while you watch/);
     expect(text).toMatch(/we replace your last visit time with the time you said no/);
     expect(text).not.toMatch(/time of your choice/);
     expect(text).not.toMatch(/is kept if you decline or withdraw/);

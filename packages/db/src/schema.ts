@@ -675,7 +675,10 @@ export const mcpConnections = sqliteTable(
       'mcp_connections_status_check',
       sql`${t.status} IN ('not_connected', 'connected', 'connection_error', 'expired_credentials', 'disabled')`,
     ),
-    check('mcp_connections_server_type_check', sql`${t.serverType} IN ('outline', 'http', 'other')`),
+    check(
+      'mcp_connections_server_type_check',
+      sql`${t.serverType} IN ('outline', 'http', 'other')`,
+    ),
   ],
 );
 

@@ -2,10 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const notice = readFileSync(
-  join(process.cwd(), '../../docs/gdpr/privacy-notice.md'),
-  'utf8',
-);
+const notice = readFileSync(join(process.cwd(), '../../docs/gdpr/privacy-notice.md'), 'utf8');
 const customer = notice.split('## Maintainer notes')[0] ?? notice;
 
 describe('privacy notice document', () => {

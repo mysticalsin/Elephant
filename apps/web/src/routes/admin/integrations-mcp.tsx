@@ -6,13 +6,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTimeWithZone } from '@/lib/format';
 import { useStaff } from '@/lib/portal';
 
 interface ConnectionItem {
   id: string;
   name: string;
   description: string;
+  serverType: 'outline' | 'http' | 'other';
   serverUrl: string;
   status: ConnectionStatus;
   permission: 'read_only';
@@ -30,13 +31,21 @@ interface ConnectionItem {
 interface TestResult {
   elapsedMs: number;
   outcome: string;
+  call: string;
+  dataSources: string[];
   toolCount: number;
   toolNames: string[];
+  permissionIssue: boolean;
+  authIssue: boolean;
   errorClass: string | null;
   attribution: {
+    connectionName: string;
+    sourceLabel: string;
     title: string | null;
     sourceDate: string | null;
     sourceUrl: string | null;
+    retrievedThrough: string;
+    retrievedAt: number;
     missing: string[];
   };
 }
@@ -61,8 +70,17 @@ const USES = [
   ['analytics', 'Analytics'],
 ] as const;
 
+const SERVER_LABEL: Record<string, string> = {
+  outline: 'Outline',
+  http: 'HTTP',
+  other: 'Other',
+};
+
+const labelOf = (table: readonly (readonly [string, string])[], value: string) =>
+  table.find(([key]) => key === value)?.[1] ?? value;
+
 function when(ms: number | null): string {
-  return ms === null ? 'Never' : formatDateTime(ms);
+  return ms === null ? 'Never' : formatDateTimeWithZone(ms);
 }
 
 function cited(value: string | null): string {
@@ -103,6 +121,14 @@ export default function McpConnectionsPage() {
   );
   const responsible = responsibleUserId || admins[0]?.id || '';
   const [results, setResults] = useState<Record<string, TestResult>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editType, setEditType] = useState<'outline' | 'http' | 'other'>('http');
+  const [editUrl, setEditUrl] = useState('');
+  const [editSources, setEditSources] = useState<string[]>([]);
+  const [editUses, setEditUses] = useState<string[]>([]);
+  const [editResponsible, setEditResponsible] = useState('');
 
   const create = useMutation({
     mutationFn: () =>
@@ -163,6 +189,45 @@ export default function McpConnectionsPage() {
     },
   });
 
+  const saveEdit = useMutation({
+    mutationFn: () =>
+      api<ConnectionItem>(`/api/admin/connections/${editingId}`, {
+        method: 'PATCH',
+        body: {
+          name: editName,
+          description: editDescription,
+          serverType: editType,
+          serverUrl: editUrl,
+          dataSources: editSources,
+          allowedUses: editUses,
+          responsibleUserId: editResponsible,
+        },
+      }),
+    onSuccess: async () => {
+      setEditingId(null);
+      await client.invalidateQueries({ queryKey: ['admin', 'connections'] });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/api/admin/connections/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      setEditingId(null);
+      await client.invalidateQueries({ queryKey: ['admin', 'connections'] });
+    },
+  });
+
+  const beginEdit = (item: ConnectionItem) => {
+    setEditingId(item.id);
+    setEditName(item.name);
+    setEditDescription(item.description);
+    setEditType(item.serverType);
+    setEditUrl(item.serverUrl);
+    setEditSources(item.dataSources);
+    setEditUses(item.allowedUses);
+    setEditResponsible(item.responsible.id);
+  };
+
   const addOrigin = useMutation({
     mutationFn: () => api('/api/admin/connections/allowlist', { method: 'POST', body: { origin } }),
     onSuccess: async () => {
@@ -217,19 +282,25 @@ export default function McpConnectionsPage() {
                 </div>
                 <p>{item.description}</p>
                 <p>{item.serverUrl}</p>
+                <p>Server type: {SERVER_LABEL[item.serverType] ?? item.serverType}</p>
                 <p>Read only</p>
                 <p>Client-facing: not available</p>
                 <p>Credential: {item.credential.set ? 'Stored' : 'Not stored'}</p>
-                <p>
-                  Last success: <span>{when(item.lastSuccessAt)}</span>
-                </p>
-                <p>
-                  Last request: <span>{when(item.lastRequestAt)}</span>
-                </p>
+                <p>Last success: {when(item.lastSuccessAt)}</p>
+                <p>Last request: {when(item.lastRequestAt)}</p>
                 {item.lastErrorClass ? <p>Last error: {item.lastErrorClass}</p> : null}
+                <p>Tools: {item.tools.length === 0 ? 'None' : item.tools.join(', ')}</p>
                 <p>
                   Data sources:{' '}
-                  {item.dataSources.length === 0 ? 'None' : item.dataSources.join(', ')}
+                  {item.dataSources.length === 0
+                    ? 'None'
+                    : item.dataSources.map((source) => labelOf(DATA_SOURCES, source)).join(', ')}
+                </p>
+                <p>
+                  Allowed uses:{' '}
+                  {item.allowedUses.length === 0
+                    ? 'None'
+                    : item.allowedUses.map((use) => labelOf(USES, use)).join(', ')}
                 </p>
                 <p>Responsible: {item.responsible.name}</p>
                 <div className="flex flex-wrap gap-2">
@@ -286,12 +357,68 @@ export default function McpConnectionsPage() {
                   >
                     Replace token
                   </Button>
+                  <Button type="button" variant="secondary" onClick={() => beginEdit(item)}>
+                    Edit
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={() => remove.mutate(item.id)}>
+                    Delete
+                  </Button>
                 </div>
+                {editingId === item.id ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      saveEdit.mutate();
+                    }}
+                    className="grid gap-3"
+                  >
+                    <div>
+                      <Label htmlFor={`edit-name-${item.id}`}>Connection name</Label>
+                      <Input
+                        id={`edit-name-${item.id}`}
+                        value={editName}
+                        onChange={(event) => setEditName(event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`edit-description-${item.id}`}>Description</Label>
+                      <Input
+                        id={`edit-description-${item.id}`}
+                        value={editDescription}
+                        onChange={(event) => setEditDescription(event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`edit-url-${item.id}`}>Server URL</Label>
+                      <Input
+                        id={`edit-url-${item.id}`}
+                        value={editUrl}
+                        onChange={(event) => setEditUrl(event.target.value)}
+                      />
+                    </div>
+                    <Button type="submit">Save</Button>
+                  </form>
+                ) : null}
                 {result ? (
                   <div aria-live="polite" className="grid gap-1 text-sm">
+                    {result.outcome === 'success' ? <p>Connected securely</p> : null}
                     <p>{result.elapsedMs} ms</p>
                     <p>Outcome: {result.outcome}</p>
+                    <p>Call: {result.call}</p>
+                    <p>
+                      Data sources:{' '}
+                      {result.dataSources.length === 0
+                        ? 'None'
+                        : result.dataSources
+                            .map((source) => labelOf(DATA_SOURCES, source))
+                            .join(', ')}
+                    </p>
                     <p>Tools: {result.toolCount === 0 ? 'None' : result.toolNames.join(', ')}</p>
+                    <p>Authentication: {result.authIssue ? 'problem' : 'ok'}</p>
+                    <p>Permission: {result.permissionIssue ? 'problem' : 'ok'}</p>
+                    <p>Connection: {result.attribution.connectionName}</p>
+                    <p>Source label: {result.attribution.sourceLabel}</p>
+                    <p>Retrieved through {result.attribution.retrievedThrough}</p>
                     <p>Title: {cited(result.attribution.title)}</p>
                     <p>Source date: {cited(result.attribution.sourceDate)}</p>
                     <p>Source URL: {cited(result.attribution.sourceUrl)}</p>

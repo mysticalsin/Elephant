@@ -90,7 +90,8 @@ describe('MCP connections page', () => {
     renderRoutes(createRoutes, ['/admin/integrations/mcp']);
     expect(await screen.findByText('Example wiki')).toBeInTheDocument();
     expect(screen.getByText('Not connected')).toBeInTheDocument();
-    expect(screen.getAllByText('Never').length).toBeGreaterThan(0);
+    expect(screen.getByText('Last success: Never')).toBeInTheDocument();
+    expect(screen.getByText('Last request: Never')).toBeInTheDocument();
     expect(screen.getByText('Client-facing: not available')).toBeInTheDocument();
   });
 
@@ -212,7 +213,7 @@ describe('MCP connections page', () => {
     await user.click(await screen.findByRole('button', { name: 'Test' }));
     expect(await screen.findByText('Connected securely')).toBeInTheDocument();
     expect(screen.getByText('Call: tools/list')).toBeInTheDocument();
-    expect(screen.getByText(/Data sources: Sales knowledge/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Data sources: Sales knowledge/).length).toBeGreaterThan(0);
     expect(screen.getByText('Authentication: ok')).toBeInTheDocument();
     expect(screen.getByText('Permission: ok')).toBeInTheDocument();
     expect(screen.getByText('Retrieved through Example wiki')).toBeInTheDocument();

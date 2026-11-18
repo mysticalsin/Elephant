@@ -78,13 +78,21 @@ describe('loadConfig', () => {
     );
   });
 
-  it('fails closed when MCP_CREDENTIAL_KEY is missing or short, and does not echo the value', () => {
+  it('boots without MCP_CREDENTIAL_KEY and still rejects a short one without echoing it', () => {
     const rest: Record<string, string> = { ...VALID };
     delete rest['MCP_CREDENTIAL_KEY'];
-    expect(() => loadConfig(rest)).toThrow(/MCP_CREDENTIAL_KEY/);
+    expect(loadConfig(rest).secrets.mcpCredentialKey).toBeNull();
     const attempt = () => loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: 'too-short' });
     expect(attempt).toThrow(/MCP_CREDENTIAL_KEY/);
     expect(attempt).not.toThrow(/too-short/);
+  });
+
+  it('fails closed when MCP_CREDENTIAL_KEY equals SHARE_LINK_KEY, without echoing either', () => {
+    const shared = 'same-key-value-0123456789abcdef';
+    const attempt = () =>
+      loadConfig({ ...VALID, MCP_CREDENTIAL_KEY: shared, SHARE_LINK_KEY: shared });
+    expect(attempt).toThrow(/must differ from SHARE_LINK_KEY/);
+    expect(attempt).not.toThrow(new RegExp(shared));
   });
 
   it('fails loudly naming every missing secret, never a value', () => {

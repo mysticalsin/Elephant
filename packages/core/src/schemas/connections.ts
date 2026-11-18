@@ -37,7 +37,6 @@ export const PatchConnectionBody = z
     dataSources: dataSources.optional(),
     allowedUses: allowedUses.optional(),
     responsibleUserId: IdSchema.optional(),
-    active: z.boolean().optional(),
   })
   .strict();
 export type PatchConnectionBody = z.infer<typeof PatchConnectionBody>;

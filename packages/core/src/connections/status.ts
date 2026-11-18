@@ -25,7 +25,9 @@ export type ConnectionEvent =
   | { type: 'replace_credential' }
   | { type: 'test_succeeded' }
   | { type: 'test_unauthenticated' }
-  | { type: 'test_failed' };
+  | { type: 'test_failed' }
+  | { type: 'server_url_changed' }
+  | { type: 'origin_disallowed' };
 
 const MACHINE = 'connection';
 
@@ -72,6 +74,10 @@ export function transitionConnection(
       return allowTransition('not_connected');
     case 'replace_credential':
       return allowTransition(from === 'disabled' ? 'disabled' : 'not_connected');
+    case 'server_url_changed':
+      return allowTransition(from === 'disabled' ? 'disabled' : 'not_connected');
+    case 'origin_disallowed':
+      return allowTransition(from === 'disabled' ? 'disabled' : 'connection_error');
     case 'test_succeeded':
     case 'test_unauthenticated':
     case 'test_failed':

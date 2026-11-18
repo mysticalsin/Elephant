@@ -2,6 +2,7 @@ import {
   AllowlistBody,
   AppError,
   assertCan,
+  capToolNames,
   checkAllowlistOrigin,
   checkServerUrl,
   connectionAttribution,
@@ -14,7 +15,7 @@ import {
   type ConnectionEvent,
   type McpProbeResult,
 } from '@vision/core';
-import { connections, isUniqueViolation, recordAudit, users } from '@vision/db';
+import { connections, isUniqueViolation, users } from '@vision/db';
 import { openCredential, sealCredential } from '@vision/cf/seal';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
@@ -108,7 +109,38 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
       }),
     );
     if (!removed) throw new AppError('not_found', 'That origin is not on the allowlist');
-    void user;
+    const rows = await connections.listConnections(db);
+    for (const row of rows) {
+      let origin: string;
+      try {
+        origin = new URL(row.serverUrl).origin;
+      } catch {
+        continue;
+      }
+      if (origin !== checked.origin) continue;
+      const next = transitionConnection(row.status, { type: 'origin_disallowed' });
+      await connections.updateConnection(
+        db,
+        row.id,
+        {
+          ...(next.ok && next.state !== row.status ? { status: next.state } : {}),
+          tools: [],
+          updatedAt: at,
+          updatedBy: user.id,
+        },
+        auditFor(deps, c, {
+          action: 'connection.origin_disallowed',
+          targetType: 'mcp_connection',
+          targetId: row.id,
+          metadata: {
+            statusBefore: row.status,
+            statusAfter: next.ok ? next.state : row.status,
+            serverUrl: row.serverUrl,
+          },
+          at,
+        }),
+      );
+    }
     return c.body(null, 204);
   });
 
@@ -132,39 +164,39 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     const ciphertext = await sealCredential(credentialKey(), id, body.token);
     let saved;
     try {
-      saved = await connections.insertConnection(db, {
-        id,
-        name: body.name,
-        description: body.description,
-        serverType: body.serverType,
-        serverUrl: url.url,
-        status: created.state,
-        dataSources: [...body.dataSources],
-        allowedUses: [...body.allowedUses],
-        responsibleUserId: body.responsibleUserId,
-        credentialCiphertext: ciphertext,
-        actorId: user.id,
-        at,
-      });
+      saved = await connections.insertConnection(
+        db,
+        {
+          id,
+          name: body.name,
+          description: body.description,
+          serverType: body.serverType,
+          serverUrl: url.url,
+          status: created.state,
+          dataSources: [...body.dataSources],
+          allowedUses: [...body.allowedUses],
+          responsibleUserId: body.responsibleUserId,
+          credentialCiphertext: ciphertext,
+          actorId: user.id,
+          at,
+        },
+        auditFor(deps, c, {
+          action: 'connection.create',
+          targetType: 'mcp_connection',
+          targetId: id,
+          metadata: {
+            statusAfter: created.state,
+            dataSources: body.dataSources,
+            permission: 'read_only',
+          },
+          at,
+        }),
+      );
     } catch (err) {
       if (isUniqueViolation(err))
         throw new AppError('conflict', 'A connection with that name already exists');
       throw err;
     }
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
-        action: 'connection.create',
-        targetType: 'mcp_connection',
-        targetId: saved.id,
-        metadata: {
-          statusAfter: created.state,
-          dataSources: body.dataSources,
-          permission: 'read_only',
-        },
-        at,
-      }),
-    );
     return c.json(saved, 201);
   });
 
@@ -190,6 +222,12 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
     }
     if (body.responsibleUserId !== undefined) await requireAdminUser(body.responsibleUserId);
     const at = clock.now();
+    const urlChanged = body.serverUrl !== undefined && serverUrl !== current.serverUrl;
+    const moved = urlChanged
+      ? transitionConnection(current.status, { type: 'server_url_changed' })
+      : null;
+    if (moved && !moved.ok) throw new AppError('conflict', moved.reason);
+    const statusAfter = moved?.ok ? moved.state : current.status;
     await connections.updateConnection(
       db,
       id,
@@ -203,6 +241,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         ...(body.responsibleUserId === undefined
           ? {}
           : { responsibleUserId: body.responsibleUserId }),
+        ...(urlChanged ? { status: statusAfter, tools: [] } : {}),
         updatedAt: at,
         updatedBy: user.id,
       },
@@ -212,7 +251,8 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         targetId: id,
         metadata: {
           statusBefore: current.status,
-          statusAfter: current.status,
+          statusAfter,
+          ...(urlChanged ? { serverUrlBefore: current.serverUrl, serverUrlAfter: serverUrl } : {}),
           dataSources: next.dataSources,
           permission: 'read_only',
         },
@@ -318,6 +358,9 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         throw new AppError('validation', 'The stored credential could not be opened');
       }
       result = await deps.mcp.probe({ serverUrl: url.url, token, allowlist: await origins() });
+      if (result.outcome === 'success') {
+        result = { ...result, tools: capToolNames(result.tools, token) };
+      }
     }
     const event: ConnectionEvent =
       result.outcome === 'success'
@@ -327,7 +370,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
           : { type: 'test_failed' };
     const moved = transitionConnection(current.status, event);
     if (!moved.ok) throw new AppError('conflict', moved.reason);
-    const tools = result.outcome === 'success' ? result.tools : [];
+    const tools = result.outcome === 'success' ? result.tools : undefined;
     const errorClass = result.outcome === 'success' ? null : result.errorClass;
     const attribution = connectionAttribution({
       connectionName: current.name,
@@ -337,9 +380,14 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
       sourceDate: null,
       sourceUrl: null,
     });
-    await connections.setConnectionStatus(
+    const wrote = await connections.recordTestOutcome(
       db,
       id,
+      {
+        status: current.status,
+        credentialSetAt: current.credential.set ? current.credential.setAt : null,
+        serverUrl: current.serverUrl,
+      },
       {
         status: moved.state,
         at,
@@ -347,7 +395,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         lastRequestAt: at,
         ...(result.outcome === 'success'
           ? { lastSuccessAt: at, tools, lastErrorClass: null }
-          : { lastErrorClass: errorClass, tools }),
+          : { lastErrorClass: errorClass }),
       },
       auditFor(deps, c, {
         action: 'connection.test',
@@ -358,19 +406,23 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
           statusAfter: moved.state,
           outcome: result.outcome,
           elapsedMs: result.elapsedMs,
-          toolCount: tools.length,
+          toolCount: tools?.length ?? 0,
           permission: 'read_only',
         },
         at,
       }),
     );
+    if (!wrote) {
+      throw new AppError('conflict', 'The connection changed while the test was running');
+    }
+    const savedTools = tools ?? [];
     const resultId = await connections.addTestResult(db, {
       connectionId: id,
       actorId: user.id,
       startedAt: at,
       elapsedMs: result.elapsedMs,
       outcome: result.outcome,
-      toolNames: tools,
+      toolNames: savedTools,
       attribution,
       errorClass,
     });
@@ -385,9 +437,9 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
         outcome: result.outcome,
         call: 'tools/list',
         dataSources: saved.dataSources,
-        toolCount: tools.length,
-        toolNames: tools,
-        permissionIssue: false,
+        toolCount: savedTools.length,
+        toolNames: savedTools,
+        permissionIssue: errorClass === 'permission',
         authIssue: result.outcome === 'unauthenticated',
         errorClass,
         attribution,

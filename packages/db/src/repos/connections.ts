@@ -6,10 +6,10 @@ import type {
   StoredUse,
 } from '@vision/core';
 import { newId } from '@vision/core';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { mcpAllowlist, mcpConnections, mcpTestResults, users } from '../schema.js';
-import { auditInsert, type AuditEntry } from './audit.js';
+import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
 
 export interface ConnectionPublic {
   id: string;
@@ -208,12 +208,20 @@ export async function updateConnection(
     dataSources?: DataSource[];
     allowedUses?: StoredUse[];
     responsibleUserId?: string;
+    status?: ConnectionStatus;
+    tools?: string[];
     updatedAt: number;
     updatedBy: string;
   },
   audit?: AuditEntry,
 ): Promise<void> {
-  const write = db.update(mcpConnections).set(patch).where(eq(mcpConnections.id, id));
+  const write = db
+    .update(mcpConnections)
+    .set({
+      ...patch,
+      ...(patch.status === undefined ? {} : { active: patch.status !== 'disabled' }),
+    })
+    .where(eq(mcpConnections.id, id));
   if (audit) await db.batch([write, auditInsert(db, audit)]);
   else await write;
 }
@@ -238,6 +246,56 @@ export async function replaceCredential(
     .where(eq(mcpConnections.id, id));
   if (audit) await db.batch([write, auditInsert(db, audit)]);
   else await write;
+}
+
+/** Writes a test outcome only while the row is still the one the probe started from. */
+export async function recordTestOutcome(
+  db: Db,
+  id: string,
+  expected: { status: ConnectionStatus; credentialSetAt: number | null; serverUrl: string },
+  input: {
+    status: ConnectionStatus;
+    at: number;
+    actorId: string;
+    lastRequestAt: number;
+    lastSuccessAt?: number;
+    lastErrorClass?: string | null;
+    tools?: string[];
+  },
+  audit: AuditEntry,
+): Promise<boolean> {
+  const credential =
+    expected.credentialSetAt === null
+      ? sql`credential_set_at IS NULL`
+      : sql`credential_set_at = ${expected.credentialSetAt}`;
+  const guard = sql`EXISTS (SELECT 1 FROM mcp_connections WHERE id = ${id} AND status = ${expected.status} AND status != 'disabled' AND server_url = ${expected.serverUrl} AND ${credential})`;
+  const match = and(
+    eq(mcpConnections.id, id),
+    eq(mcpConnections.status, expected.status),
+    expected.credentialSetAt === null
+      ? isNull(mcpConnections.credentialSetAt)
+      : eq(mcpConnections.credentialSetAt, expected.credentialSetAt),
+    eq(mcpConnections.serverUrl, expected.serverUrl),
+    ne(mcpConnections.status, 'disabled'),
+  );
+  const [, moved] = await db.batch([
+    auditInsertIf(db, audit, guard),
+    db
+      .update(mcpConnections)
+      .set({
+        status: input.status,
+        active: input.status !== 'disabled',
+        updatedAt: input.at,
+        updatedBy: input.actorId,
+        lastRequestAt: input.lastRequestAt,
+        ...(input.lastSuccessAt === undefined ? {} : { lastSuccessAt: input.lastSuccessAt }),
+        ...(input.lastErrorClass === undefined ? {} : { lastErrorClass: input.lastErrorClass }),
+        ...(input.tools === undefined ? {} : { tools: input.tools }),
+      })
+      .where(match)
+      .returning({ id: mcpConnections.id }),
+  ]);
+  return moved.length > 0;
 }
 
 export async function setConnectionStatus(

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   KNOWLEDGE_RETENTION,
   RETENTION_BATCH,
+  STATEMENT_HARD_STOP,
   purgeBuyerRoomRecords,
   resolveRetentionMonths,
   retentionCutoff,
@@ -470,6 +471,32 @@ describe('buyer room purge', () => {
     expect(observes).toHaveLength(1);
     const statements = 1 + calls.length + concerns.length;
     expect(statements).toBe(900);
+    expect(statements).toBeLessThanOrEqual(900);
+  });
+
+  it('counts 900 statements on the worst-case path and pins the hard stop at 899', async () => {
+    expect(STATEMENT_HARD_STOP).toBe(899);
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    await runRetention({ store }, NOW);
+    const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
+    // Settings read, plus one extra statement for the second delete inside each concern, plus the audit insert.
+    const statements = 1 + calls.length + concerns.length;
+    expect(statements).toBe(900);
+    expect(statements).toBe(STATEMENT_HARD_STOP + 1);
     expect(statements).toBeLessThanOrEqual(900);
   });
 });

@@ -328,6 +328,30 @@ describe('runRetention', () => {
     expect(calls.filter((c) => c.method === 'listAbandonedUploads')).toHaveLength(4);
   });
 
+  it('keeps a visible run when the audit write fails after the deletes', async () => {
+    const { store, calls } = fakeStore({ deleteOtpChallenges: 2 });
+    const saved: RetentionRunAudit[] = [];
+    store.recordRetentionRun = async (audit) => {
+      saved.push(audit);
+      throw new Error('audit-after');
+    };
+    await expect(runRetention({ store }, NOW)).rejects.toThrow();
+    expect(calls.some((call) => call.method === 'deleteOtpChallenges')).toBe(true);
+    expect(calls.some((call) => call.method === 'beginRetentionRun')).toBe(true);
+    expect(saved.some((row) => row.outcome === 'running')).toBe(true);
+  });
+
+  it('logs a dry run as its own event and not retention.done', async () => {
+    const { store } = fakeStore({ deleteOtpChallenges: 1 });
+    const logs: [string, unknown][] = [];
+    await runRetention(
+      { store, dryRun: true, log: (event, data) => logs.push([event, data]) },
+      NOW,
+    );
+    expect(logs.map((entry) => entry[0])).toContain('retention.dry_run');
+    expect(logs.map((entry) => entry[0])).not.toContain('retention.done');
+  });
+
   it('reports a dry run and does not write an audit row or abort storage', async () => {
     const { store, calls } = fakeStore({ deleteOtpChallenges: 3, listAbandonedUploads: 2 });
     const aborted: string[] = [];

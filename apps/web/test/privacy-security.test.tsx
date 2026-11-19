@@ -237,6 +237,173 @@ describe('privacy and security page', () => {
     expect(text).not.toContain('buyer@');
   });
 
+  it('shows a loading state instead of an empty run while retention is loading', async () => {
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () => new Promise(() => {}),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText('Loading the retention run.')).toBeInTheDocument();
+    expect(screen.queryByText('No retention run recorded yet.')).not.toBeInTheDocument();
+  });
+
+  it('shows an error and Retry when the retention request returns 500', async () => {
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({ error: { code: 'internal', message: 'nope' } }, 500),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByRole('alert', {}, { timeout: 8000 })).toHaveTextContent(
+      /could not be loaded/i,
+    );
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('No retention run recorded yet.')).not.toBeInTheDocument();
+  });
+
+  it('shows an offline error and Retry when the retention request cannot connect', async () => {
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () => Promise.reject(new TypeError('Failed to fetch')),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByRole('alert', {}, { timeout: 8000 })).toHaveTextContent(/offline/i);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('No retention run recorded yet.')).not.toBeInTheDocument();
+  });
+
+  it('names the failed tables on a failed run and styles them as danger', async () => {
+    const at = Date.UTC(2026, 10, 19, 3, 0, 0);
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: {
+            ...privacy.retention,
+            lastRun: {
+              startedAt: at,
+              endedAt: at + 4000,
+              outcome: 'Error',
+              failed: ['sessions', 'buyerRoom'],
+              counts: {
+                otpChallenges: 0,
+                sessions: 4,
+                viewerSessions: 0,
+                rateLimits: 0,
+                devOutbox: 0,
+                viewEvents: 0,
+                auditLog: 0,
+                readNotifications: 0,
+                viewersAnonymised: 0,
+                shareRecipients: 0,
+                endedShareSessions: 0,
+                abandonedUploads: 0,
+                questions: 0,
+                entries: 0,
+                opens: 0,
+                briefs: 0,
+                clocks: 0,
+              },
+            },
+          },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    const alert = await screen.findByRole('alert');
+    expect(alert.className).toMatch(/text-danger/);
+    expect(alert.textContent).toMatch(/Staff sessions/);
+    expect(alert.textContent).toMatch(/Buyer room/);
+    expect(alert.textContent).toContain(formatUtcDateTime(at));
+  });
+
+  it('shows the configured mode and calls the recorded run a live run', async () => {
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: {
+            ...privacy.retention,
+            purgeMode: 'dry-run',
+            purgeUnrecognised: false,
+            lastRun: null,
+          },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText(/Dry run/)).toBeInTheDocument();
+    expect(screen.getByText('No retention run recorded yet.')).toBeInTheDocument();
+    expect(screen.getByText(/Last recorded live run/)).toBeInTheDocument();
+  });
+
+  it('does not say other tables are zero', async () => {
+    const at = Date.UTC(2026, 10, 19, 3, 0, 0);
+    const counts = {
+      otpChallenges: 0,
+      sessions: 0,
+      viewerSessions: 0,
+      rateLimits: 0,
+      devOutbox: 0,
+      viewEvents: 0,
+      auditLog: 0,
+      readNotifications: 0,
+      viewersAnonymised: 0,
+      shareRecipients: 0,
+      endedShareSessions: 0,
+      abandonedUploads: 0,
+      questions: 2,
+      entries: 0,
+      opens: 0,
+      briefs: 0,
+      clocks: 0,
+    };
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: {
+            ...privacy.retention,
+            lastRun: { startedAt: at, endedAt: at + 4000, outcome: 'ok', counts },
+          },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText(/Buyer questions 2/)).toBeInTheDocument();
+    expect(screen.queryByText('Other tables: 0.')).not.toBeInTheDocument();
+  });
+
   it('states the daily buyer purge on the retention tab', async () => {
     stubPrivacy();
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);

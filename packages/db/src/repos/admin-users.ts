@@ -13,8 +13,9 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { ROLE_IDS } from '@vision/core';
 import type { Db } from '../client.js';
-import { auditLog, sessions, shares, users } from '../schema.js';
+import { auditLog, sessions, shares, userRoles, users } from '../schema.js';
 import { auditInsertIf, type AuditEntry } from './audit.js';
 
 export async function listUsers(db: Db, f: { limit: number; cursor?: { at: number; id: string } }) {
@@ -54,16 +55,61 @@ export interface UserChange {
 }
 
 /**
+ * Role rows that follow a legacy admin/member change, guarded by the same predicate as the user update.
+ * Demotion removes every role that grants an admin section, then leaves Manager so videos and shares remain.
+ */
+function legacyRoleStatements(
+  db: Db,
+  userId: string,
+  role: 'admin' | 'member',
+  grantedBy: string,
+  at: number,
+  guard: SQL,
+) {
+  if (role === 'admin') {
+    return [
+      db.insert(userRoles).select(
+        sql`SELECT ${userId}, ${ROLE_IDS.admin}, ${grantedBy}, ${at}
+            WHERE ${guard}
+              AND NOT EXISTS (
+                SELECT 1 FROM user_roles WHERE user_id = ${userId} AND role_id = ${ROLE_IDS.admin}
+              )`,
+      ),
+    ];
+  }
+  return [
+    db.delete(userRoles).where(
+      and(
+        eq(userRoles.userId, userId),
+        sql`${userRoles.roleId} IN (
+          SELECT role_id FROM role_sections WHERE section IN ('access.admin', 'platform.admin')
+        )`,
+        sql`${guard}`,
+      ),
+    ),
+    db.insert(userRoles).select(
+      sql`SELECT ${userId}, ${ROLE_IDS.manager}, ${grantedBy}, ${at}
+          WHERE ${guard}
+            AND NOT EXISTS (
+              SELECT 1 FROM user_roles WHERE user_id = ${userId} AND role_id = ${ROLE_IDS.manager}
+            )`,
+    ),
+  ];
+}
+
+/**
  * Applies a role and/or enabled change. Demoting or disabling an active admin is refused (resolves
  * `last_admin`) unless another active admin exists; the rule is evaluated inside the UPDATE, so two admins
  * demoting each other at once cannot leave the system without one. Disabling also revokes every live screening
  * of the user, each with the audit row `revokeAudit(shareId)` builds; enabling again does not restore them.
+ * A role change and its user_roles rows are in the same batch as that check and the audit rows.
  */
 export async function changeUser(
   db: Db,
   target: { id: string; role: 'admin' | 'member'; disabledAt: number | null },
   change: UserChange,
   at: number,
+  grantedBy: string,
   audits: AuditEntry[],
   revokeAudit: (shareId: string) => AuditEntry,
 ): Promise<'ok' | 'last_admin'> {
@@ -84,6 +130,7 @@ export async function changeUser(
   // The audit rows and the session cleanup carry the same rule as the UPDATE (which only touches `target`, so
   // the rule reads the same before and after it): they exist only if the change applies.
   const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${needsAnotherAdmin ?? sql`1 = 1`}`;
+  const roleChanged = change.role !== undefined && change.role !== target.role;
   const liveShares = change.disabled
     ? await db
         .select({ id: shares.id })
@@ -118,6 +165,9 @@ export async function changeUser(
               and(eq(shares.createdBy, target.id), isNull(shares.revokedAt), sql`${precondition}`),
             ),
         ]
+      : []),
+    ...(roleChanged && change.role
+      ? legacyRoleStatements(db, target.id, change.role, grantedBy, at, precondition)
       : []),
   ]);
   return moved.length > 0 ? 'ok' : 'last_admin';

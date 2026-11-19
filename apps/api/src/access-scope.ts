@@ -84,9 +84,21 @@ export async function auditExpiredExceptions(deps: ScopeDeps, now: number): Prom
   }
 }
 
+function scopeKey(result: {
+  regions: 'all' | readonly string[];
+  director: boolean;
+  missing: boolean;
+  conflicts: boolean;
+  reason: string | null;
+}): string {
+  const regions = result.regions === 'all' ? 'all' : [...result.regions].sort().join('\0');
+  return `${regions}|${result.director}|${result.missing}|${result.conflicts}|${result.reason ?? ''}`;
+}
+
 /**
  * Tries a fresh derivation. A cache that has not expired is kept when that fails.
- * An expired cache plus a failed recompute is a denial.
+ * An expired cache plus a failed recompute is a denial. A result that matches the last
+ * decision is not written again.
  */
 export async function ensureScope(deps: ScopeDeps, userId: string): Promise<ScopeView> {
   const user = await users.findById(deps.db, userId);
@@ -98,20 +110,29 @@ export async function ensureScope(deps: ScopeDeps, userId: string): Promise<Scop
   const cached = await access.readScope(deps.db, userId);
   try {
     const { result, mapping, signals, admin } = await compute(deps, user, now);
-    await access.writeScope(deps.db, userId, result, now, SCOPE_TTL_MS);
-    await access.writeDecision(deps.db, {
-      id: newId(now),
-      userId,
-      inputs: { ...signalLists(signals), admin },
-      mappingVersion: mapping.version,
-      result,
-      reason: result.reason,
-      at: now,
-    });
-    if (result.reason) {
-      await access.openReview(deps.db, userId, result.reason, now, newId(now));
+    const previous = await access.latestDecision(deps.db, userId);
+    const changed = previous === null || scopeKey(previous) !== scopeKey(result);
+    const stale = cached === null || cached.expiresAt <= now;
+    if (changed || stale) {
+      await access.writeScope(deps.db, userId, result, now, SCOPE_TTL_MS);
     }
-    return withException(deps, userId, result, now + SCOPE_TTL_MS, now);
+    if (changed) {
+      await access.writeDecision(deps.db, {
+        id: newId(now),
+        userId,
+        inputs: { ...signalLists(signals), admin },
+        mappingVersion: mapping.version,
+        result,
+        reason: result.reason,
+        at: now,
+      });
+      if (result.reason) {
+        await access.openReview(deps.db, userId, result.reason, now, newId(now + 1));
+      }
+    }
+    const expiresAt =
+      cached && cached.expiresAt > now && !changed ? cached.expiresAt : now + SCOPE_TTL_MS;
+    return withException(deps, userId, result, expiresAt, now);
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (cached && cached.expiresAt > now) {

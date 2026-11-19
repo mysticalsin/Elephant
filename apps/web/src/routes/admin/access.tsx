@@ -1,4 +1,4 @@
-import { SECTIONS, type Section } from '@vision/core';
+import { SECTIONS, sectionLabel, type Section } from '@vision/core';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
@@ -388,7 +388,9 @@ function RolesTab() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-medium">{role.name}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{role.sections.join(', ')}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {role.sections.map(sectionLabel).join(', ')}
+                </p>
               </div>
               <div className="flex gap-2">
                 <Button
@@ -450,7 +452,7 @@ function RolesTab() {
                           )
                         }
                       />
-                      {section}
+                      {sectionLabel(section)}
                     </label>
                   ))}
                 </fieldset>

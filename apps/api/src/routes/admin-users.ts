@@ -2,6 +2,7 @@ import {
   AppError,
   AuditListQuery,
   assertCan,
+  hasSection,
   PageQuery,
   PatchUserBody,
   type AuditAction,
@@ -48,6 +49,15 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
       throw new AppError('conflict', 'There must be at least one active admin');
     }
 
+    if (body.role !== undefined) {
+      if (!hasSection(me.sections, 'access.admin')) {
+        throw new AppError('forbidden', 'Admin access required');
+      }
+      if (body.role === 'admin' && target.id === me.id && target.role !== 'admin') {
+        throw new AppError('forbidden', 'You cannot raise your own role');
+      }
+    }
+
     const at = clock.now();
     const audit = (action: AuditAction, metadata: Record<string, unknown>) =>
       auditFor(deps, c, { action, targetType: 'user', targetId: target.id, metadata, at });
@@ -68,6 +78,7 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
         ...(body.disabled === undefined ? {} : { disabled: body.disabled }),
       },
       at,
+      me.id,
       audits,
       (shareId) =>
         auditFor(deps, c, {
@@ -80,9 +91,6 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
     );
     if (outcome === 'last_admin') {
       throw new AppError('conflict', 'There must be at least one active admin');
-    }
-    if (body.role !== undefined && body.role !== target.role) {
-      await access.syncLegacyRole(db, target.id, body.role, me.id, at);
     }
     const updated = await users.findById(db, target.id);
     return c.json({

@@ -20,6 +20,11 @@ export const SECTIONS = [
 
 export type Section = (typeof SECTIONS)[number];
 
+/** The name a person sees. The id stays `bid` because migration 0010 stores that value. */
+export function sectionLabel(section: string): string {
+  return section === 'bid' ? 'Bid Pipeline' : section;
+}
+
 const SECTION_SET: ReadonlySet<string> = new Set(SECTIONS);
 
 /** Stable ids for the seeded roles. Renaming a role does not change its id. */

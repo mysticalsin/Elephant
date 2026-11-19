@@ -9,6 +9,7 @@ import {
   SetUserRolesBody,
   UpdateRoleBody,
   newId,
+  ROLE_IDS,
 } from '@vision/core';
 import { access, isUniqueViolation, recordAudit } from '@vision/db';
 import { Hono } from 'hono';
@@ -199,27 +200,34 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
   app.put('/api/admin/access/users/:id/roles', async (c) => {
     const userId = idParam(c, 'id');
     const body = await parseJson(c, SetUserRolesBody);
+    const me = currentUser(c);
+    if (
+      userId === me.id &&
+      body.roleIds.includes(ROLE_IDS.admin) &&
+      !(await access.holdsAdmin(db, userId))
+    ) {
+      throw new AppError('forbidden', 'You cannot raise your own role');
+    }
+    const at = clock.now();
     const outcome = await access.setUserRoles(db, {
       userId,
       roleIds: body.roleIds,
-      grantedBy: currentUser(c).id,
-      at: clock.now(),
+      grantedBy: me.id,
+      at,
       bootstrapEmail: deps.config.secrets.bootstrapAdminEmail,
+      audit: auditFor(deps, c, {
+        action: 'user.roles_change',
+        targetType: 'user',
+        targetId: userId,
+        metadata: { what: body.roleIds, why: body.reason },
+        at,
+      }),
     });
     if (outcome === 'missing') throw new AppError('not_found', 'User not found');
     if (outcome === 'unknown_role') throw new AppError('validation', 'Unknown role');
     if (outcome === 'last_admin') {
       throw new AppError('conflict', 'There must be at least one active admin');
     }
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
-        action: 'user.roles_change',
-        targetType: 'user',
-        targetId: userId,
-        metadata: { what: body.roleIds, why: body.reason },
-      }),
-    );
     return c.json({ userId, roleIds: body.roleIds });
   });
 

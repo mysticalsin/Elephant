@@ -72,7 +72,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const share = await shares.findPublicById(db, idParam(c, 'id'));
     const own = share?.createdBy === user.id;
-    if (!share || !(own ? can(user.role, 'share.read_own') : can(user.role, 'share.read_all'))) {
+    if (!share || !(own ? can(user, 'share.read_own') : can(user, 'share.read_all'))) {
       throw new AppError('not_found', 'Screening not found');
     }
     return share;
@@ -83,7 +83,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const share = await visibleShare(c);
     const own = share.createdBy === user.id;
-    if (!can(user.role, own ? 'share.revoke_own' : 'share.revoke_any')) {
+    if (!can(user, own ? 'share.revoke_own' : 'share.revoke_any')) {
       throw new AppError('not_found', 'Screening not found');
     }
     return share;

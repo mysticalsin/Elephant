@@ -55,7 +55,7 @@ test('an admin sees library, the bid pipeline and Access', async ({
   const navBar = page.getByRole('navigation', { name: 'Primary' });
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(navBar.getByRole('link', { name: 'Library' })).toBeVisible();
-  await expect(navBar.getByRole('link', { name: 'Bid pipeline' })).toBeVisible();
+  await expect(navBar.getByRole('link', { name: 'Bid Pipeline', exact: true })).toBeVisible();
   await expect(navBar.getByRole('link', { name: 'Access' })).toBeVisible();
 });
 
@@ -69,7 +69,7 @@ test('a manager sees the library and not the bid pipeline', async ({ browser }) 
     await signInThroughUi(page, uniqueEmail('manager'));
     await expect(nav(page).getByRole('link', { name: 'Library' })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'My screenings' })).toBeVisible();
-    await expect(nav(page).getByRole('link', { name: 'Bid pipeline' })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'Bid Pipeline', exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Upload' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Access' })).toHaveCount(0);
   } finally {
@@ -107,7 +107,7 @@ test('a bid manager sees only the bid pipeline', async ({ browser, playwright, b
     expect(assigned.ok()).toBe(true);
     const page = await context.newPage();
     await page.goto('/');
-    await expect(nav(page).getByRole('link', { name: 'Bid pipeline' })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Bid Pipeline', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Library' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Upload' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Access' })).toHaveCount(0);

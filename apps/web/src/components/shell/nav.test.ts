@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SECTIONS } from '@vision/core';
 import { navFor } from './nav';
+
+const webSrc = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('navFor', () => {
   it('hides the bid pipeline, admin screens and Access from a manager', () => {
@@ -50,8 +54,8 @@ describe('navFor', () => {
 
   it('uses the Bid Pipeline label on the page and on each section in the role editor', () => {
     expect(navFor(['bid']).primary[0]?.label).toBe('Bid Pipeline');
-    const page = readFileSync('src/routes/bids.tsx', 'utf8');
-    const editor = readFileSync('src/routes/admin/access.tsx', 'utf8');
+    const page = readFileSync(join(webSrc, 'routes/bids.tsx'), 'utf8');
+    const editor = readFileSync(join(webSrc, 'routes/admin/access.tsx'), 'utf8');
     expect(page).toContain('title="Bid Pipeline"');
     expect(editor).toContain('sectionLabel');
     expect(editor).not.toContain('>Bid pipeline<');

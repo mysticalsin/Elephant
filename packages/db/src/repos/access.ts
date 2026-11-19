@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
   MAX_EXCEPTION_DAYS,
   ROLE_IDS,
@@ -22,6 +22,7 @@ import {
   userRoles,
   users,
 } from '../schema.js';
+import { auditInsertIf, type AuditEntry } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -177,6 +178,7 @@ export async function setUserRoles(
     grantedBy: string;
     at: number;
     bootstrapEmail: string;
+    audit?: AuditEntry;
   },
 ): Promise<'ok' | 'missing' | 'last_admin' | 'unknown_role'> {
   const [user] = await db.select().from(users).where(eq(users.id, input.userId)).limit(1);
@@ -196,55 +198,26 @@ export async function setUserRoles(
   }
   const keepsAdmin = unique.includes(ROLE_IDS.admin);
   if (!keepsAdmin && user.email === input.bootstrapEmail) return 'last_admin';
-  if (!keepsAdmin && user.role === 'admin' && user.disabledAt === null) {
-    const [others] = await db
-      .select({ n: sql<number>`count(*)` })
-      .from(users)
-      .where(
-        and(eq(users.role, 'admin'), isNull(users.disabledAt), sql`${users.id} <> ${user.id}`),
-      );
-    if (Number(others?.n ?? 0) === 0) return 'last_admin';
-  }
-  await db.delete(userRoles).where(eq(userRoles.userId, user.id));
-  if (unique.length > 0) {
-    await db.insert(userRoles).values(
-      unique.map((roleId) => ({
-        userId: user.id,
-        roleId,
-        grantedBy: input.grantedBy,
-        grantedAt: input.at,
-      })),
-    );
-  }
-  await db
-    .update(users)
-    .set({ role: legacyRoleFor(unique) })
-    .where(eq(users.id, user.id));
-  return 'ok';
-}
-
-/** Keeps user_roles aligned with a legacy admin/member change that already succeeded. */
-export async function syncLegacyRole(
-  db: Db,
-  userId: string,
-  role: 'admin' | 'member',
-  grantedBy: string,
-  at: number,
-): Promise<void> {
-  if (role === 'admin') {
-    await db
-      .insert(userRoles)
-      .values({ userId, roleId: ROLE_IDS.admin, grantedBy, grantedAt: at })
-      .onConflictDoNothing();
-    return;
-  }
-  await db
-    .delete(userRoles)
-    .where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, ROLE_IDS.admin)));
-  await db
-    .insert(userRoles)
-    .values({ userId, roleId: ROLE_IDS.manager, grantedBy, grantedAt: at })
-    .onConflictDoNothing();
+  const needsAnotherAdmin =
+    !keepsAdmin && user.role === 'admin' && user.disabledAt === null
+      ? sql`EXISTS (SELECT 1 FROM users other WHERE other.role = 'admin' AND other.disabled_at IS NULL AND other.id <> ${user.id})`
+      : sql`1 = 1`;
+  const guard: SQL = sql`EXISTS (SELECT 1 FROM users WHERE id = ${user.id}) AND ${needsAnotherAdmin}`;
+  const [moved] = await db.batch([
+    db
+      .update(users)
+      .set({ role: legacyRoleFor(unique) })
+      .where(and(eq(users.id, user.id), sql`${guard}`))
+      .returning({ id: users.id }),
+    db.delete(userRoles).where(and(eq(userRoles.userId, user.id), sql`${guard}`)),
+    ...unique.map((roleId) =>
+      db
+        .insert(userRoles)
+        .select(sql`SELECT ${user.id}, ${roleId}, ${input.grantedBy}, ${input.at} WHERE ${guard}`),
+    ),
+    ...(input.audit ? [auditInsertIf(db, input.audit, guard)] : []),
+  ]);
+  return moved.length > 0 ? 'ok' : 'last_admin';
 }
 
 export async function latestMapping(db: Db): Promise<RegionMapping> {
@@ -309,6 +282,18 @@ export async function readScope(db: Db, userId: string): Promise<StoredScope | n
     computedAt: row.computedAt,
     expiresAt: row.expiresAt,
   };
+}
+
+/** The most recent derivation, so a repeat read can skip writing the same value again. */
+export async function latestDecision(db: Db, userId: string): Promise<ScopeResult | null> {
+  const [row] = await db
+    .select({ result: scopeDecisions.result })
+    .from(scopeDecisions)
+    .where(eq(scopeDecisions.userId, userId))
+    .orderBy(desc(scopeDecisions.computedAt), desc(scopeDecisions.id))
+    .limit(1);
+  if (!row || !row.result || typeof row.result !== 'object') return null;
+  return row.result as ScopeResult;
 }
 
 export async function writeScope(

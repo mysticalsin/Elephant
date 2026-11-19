@@ -1,4 +1,4 @@
-import { hasSection, type Section } from '@vision/core';
+import { hasSection, sectionLabel, type Section } from '@vision/core';
 import {
   Briefcase,
   Building2,
@@ -39,7 +39,7 @@ export const STAFF_NAV: readonly NavItem[] = [
 ];
 
 export const BID_NAV: readonly NavItem[] = [
-  { to: '/bids', label: 'Bid pipeline', icon: Briefcase, section: 'bid' },
+  { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid' },
 ];
 
 export const ADMIN_NAV: readonly NavItem[] = [

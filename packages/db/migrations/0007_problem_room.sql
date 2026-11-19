@@ -1,6 +1,6 @@
 -- Problem room: one synthetic template, one synthetic proof, buyer assumptions, a champion brief,
 -- and a content-free first-seen clock. Additive. Existing stories stay non-synthetic.
-ALTER TABLE `videos` ADD `synthetic` integer DEFAULT 0 NOT NULL;
+ALTER TABLE `videos` ADD `synthetic` integer DEFAULT 0 NOT NULL CHECK (`synthetic` IN (0, 1));
 --> statement-breakpoint
 CREATE TABLE `problem_templates` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -8,8 +8,8 @@ CREATE TABLE `problem_templates` (
 	`name` text NOT NULL,
 	`problem_statement` text NOT NULL,
 	`assumptions` text NOT NULL,
-	`synthetic` integer NOT NULL,
-	`status` text DEFAULT 'draft' NOT NULL,
+	`synthetic` integer NOT NULL CHECK (`synthetic` IN (0, 1)),
+	`status` text DEFAULT 'draft' NOT NULL CHECK (`status` IN ('draft', 'approved')),
 	`approved_by` text,
 	`approved_at` integer,
 	`first_stored_at` integer NOT NULL,
@@ -47,6 +47,8 @@ CREATE TABLE `assumption_entries` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `assumption_entries_buyer_assumption` ON `assumption_entries` (`share_id`,`viewer_id`,`assumption_id`);
 --> statement-breakpoint
+CREATE INDEX `idx_assumption_entries_viewer_id` ON `assumption_entries` (`viewer_id`);
+--> statement-breakpoint
 CREATE TABLE `calculator_opens` (
 	`share_id` text NOT NULL,
 	`viewer_id` text NOT NULL,
@@ -56,11 +58,13 @@ CREATE TABLE `calculator_opens` (
 	FOREIGN KEY (`viewer_id`) REFERENCES `viewers`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
+CREATE INDEX `idx_calculator_opens_viewer_id` ON `calculator_opens` (`viewer_id`);
+--> statement-breakpoint
 CREATE TABLE `champion_briefs` (
 	`id` text PRIMARY KEY NOT NULL,
 	`share_id` text NOT NULL,
 	`viewer_id` text NOT NULL,
-	`status` text DEFAULT 'draft' NOT NULL,
+	`status` text DEFAULT 'draft' NOT NULL CHECK (`status` IN ('draft', 'released')),
 	`body` text NOT NULL,
 	`first_stored_at` integer NOT NULL,
 	`released_by` text,
@@ -72,8 +76,10 @@ CREATE TABLE `champion_briefs` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `champion_briefs_buyer` ON `champion_briefs` (`share_id`,`viewer_id`);
 --> statement-breakpoint
+CREATE INDEX `idx_champion_briefs_viewer_id` ON `champion_briefs` (`viewer_id`);
+--> statement-breakpoint
 CREATE TABLE `buyer_content_clock` (
-	`kind` text NOT NULL,
+	`kind` text NOT NULL CHECK (`kind` IN ('entry', 'open', 'brief', 'question')),
 	`key` text NOT NULL,
 	`first_stored_at` integer NOT NULL,
 	PRIMARY KEY(`kind`, `key`)

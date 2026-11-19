@@ -356,7 +356,8 @@ describe('problem room', () => {
       json: { body: 'A later brief' },
     });
     expect(briefAgain.status).toBe(403);
-    expect(JSON.stringify(await briefAgain.json())).not.toMatch(/cloudflare|demo|beta|prototype/i);
+    const briefBody = (await briefAgain.json()) as { error?: { message?: string } };
+    expect(briefBody.error?.message).toBe('You said no, so this was not saved.');
 
     const opens = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
       n: number;

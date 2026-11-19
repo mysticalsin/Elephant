@@ -45,10 +45,6 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
       throw new AppError('conflict', 'You cannot disable your own account');
     }
 
-    if (body.role === 'member' && target.email === deps.config.secrets.bootstrapAdminEmail) {
-      throw new AppError('conflict', 'There must be at least one active admin');
-    }
-
     if (body.role !== undefined && !hasSection(me.sections, 'access.admin')) {
       throw new AppError('forbidden', 'You do not have access to do that.');
     }

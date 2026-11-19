@@ -4,6 +4,7 @@ import {
   ROLE_IDS,
   SECTIONS,
   legacyRoleFor,
+  newId,
   type MappingEntry,
   type RegionMapping,
   type ScopeResult,
@@ -22,7 +23,7 @@ import {
   userRoles,
   users,
 } from '../schema.js';
-import { auditInsertIf, type AuditEntry } from './audit.js';
+import { auditInsertIfId, type AuditEntry } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -35,6 +36,15 @@ export interface RoleRecord {
   updatedAt: number;
   createdBy: string | null;
   updatedBy: string | null;
+}
+
+export async function roleIdsForUser(db: Db, userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ roleId: userRoles.roleId })
+    .from(userRoles)
+    .where(eq(userRoles.userId, userId))
+    .orderBy(userRoles.roleId);
+  return rows.map((row) => row.roleId);
 }
 
 export async function sectionsForUser(db: Db, userId: string): Promise<string[]> {
@@ -136,6 +146,23 @@ function actorSectionsSql(actorId: string): SQL {
   )`;
 }
 
+/** True once the batch's guard row has been written. Later statements use this instead of re-reading role rows. */
+export function guardHeldSql(token: string): SQL {
+  return sql`EXISTS (SELECT 1 FROM audit_log WHERE id = ${token})`;
+}
+
+/**
+ * When `bad` is true, inserts a second copy of the guard row. The primary-key failure aborts the batch
+ * and rolls back every statement in it. When `bad` is false the select matches nothing and this is a no-op.
+ */
+export function abortBatch(db: Db, token: string, bad: SQL) {
+  return db.insert(auditLog).select(sql`
+    SELECT id, actor_type, actor_id, action, target_type, target_id, metadata, ip_prefix, created_at
+    FROM audit_log
+    WHERE id = ${token} AND (${bad})
+  `);
+}
+
 export async function createRole(
   db: Db,
   input: {
@@ -151,27 +178,46 @@ export async function createRole(
   const asksForAdmin = sections.some(
     (section) => section === 'platform.admin' || section === 'access.admin',
   );
-  const guard = sql`${asksForAdmin ? actualAdminSql(input.actorId, input.bootstrapEmail) : sql`1 = 1`}
+  const insertedGuard = sql`${asksForAdmin ? actualAdminSql(input.actorId, input.bootstrapEmail) : sql`1 = 1`}
     AND NOT EXISTS (SELECT 1 FROM roles WHERE lower(name) = lower(${input.name}))`;
-  const inserted = await db
-    .insert(roles)
-    .select(
+  const proposed = sections.length
+    ? sql`(SELECT column1 AS section FROM (VALUES ${sql.join(
+        sections.map((section) => sql`(${section})`),
+        sql`, `,
+      )}))`
+    : sql`(SELECT NULL AS section WHERE 0)`;
+  await db.batch([
+    db.insert(roles).select(
       sql`SELECT ${input.id}, ${input.name}, 0, ${input.actorId}, ${input.actorId}, ${input.at}, ${input.at}
-          WHERE ${guard}`,
-    )
-    .returning({ id: roles.id });
-  if (inserted.length === 0) {
+          WHERE ${insertedGuard}`,
+    ),
+    ...(sections.length === 0
+      ? []
+      : [
+          db.insert(roleSections).select(
+            sql`SELECT ${input.id}, proposed.section FROM ${proposed} proposed
+                WHERE EXISTS (SELECT 1 FROM roles WHERE id = ${input.id})`,
+          ),
+        ]),
+    db.insert(roles).select(sql`
+      SELECT id, name, system, created_by, updated_by, created_at, updated_at
+      FROM roles
+      WHERE id = ${input.id}
+        AND (SELECT COUNT(*) FROM role_sections WHERE role_id = ${input.id}) != ${sections.length}
+    `),
+  ]);
+  const [created] = await db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(eq(roles.id, input.id))
+    .limit(1);
+  if (!created) {
     const [clash] = await db
       .select({ id: roles.id })
       .from(roles)
       .where(sql`lower(${roles.name}) = lower(${input.name})`)
       .limit(1);
     return clash ? 'conflict' : 'forbidden';
-  }
-  if (sections.length > 0) {
-    await db
-      .insert(roleSections)
-      .values(sections.map((section) => ({ roleId: input.id, section })));
   }
   return 'ok';
 }
@@ -204,7 +250,7 @@ export async function renameRole(
   return 'conflict';
 }
 
-/** Replaces the sections of a role. The Admin role keeps every section. */
+/** Replaces the sections of a role. The Admin role keeps every section. The guard is decided once, before any section row changes. */
 export async function setRoleSections(
   db: Db,
   id: string,
@@ -212,6 +258,7 @@ export async function setRoleSections(
   actorId: string,
   at: number,
   bootstrapEmail: string,
+  audit: AuditEntry,
 ): Promise<'ok' | 'locked' | 'forbidden' | 'missing'> {
   const values = sections.length
     ? sql.join(
@@ -226,36 +273,63 @@ export async function setRoleSections(
     EXISTS (SELECT 1 FROM roles WHERE id = ${id})
     AND (${id} <> ${ROLE_IDS.admin} OR ${sections.length} = ${SECTIONS.length})
     AND (
-      NOT EXISTS (
-        SELECT 1 FROM ${proposed} proposed
-        WHERE proposed.section IN ('platform.admin', 'access.admin')
-      )
-      OR ${actualAdminSql(actorId, bootstrapEmail)}
-    )
-    AND (
       NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${actorId} AND role_id = ${id})
       OR NOT EXISTS (
         SELECT 1 FROM ${proposed} proposed
         WHERE proposed.section NOT IN ${actorSectionsSql(actorId)}
       )
     )
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM ${proposed} proposed
+        WHERE proposed.section IN ('platform.admin', 'access.admin')
+          AND NOT EXISTS (
+            SELECT 1 FROM role_sections current
+            WHERE current.role_id = ${id} AND current.section = proposed.section
+          )
+      )
+      OR ${actualAdminSql(actorId, bootstrapEmail)}
+    )
   `;
-  const [touched] = await db.batch([
+  const token = newId(at);
+  const held = guardHeldSql(token);
+  const keep = sections.length
+    ? sql`${roleSections.section} IN (${sql.join(
+        sections.map((section) => sql`${section}`),
+        sql`, `,
+      )})`
+    : sql`0 = 1`;
+  await db.batch([
+    auditInsertIfId(db, token, audit, guard),
     db
       .update(roles)
       .set({ updatedBy: actorId, updatedAt: at })
-      .where(and(eq(roles.id, id), sql`${guard}`))
-      .returning({ id: roles.id }),
-    db.delete(roleSections).where(and(eq(roleSections.roleId, id), sql`${guard}`)),
+      .where(and(eq(roles.id, id), held)),
     ...(sections.length === 0
       ? []
       : [
-          db
-            .insert(roleSections)
-            .select(sql`SELECT ${id}, proposed.section FROM ${proposed} proposed WHERE ${guard}`),
+          db.insert(roleSections).select(
+            sql`SELECT ${id}, proposed.section FROM ${proposed} proposed
+                WHERE ${held}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM role_sections current
+                    WHERE current.role_id = ${id} AND current.section = proposed.section
+                  )`,
+          ),
         ]),
+    db.delete(roleSections).where(and(eq(roleSections.roleId, id), held, sql`NOT (${keep})`)),
+    abortBatch(
+      db,
+      token,
+      sql`(SELECT COUNT(*) FROM role_sections WHERE role_id = ${id}) != ${sections.length}`,
+    ),
   ]);
-  if (touched.length > 0) return 'ok';
+  const wrote = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(eq(auditLog.id, token))
+    .limit(1);
+  if (wrote.length > 0) return 'ok';
   const existing = await findRole(db, id);
   if (!existing) return 'missing';
   if (existing.id === ROLE_IDS.admin && sections.length !== SECTIONS.length) return 'locked';
@@ -271,8 +345,8 @@ export async function deleteRole(db: Db, id: string): Promise<'ok' | 'system' | 
 }
 
 /**
- * Replaces the roles a person holds. Refuses to take Admin away from the bootstrap
- * account or from the last active admin.
+ * Replaces the roles a person holds. The last-admin rule and the grant rule are decided inside the
+ * batch, against the rows as they were before it, and every later statement depends on that one row.
  */
 export async function setUserRoles(
   db: Db,
@@ -301,18 +375,13 @@ export async function setUserRoles(
     if (known.length !== unique.length) return 'unknown_role';
   }
   const keepsAdmin = unique.includes(ROLE_IDS.admin);
-  if (!keepsAdmin && user.email === input.bootstrapEmail) return 'last_admin';
-  const needsAnotherAdmin =
-    !keepsAdmin && user.role === 'admin' && user.disabledAt === null
-      ? sql`EXISTS (SELECT 1 FROM users other WHERE other.role = 'admin' AND other.disabled_at IS NULL AND other.id <> ${user.id})`
-      : sql`1 = 1`;
   const roleList = unique.length
     ? sql.join(
         unique.map((id) => sql`${id}`),
         sql`, `,
       )
     : sql`NULL`;
-  const grantGuard = sql`
+  const grantOk = sql`
     (
       ${input.userId} <> ${input.grantedBy}
       OR NOT EXISTS (
@@ -333,23 +402,111 @@ export async function setUserRoles(
         AND ${input.userId} <> ${input.grantedBy}
       )
     )
+    AND (
+      ${keepsAdmin ? sql`0` : sql`1`} = 1
+      OR (
+        ${actualAdminSql(input.grantedBy, input.bootstrapEmail)}
+        AND ${input.userId} <> ${input.grantedBy}
+      )
+      OR (
+        ${input.userId} = ${input.grantedBy}
+        AND EXISTS (
+          SELECT 1 FROM user_roles
+          WHERE user_id = ${input.grantedBy} AND role_id = ${ROLE_IDS.admin}
+        )
+      )
+    )
   `;
-  const guard: SQL = sql`EXISTS (SELECT 1 FROM users WHERE id = ${user.id}) AND ${needsAnotherAdmin} AND ${grantGuard}`;
-  const [moved] = await db.batch([
+  const anotherAdmin = sql`EXISTS (
+    SELECT 1 FROM users other
+    WHERE other.id <> ${input.userId}
+      AND other.disabled_at IS NULL
+      AND (
+        other.role = 'admin'
+        OR EXISTS (
+          SELECT 1 FROM user_roles ur
+          WHERE ur.user_id = other.id AND ur.role_id = ${ROLE_IDS.admin}
+        )
+      )
+  )`;
+  const adminOk = sql`(
+    ${keepsAdmin ? sql`1` : sql`0`} = 1
+    OR NOT EXISTS (
+      SELECT 1 FROM users u
+      WHERE u.id = ${input.userId}
+        AND u.disabled_at IS NULL
+        AND (
+          u.email = ${input.bootstrapEmail}
+          OR u.role = 'admin'
+          OR EXISTS (
+            SELECT 1 FROM user_roles ur
+            WHERE ur.user_id = u.id AND ur.role_id = ${ROLE_IDS.admin}
+          )
+        )
+    )
+    OR (
+      NOT EXISTS (
+        SELECT 1 FROM users u WHERE u.id = ${input.userId} AND u.email = ${input.bootstrapEmail}
+      )
+      AND ${anotherAdmin}
+    )
+  )`;
+  const token = newId(input.at);
+  const held = guardHeldSql(token);
+  const keep = unique.length ? sql`${userRoles.roleId} IN (${roleList})` : sql`0 = 1`;
+  const audit = input.audit ?? {
+    actorType: 'user' as const,
+    actorId: input.grantedBy,
+    action: 'user.roles_change',
+    targetType: 'user',
+    targetId: input.userId,
+    at: input.at,
+  };
+  await db.batch([
+    auditInsertIfId(
+      db,
+      token,
+      audit,
+      sql`EXISTS (SELECT 1 FROM users WHERE id = ${user.id}) AND ${grantOk} AND ${adminOk}`,
+    ),
+    ...unique.map((roleId) =>
+      db.insert(userRoles).select(
+        sql`SELECT ${user.id}, ${roleId}, ${input.grantedBy}, ${input.at}
+            WHERE ${held}
+              AND NOT EXISTS (
+                SELECT 1 FROM user_roles WHERE user_id = ${user.id} AND role_id = ${roleId}
+              )`,
+      ),
+    ),
+    db.delete(userRoles).where(and(eq(userRoles.userId, user.id), held, sql`NOT (${keep})`)),
     db
       .update(users)
       .set({ role: legacyRoleFor(unique) })
-      .where(and(eq(users.id, user.id), sql`${guard}`))
-      .returning({ id: users.id }),
-    db.delete(userRoles).where(and(eq(userRoles.userId, user.id), sql`${guard}`)),
-    ...unique.map((roleId) =>
-      db
-        .insert(userRoles)
-        .select(sql`SELECT ${user.id}, ${roleId}, ${input.grantedBy}, ${input.at} WHERE ${guard}`),
+      .where(and(eq(users.id, user.id), held)),
+    abortBatch(
+      db,
+      token,
+      sql`(SELECT COUNT(*) FROM user_roles WHERE user_id = ${user.id}) != ${unique.length}
+        OR (SELECT role FROM users WHERE id = ${user.id}) != ${legacyRoleFor(unique)}`,
     ),
-    ...(input.audit ? [auditInsertIf(db, input.audit, guard)] : []),
   ]);
-  return moved.length > 0 ? 'ok' : keepsAdmin || user.role !== 'admin' ? 'forbidden' : 'last_admin';
+  const wrote = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(eq(auditLog.id, token))
+    .limit(1);
+  if (wrote.length > 0) return 'ok';
+  const [reason] = await db
+    .select({
+      grantOk: sql<number>`${grantOk}`,
+      adminOk: sql<number>`${adminOk}`,
+    })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+  if (!reason || Number(reason.grantOk) !== 1) return 'forbidden';
+  if (Number(reason.adminOk) !== 1) return 'last_admin';
+  return 'forbidden';
 }
 
 export async function latestMapping(db: Db): Promise<RegionMapping> {

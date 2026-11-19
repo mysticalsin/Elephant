@@ -176,13 +176,6 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
         me.id,
         at,
         deps.config.secrets.bootstrapAdminEmail,
-      );
-      if (outcome === 'missing') throw new AppError('not_found', 'Role not found');
-      if (outcome === 'locked') throw new AppError('conflict', 'Admin keeps every section');
-      if (outcome === 'forbidden')
-        throw new AppError('forbidden', 'You do not have access to do that.');
-      await recordAudit(
-        db,
         auditFor(deps, c, {
           action: 'role.sections_update',
           targetType: 'role',
@@ -191,6 +184,10 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
           at,
         }),
       );
+      if (outcome === 'missing') throw new AppError('not_found', 'Role not found');
+      if (outcome === 'locked') throw new AppError('conflict', 'Admin keeps every section');
+      if (outcome === 'forbidden')
+        throw new AppError('forbidden', 'You do not have access to do that.');
     }
     return c.json({ role: await access.findRole(db, id) });
   });
@@ -239,7 +236,8 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     if (outcome === 'last_admin') {
       throw new AppError('conflict', 'There must be at least one active admin');
     }
-    return c.json({ userId, roleIds: body.roleIds });
+    const stored = await access.roleIdsForUser(db, userId);
+    return c.json({ userId, roleIds: stored });
   });
 
   return app;

@@ -13,11 +13,11 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { ROLE_IDS } from '@vision/core';
+import { ROLE_IDS, newId } from '@vision/core';
 import type { Db } from '../client.js';
 import { auditLog, sessions, shares, userRoles, users } from '../schema.js';
-import { actualAdminSql } from './access.js';
-import { auditInsertIf, type AuditEntry } from './audit.js';
+import { actualAdminSql, guardHeldSql, abortBatch } from './access.js';
+import { auditInsertIf, auditInsertIfId, type AuditEntry } from './audit.js';
 
 export async function listUsers(db: Db, f: { limit: number; cursor?: { at: number; id: string } }) {
   const rows = await db
@@ -56,8 +56,8 @@ export interface UserChange {
 }
 
 /**
- * Role rows that follow a legacy admin/member change, guarded by the same predicate as the user update.
- * Demotion removes every role that grants an admin section, then leaves Manager so videos and shares remain.
+ * Role rows that follow a legacy admin/member change. `held` is the guard row written at the start of the
+ * batch, so these statements do not re-read role rows the batch itself is about to replace.
  */
 function legacyRoleStatements(
   db: Db,
@@ -65,13 +65,13 @@ function legacyRoleStatements(
   role: 'admin' | 'member',
   grantedBy: string,
   at: number,
-  guard: SQL,
+  held: SQL,
 ) {
   if (role === 'admin') {
     return [
       db.insert(userRoles).select(
         sql`SELECT ${userId}, ${ROLE_IDS.admin}, ${grantedBy}, ${at}
-            WHERE ${guard}
+            WHERE ${held}
               AND NOT EXISTS (
                 SELECT 1 FROM user_roles WHERE user_id = ${userId} AND role_id = ${ROLE_IDS.admin}
               )`,
@@ -85,12 +85,12 @@ function legacyRoleStatements(
         sql`${userRoles.roleId} IN (
           SELECT role_id FROM role_sections WHERE section IN ('access.admin', 'platform.admin')
         )`,
-        sql`${guard}`,
+        held,
       ),
     ),
     db.insert(userRoles).select(
       sql`SELECT ${userId}, ${ROLE_IDS.manager}, ${grantedBy}, ${at}
-          WHERE ${guard}
+          WHERE ${held}
             AND NOT EXISTS (
               SELECT 1 FROM user_roles WHERE user_id = ${userId} AND role_id = ${ROLE_IDS.manager}
             )`,
@@ -120,23 +120,37 @@ export async function changeUser(
   if (change.disabled !== undefined)
     set.disabledAt = change.disabled ? (target.disabledAt ?? at) : null;
 
-  const wasActiveAdmin = target.role === 'admin' && target.disabledAt === null;
-  const stillActiveAdmin =
-    (change.role ?? target.role) === 'admin' &&
-    (change.disabled === undefined ? target.disabledAt === null : !change.disabled);
-  const needsAnotherAdmin: SQL | undefined =
-    wasActiveAdmin && !stillActiveAdmin
-      ? sql`EXISTS (SELECT 1 FROM users other WHERE other.role = 'admin' AND other.disabled_at IS NULL AND other.id <> ${target.id})`
-      : undefined;
-
-  // The audit rows and the session cleanup carry the same rule as the UPDATE (which only touches `target`, so
-  // the rule reads the same before and after it): they exist only if the change applies.
+  const removingAdmin = change.disabled === true || change.role === 'member';
+  const activeAdmin = sql`EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.id = ${target.id}
+      AND u.disabled_at IS NULL
+      AND (
+        u.role = 'admin'
+        OR EXISTS (
+          SELECT 1 FROM user_roles ur
+          WHERE ur.user_id = u.id AND ur.role_id = ${ROLE_IDS.admin}
+        )
+      )
+  )`;
+  const anotherAdmin = sql`EXISTS (
+    SELECT 1 FROM users other
+    WHERE other.id <> ${target.id}
+      AND other.disabled_at IS NULL
+      AND (
+        other.role = 'admin'
+        OR EXISTS (
+          SELECT 1 FROM user_roles ur
+          WHERE ur.user_id = other.id AND ur.role_id = ${ROLE_IDS.admin}
+        )
+      )
+  )`;
   const privilege = sql`
     (${change.role !== 'admin'} OR (${actualAdminSql(grantedBy, bootstrapEmail)} AND ${target.id} <> ${grantedBy}))
     AND (
       ${change.disabled !== true}
       OR (
-        EXISTS (SELECT 1 FROM users u WHERE u.id = ${target.id} AND u.email <> ${bootstrapEmail})
+        NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ${target.id} AND u.email = ${bootstrapEmail})
         AND (
           NOT EXISTS (
             SELECT 1 FROM user_roles ur
@@ -160,8 +174,17 @@ export async function changeUser(
         WHERE ur.user_id = ${grantedBy} AND rs.section = 'access.admin'
       )
     )
+    AND (
+      ${removingAdmin ? sql`0` : sql`1`} = 1
+      OR NOT ${activeAdmin}
+      OR ${anotherAdmin}
+    )
+    AND (
+      ${removingAdmin ? sql`0` : sql`1`} = 1
+      OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ${target.id} AND u.email = ${bootstrapEmail})
+    )
   `;
-  const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${needsAnotherAdmin ?? sql`1 = 1`} AND ${privilege}`;
+  const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${privilege}`;
   const roleChanged = change.role !== undefined && change.role !== target.role;
   const liveShares = change.disabled
     ? await db
@@ -169,42 +192,90 @@ export async function changeUser(
         .from(shares)
         .where(and(eq(shares.createdBy, target.id), isNull(shares.revokedAt)))
     : [];
-  const [moved] = await db.batch([
-    db
-      .update(users)
-      .set(set)
-      .where(and(eq(users.id, target.id), sql`${precondition}`))
-      .returning({ id: users.id }),
-    ...(change.disabled
-      ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), precondition))]
-      : []),
-    ...audits.map((a) => auditInsertIf(db, a, precondition)),
-    // Audit rows first: they stand only while the share is still live. A share created after the read above is
-    // still revoked by the UPDATE (it matches on the creator), just without its own row.
+  const token = newId(at);
+  const held = guardHeldSql(token);
+  const primary = audits[0];
+  const gate: SQL = primary ? held : precondition;
+  const statements = [
+    ...(primary ? [auditInsertIfId(db, token, primary, precondition)] : []),
+    ...audits.slice(1).map((entry) => auditInsertIf(db, entry, held)),
     ...liveShares.map(({ id }) =>
       auditInsertIf(
         db,
         revokeAudit(id),
-        sql`${precondition} AND EXISTS (SELECT 1 FROM shares WHERE id = ${id} AND revoked_at IS NULL)`,
+        sql`${held} AND EXISTS (SELECT 1 FROM shares WHERE id = ${id} AND revoked_at IS NULL)`,
       ),
     ),
+    db
+      .update(users)
+      .set(set)
+      .where(and(eq(users.id, target.id), gate)),
+    ...(change.disabled
+      ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), gate))]
+      : []),
     ...(change.disabled
       ? [
           db
             .update(shares)
             .set({ revokedAt: at })
-            .where(
-              and(eq(shares.createdBy, target.id), isNull(shares.revokedAt), sql`${precondition}`),
-            ),
+            .where(and(eq(shares.createdBy, target.id), isNull(shares.revokedAt), gate)),
         ]
       : []),
-    ...(roleChanged && change.role
-      ? legacyRoleStatements(db, target.id, change.role, grantedBy, at, precondition)
+    ...(roleChanged && change.role && primary
+      ? legacyRoleStatements(db, target.id, change.role, grantedBy, at, held)
       : []),
-  ]);
-  if (moved.length > 0) return 'ok';
-  if (change.disabled && target.email === bootstrapEmail) return 'protected';
-  if (wasActiveAdmin && !stillActiveAdmin && change.role !== undefined) return 'last_admin';
+    ...(primary
+      ? [
+          abortBatch(
+            db,
+            token,
+            sql`${change.role !== undefined ? sql`(SELECT role FROM users WHERE id = ${target.id}) != ${change.role}` : sql`0`}
+              OR ${change.disabled === true ? sql`(SELECT disabled_at FROM users WHERE id = ${target.id}) IS NULL` : sql`0`}
+              OR ${change.disabled === false ? sql`(SELECT disabled_at FROM users WHERE id = ${target.id}) IS NOT NULL` : sql`0`}
+              OR ${
+                change.role === 'member'
+                  ? sql`NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${target.id} AND role_id = ${ROLE_IDS.manager})
+                    OR EXISTS (
+                      SELECT 1 FROM user_roles ur
+                      JOIN role_sections rs ON rs.role_id = ur.role_id
+                      WHERE ur.user_id = ${target.id}
+                        AND rs.section IN ('access.admin', 'platform.admin')
+                      )`
+                  : sql`0`
+              }
+              OR ${
+                change.role === 'admin'
+                  ? sql`NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${target.id} AND role_id = ${ROLE_IDS.admin})`
+                  : sql`0`
+              }`,
+          ),
+        ]
+      : []),
+  ] as unknown as Parameters<Db['batch']>[0];
+  await db.batch(statements);
+  if (!primary) return 'ok';
+  const wrote = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(eq(auditLog.id, token))
+    .limit(1);
+  if (wrote.length > 0) return 'ok';
+  const [live] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, target.id))
+    .limit(1);
+  if (live?.email === bootstrapEmail && (change.role === 'member' || change.disabled === true)) {
+    return change.disabled === true ? 'protected' : 'last_admin';
+  }
+  const [adminRule] = await db
+    .select({
+      ok: sql<number>`${removingAdmin ? sql`0` : sql`1`} = 1 OR NOT ${activeAdmin} OR ${anotherAdmin}`,
+    })
+    .from(users)
+    .where(eq(users.id, target.id))
+    .limit(1);
+  if (adminRule && Number(adminRule.ok) !== 1) return 'last_admin';
   return 'forbidden';
 }
 

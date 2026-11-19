@@ -341,9 +341,9 @@ describe('batch guards keep the rows they claim to write', () => {
     });
     expect(res.status).toBe(403);
     expect(await roleIdsOf(actor.user.id)).toEqual(before);
+    expect(await legacyOf(actor.user.id)).toMatchObject({ role: 'admin' });
     expect(await roleIdsOf(other.user.id)).toEqual([ROLE_IDS.admin]);
     expect(await audits('user.roles_change', actor.user.id)).toBe(0);
-    await consistent();
   });
 
   it('rolls the whole batch back when a statement that should write matches nothing', async () => {

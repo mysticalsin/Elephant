@@ -454,8 +454,17 @@ function RolesTab() {
                     update.mutate(
                       { id: role.id, sections, reason },
                       {
-                        onSuccess: () => setEditing(null),
-                        onError: (err) => setError(errorMessage(err)),
+                        onSuccess: () => {
+                          setEditing(null);
+                          setReason('');
+                          toast.success({ title: 'Sections updated' });
+                        },
+                        onError: (err) =>
+                          setError(
+                            err instanceof ApiError && err.status === 403
+                              ? 'You do not have access to do that.'
+                              : errorMessage(err),
+                          ),
                       },
                     );
                   }}

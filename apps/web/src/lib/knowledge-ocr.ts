@@ -4,7 +4,7 @@
  * whose wasm and language files are served from /assets/tesseract. No model call.
  */
 
-import { chooseOcrLanguage, ocrBootstrap, textLayerUsable } from '@vision/core';
+import { languageAfterDetection, textLayerUsable } from '@vision/core';
 
 export class PrepareError extends Error {
   constructor(message: string) {
@@ -16,6 +16,8 @@ export class PrepareError extends Error {
 export interface OcrPage {
   page: number;
   confidence: number;
+  script: string | null;
+  language: string | null;
 }
 
 export interface ReviewedText {
@@ -23,6 +25,8 @@ export interface ReviewedText {
   text: string;
   confidence: number;
   pages: OcrPage[];
+  script: string | null;
+  language: string | null;
 }
 
 export interface DirectFile {
@@ -45,6 +49,8 @@ interface WorkerOptions {
   workerBlobURL: boolean;
   gzip: boolean;
   cacheMethod: string;
+  /** Loads the core that still has the legacy engine. Script detection needs it. */
+  legacyCore?: boolean;
   logger: (message: { status: string; progress: number }) => void;
 }
 
@@ -84,17 +90,51 @@ function clampConfidence(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function workerOptions(onProgress: (ratio: number) => void): WorkerOptions {
+function workerOptions(
+  onProgress: (ratio: number) => void,
+  core: 'detect' | 'read',
+): WorkerOptions {
   return {
     workerPath: asset('/assets/tesseract/worker.min.js'),
-    corePath: asset('/assets/tesseract/tesseract-core-lstm.wasm.js'),
+    corePath: asset(
+      core === 'detect'
+        ? '/assets/tesseract/tesseract-core.wasm.js'
+        : '/assets/tesseract/tesseract-core-lstm.wasm.js',
+    ),
     langPath: asset('/assets/tesseract'),
     workerBlobURL: false,
     gzip: true,
     cacheMethod: 'none',
+    ...(core === 'detect' ? { legacyCore: true } : {}),
     logger: (message) => {
       if (message.status === 'recognizing text') onProgress(message.progress);
     },
+  };
+}
+
+/** The error name only. The page image and the recognised text stay out of the log. */
+function logUndetected(err: unknown): void {
+  console.error(
+    JSON.stringify({
+      event: 'knowledge.language_not_detected',
+      error: err instanceof Error ? err.name : 'undetected',
+    }),
+  );
+}
+
+function undetected(blobs: readonly Blob[]): ReviewedText {
+  return {
+    kind: 'review',
+    text: '',
+    confidence: 0,
+    script: null,
+    language: null,
+    pages: blobs.map((_, index) => ({
+      page: index + 1,
+      confidence: 0,
+      script: null,
+      language: null,
+    })),
   };
 }
 
@@ -113,17 +153,16 @@ async function loadCreateWorker(): Promise<CreateWorker> {
   throw new PrepareError('That file could not be read');
 }
 
-async function detectScript(blob: Blob, createWorker: CreateWorker): Promise<string | undefined> {
+async function detectScript(blob: Blob, createWorker: CreateWorker): Promise<string | null> {
   const osd = await createWorker(
     'osd',
     0,
-    workerOptions(() => undefined),
+    workerOptions(() => undefined, 'detect'),
   );
   try {
     const found = await osd.detect(blob);
-    return found.data.script ?? undefined;
-  } catch {
-    return undefined;
+    const script = found.data.script?.trim() ?? '';
+    return script === '' ? null : script;
   } finally {
     await osd.terminate();
   }
@@ -136,8 +175,31 @@ async function recogniseBlobs(
   onProgress(0);
   const createWorker = await loadCreateWorker();
   const first = blobs[0];
-  const script = first ? await detectScript(first, createWorker) : undefined;
-  const worker = await createWorker(ocrBootstrap(script), 1, workerOptions(onProgress));
+  let detectedScript: string | null = null;
+  if (first) {
+    try {
+      detectedScript = await detectScript(first, createWorker);
+    } catch (err) {
+      logUndetected(err);
+      return undetected(blobs);
+    }
+  }
+  const decision = languageAfterDetection({
+    detected: detectedScript !== null,
+    ...(detectedScript ? { script: detectedScript } : {}),
+    text: '',
+  });
+  if (decision.undetected || decision.language === null) {
+    logUndetected(new Error('undetected'));
+    return undetected(blobs);
+  }
+  let worker: OcrEngine;
+  try {
+    worker = await createWorker(decision.language, 1, workerOptions(onProgress, 'read'));
+  } catch (err) {
+    logUndetected(err);
+    return undetected(blobs);
+  }
   try {
     const pages: OcrPage[] = [];
     const parts: string[] = [];
@@ -145,14 +207,34 @@ async function recogniseBlobs(
       const result = await worker.recognize(blob);
       return { text: result.data.text.trim(), confidence: clampConfidence(result.data.confidence) };
     };
+    let language = decision.language;
     let start = 0;
     if (first) {
       const sample = await read(first);
-      const language = chooseOcrLanguage({ ...(script ? { script } : {}), text: sample.text });
-      if (language !== ocrBootstrap(script)) {
-        await worker.reinitialize(language);
+      const refined = languageAfterDetection({
+        detected: true,
+        script: decision.script ?? '',
+        text: sample.text,
+      });
+      if (refined.undetected || refined.language === null) {
+        logUndetected(new Error('undetected'));
+        return undetected(blobs);
+      }
+      language = refined.language;
+      if (language !== decision.language) {
+        try {
+          await worker.reinitialize(language);
+        } catch (err) {
+          logUndetected(err);
+          return undetected(blobs);
+        }
       } else {
-        pages.push({ page: 1, confidence: sample.confidence });
+        pages.push({
+          page: 1,
+          confidence: sample.confidence,
+          script: decision.script,
+          language,
+        });
         if (sample.text !== '') parts.push(sample.text);
         start = 1;
       }
@@ -161,13 +243,25 @@ async function recogniseBlobs(
       const blob = blobs[index];
       if (!blob) continue;
       const result = await read(blob);
-      pages.push({ page: index + 1, confidence: result.confidence });
+      pages.push({
+        page: index + 1,
+        confidence: result.confidence,
+        script: decision.script,
+        language,
+      });
       if (result.text !== '') parts.push(result.text);
       onProgress((index + 1) / blobs.length);
     }
     const confidence =
       pages.length === 0 ? 0 : pages.reduce((min, page) => Math.min(min, page.confidence), 100);
-    return { kind: 'review', text: parts.join('\n\n'), confidence, pages };
+    return {
+      kind: 'review',
+      text: parts.join('\n\n'),
+      confidence,
+      pages,
+      script: decision.script,
+      language,
+    };
   } finally {
     await worker.terminate();
   }

@@ -1015,6 +1015,9 @@ export const sourceItems = sqliteTable(
     retrievedBy: text('retrieved_by')
       .notNull()
       .references(() => users.id),
+    ownerUserId: text('owner_user_id')
+      .notNull()
+      .references(() => users.id),
     contentSha256: text('content_sha256').notNull(),
     rights: text('rights', { mode: 'json' }).$type<RightsFacts>().notNull(),
     createdAt: integer('created_at').notNull(),
@@ -1023,6 +1026,7 @@ export const sourceItems = sqliteTable(
   (t) => [
     uniqueIndex('uq_source_items_tenant_sha').on(t.tenantId, t.contentSha256),
     index('idx_source_items_source').on(t.sourceId),
+    index('idx_source_items_owner').on(t.ownerUserId),
     index('idx_source_items_filters').on(t.tenantId, t.kind, t.label, t.region, t.year),
     check('source_items_adapter_check', sql`${t.adapter} IN ('upload', 'mcp', 'graph')`),
     check(

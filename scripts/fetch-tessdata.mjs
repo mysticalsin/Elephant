@@ -103,6 +103,8 @@ export async function fetchTessdata(options) {
     const copies = [
       ['tesseract.js/dist/worker.min.js', 'worker.min.js'],
       ['tesseract.js-core/tesseract-core-lstm.wasm.js', 'tesseract-core-lstm.wasm.js'],
+      // Script detection calls the legacy engine. The LSTM-only core does not contain it.
+      ['tesseract.js-core/tesseract-core.wasm.js', 'tesseract-core.wasm.js'],
     ];
     for (const [from, to] of copies) {
       await copyFile(runtimeSource(from), join(outDir, to));

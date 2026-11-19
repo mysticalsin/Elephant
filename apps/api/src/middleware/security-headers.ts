@@ -17,9 +17,9 @@ const CSP_TAIL = [
 ].join('; ');
 
 /**
- * Recognition compiles in the knowledge page and in the worker script that page loads.
- * `wasm-unsafe-eval` allows that compile. It does not allow JavaScript eval.
- * Public share pages and every other response leave it off.
+ * Tesseract compiles its WebAssembly on the knowledge page and in the worker that page loads.
+ * `wasm-unsafe-eval` is that allowance. It does not allow JavaScript eval, and it is not a
+ * language-data exception. Public share pages and every other response leave it off.
  */
 function contentSecurityPolicy(path: string): string {
   const script =

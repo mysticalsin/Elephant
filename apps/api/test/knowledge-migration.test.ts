@@ -116,10 +116,15 @@ describe('0011_knowledge', () => {
       `SELECT section FROM role_sections WHERE role_id = 'role_admin' AND section = 'knowledge'`,
     ).first<{ section: string }>();
     expect(admin?.section).toBe('knowledge');
-    const others = await env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge' AND role_id <> 'role_admin'`,
-    ).first<{ n: number }>();
-    expect(others?.n).toBe(0);
+    const holders = await env.DB.prepare(
+      `SELECT role_id FROM role_sections WHERE section = 'knowledge' ORDER BY role_id`,
+    ).all<{ role_id: string }>();
+    expect(holders.results.map((row) => row.role_id)).toEqual([
+      'role_admin',
+      'role_bid_contributor',
+      'role_bid_manager',
+      'role_director',
+    ]);
     const retired = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM role_sections WHERE section IN ('knowledge.read', 'knowledge.admin')`,
     ).first<{ n: number }>();

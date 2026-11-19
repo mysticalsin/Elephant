@@ -5,6 +5,7 @@
 
 import { DATA_SOURCES, type DataSource } from '../connections/permissions.js';
 import { AppError } from '../errors.js';
+import { OCR_LANGUAGE_SET } from './ocr-languages.js';
 import { ocrFacts, type OcrFacts, type OcrPageFact } from './ocr.js';
 import { RIGHTS_AUDIENCES, RIGHTS_CHANNELS, RIGHTS_STATUSES, type RightsFacts } from '../rooms.js';
 import type {
@@ -77,9 +78,38 @@ function readOcr(value: unknown): OcrFacts | null | undefined {
     ) {
       return null;
     }
-    pages.push({ page: entry.page, confidence: entry.confidence });
+    const page: OcrPageFact = { page: entry.page, confidence: entry.confidence };
+    const script = readOptionalName(entry.script, 40);
+    const language = readOptionalLanguage(entry.language);
+    if (script === undefined || language === undefined) return null;
+    if (script !== null) page.script = script;
+    if (language !== null) page.language = language;
+    pages.push(page);
   }
-  return ocrFacts(value.confidence, pages, value.corrected);
+  const script = readOptionalName(value.script, 40);
+  const language = readOptionalLanguage(value.language);
+  if (script === undefined || language === undefined) return null;
+  return ocrFacts(value.confidence, pages, value.corrected, {
+    language,
+    script,
+    undetected: value.detected === false,
+  });
+}
+
+/** Null when absent or blank. Undefined when the value is not a usable name. */
+function readOptionalName(value: unknown, max: number): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  if (trimmed.length > max || !/^[\p{L}\p{N}_]+$/u.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function readOptionalLanguage(value: unknown): string | null | undefined {
+  const name = readOptionalName(value, 16);
+  if (name === null || name === undefined) return name;
+  return OCR_LANGUAGE_SET.has(name) ? name : undefined;
 }
 
 function readUploadLocator(value: Record<string, unknown>): UploadLocator | null {

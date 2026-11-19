@@ -1,4 +1,5 @@
 import { LOW_OCR_CONFIDENCE } from '@vision/core';
+import { lowPageSentence } from '@/lib/knowledge';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
@@ -74,8 +75,17 @@ export default function KnowledgeItemPage() {
             <Row label="Hash" value={item.provenance.contentSha256} />
             {ocr ? <Row label="Text" value="OCR" /> : null}
             {ocr ? <Row label="Confidence" value={String(ocr.confidence)} /> : null}
-            {ocr?.low ? (
-              <Row label="Low" value={low.map((page) => String(page.page)).join(' ') || 'Yes'} />
+            {ocr?.language ? (
+              <Row
+                label="Language"
+                value={ocr.script ? `${ocr.script}, ${ocr.language}` : ocr.language}
+              />
+            ) : null}
+            {ocr && ocr.language === null ? (
+              <Row label="Language" value="Language not detected" />
+            ) : null}
+            {ocr?.low && low.length > 0 ? (
+              <p>{lowPageSentence(low.map((page) => page.page))}</p>
             ) : null}
           </dl>
           <KnowledgeText text={query.data?.preview ?? ''} />

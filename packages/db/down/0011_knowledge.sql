@@ -1,5 +1,11 @@
 -- Down migration for 0011. Not applied by Wrangler. Drops the knowledge tables and
--- removes the knowledge section added for Admin. 0010's other sections stay.
+-- puts back the knowledge.read and knowledge.admin rows the up migration remapped.
+CREATE TABLE IF NOT EXISTS `knowledge_grant_remap` (
+	`role_id` text NOT NULL,
+	`section` text NOT NULL,
+	PRIMARY KEY (`role_id`, `section`)
+);
+--> statement-breakpoint
 DELETE FROM `role_sections` WHERE `section` = 'knowledge';
 --> statement-breakpoint
 DROP TABLE IF EXISTS `role_sections__previous`;
@@ -53,6 +59,15 @@ WHERE NOT EXISTS (
 	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_director' AND `section` = 'knowledge.read'
 );
 --> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT `role_id`, `section` FROM `knowledge_grant_remap` AS old
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` AS held
+	WHERE held.`role_id` = old.`role_id` AND held.`section` = old.`section`
+);
+--> statement-breakpoint
+DROP TABLE IF EXISTS `knowledge_grant_remap`;
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_au`;
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_ad`;
@@ -76,6 +91,8 @@ DROP INDEX IF EXISTS `uq_item_versions_tenant_sha`;
 DROP TABLE IF EXISTS `item_versions`;
 --> statement-breakpoint
 DROP INDEX IF EXISTS `idx_source_items_filters`;
+--> statement-breakpoint
+DROP INDEX IF EXISTS `idx_source_items_owner`;
 --> statement-breakpoint
 DROP INDEX IF EXISTS `idx_source_items_source`;
 --> statement-breakpoint

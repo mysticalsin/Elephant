@@ -35,17 +35,21 @@ CREATE TABLE `source_items` (
 	`source_modified_at` integer,
 	`retrieved_at` integer NOT NULL,
 	`retrieved_by` text NOT NULL,
+	`owner_user_id` text NOT NULL,
 	`content_sha256` text NOT NULL,
 	`rights` text NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`source_id`) REFERENCES `knowledge_sources`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`retrieved_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
+	FOREIGN KEY (`retrieved_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`owner_user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `uq_source_items_tenant_sha` ON `source_items` (`tenant_id`, `content_sha256`);
 --> statement-breakpoint
 CREATE INDEX `idx_source_items_source` ON `source_items` (`source_id`);
+--> statement-breakpoint
+CREATE INDEX `idx_source_items_owner` ON `source_items` (`owner_user_id`);
 --> statement-breakpoint
 CREATE INDEX `idx_source_items_filters` ON `source_items` (`tenant_id`, `kind`, `label`, `region`, `year`);
 --> statement-breakpoint
@@ -106,8 +110,17 @@ CREATE TRIGGER `knowledge_chunks_au` AFTER UPDATE ON `knowledge_chunks` BEGIN
 	INSERT INTO `knowledge_fts`(rowid, text, tenant_id) VALUES (new.rowid, new.text, new.tenant_id);
 END;
 --> statement-breakpoint
--- One section, `knowledge`, held by Admin. The 0010 ids are removed. The down migration puts them back.
-DELETE FROM `role_sections` WHERE `section` IN ('knowledge.read', 'knowledge.admin');
+-- Every role that holds knowledge.read or knowledge.admin receives `knowledge`, once.
+-- The old rows are kept in knowledge_grant_remap so the down migration can restore them exactly.
+CREATE TABLE `knowledge_grant_remap` (
+	`role_id` text NOT NULL,
+	`section` text NOT NULL,
+	PRIMARY KEY (`role_id`, `section`)
+);
+--> statement-breakpoint
+INSERT INTO `knowledge_grant_remap` (`role_id`, `section`)
+SELECT `role_id`, `section` FROM `role_sections`
+WHERE `section` IN ('knowledge.read', 'knowledge.admin');
 --> statement-breakpoint
 DROP TABLE IF EXISTS `role_sections__knowledge`;
 --> statement-breakpoint
@@ -124,15 +137,16 @@ CREATE TABLE `role_sections__knowledge` (
 );
 --> statement-breakpoint
 INSERT INTO `role_sections__knowledge` (`role_id`, `section`)
-SELECT `role_id`, `section` FROM `role_sections`;
+SELECT `role_id`, `section` FROM `role_sections`
+WHERE `section` NOT IN ('knowledge.read', 'knowledge.admin');
+--> statement-breakpoint
+INSERT INTO `role_sections__knowledge` (`role_id`, `section`)
+SELECT DISTINCT `role_id`, 'knowledge' FROM `knowledge_grant_remap` AS old
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections__knowledge` AS held
+	WHERE held.`role_id` = old.`role_id` AND held.`section` = 'knowledge'
+);
 --> statement-breakpoint
 DROP TABLE `role_sections`;
 --> statement-breakpoint
 ALTER TABLE `role_sections__knowledge` RENAME TO `role_sections`;
---> statement-breakpoint
-INSERT INTO `role_sections` (`role_id`, `section`)
-SELECT 'role_admin', 'knowledge'
-WHERE NOT EXISTS (
-	SELECT 1 FROM `role_sections`
-	WHERE `role_id` = 'role_admin' AND `section` = 'knowledge'
-);

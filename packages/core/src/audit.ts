@@ -51,6 +51,7 @@ export const AUDIT_ACTIONS = [
   'connection.origin_disallowed',
   'connection.delete',
   'knowledge.create',
+  'knowledge.update',
   'knowledge.delete',
   'problem.approve',
   'problem.bind',

@@ -18,6 +18,17 @@ export type KnowledgeRow = typeof sourceItems.$inferSelect;
 
 const SOURCE_NAME = 'Upload';
 
+/** Who is asking. An admin sees every item in the tenant. Anyone else does not see `internal` items they do not own. */
+export interface KnowledgeScope {
+  userId: string;
+  admin: boolean;
+}
+
+function scopeSql(scope: KnowledgeScope | null) {
+  if (!scope || scope.admin) return sql`1 = 1`;
+  return sql`(i.confidentiality <> 'internal' OR i.owner_user_id = ${scope.userId})`;
+}
+
 function ensureUploadSource(db: Db, actorId: string, at: number) {
   return db
     .insert(knowledgeSources)
@@ -49,20 +60,40 @@ export async function findKnowledgeById(
   db: Db,
   tenantId: string,
   id: string,
+  scope: KnowledgeScope | null = null,
 ): Promise<KnowledgeRow | null> {
   const rows = await db
     .select()
     .from(sourceItems)
-    .where(and(eq(sourceItems.tenantId, tenantId), eq(sourceItems.id, id)))
+    .where(
+      and(
+        eq(sourceItems.tenantId, tenantId),
+        eq(sourceItems.id, id),
+        scope && !scope.admin
+          ? sql`(${sourceItems.confidentiality} <> 'internal' OR ${sourceItems.ownerUserId} = ${scope.userId})`
+          : undefined,
+      ),
+    )
     .limit(1);
   return rows[0] ?? null;
 }
 
-export async function listKnowledge(db: Db, tenantId: string): Promise<KnowledgeRow[]> {
+export async function listKnowledge(
+  db: Db,
+  tenantId: string,
+  scope: KnowledgeScope,
+): Promise<KnowledgeRow[]> {
   return db
     .select()
     .from(sourceItems)
-    .where(eq(sourceItems.tenantId, tenantId))
+    .where(
+      and(
+        eq(sourceItems.tenantId, tenantId),
+        scope.admin
+          ? undefined
+          : sql`(${sourceItems.confidentiality} <> 'internal' OR ${sourceItems.ownerUserId} = ${scope.userId})`,
+      ),
+    )
     .orderBy(desc(sourceItems.retrievedAt), desc(sourceItems.id));
 }
 
@@ -132,6 +163,7 @@ export async function insertKnowledgeItem(
         sourceModifiedAt: item.provenance.sourceModifiedAt,
         retrievedAt: item.provenance.retrievedAt,
         retrievedBy: item.provenance.retrievedBy,
+        ownerUserId: input.actorId,
         contentSha256: item.provenance.contentSha256,
         rights: item.provenance.rights,
         createdAt: input.at,
@@ -184,8 +216,8 @@ export interface KnowledgeHit {
   text: string;
 }
 
-function filters(tenantId: string, query: KnowledgeSearch) {
-  const parts = [sql`i.tenant_id = ${tenantId}`];
+function filters(tenantId: string, query: KnowledgeSearch, scope: KnowledgeScope) {
+  const parts = [sql`i.tenant_id = ${tenantId}`, scopeSql(scope)];
   if (query.kind) parts.push(sql`i.kind = ${query.kind}`);
   if (query.label) parts.push(sql`i.label = ${query.label}`);
   if (query.region) parts.push(sql`i.region = ${query.region}`);
@@ -196,7 +228,7 @@ function filters(tenantId: string, query: KnowledgeSearch) {
 const ITEM_COLUMNS = sql`i.id, i.tenant_id AS tenantId, i.source_id AS sourceId, i.adapter, i.kind, i.label,
   i.confidentiality, i.region, i.client, i.sector, i.year, i.locator, i.title, i.web_url AS webUrl,
   i.author, i.source_modified_at AS sourceModifiedAt, i.retrieved_at AS retrievedAt, i.retrieved_by AS retrievedBy,
-  i.content_sha256 AS contentSha256, i.rights, i.created_at AS createdAt, i.updated_at AS updatedAt`;
+  i.content_sha256 AS contentSha256, i.owner_user_id AS ownerUserId, i.rights, i.created_at AS createdAt, i.updated_at AS updatedAt`;
 
 interface RawHit extends KnowledgeRow {
   chunkId: string | null;
@@ -222,8 +254,9 @@ export async function searchKnowledge(
   db: Db,
   tenantId: string,
   query: KnowledgeSearch,
+  scope: KnowledgeScope,
 ): Promise<KnowledgeHit[]> {
-  const where = filters(tenantId, query);
+  const where = filters(tenantId, query, scope);
   const rows =
     query.match === null
       ? await db.all<RawHit>(sql`
@@ -257,14 +290,63 @@ export async function deleteKnowledgeItem(
   tenantId: string,
   id: string,
   audit: AuditEntry,
-): Promise<boolean> {
-  const existing = await findKnowledgeById(db, tenantId, id);
-  if (!existing) return false;
+  scope: KnowledgeScope | null = null,
+): Promise<'deleted' | 'missing' | 'forbidden'> {
+  const existing = await findKnowledgeById(db, tenantId, id, null);
+  if (!existing) return 'missing';
+  if (scope && !scope.admin && existing.ownerUserId !== scope.userId) return 'forbidden';
   await db.batch([
     db.delete(knowledgeChunks).where(eq(knowledgeChunks.itemId, id)),
     db.delete(itemVersions).where(eq(itemVersions.itemId, id)),
     db.delete(sourceItems).where(and(eq(sourceItems.id, id), eq(sourceItems.tenantId, tenantId))),
     auditInsert(db, audit),
   ]);
-  return true;
+  return 'deleted';
+}
+
+/** Replaces the stored text when the same bytes are uploaded with a corrected reading. */
+export async function replaceKnowledgeText(
+  db: Db,
+  existing: KnowledgeRow,
+  input: NewKnowledgeItem,
+  audit: AuditEntry,
+): Promise<'same' | 'updated'> {
+  const current = await db
+    .select({ text: knowledgeChunks.text })
+    .from(knowledgeChunks)
+    .where(eq(knowledgeChunks.itemId, existing.id))
+    .orderBy(asc(knowledgeChunks.ordinal));
+  const stored = current.map((chunk) => chunk.text).join('\n\n');
+  if (stored === input.item.text) return 'same';
+  const version = await db
+    .select({ id: itemVersions.id })
+    .from(itemVersions)
+    .where(eq(itemVersions.itemId, existing.id))
+    .limit(1);
+  const versionId = version[0]?.id ?? input.versionId;
+  const chunks = chunkDocument(versionId, input.item.text);
+  if (chunks.length > MAX_KNOWLEDGE_CHUNKS) {
+    throw new AppError('validation', 'That file is too large');
+  }
+  await db.batch([
+    db.delete(knowledgeChunks).where(eq(knowledgeChunks.itemId, existing.id)),
+    ...chunks.map((chunk) =>
+      db.insert(knowledgeChunks).values({
+        id: chunk.id,
+        tenantId: existing.tenantId,
+        itemId: existing.id,
+        versionId,
+        ordinal: chunk.index,
+        heading: chunk.heading,
+        text: chunk.text,
+        tokenCount: chunk.tokens,
+      }),
+    ),
+    db
+      .update(sourceItems)
+      .set({ locator: input.item.provenance.locator, updatedAt: input.at })
+      .where(and(eq(sourceItems.id, existing.id), eq(sourceItems.tenantId, existing.tenantId))),
+    auditInsert(db, audit),
+  ]);
+  return 'updated';
 }

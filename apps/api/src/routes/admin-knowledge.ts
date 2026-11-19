@@ -3,6 +3,7 @@ import {
   AppError,
   DATA_SOURCES,
   ftsMatchQuery,
+  hasSection,
   KNOWLEDGE_KINDS,
   knowledgeItemPrefix,
   knowledgeOriginalKey,
@@ -30,6 +31,7 @@ const LABELS: ReadonlySet<string> = new Set(DATA_SOURCES);
 function present(row: KnowledgeRow) {
   return {
     id: row.id,
+    ownerId: row.ownerUserId,
     title: row.title,
     kind: row.kind,
     label: row.label,
@@ -104,6 +106,10 @@ async function rollbackAfterFailedStore(deps: AppDeps, id: string, at: number): 
   }
 }
 
+function viewer(user: { id: string; sections: readonly string[] }) {
+  return { userId: user.id, admin: hasSection(user.sections, 'platform.admin') };
+}
+
 function filterYear(value: string | undefined): number | undefined {
   if (value === undefined || value === '') return undefined;
   if (!/^\d{4}$/.test(value)) throw new AppError('validation', 'That year is not available');
@@ -144,6 +150,8 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
         ocrConfidence: textField(form, 'ocrConfidence'),
         ocrPages: textField(form, 'ocrPages'),
         ocrCorrected: textField(form, 'ocrCorrected'),
+        ocrLanguage: textField(form, 'ocrLanguage'),
+        ocrScript: textField(form, 'ocrScript'),
       },
       user.id,
       at,
@@ -154,7 +162,35 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       draft.item.provenance.tenantId,
       draft.item.provenance.contentSha256,
     );
-    if (existing) return c.json({ created: false, item: present(existing) });
+    if (existing) {
+      const replaced = await knowledge.replaceKnowledgeText(
+        deps.db,
+        existing,
+        {
+          id: existing.id,
+          versionId: existing.id,
+          item: draft.item,
+          byteSize: draft.bytes.byteLength,
+          mediaType: draft.mediaType,
+          actorId: user.id,
+          at,
+        },
+        auditFor(deps, c, {
+          action: 'knowledge.update',
+          targetType: 'knowledge_item',
+          targetId: existing.id,
+          at,
+        }),
+      );
+      if (replaced === 'updated') {
+        await deps.storage.put(knowledgeTextKey(existing.id), draft.item.text, {
+          contentType: 'text/plain; charset=utf-8',
+        });
+      }
+      const row = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, existing.id, null);
+      if (!row) throw new AppError('not_found', 'Knowledge item not found');
+      return c.json({ created: false, item: present(row) }, 200);
+    }
 
     const id = newId(at);
     const versionId = newId(at + 1);
@@ -213,7 +249,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/admin/knowledge/items', async (c) => {
     currentUser(c);
-    const items = await knowledge.listKnowledge(deps.db, UPLOAD_TENANT_ID);
+    const items = await knowledge.listKnowledge(deps.db, UPLOAD_TENANT_ID, viewer(currentUser(c)));
     return c.json({ items: items.map(present) });
   });
 
@@ -227,13 +263,18 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     const label = filterLabel(c.req.query('label'));
     const region = regionQuery;
     const year = filterYear(c.req.query('year'));
-    const hits = await knowledge.searchKnowledge(deps.db, UPLOAD_TENANT_ID, {
-      match: ftsMatchQuery(q),
-      ...(kind === undefined ? {} : { kind }),
-      ...(label === undefined ? {} : { label }),
-      ...(region ? { region } : {}),
-      ...(year === undefined ? {} : { year }),
-    });
+    const hits = await knowledge.searchKnowledge(
+      deps.db,
+      UPLOAD_TENANT_ID,
+      {
+        match: ftsMatchQuery(q),
+        ...(kind === undefined ? {} : { kind }),
+        ...(label === undefined ? {} : { label }),
+        ...(region ? { region } : {}),
+        ...(year === undefined ? {} : { year }),
+      },
+      viewer(currentUser(c)),
+    );
     const terms = tokenizeQuery(q);
     const byChunk = new Map(hits.map((hit) => [hit.chunkId, hit]));
     const ranked = rrfMerge([hits.map((hit) => hit.chunkId)]).flatMap(({ id }) => {
@@ -261,7 +302,12 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/admin/knowledge/items/:id', async (c) => {
     currentUser(c);
-    const row = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, idParam(c, 'id'));
+    const row = await knowledge.findKnowledgeById(
+      deps.db,
+      UPLOAD_TENANT_ID,
+      idParam(c, 'id'),
+      viewer(currentUser(c)),
+    );
     if (!row) throw new AppError('not_found', 'Knowledge item not found');
     const preview = await knowledge.knowledgePreview(deps.db, row.id);
     return c.json({ item: present(row), preview });
@@ -271,8 +317,13 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     currentUser(c);
     const id = idParam(c, 'id');
     const at = deps.clock.now();
-    const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id);
+    const user = currentUser(c);
+    const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id, null);
     if (!existing) throw new AppError('not_found', 'Knowledge item not found');
+    const scope = viewer(user);
+    if (!scope.admin && existing.ownerUserId !== user.id) {
+      throw new AppError('forbidden', 'Admin access required');
+    }
     // Objects first. A failed delete leaves the row, so the same request can be retried.
     await deps.storage.deletePrefix(knowledgeItemPrefix(id));
     const removed = await knowledge.deleteKnowledgeItem(
@@ -285,8 +336,9 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
         targetId: id,
         at,
       }),
+      null,
     );
-    if (!removed) throw new AppError('not_found', 'Knowledge item not found');
+    if (removed !== 'deleted') throw new AppError('not_found', 'Knowledge item not found');
     return c.body(null, 204);
   });
 

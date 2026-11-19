@@ -61,7 +61,10 @@
   h3 {
     font-weight: 500;
   }
-  a {
+  a,
+  a:link,
+  a:visited {
+    /* The dark-scheme default (#9e9eff) fails on white. The token is the link colour. */
     color: var(--link);
   }
   ::selection {

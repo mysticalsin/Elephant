@@ -138,7 +138,15 @@ function pagesOf(value: string | undefined): OcrPageFact[] | null {
     ) {
       return null;
     }
-    pages.push({ page, confidence });
+    const pageFact: OcrPageFact = { page, confidence };
+    const record = entry as { script?: unknown; language?: unknown };
+    if (typeof record.script === 'string' && record.script.trim() !== '') {
+      pageFact.script = record.script.trim();
+    }
+    if (typeof record.language === 'string' && record.language.trim() !== '') {
+      pageFact.language = record.language.trim();
+    }
+    pages.push(pageFact);
   }
   return pages;
 }
@@ -176,6 +184,8 @@ export async function readUpload(
     ocrConfidence?: string | undefined;
     ocrPages?: string | undefined;
     ocrCorrected?: string | undefined;
+    ocrLanguage?: string | undefined;
+    ocrScript?: string | undefined;
   },
   actorId: string,
   at: number,
@@ -209,7 +219,13 @@ export async function readUpload(
     const pages = pagesOf(meta.ocrPages);
     if (pages === null) throw new AppError('validation', 'That file could not be read');
     text = provided;
-    ocr = ocrFacts(confidence, pages, meta.ocrCorrected === '1');
+    const language = optional(meta.ocrLanguage);
+    const script = optional(meta.ocrScript);
+    ocr = ocrFacts(confidence, pages, meta.ocrCorrected === '1', {
+      language,
+      script,
+      undetected: meta.ocrLanguage !== undefined && language === null,
+    });
   }
   const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
   const item = feedKnowledge(uploadKnowledgeSource(), {

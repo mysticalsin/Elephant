@@ -85,6 +85,8 @@ describe('knowledge port', () => {
         confidence: 90,
         corrected: false,
         low: false,
+        language: null,
+        script: null,
         pages: [{ page: 1, confidence: 40 }],
       },
     };
@@ -95,6 +97,8 @@ describe('knowledge port', () => {
       confidence: 90,
       corrected: false,
       low: true,
+      language: null,
+      script: null,
       pages: [{ page: 1, confidence: 40 }],
     });
   });

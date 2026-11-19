@@ -15,7 +15,14 @@ export interface KnowledgeProvenance {
       confidence: number;
       corrected: boolean;
       low: boolean;
-      pages: { page: number; confidence: number }[];
+      language: string | null;
+      script: string | null;
+      pages: {
+        page: number;
+        confidence: number;
+        language?: string | null;
+        script?: string | null;
+      }[];
     };
   };
   title: string;
@@ -38,6 +45,8 @@ export interface KnowledgeProvenance {
 
 export interface KnowledgeItem {
   id: string;
+  /** The uploader. Present on items the API returns. */
+  ownerId?: string;
   title: string;
   kind: string;
   label: string;
@@ -75,6 +84,18 @@ export interface KnowledgeUploadFields {
   ocrConfidence?: string;
   ocrPages?: string;
   ocrCorrected?: string;
+  ocrLanguage?: string;
+  ocrScript?: string;
+}
+
+/** One sentence for the pages under the recognition cutoff. */
+export function lowPageSentence(pages: readonly number[]): string {
+  if (pages.length === 0) return '';
+  const label =
+    pages.length === 1
+      ? `Page ${pages[0]}`
+      : `Pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`;
+  return `${label} may be misread. Check the text before using it.`;
 }
 
 /**

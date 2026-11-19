@@ -21,16 +21,24 @@ describe('ocr cutoff', () => {
     expect(ocrFacts(80, [{ page: 1, confidence: 90 }], false).low).toBe(false);
     // The average of 60 and 100 is 80. Flagging follows the low page, not that average.
     expect(
-      ocrFacts(80, [
-        { page: 1, confidence: 60 },
-        { page: 2, confidence: 100 },
-      ], false).low,
+      ocrFacts(
+        80,
+        [
+          { page: 1, confidence: 60 },
+          { page: 2, confidence: 100 },
+        ],
+        false,
+      ).low,
     ).toBe(true);
     expect(
-      ocrFacts(90, [
-        { page: 1, confidence: 80 },
-        { page: 2, confidence: 100 },
-      ], false).low,
+      ocrFacts(
+        90,
+        [
+          { page: 1, confidence: 80 },
+          { page: 2, confidence: 100 },
+        ],
+        false,
+      ).low,
     ).toBe(false);
   });
 
@@ -41,7 +49,11 @@ describe('ocr cutoff', () => {
       undetected: true,
     });
     expect(
-      languageAfterDetection({ detected: true, script: 'Latin', text: 'The harbour proposal is ready for the regional review today.' }).language,
+      languageAfterDetection({
+        detected: true,
+        script: 'Latin',
+        text: 'The harbour proposal is ready for the regional review today.',
+      }).language,
     ).toBe('eng');
     expect(
       languageAfterDetection({

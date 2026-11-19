@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
+import type { Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test } from './fixtures';
 
 test.use({ storageState: ADMIN_STATE });
@@ -168,4 +170,82 @@ test('the page fits at 375, 768 and 1440 in light and dark', async ({ page }) =>
       expect(drop.x + drop.width).toBeLessThanOrEqual(width + 1);
     }
   }
+});
+
+function tesseractRequests(page: Page): string[] {
+  const paths: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/assets/tesseract')) paths.push(new URL(request.url()).pathname);
+  });
+  return paths;
+}
+
+test('sign-in and the library do not load recognition files', async ({ page, browser }) => {
+  const anon = await browser.newContext({ ignoreHTTPSErrors: true });
+  const signIn = await anon.newPage();
+  const signInHits = tesseractRequests(signIn);
+  await signIn.goto('/sign-in');
+  await expect(signIn.getByRole('heading', { name: 'Sign in to Vision' })).toBeVisible();
+  expect(signInHits).toEqual([]);
+  await anon.close();
+
+  const homeHits = tesseractRequests(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(homeHits).toEqual([]);
+
+  const knowledgeHits = tesseractRequests(page);
+  await page.goto('/knowledge');
+  await expect(page.getByRole('heading', { name: 'Knowledge', exact: true })).toBeVisible();
+  expect(knowledgeHits).toEqual([]);
+});
+
+async function phraseImage(page: Page, phrase: string): Promise<Buffer> {
+  const font = readFileSync(
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  ).toString('base64');
+  const bytes = await page.evaluate(
+    async ({ phrase, font }) => {
+      const face = new FontFace('ScanFace', `url(data:font/ttf;base64,${font})`);
+      await face.load();
+      document.fonts.add(face);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1400;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('canvas');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000000';
+      ctx.font = '72px ScanFace';
+      for (let line = 0; line < 3; line += 1) ctx.fillText(phrase, 48, 100 + line * 90);
+      const url = canvas.toDataURL('image/png');
+      const binary = atob(url.slice(url.indexOf(',') + 1));
+      const out = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
+      return Array.from(out);
+    },
+    { phrase, font },
+  );
+  return Buffer.from(bytes);
+}
+
+test('a Cyrillic scan and a Greek scan keep their script and a known word', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/knowledge');
+  await page.locator('#knowledge-file').setInputFiles({
+    name: 'moscow.png',
+    mimeType: 'image/png',
+    buffer: await phraseImage(page, 'Москва хранит предложение'),
+  });
+  await expect(page.getByLabel('Text')).toHaveValue(/Москва/, { timeout: 120_000 });
+  await expect(page.getByText('Cyrillic')).toBeVisible();
+
+  await page.locator('#knowledge-file').setInputFiles({
+    name: 'athens.png',
+    mimeType: 'image/png',
+    buffer: await phraseImage(page, 'Αθήνα κρατά πρόταση'),
+  });
+  await expect(page.getByLabel('Text').nth(1)).toHaveValue(/Αθήνα/, { timeout: 120_000 });
+  await expect(page.getByText('Greek')).toBeVisible();
 });

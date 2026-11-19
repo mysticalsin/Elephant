@@ -109,9 +109,14 @@ describe('knowledge item scope', () => {
     expect(search.hits.map((hit) => hit.item.id)).toEqual([externalId]);
     expect(search.hits.some((hit) => hit.snippet.includes('internal'))).toBe(false);
 
-    const deniedInternal = await call(app, 'DELETE', `/api/admin/knowledge/items/${internalId.id}`, {
-      cookie: other.cookie,
-    });
+    const deniedInternal = await call(
+      app,
+      'DELETE',
+      `/api/admin/knowledge/items/${internalId.id}`,
+      {
+        cookie: other.cookie,
+      },
+    );
     expect(deniedInternal.status).toBe(403);
     const deniedExternal = await call(app, 'DELETE', `/api/admin/knowledge/items/${externalId}`, {
       cookie: other.cookie,

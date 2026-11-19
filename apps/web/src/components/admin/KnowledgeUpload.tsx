@@ -12,7 +12,7 @@ import {
   recogniseDocument,
   type ReviewedText,
 } from '@/lib/knowledge-ocr';
-import { knowledgeResource, type KnowledgeUploadFields } from '@/lib/knowledge';
+import { knowledgeResource, lowPageSentence, type KnowledgeUploadFields } from '@/lib/knowledge';
 
 const areaClass =
   'min-h-28 w-full min-w-0 max-w-full rounded-xl border border-input bg-card px-4 py-3 text-base text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
@@ -22,6 +22,8 @@ interface ReviewState {
   recognized: string;
   confidence: number;
   pages: ReviewedText['pages'];
+  script: string | null;
+  language: string | null;
 }
 
 interface Job {
@@ -70,6 +72,8 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
           ocrConfidence: String(review.confidence),
           ocrPages: JSON.stringify(review.pages),
           ocrCorrected: draft === review.recognized.trim() ? '0' : '1',
+          ocrLanguage: review.language ?? '',
+          ocrScript: review.script ?? '',
         }
       : {};
     try {
@@ -101,6 +105,8 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
               recognized: recognised.text,
               confidence: recognised.confidence,
               pages: recognised.pages,
+              script: recognised.script,
+              language: recognised.language,
             },
           });
           return;
@@ -127,6 +133,8 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
             recognized: prepared.text,
             confidence: prepared.confidence,
             pages: prepared.pages,
+            script: prepared.script,
+            language: prepared.language,
           },
         });
         return;
@@ -252,7 +260,9 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
                       />
                     </div>
                     <p>Confidence {job.review.confidence}</p>
-                    {low.length > 0 ? <p>Low {low.join(' ')}</p> : null}
+                    {job.review.language === null ? <p>Language not detected</p> : null}
+                    {job.review.script ? <p>{job.review.script}</p> : null}
+                    {low.length > 0 ? <p>{lowPageSentence(low)}</p> : null}
                     <div>
                       <Button
                         type="button"

@@ -35,15 +35,6 @@ export const BUYER_RETENTION_MS = 90 * DAY_MS;
  * An administrator delete is the only removal.
  */
 export const KNOWLEDGE_RETENTION = 'keep-until-deleted' as const;
-
-/** True for every stored item. The times are accepted so a future expiry cannot ignore them silently. */
-export function knowledgeKeptUntilDeleted(retrievedAt: number, now: number): boolean {
-  return (
-    KNOWLEDGE_RETENTION === 'keep-until-deleted' &&
-    Number.isFinite(retrievedAt) &&
-    Number.isFinite(now)
-  );
-}
 /** One run interval. A leftover older than 90 days plus this is overdue. */
 export const BUYER_OVERDUE_GRACE_MS = DAY_MS;
 /** Buyer purge starts only when the earlier jobs have issued this many statements or fewer. */

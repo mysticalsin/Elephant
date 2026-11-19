@@ -94,9 +94,10 @@ describe('knowledge item text', () => {
       ],
       [`/knowledge/${item.id}`],
     );
-    const low = await screen.findByText('Low');
-    expect(low.nextElementSibling).toHaveTextContent('1');
-    expect(low.nextElementSibling).not.toHaveTextContent('2');
+    expect(
+      await screen.findByText('Page 1 may be misread. Check the text before using it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Page 2 may be misread/)).not.toBeInTheDocument();
   });
 
   it('asks before deleting', async () => {

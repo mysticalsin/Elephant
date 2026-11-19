@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import {
   KNOWLEDGE_RETENTION,
   RETENTION_BATCH,
-  knowledgeKeptUntilDeleted,
   purgeBuyerRoomRecords,
   resolveRetentionMonths,
   retentionCutoff,
@@ -97,7 +96,6 @@ describe('resolveRetentionMonths', () => {
 describe('knowledge retention', () => {
   it('keeps an item until an administrator deletes it', () => {
     expect(KNOWLEDGE_RETENTION).toBe('keep-until-deleted');
-    expect(knowledgeKeptUntilDeleted(0, Number.MAX_SAFE_INTEGER)).toBe(true);
   });
 });
 

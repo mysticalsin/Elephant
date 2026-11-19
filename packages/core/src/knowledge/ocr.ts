@@ -17,14 +17,24 @@ const MIN_TEXT_LAYER_CHARS = 20;
 export interface OcrPageFact {
   page: number;
   confidence: number;
+  /** Tesseract script name, when this page was recognised. */
+  script?: string | null;
+  /** Hosted language code, when this page was recognised. Null means it was not detected. */
+  language?: string | null;
 }
 
 export interface OcrFacts {
   derived: true;
   confidence: number;
   corrected: boolean;
-  /** True when the item or any page is under {@link LOW_OCR_CONFIDENCE}. */
+  /** True when the item or any page is under {@link LOW_OCR_CONFIDENCE}, or the language was not detected. */
   low: boolean;
+  /** Hosted language code. Null means detection did not produce one. */
+  language: string | null;
+  /** Tesseract script name. Null when detection did not produce one. */
+  script: string | null;
+  /** Present and false only when script detection or the model load did not produce a language. */
+  detected?: false;
   pages: OcrPageFact[];
 }
 
@@ -81,10 +91,30 @@ function hosted(code: string | undefined): code is string {
   return code !== undefined && OCR_LANGUAGE_SET.has(code);
 }
 
-/** The language to load when the text is not usable yet. */
-export function ocrBootstrap(script: string | undefined): string {
+/** The language to load when the text is not usable yet. An unknown script is not English. */
+export function ocrBootstrap(script: string | undefined): string | null {
   const code = script ? SCRIPT_BOOTSTRAP[script] : undefined;
-  return hosted(code) ? code : 'eng';
+  return hosted(code) ? code : null;
+}
+
+/**
+ * A failed detection or an unknown script is not English.
+ * A detected script still uses the text when the text can name a hosted language.
+ */
+export function languageAfterDetection(input: {
+  detected: boolean;
+  script?: string | undefined;
+  text: string;
+}): { language: string | null; script: string | null; undetected: boolean } {
+  const script = input.script?.trim() ?? '';
+  if (!input.detected || script === '' || ocrBootstrap(script) === null) {
+    return { language: null, script: null, undetected: true };
+  }
+  return {
+    language: chooseOcrLanguage({ script, text: input.text }),
+    script,
+    undetected: false,
+  };
 }
 
 /**
@@ -97,7 +127,7 @@ export function chooseOcrLanguage(input: { script?: string | undefined; text: st
     const code = FRANC_TO_TESS[guessed] ?? guessed;
     if (hosted(code)) return code;
   }
-  return ocrBootstrap(input.script);
+  return ocrBootstrap(input.script) ?? 'eng';
 }
 
 /** Builds the facts the store keeps. `low` is computed here and is not taken from the caller. */
@@ -105,8 +135,26 @@ export function ocrFacts(
   confidence: number,
   pages: readonly OcrPageFact[],
   corrected: boolean,
+  recognition?: { language: string | null; script: string | null; undetected?: boolean },
 ): OcrFacts {
+  const undetected = recognition?.undetected === true;
   const low =
-    confidence < LOW_OCR_CONFIDENCE || pages.some((page) => page.confidence < LOW_OCR_CONFIDENCE);
-  return { derived: true, confidence, corrected, low, pages: pages.map((page) => ({ ...page })) };
+    undetected ||
+    confidence < LOW_OCR_CONFIDENCE ||
+    pages.some((page) => page.confidence < LOW_OCR_CONFIDENCE);
+  return {
+    derived: true,
+    confidence,
+    corrected,
+    low,
+    language: recognition?.language ?? null,
+    script: recognition?.script ?? null,
+    ...(undetected ? { detected: false as const } : {}),
+    pages: pages.map((page) => ({
+      page: page.page,
+      confidence: page.confidence,
+      ...(page.script !== undefined ? { script: page.script } : {}),
+      ...(page.language !== undefined ? { language: page.language } : {}),
+    })),
+  };
 }

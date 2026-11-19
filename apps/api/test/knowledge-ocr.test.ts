@@ -93,6 +93,8 @@ describe('knowledge image and scanned pdf uploads', () => {
       confidence: 40,
       corrected: true,
       low: true,
+      language: null,
+      script: null,
       pages: [{ page: 1, confidence: 40 }],
     });
     const detail = await call(app, 'GET', `/api/admin/knowledge/items/${body.item.id}`, {
@@ -284,7 +286,9 @@ describe('knowledge image and scanned pdf uploads', () => {
           title: 'Scan',
           ocrText: PHRASE,
           ocrConfidence: '90',
-          ocrPages: JSON.stringify([{ page: 1, confidence: 90, script: 'Cyrillic', language: 'rus' }]),
+          ocrPages: JSON.stringify([
+            { page: 1, confidence: 90, script: 'Cyrillic', language: 'rus' },
+          ]),
           ocrLanguage: 'rus',
           ocrScript: 'Cyrillic',
         },
@@ -296,7 +300,12 @@ describe('knowledge image and scanned pdf uploads', () => {
       item: {
         provenance: {
           locator: {
-            ocr?: { language: string | null; script: string | null; low: boolean; pages: { language?: string | null }[] };
+            ocr?: {
+              language: string | null;
+              script: string | null;
+              low: boolean;
+              pages: { language?: string | null }[];
+            };
           };
         };
       };

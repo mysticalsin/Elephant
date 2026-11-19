@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test } from './fixtures';
 import { expectNoSeriousViolations } from './helpers/a11y';
@@ -314,8 +315,23 @@ test.describe('the locked room', () => {
     await expect(label).toBeVisible();
     await expect(row.getByRole('cell').filter({ hasText: '—' })).toHaveCount(0);
 
-    await staff.page.setViewportSize({ width: 375, height: 812 });
-    await expect(label).toBeVisible();
+    const show = async (mode: 'light' | 'dark', width: number, height: number) => {
+      await staff.page.evaluate((value) => localStorage.setItem('vision-theme', value), mode);
+      await staff.page.emulateMedia({ colorScheme: mode });
+      await staff.page.setViewportSize({ width, height });
+      await staff.page.reload();
+      await expect(label).toBeVisible();
+      await label.scrollIntoViewIfNeeded();
+      if (process.env['QA_SHOTS'] === '1') {
+        mkdirSync('/opt/cursor/artifacts', { recursive: true });
+        await staff.page.screenshot({
+          path: `/opt/cursor/artifacts/declined-${mode}-${width}.png`,
+        });
+      }
+    };
+    await show('light', 1440, 900);
+    await show('dark', 1440, 900);
+    await show('light', 375, 812);
     const box = await label.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);

@@ -284,9 +284,7 @@ describe('retention job (D1)', () => {
     expect((await all<{ id: string }>('SELECT id FROM view_events')).map((r) => r.id)).toEqual([
       'NEW',
     ]);
-    const auditLeft = await all<{ id: string; action: string }>(
-      'SELECT id, action FROM audit_log',
-    );
+    const auditLeft = await all<{ id: string; action: string }>('SELECT id, action FROM audit_log');
     expect(auditLeft.filter((row) => row.action !== 'retention.run').map((row) => row.id)).toEqual([
       'ANEW',
     ]);
@@ -307,9 +305,7 @@ describe('retention job (D1)', () => {
     );
     await runRetention({ store: createRetentionStore(db) }, NOW);
     await run(`DELETE FROM settings WHERE key = 'retentionMonths'`);
-    const auditLeft = await all<{ id: string; action: string }>(
-      'SELECT id, action FROM audit_log',
-    );
+    const auditLeft = await all<{ id: string; action: string }>('SELECT id, action FROM audit_log');
     expect(auditLeft.filter((row) => row.action !== 'retention.run').map((row) => row.id)).toEqual([
       'A5',
     ]);
@@ -1113,10 +1109,7 @@ describe('buyer content purge and erasure', () => {
       `INSERT INTO buyer_content_clock (kind, key, first_stored_at) VALUES ('question', 'VW-C:Q-OLD-C', ?)`,
       old,
     );
-    await runRetention(
-      { store: createRetentionStore(db), clock: { now: () => NOW + 2500 } },
-      NOW,
-    );
+    await runRetention({ store: createRetentionStore(db), clock: { now: () => NOW + 2500 } }, NOW);
     const rows = await retentionAudits();
     expect(rows).toHaveLength(1);
     const row = rows[0]!;

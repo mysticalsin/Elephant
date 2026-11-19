@@ -347,7 +347,14 @@ export async function purgeBuyerRoomRecords(
       oldest: row.oldest,
     });
   }
-  return { issued: next, skipped: false, overdue: overdue.length > 0, backlog, counts, error: null };
+  return {
+    issued: next,
+    skipped: false,
+    overdue: overdue.length > 0,
+    backlog,
+    counts,
+    error: null,
+  };
 }
 
 /**

@@ -70,3 +70,11 @@ export function assembleRoom(
 export function assumptionInRange(value: number, min: number, max: number): boolean {
   return Number.isFinite(value) && value >= min && value <= max;
 }
+
+/** Staff template input. A longer name, statement, or list is refused. */
+export const TEMPLATE_NAME_MAX = 200;
+export const TEMPLATE_STATEMENT_MAX = 2000;
+export const TEMPLATE_ASSUMPTIONS_MAX = 20;
+export const ASSUMPTION_ID_MAX = 64;
+export const ASSUMPTION_NAME_MAX = 200;
+export const ASSUMPTION_UNIT_MAX = 32;

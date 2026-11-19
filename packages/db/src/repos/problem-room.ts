@@ -1,10 +1,16 @@
 import {
   AppError,
+  ASSUMPTION_ID_MAX,
+  ASSUMPTION_NAME_MAX,
+  ASSUMPTION_UNIT_MAX,
   assumptionInRange,
   assembleRoom,
   loadBriefStatus,
   newId,
   rightsVerdict,
+  TEMPLATE_ASSUMPTIONS_MAX,
+  TEMPLATE_NAME_MAX,
+  TEMPLATE_STATEMENT_MAX,
   transitionBrief,
   type RoomAssumption,
 } from '@vision/core';
@@ -223,13 +229,27 @@ export async function approveTemplate(
 ): Promise<void> {
   const name = input.name.trim();
   const statement = input.statement.trim();
-  if (name.length === 0 || statement.length === 0 || input.assumptions.length === 0) {
+  if (
+    name.length === 0 ||
+    name.length > TEMPLATE_NAME_MAX ||
+    statement.length === 0 ||
+    statement.length > TEMPLATE_STATEMENT_MAX ||
+    input.assumptions.length === 0 ||
+    input.assumptions.length > TEMPLATE_ASSUMPTIONS_MAX
+  ) {
     throw new AppError('validation', 'template is incomplete');
   }
   for (const item of input.assumptions) {
+    const id = item.id.trim();
+    const itemName = item.name.trim();
+    const unit = item.unit.trim();
     if (
-      item.id.trim().length === 0 ||
-      item.unit.trim().length === 0 ||
+      id.length === 0 ||
+      id.length > ASSUMPTION_ID_MAX ||
+      itemName.length === 0 ||
+      itemName.length > ASSUMPTION_NAME_MAX ||
+      unit.length === 0 ||
+      unit.length > ASSUMPTION_UNIT_MAX ||
       !Number.isFinite(item.min) ||
       !Number.isFinite(item.max) ||
       item.min > item.max

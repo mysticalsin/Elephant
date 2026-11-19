@@ -15,6 +15,7 @@ import {
   newShareToken,
   normalizeShareBodyInput,
   PatchShareBody,
+  ProblemTemplateBody,
   resolveExpiry,
   resolveRightsGate,
   rightsVerdict,
@@ -512,24 +513,10 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ id: questionId, status: 'answered', answeredAt: now });
   });
 
-  const TemplateBody = z.object({
-    name: z.string(),
-    statement: z.string(),
-    assumptions: z.array(
-      z.object({
-        id: z.string(),
-        name: z.string(),
-        unit: z.string(),
-        min: z.number(),
-        max: z.number(),
-      }),
-    ),
-  });
-
   app.post('/api/shares/:id/problem-template', async (c) => {
     const user = currentUser(c);
     const share = await changeableShare(c);
-    const body = await parseJson(c, TemplateBody);
+    const body = await parseJson(c, ProblemTemplateBody);
     const now = clock.now();
     await problemRoom.approveTemplate(db, {
       shareId: share.id,

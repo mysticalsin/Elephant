@@ -21,7 +21,7 @@ beforeEach(async () => {
     env.DB.prepare('DELETE FROM sessions'),
     env.DB.prepare('DELETE FROM users'),
     env.DB.prepare('DELETE FROM roles WHERE system = 0'),
-    env.DB.prepare('DELETE FROM role_sections WHERE role_id NOT LIKE \'role_%\''),
+    env.DB.prepare("DELETE FROM role_sections WHERE role_id NOT LIKE 'role_%'"),
   ]);
   await env.DB.prepare(
     `DELETE FROM role_sections WHERE role_id IN ('role_access_only', 'role_planted')`,
@@ -94,8 +94,9 @@ describe('workerd self-escalation', () => {
       },
     });
     expect(created.status).toBe(403);
-    const planted = await env.DB.prepare(`SELECT COUNT(*) AS n FROM roles WHERE name = 'Escalate'`)
-      .first<{ n: number }>();
+    const planted = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM roles WHERE name = 'Escalate'`,
+    ).first<{ n: number }>();
     expect(planted?.n).toBe(0);
 
     // The assign guard is separate from the create guard. Plant the role directly so
@@ -115,5 +116,83 @@ describe('workerd self-escalation', () => {
     expect(assigned.status).toBe(403);
     expect(await sectionsOf(actor.user.id)).toEqual(held);
     expect(deps).toBeDefined();
+  });
+
+  it('denies editing a held role to add only bid, a section that is not an admin section', async () => {
+    const { app, actor } = await accessOnly();
+    const res = await call(app, 'PUT', '/api/admin/access/roles/role_access_only', {
+      cookie: actor.cookie,
+      json: { sections: ['access.admin', 'bid'], reason: 'Bid only' },
+    });
+    expect(res.status).toBe(403);
+    expect(await sectionsOf(actor.user.id)).toEqual(['access.admin']);
+    const audits = await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_log`).first<{
+      n: number;
+    }>();
+    expect(audits?.n).toBe(0);
+  });
+
+  it('denies assigning a role that grants only bid', async () => {
+    const { app, actor } = await accessOnly();
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at) VALUES ('role_bid_only', 'Bid only', 0, ?, ?)`,
+    )
+      .bind(START, START)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO role_sections (role_id, section) VALUES ('role_bid_only', 'bid')`,
+    ).run();
+    const assigned = await call(app, 'PUT', `/api/admin/access/users/${actor.user.id}/roles`, {
+      cookie: actor.cookie,
+      json: { roleIds: ['role_access_only', 'role_bid_only'], reason: 'Bid only' },
+    });
+    expect(assigned.status).toBe(403);
+    expect(await sectionsOf(actor.user.id)).toEqual(['access.admin']);
+    const still = await env.DB.prepare(
+      `SELECT role_id FROM user_roles WHERE user_id = ? ORDER BY role_id`,
+    )
+      .bind(actor.user.id)
+      .all<{ role_id: string }>();
+    expect(still.results.map((row) => row.role_id)).toEqual(['role_access_only']);
+  });
+
+  it('keeps the roles an access-only caller already holds when they re-save them', async () => {
+    const { app, actor } = await accessOnly();
+    const res = await call(app, 'PUT', `/api/admin/access/users/${actor.user.id}/roles`, {
+      cookie: actor.cookie,
+      json: { roleIds: ['role_access_only'], reason: 'Same roles' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { roleIds: string[] };
+    const stored = await env.DB.prepare(
+      `SELECT role_id FROM user_roles WHERE user_id = ? ORDER BY role_id`,
+    )
+      .bind(actor.user.id)
+      .all<{ role_id: string }>();
+    expect(stored.results.map((row) => row.role_id)).toEqual(['role_access_only']);
+    expect(body.roleIds).toEqual(stored.results.map((row) => row.role_id));
+    const audits = await env.DB.prepare(
+      `SELECT action FROM audit_log WHERE action = 'user.roles_change'`,
+    ).all<{ action: string }>();
+    expect(audits.results).toHaveLength(1);
+  });
+
+  it('keeps a held roles current sections when an access-only caller saves them', async () => {
+    const { app, actor } = await accessOnly();
+    const res = await call(app, 'PUT', '/api/admin/access/roles/role_access_only', {
+      cookie: actor.cookie,
+      json: { sections: ['access.admin'], reason: 'Same sections' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { role: { sections: string[] } };
+    const stored = await env.DB.prepare(
+      `SELECT section FROM role_sections WHERE role_id = 'role_access_only' ORDER BY section`,
+    ).all<{ section: string }>();
+    expect(stored.results.map((row) => row.section)).toEqual(['access.admin']);
+    expect(body.role.sections).toEqual(['access.admin']);
+    const audits = await env.DB.prepare(
+      `SELECT action FROM audit_log WHERE action = 'role.sections_update'`,
+    ).all<{ action: string }>();
+    expect(audits.results).toHaveLength(1);
   });
 });

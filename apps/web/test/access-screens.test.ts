@@ -30,8 +30,20 @@ describe('access screens', () => {
     const access = readFileSync(join(src, 'routes/admin/access.tsx'), 'utf8');
     expect(access).not.toContain('window.prompt');
     expect(access).toContain('ConfirmDialog');
-    for (const state of ['Loading roles', 'No roles', 'offline', 'could not be loaded', 'do not have access']) {
+    for (const state of [
+      'Loading roles',
+      'No roles',
+      'offline',
+      'could not be loaded',
+      'do not have access',
+    ]) {
       expect(access.toLowerCase()).toContain(state.toLowerCase());
     }
+  });
+
+  it('confirms a saved role and shows the generic refusal when the save is refused', () => {
+    const access = readFileSync(join(src, 'routes/admin/access.tsx'), 'utf8');
+    expect(access).toContain("toast.success({ title: 'Sections updated' })");
+    expect(access).toContain('You do not have access to do that.');
   });
 });

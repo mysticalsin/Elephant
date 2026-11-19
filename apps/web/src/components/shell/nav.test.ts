@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SECTIONS } from '@vision/core';
 import { navFor } from './nav';
@@ -17,7 +18,7 @@ describe('navFor', () => {
 
   it('shows the bid pipeline only when bid is granted, and nothing else for a reviewer', () => {
     const nav = navFor(['bid', 'bid.reviews']);
-    expect(nav.primary.map((item) => item.label)).toEqual(['Bid pipeline']);
+    expect(nav.primary.map((item) => item.label)).toEqual(['Bid Pipeline']);
     expect(nav.admin).toEqual([]);
   });
 
@@ -31,7 +32,7 @@ describe('navFor', () => {
     expect(access.primary).toEqual([]);
 
     const admin = navFor([...SECTIONS]);
-    expect(admin.primary.map((item) => item.label)).toContain('Bid pipeline');
+    expect(admin.primary.map((item) => item.label)).toContain('Bid Pipeline');
     expect(admin.admin.map((item) => item.label)).toEqual([
       'Dashboard',
       'Upload',
@@ -45,5 +46,15 @@ describe('navFor', () => {
       'Privacy',
       'Access',
     ]);
+  });
+
+  it('uses the Bid Pipeline label on the page and on each section in the role editor', () => {
+    expect(navFor(['bid']).primary[0]?.label).toBe('Bid Pipeline');
+    const page = readFileSync('src/routes/bids.tsx', 'utf8');
+    const editor = readFileSync('src/routes/admin/access.tsx', 'utf8');
+    expect(page).toContain('title="Bid Pipeline"');
+    expect(editor).toContain('sectionLabel');
+    expect(editor).not.toContain('>Bid pipeline<');
+    expect(editor).not.toContain('>Bid<');
   });
 });

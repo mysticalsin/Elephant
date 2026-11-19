@@ -167,6 +167,12 @@ describe('scope recompute', () => {
       reason: 'missing:location',
     });
     await read();
+    const repeated = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM scope_decisions WHERE user_id = ? AND reason = 'missing:location'`,
+    )
+      .bind(member.user.id)
+      .first<{ n: number }>();
+    expect(repeated?.n).toBe(1);
     const missing = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM scope_reviews WHERE user_id = ? AND reason = 'missing:location' AND status = 'open'`,
     )
@@ -327,5 +333,91 @@ describe('scope recompute', () => {
       .run();
     fail = true;
     expect((await call(app, 'GET', '/api/me/scope', { cookie: member.cookie })).status).toBe(403);
+  });
+});
+
+describe('section boundaries', () => {
+  async function sectionsOf(userId: string): Promise<string[]> {
+    const rows = await env.DB.prepare(
+      `SELECT section FROM role_sections rs
+       JOIN user_roles ur ON ur.role_id = rs.role_id
+       WHERE ur.user_id = ?`,
+    )
+      .bind(userId)
+      .all<{ section: string }>();
+    return rows.results.map((row) => row.section);
+  }
+
+  it('refuses the library and a video to a user who only has Bid Pipeline', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const bidder = await signedIn(deps, 'member');
+    await setRoles(bidder.user.id, [ROLE_IDS.bidManager]);
+    expect((await call(app, 'GET', '/api/library', { cookie: bidder.cookie })).status).toBe(403);
+    expect((await call(app, 'GET', '/api/taxonomy', { cookie: bidder.cookie })).status).toBe(403);
+    expect((await call(app, 'GET', '/api/search?q=paris', { cookie: bidder.cookie })).status).toBe(
+      403,
+    );
+    expect(
+      (await call(app, 'GET', '/api/videos/01HF7YAT006JHFG3D69AQ8PF8M', { cookie: bidder.cookie }))
+        .status,
+    ).toBe(403);
+  });
+
+  it('refuses someone raising their own role to admin', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const actor = await signedIn(deps, 'member');
+    await setRoles(actor.user.id, []);
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at) VALUES (?, ?, 0, ?, ?)`,
+    )
+      .bind('role_platform_only', 'Platform only', START, START)
+      .run();
+    await env.DB.prepare(`INSERT INTO role_sections (role_id, section) VALUES (?, ?)`)
+      .bind('role_platform_only', 'platform.admin')
+      .run();
+    await env.DB.prepare(`INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)`)
+      .bind(actor.user.id, 'role_platform_only', START)
+      .run();
+    const res = await call(app, 'PATCH', `/api/admin/users/${actor.user.id}`, {
+      cookie: actor.cookie,
+      json: { role: 'admin' },
+    });
+    expect(res.status).toBe(403);
+    const row = await env.DB.prepare(`SELECT role FROM users WHERE id = ?`)
+      .bind(actor.user.id)
+      .first<{ role: string }>();
+    expect(row?.role).toBe('member');
+  });
+
+  it('drops admin sections when an admin is demoted', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const other = await signedIn(deps, 'admin');
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at) VALUES (?, ?, 0, ?, ?)`,
+    )
+      .bind('role_extra_platform', 'Extra platform', START, START)
+      .run();
+    await env.DB.prepare(`INSERT INTO role_sections (role_id, section) VALUES (?, ?)`)
+      .bind('role_extra_platform', 'platform.admin')
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?), (?, ?, ?)`,
+    )
+      .bind(other.user.id, 'role_extra_platform', START, other.user.id, ROLE_IDS.bidManager, START)
+      .run();
+    const res = await call(app, 'PATCH', `/api/admin/users/${other.user.id}`, {
+      cookie: admin.cookie,
+      json: { role: 'member' },
+    });
+    expect(res.status).toBe(200);
+    const sections = await sectionsOf(other.user.id);
+    expect(sections).not.toContain('platform.admin');
+    expect(sections).not.toContain('access.admin');
+    expect(sections).toContain('videos');
+    expect(sections).toContain('bid');
   });
 });

@@ -124,6 +124,15 @@ describe('knowledge item scope', () => {
     expect(deniedExternal.status).toBe(403);
     expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(2);
 
+    const ownerList = (await (
+      await call(app, 'GET', '/api/admin/knowledge/items', { cookie: owner.cookie })
+    ).json()) as { items: { id: string }[] };
+    expect(ownerList.items.map((item) => item.id)).toContain(internalId.id);
+    const ownerSearch = (await (
+      await call(app, 'GET', '/api/admin/knowledge/search?q=internal', { cookie: owner.cookie })
+    ).json()) as { hits: { item: { id: string } }[] };
+    expect(ownerSearch.hits.map((hit) => hit.item.id)).toContain(internalId.id);
+
     const ownerSees = await call(app, 'GET', `/api/admin/knowledge/items/${internalId.id}`, {
       cookie: owner.cookie,
     });
@@ -142,5 +151,160 @@ describe('knowledge item scope', () => {
     });
     expect(adminDeletes.status).toBe(204);
     expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(0);
+  });
+
+  it('does not reveal or overwrite a hidden item when the same bytes are uploaded', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const other = await signedIn(deps, 'member');
+    const admin = await signedIn(deps, 'admin');
+    await plantKnowledge(owner.user.id);
+    await plantKnowledge(other.user.id);
+
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Internal note',
+          confidentiality: 'internal',
+          ocrText: 'Harbour internal note',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(saved.status).toBe(201);
+    const hidden = ((await saved.json()) as { item: { id: string; ownerId: string } }).item;
+
+    const stolen = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Stolen title',
+          confidentiality: 'external',
+          ocrText: 'Stolen text',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    const stolenBody = (await stolen.json()) as {
+      created?: boolean;
+      item?: { id: string; ownerId: string; title: string };
+    };
+    const leaked = JSON.stringify(stolenBody);
+    expect(leaked).not.toContain(hidden.id);
+    expect(leaked).not.toContain(hidden.ownerId);
+    expect(leaked).not.toContain('Internal note');
+    expect(stolenBody.item?.id).not.toBe(hidden.id);
+    const preview = (
+      (await (
+        await call(app, 'GET', `/api/admin/knowledge/items/${hidden.id}`, { cookie: owner.cookie })
+      ).json()) as { preview: string }
+    ).preview;
+    expect(preview).toContain('Harbour internal note');
+    expect(preview).not.toContain('Stolen');
+
+    const ownerAgain = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Internal note',
+          confidentiality: 'internal',
+          ocrText: 'Harbour internal note corrected',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+          ocrCorrected: '1',
+        },
+        'image/png',
+      ),
+    });
+    expect(ownerAgain.status).toBe(200);
+    const ownerBody = (await ownerAgain.json()) as { created: boolean; item: { id: string } };
+    expect(ownerBody.created).toBe(false);
+    expect(ownerBody.item.id).toBe(hidden.id);
+
+    const adminAgain = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Internal note',
+          confidentiality: 'internal',
+          ocrText: 'Harbour internal note corrected',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(adminAgain.status).toBe(200);
+    const adminBody = (await adminAgain.json()) as { item: { id: string } };
+    expect(adminBody.item.id).toBe(hidden.id);
+  });
+
+  it('does not treat platform admin on a custom role as an actual Admin', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const custom = await signedIn(deps, 'member');
+    await plantKnowledge(owner.user.id);
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at)
+       VALUES ('role_platform_knowledge', 'Platform knowledge', 0, 1, 1)`,
+    ).run();
+    for (const section of ['platform.admin', 'knowledge']) {
+      await env.DB.prepare(
+        `INSERT INTO role_sections (role_id, section) VALUES ('role_platform_knowledge', ?)`,
+      )
+        .bind(section)
+        .run();
+    }
+    await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(custom.user.id).run();
+    await env.DB.prepare(
+      `INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, 'role_platform_knowledge', 1)`,
+    )
+      .bind(custom.user.id)
+      .run();
+
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'hidden.jpg',
+        {
+          title: 'Owner only',
+          confidentiality: 'internal',
+          ocrText: 'Owner only note',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/jpeg',
+      ),
+    });
+    expect(saved.status).toBe(201);
+    const id = ((await saved.json()) as { item: { id: string } }).item.id;
+    expect(
+      (await call(app, 'GET', `/api/admin/knowledge/items/${id}`, { cookie: custom.cookie })).status,
+    ).toBe(404);
+    const listed = (await (
+      await call(app, 'GET', '/api/admin/knowledge/items', { cookie: custom.cookie })
+    ).json()) as { items: { id: string }[] };
+    expect(listed.items.map((item) => item.id)).not.toContain(id);
+    expect(
+      (await call(app, 'DELETE', `/api/admin/knowledge/items/${id}`, { cookie: custom.cookie }))
+        .status,
+    ).toBe(403);
+    expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(1);
   });
 });

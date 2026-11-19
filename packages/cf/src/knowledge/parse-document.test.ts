@@ -49,6 +49,19 @@ describe('parseDocument', () => {
     ).rejects.toThrow(/too large|could not be read/);
   });
 
+  it('rejects a zip once the inflated bytes pass the output cap', async () => {
+    const zip = new JSZip();
+    zip.file('xl/media/pad.bin', new Uint8Array(9 * 1024 * 1024));
+    zip.file(
+      'xl/worksheets/sheet1.xml',
+      '<?xml version="1.0"?><worksheet><sheetData><row><c t="inlineStr"><is><t>Hi</t></is></c></row></sheetData></worksheet>',
+    );
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    await expect(
+      parseDocument(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    ).rejects.toThrow(/too large/);
+  });
+
   it('finishes a pathological sheet within two seconds', async () => {
     const xml = `<?xml version="1.0"?><worksheet>${'<row>'.repeat(100_000)}</worksheet>`;
     const zip = new JSZip();

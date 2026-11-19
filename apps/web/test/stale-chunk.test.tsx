@@ -22,7 +22,6 @@ function installLocation(href: string) {
       location.search = updated.search;
       location.hash = updated.hash;
     },
-    assign: (_next: string) => undefined,
   };
   const replace = vi.fn(location.replace);
   location.replace = replace;

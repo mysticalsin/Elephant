@@ -108,7 +108,8 @@ describe('knowledge section', () => {
     expect(await meSections(app, admin.cookie)).toContain('knowledge');
     expect(await meSections(app, manager.cookie)).not.toContain('knowledge');
     const bid = await meSections(app, bidder.cookie);
-    expect(bid).toContain('knowledge.read');
+    expect(bid).not.toContain('knowledge.read');
+    expect(bid).not.toContain('knowledge.admin');
     expect(bid).not.toContain('knowledge');
   });
 

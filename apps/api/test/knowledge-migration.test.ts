@@ -120,10 +120,10 @@ describe('0011_knowledge', () => {
       `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge' AND role_id <> 'role_admin'`,
     ).first<{ n: number }>();
     expect(others?.n).toBe(0);
-    const seeded = await env.DB.prepare(
-      `SELECT section FROM role_sections WHERE role_id = 'role_bid_manager' AND section = 'knowledge.read'`,
-    ).first<{ section: string }>();
-    expect(seeded?.section).toBe('knowledge.read');
+    const retired = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM role_sections WHERE section IN ('knowledge.read', 'knowledge.admin')`,
+    ).first<{ n: number }>();
+    expect(retired?.n).toBe(0);
     expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
 
     await apply(downSql);
@@ -131,6 +131,18 @@ describe('0011_knowledge', () => {
       `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge'`,
     ).first<{ n: number }>();
     expect(gone?.n).toBe(0);
+    const restored = await env.DB.prepare(
+      `SELECT role_id, section FROM role_sections
+       WHERE section IN ('knowledge.read', 'knowledge.admin')
+       ORDER BY role_id, section`,
+    ).all<{ role_id: string; section: string }>();
+    expect(restored.results).toEqual([
+      { role_id: 'role_admin', section: 'knowledge.admin' },
+      { role_id: 'role_admin', section: 'knowledge.read' },
+      { role_id: 'role_bid_contributor', section: 'knowledge.read' },
+      { role_id: 'role_bid_manager', section: 'knowledge.read' },
+      { role_id: 'role_director', section: 'knowledge.read' },
+    ]);
     await expect(
       env.DB.prepare(
         `INSERT INTO role_sections (role_id, section) VALUES ('role_admin', 'knowledge')`,

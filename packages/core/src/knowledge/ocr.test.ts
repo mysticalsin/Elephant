@@ -6,6 +6,10 @@ describe('ocr cutoff', () => {
     expect(LOW_OCR_CONFIDENCE).toBe(80);
     expect(ocrFacts(79, [{ page: 1, confidence: 79 }], false).low).toBe(true);
     expect(ocrFacts(80, [{ page: 1, confidence: 80 }], false).low).toBe(false);
+    expect(ocrFacts(70, [], false).low).toBe(true);
+    expect(ocrFacts(70, [{ page: 1, confidence: 90 }], false).low).toBe(true);
+    expect(ocrFacts(80, [], false).low).toBe(false);
+    expect(ocrFacts(80, [{ page: 1, confidence: 90 }], false).low).toBe(false);
   });
 });
 

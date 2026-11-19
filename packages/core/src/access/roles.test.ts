@@ -1,6 +1,35 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ACTIONS, can, type Action } from '../authz.js';
+import { ACTIONS, ACTION_SECTION, can, type Action } from '../authz.js';
 import { SEEDED_ROLES, SECTIONS, sectionLabel } from './roles.js';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** Files that may still name the retired section ids: the old migration, its reversal, and the action name. */
+const RETIRED_ID_ALLOWED = new Set([
+  'packages/db/migrations/0010_access.sql',
+  'packages/db/migrations/0011_knowledge.sql',
+  'packages/db/down/0011_knowledge.sql',
+  'packages/core/src/authz.ts',
+  'packages/core/src/authz.test.ts',
+  'packages/core/src/access/roles.test.ts',
+  'apps/api/test/knowledge-migration.test.ts',
+  'apps/api/test/knowledge-section.test.ts',
+]);
+
+function sourceFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === 'dist' || name === '.git' || name === '.cache')
+      continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) found.push(...sourceFiles(path));
+    else if (/\.(ts|tsx|sql|md)$/.test(name)) found.push(path);
+  }
+  return found;
+}
 
 const byName = (name: string) => {
   const role = SEEDED_ROLES.find((item) => item.name === name);
@@ -80,6 +109,23 @@ describe('seeded roles', () => {
   it('denies an unknown action and an unknown section', () => {
     expect(can({ sections: ['videos'] }, 'not.an.action' as Action)).toBe(false);
     expect(can({ sections: ['not-a-section'] }, 'video.read_published')).toBe(false);
+  });
+
+  it('lists Knowledge once and does not keep the retired section ids', () => {
+    expect(SECTIONS.filter((section) => section.startsWith('knowledge'))).toEqual(['knowledge']);
+    const held = SEEDED_ROLES.flatMap((role) => role.sections);
+    expect(held).not.toContain('knowledge.read');
+    expect(held).not.toContain('knowledge.admin');
+    expect(Object.values(ACTION_SECTION)).not.toContain('knowledge.read');
+    expect(Object.values(ACTION_SECTION)).not.toContain('knowledge.admin');
+    expect(SECTIONS.map(sectionLabel).filter((label) => label.startsWith('Knowledge'))).toEqual([
+      'Knowledge',
+    ]);
+    const hits = sourceFiles(repoRoot)
+      .map((path) => relative(repoRoot, path))
+      .filter((path) => !RETIRED_ID_ALLOWED.has(path))
+      .filter((path) => /knowledge\.(read|admin)/.test(readFileSync(join(repoRoot, path), 'utf8')));
+    expect(hits).toEqual([]);
   });
 
   it('names every section in words, never as a raw key', () => {

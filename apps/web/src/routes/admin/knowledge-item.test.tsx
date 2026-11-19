@@ -64,6 +64,41 @@ describe('knowledge item text', () => {
     expect(view.container.innerHTML).not.toContain('<img');
   });
 
+  it('marks a page under 80 and leaves 80 unmarked', async () => {
+    const withOcr = {
+      ...item,
+      provenance: {
+        ...item.provenance,
+        locator: {
+          ...item.provenance.locator,
+          ocr: {
+            derived: true as const,
+            confidence: 79,
+            corrected: false,
+            low: true,
+            pages: [
+              { page: 1, confidence: 79 },
+              { page: 2, confidence: 80 },
+            ],
+          },
+        },
+      },
+    };
+    stubApi({
+      [`/api/admin/knowledge/items/${item.id}`]: () => json({ item: withOcr, preview: 'Harbour.' }),
+    });
+    renderRoutes(
+      [
+        { path: '/knowledge/:id', element: <KnowledgeItemPage /> },
+        { path: '/knowledge', element: <p>Knowledge</p> },
+      ],
+      [`/knowledge/${item.id}`],
+    );
+    const low = await screen.findByText('Low');
+    expect(low.nextElementSibling).toHaveTextContent('1');
+    expect(low.nextElementSibling).not.toHaveTextContent('2');
+  });
+
   it('asks before deleting', async () => {
     const user = userEvent.setup();
     const fetchMock = stubApi({

@@ -331,7 +331,7 @@ D6 is still unsigned. Devin and Sentinel have not signed this round.
 
 ## Round 6
 
-**Code head**: `03873c05f40275d8bcf929b2e37a9358919a8ecc`. This note is the following commit.
+**Code head**: `e2ebcf1a99c289042406cff8f25209599b39e736`. This note is the following commit. The panel and audit behaviour landed in `03873c05f40275d8bcf929b2e37a9358919a8ecc`.
 
 ### Sentinel Round 5 sign-off, verbatim
 

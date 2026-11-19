@@ -1,6 +1,6 @@
 # Decision record: retention run audit
 
-**Debate**: Round 4 is OPEN. Rounds 1–3 were AGREED by the author. Round 4 answers Devin and Sentinel. D6, hands-on QA by a non-author, is not signed. Full text: `specs/005-retention-audit/debate.md`.
+**Debate**: Round 5 is the latest signed round. Round 6 is open. Full text: `specs/005-retention-audit/debate.md`.
 
 **Risk**: high. Retention and deletion.
 
@@ -22,7 +22,11 @@
 
 **Statement budget**. The purge hard stop stays 899. One audit insert follows, so the accounted worst case is 900 statements. `recomputeAll` then runs in the same Worker invocation and is not inside that 900. Cloudflare D1 allows 1000 queries per Worker invocation on Workers Paid and 50 on the Free plan: https://developers.cloudflare.com/d1/platform/limits/. A `db.batch()` counts as one query against that limit. The four buyer concerns each send two deletes in one batch, so those eight statements are four queries. The accounted 900 is therefore at most 900 queries. After a full purge, Workers Paid has at most 100 queries left for `recomputeAll` before `Too many API requests by single Worker invocation`. The Free plan's 50 is already below a full purge. Production runs on Workers Paid. The hard stop was not raised. Test: `packages/core/src/retention.test.ts`, "pins the hard stop at 899".
 
-**Kill switch and dry-run**. VISION-RETENTION-KILLSWITCH is implemented here. It is not a follow-up. The plain Worker var is `RETENTION_PURGE`. It is not a binding. Unset, empty, and `on` keep today's purge. `off` skips the scheduled purge, logs `retention.skipped`, and still runs `recomputeAll`. `dry-run` reports the counts in `retention.dry_run`, writes no audit row, aborts no upload, and deletes nothing. Store-level tests cover viewer anonymisation, abandoned uploads, buyer concerns, and unsaved clocks (`apps/api/test/retention-dry-run.test.ts`). The worker tests remain in `apps/api/test/worker.test.ts`. Rollback is Worker `352143d3` / main `62ff1290`.
+**Kill switch and dry-run**. VISION-RETENTION-KILLSWITCH is implemented here. It is not a follow-up. The plain Worker var is `RETENTION_PURGE`. It is not a binding. Matching trims whitespace and ignores case. Unset, blank, and `on` keep today's purge. `off`, `OFF`, and `off` skip it and log `retention.skipped` with reason `kill_switch`. Any other non-empty value, such as `false`, `0`, or `dryrun`, fails closed: the purge is skipped and the log reason is `unrecognised_mode`. The raw value is not logged. `dry-run` reports the counts in `retention.dry_run`, writes no audit row, aborts no upload, and deletes nothing. It does not also log `retention.done`. Store-level tests cover viewer anonymisation, abandoned uploads, buyer concerns, and unsaved clocks (`apps/api/test/retention-dry-run.test.ts`).
+
+**Audit before delete**. A live run inserts a `running` row before any delete, checkpoints the counts, then sets the outcome. If the opening insert fails, nothing is deleted, and `retention.audit_failed` is logged at error level. If the later update fails, the `running` row remains, so the deletion is not invisible. A `running` row older than 15 minutes is shown as Interrupted. Dry-run still does not insert or update an audit row. The purge hard stop stays 899. The three audit statements make the worst case 902, still under D1's 1000 queries per invocation on Workers Paid (https://developers.cloudflare.com/d1/platform/limits/).
+
+**Rollback**. The rollback is Worker version `352143d3`. The `62ff1290` build is byte-identical to that live bundle: `worker.js` sha256 `de4646cbbeda487267c1e7dd1fe6e9692bdfd982d287d96f1f79113ba3dbd34b`, `index.html` `4f2dfe3e`, `index-kfXdf6dq.js` `72e630d6`. Evidence is the #6 deploy receipt, sha256 `14888e84b454d544521b8eb6e85f36bb89a1fd5a65639bd9dd99b504dbc51303`, dated 2026-11-19T16:12-03:00. Deleted rows cannot be restored. The safety is `RETENTION_PURGE=off`.
 
 **TEST COMMAND**:
 

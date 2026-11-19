@@ -2,9 +2,9 @@
 
 **Risk**: high. Retention and deletion.
 
-**Voices**: optimist, pessimist, realist, then Devin and Sentinel in Round 4.
+**Voices**: optimist, pessimist, realist, then Devin and Sentinel through Round 5.
 
-**Head under debate**: `125928f9921492e0fcefe4b7045b3bf5c33dc73e`
+**Head under debate**: Round 5 at `f4ada5fb8152a6a601e10073fc78cdb4509144b3`
 
 ## Round 1
 
@@ -328,3 +328,41 @@ VISION-RETENTION-KILLSWITCH is implemented here as the Worker var `RETENTION_PUR
 CONSENSUS: OPEN
 
 D6 is still unsigned. Devin and Sentinel have not signed this round.
+
+## Round 6
+
+**Code head**: `03873c05f40275d8bcf929b2e37a9358919a8ecc`. This note is the following commit.
+
+### Sentinel Round 5 sign-off, verbatim
+
+```text
+Sentinel: AGREED at c3524f15 (tree d24d4271)
+Report: security-delta-vision-pr19-c3524f15-r2-20261119.md, PASS WITH NOTES (AWR), confidence 0.85. Not merge approval. Security Q&A NOT RUN.
+Round-1 items 1-8 and P19-1..P19-6 closed. Round 4 (125928f9) plus Round 5 (f4ada5fb) cover the final head's code; c3524f15 adds docs only.
+Dry-run reaches no delete, UPDATE, R2 abort or audit insert (store guards at retention-store.ts:39, :70, :95, :161, :208; core at retention.ts:268, :522; worker omits storage). Purge predicates and the 90-day cutoff unchanged since 3261efd7.
+Notes, non-blocking:
+- KS-1 Low: RETENTION_PURGE values other than unset/off/dry-run (e.g. false, 0, dryrun) run the purge; suggest unknown = off with a logged warning.
+- DR-1 Info: dry-run counts overstate tables with 500+ due rows.
+- DR-2 Info: off and dry-run still run recomputeAll.
+- D-1 Info: debate.md:7 and decision.md:3 still name Round 4; update to Round 5.
+- MG-1 Info: merge f4ada5fb had a CHANGELOG-only conflict, resolved as a union.
+D6 (non-author panel QA) is outside this sign-off.
+```
+
+**KS-1.** An unrecognised `RETENTION_PURGE` value now fails closed. Matching trims whitespace and ignores case, so `OFF` and `off` are off. `false`, `0`, and `dryrun` skip the purge and log `retention.skipped` with reason `unrecognised_mode`. The raw value is not logged. Red `0c6089d` exited 1. Fix `d2cc6b8` exited 0. A mutant that sends an unknown value back to on exited 1.
+
+**F1.** Loading, a 500, and an offline request each have their own panel state. "No retention run recorded yet." appears only after a successful response with no run. Red `79b5465` exited 1. Fix `03873c0` exited 0.
+
+**F2.** A failed run names the tables, shows the time, and uses danger styling.
+
+**F3.** A live run inserts a `running` row before any delete, then updates the counts and the outcome. If the opening insert fails, nothing is deleted and `retention.audit_failed` is logged at error level. If the update after the deletes fails, the running row remains, so the deletion is visible. A running row older than 15 minutes is shown as Interrupted. Dry-run still does not insert or update an audit row. The choice is begin-then-update, not one batch per table, so the statement count stays three audit writes. The worst case is 902.
+
+**F4.** The panel shows the configured mode: On, Dry run, Off, or Off because the value was unrecognised. A recorded run is labelled a live run. The log at the end of a dry run is `retention.dry_run`, not `retention.done`.
+
+**F5.** Covered by F4. A dry run does not log `retention.done`.
+
+**F6.** The line "Other tables: 0." is gone. Tables with a count are named. Tables with nothing to report are not summarised as zero.
+
+Sentinel's KS-1 delta and Inspector's D6 are pending.
+
+CONSENSUS: OPEN

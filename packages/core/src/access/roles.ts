@@ -13,8 +13,6 @@ export const SECTIONS = [
   'bid.approve',
   'winloss',
   'knowledge',
-  'knowledge.read',
-  'knowledge.admin',
   'access.admin',
   'platform.admin',
 ] as const;
@@ -35,8 +33,6 @@ const SECTION_LABELS: Record<Section, string> = {
   'bid.approve': 'Approve bid',
   winloss: 'Win and loss',
   knowledge: 'Knowledge',
-  'knowledge.read': 'Knowledge read',
-  'knowledge.admin': 'Knowledge admin',
   'access.admin': 'Access',
   'platform.admin': 'Platform',
 };
@@ -81,14 +77,13 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
       'bid.drafting',
       'bid.reviews',
       'winloss',
-      'knowledge.read',
     ],
   },
   {
     id: ROLE_IDS.bidContributor,
     name: 'Bid contributor',
     system: true,
-    sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge.read'],
+    sections: ['bid', 'bid.solution', 'bid.drafting'],
   },
   {
     id: ROLE_IDS.pricingApprover,
@@ -101,7 +96,7 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
     id: ROLE_IDS.director,
     name: 'Director',
     system: true,
-    sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss', 'knowledge.read'],
+    sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss'],
   },
 ];
 

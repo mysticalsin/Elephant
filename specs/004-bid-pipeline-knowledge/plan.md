@@ -41,7 +41,7 @@ One store a person with the `knowledge` section can add to, search, and delete. 
 
 ### Auth
 
-`/api/admin/knowledge` requires the `knowledge` section, the same way `/api/admin/access` requires `access.admin`. A person without the section is refused. An anonymous caller is refused. `knowledge.read` does not satisfy it. The route does not also call `can(role, action)`.
+`/api/admin/knowledge` requires the `knowledge` section, the same way `/api/admin/access` requires `access.admin`. A person without the section is refused. An anonymous caller is refused. The route does not also call `can(role, action)`.
 
 ### Data
 

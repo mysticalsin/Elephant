@@ -23,6 +23,36 @@ DROP TABLE `role_sections`;
 --> statement-breakpoint
 ALTER TABLE `role_sections__previous` RENAME TO `role_sections`;
 --> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_admin', 'knowledge.read'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_admin' AND `section` = 'knowledge.read'
+);
+--> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_admin', 'knowledge.admin'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_admin' AND `section` = 'knowledge.admin'
+);
+--> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_bid_manager', 'knowledge.read'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_bid_manager' AND `section` = 'knowledge.read'
+);
+--> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_bid_contributor', 'knowledge.read'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_bid_contributor' AND `section` = 'knowledge.read'
+);
+--> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_director', 'knowledge.read'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections` WHERE `role_id` = 'role_director' AND `section` = 'knowledge.read'
+);
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_au`;
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_ad`;

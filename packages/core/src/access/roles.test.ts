@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ACTIONS, ACTION_SECTION, can, type Action } from '../authz.js';
 import { SEEDED_ROLES, SECTIONS, sectionLabel } from './roles.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 /** Files that may still name the retired section ids: the old migration, its reversal, and the action name. */
 const RETIRED_ID_ALLOWED = new Set([
@@ -52,8 +52,6 @@ describe('seeded roles', () => {
       'bid.approve',
       'winloss',
       'knowledge',
-      'knowledge.read',
-      'knowledge.admin',
       'access.admin',
       'platform.admin',
     ]);
@@ -74,12 +72,11 @@ describe('seeded roles', () => {
             'bid.drafting',
             'bid.reviews',
             'winloss',
-            'knowledge.read',
           ],
         },
         {
           name: 'Bid contributor',
-          sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge.read'],
+          sections: ['bid', 'bid.solution', 'bid.drafting'],
         },
         {
           name: 'Pricing approver',
@@ -88,7 +85,7 @@ describe('seeded roles', () => {
         { name: 'Reviewer', sections: ['bid', 'bid.reviews'] },
         {
           name: 'Director',
-          sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss', 'knowledge.read'],
+          sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss'],
         },
       ],
     );

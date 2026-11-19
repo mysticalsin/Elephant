@@ -14,8 +14,8 @@
 
 - **Q: Below what confidence is a page low?** → A: 80. A page under 80 out of 100 is flagged for review.
 - **Q: How long is an item kept?** → A: Keep until deleted. No auto-expiry.
-- **Q: Which languages does recognition read?** → A: Every language the documents come in. No fixed list. The script is detected, then the language is guessed from the text layer or a first recognition pass. Only that language's data is loaded.
-- **Q: Where does the section sit?** → A: Its own top-level section, labelled Knowledge, id `knowledge`. It does not live under Bid Pipeline, and it is not /bids/knowledge. Migration 0011 grants it to Admin only, after 0010. Other roles see it when an admin gives them the section. `knowledge.read` and `knowledge.admin` stay as migration 0010 defined them and do not open this store.
+- **Q: Which languages does recognition read?** → A: Every language file the pinned Tesseract data ships, 123 files, plus the script detector. The script is detected, then the language is guessed from the text. A guess outside those 123 codes uses the script's bootstrap file. Only that language's data is loaded.
+- **Q: Where does the section sit?** → A: Its own top-level section, labelled Knowledge, id `knowledge`. It does not live under Bid Pipeline, and it is not /bids/knowledge. Migration 0011 grants it to Admin only, after 0010, and removes the unused section ids 0010 stored. Other roles see it when an admin gives them the section.
 
 ## User Scenarios & Testing
 
@@ -98,7 +98,7 @@ An administrator can open one item, see where it came from, and delete it after 
 - **FR-008**: Delete asks first, then removes the item, its search entry, and its stored files.
 - **FR-009**: Parsing, deduplication, chunking, search, and field extraction do not call a model.
 - **FR-010**: An item is kept until an administrator deletes it. Nothing expires it.
-- **FR-011**: The section id is `knowledge`. Admin holds it from migration 0011. A person without it gets 403 and does not see the nav item. Holding `knowledge.read` is not enough.
+- **FR-011**: The section id is `knowledge`. Admin holds it from migration 0011. A person without it gets 403 and does not see the nav item. The Roles screen lists Knowledge once.
 - **FR-012**: Recognition supports every language its engine has trained data for. The script and the language are detected. Only the data for that language is loaded.
 
 ### Key Entities

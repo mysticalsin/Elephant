@@ -24,7 +24,7 @@ The area is the knowledge store this PR adds. Comments that only restate code, a
 - The low cutoff is `LOW_OCR_CONFIDENCE` (80) in `packages/core/src/knowledge/ocr.ts`. The page and the store both read that constant.
 - Knowledge retention is `KNOWLEDGE_RETENTION` (`keep-until-deleted`). The daily job has no knowledge delete.
 - Language files are not in git. `scripts/fetch-tessdata.mjs` downloads the pinned naptha/tessdata commit during `npm run build -w @vision/web`, checks each file against `scripts/tessdata.manifest.json`, and writes `apps/web/dist/assets/tesseract`. The browser then loads only the one language it chose.
-- The section id is `knowledge`, added in migration 0011 for Admin only. The route middleware checks that section. `knowledge.read` and `knowledge.admin` stay the 0010 grants and do not open the store. A person cannot grant themselves `knowledge` unless they already hold it, using the same grant rule as every other section.
+- The section id is `knowledge`, added in migration 0011 for Admin only. The same migration deletes the unused section ids 0010 stored, and the down migration puts those rows back. The route middleware checks `knowledge`. A person cannot grant themselves `knowledge` unless they already hold it, using the same grant rule as every other section.
 
 ## Not done
 

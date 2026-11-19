@@ -60,9 +60,7 @@ describe('navFor', () => {
 
     expect(navFor(['platform.admin']).admin.map((item) => item.label)).not.toContain('Knowledge');
     expect(navFor(['platform.admin']).primary.map((item) => item.label)).not.toContain('Knowledge');
-    expect(navFor(['bid', 'knowledge.read']).primary.map((item) => item.label)).toEqual([
-      'Bid Pipeline',
-    ]);
+    expect(navFor(['bid']).primary.map((item) => item.label)).toEqual(['Bid Pipeline']);
     expect(navFor([...SECTIONS]).primary.map((item) => item.label)).toContain('Knowledge');
     expect(navFor([...SECTIONS]).admin.map((item) => item.label)).not.toContain('Knowledge');
   });

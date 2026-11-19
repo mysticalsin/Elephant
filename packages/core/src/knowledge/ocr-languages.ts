@@ -1,4 +1,7 @@
-/** Recognition languages we host. `osd` is for script detection and is not a language. */
+/**
+ * Every language file shipped by the pinned tessdata set (`scripts/tessdata.manifest.json`).
+ * `osd` is the script detector and is not a language, so it is not in this list.
+ */
 export const OCR_LANGUAGES = [
   'afr',
   'amh',

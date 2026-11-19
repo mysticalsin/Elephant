@@ -1,6 +1,8 @@
 # Knowledge
 
-Knowledge is its own section, `knowledge`, labelled Knowledge. It is not under Bid Pipeline and it is not /bids/knowledge. The page is /knowledge. Migration 0011 grants it to Admin only. Other roles see it when an admin gives them that section. `knowledge.read` and `knowledge.admin` stay the grants from migration 0010 and do not open this store. An item stays until an administrator deletes it. The daily retention job does not expire it.
+Knowledge is its own section, `knowledge`, labelled Knowledge. It is not under Bid Pipeline and it is not /bids/knowledge. The page is /knowledge. Migration 0011 grants it to Admin only and removes the unused section ids that 0010 stored. Other roles see it when an admin gives them that section. An item stays until an administrator deletes it. The daily retention job does not expire it.
+
+Recognition hosts every language file in naptha/tessdata `4.0.0_best_int` at `806cd9adc8c6e8abc11c782db1818c990576bebc`, except `osd`, which detects the script and is not a language. That is 123 language files. With `osd`, the build fetches 124 files, 210,201,128 bytes. The guesser picks one of those 123 from the text. A guess that is not one of them falls back to the script's bootstrap file. Only that one file is loaded.
 
 ## What runs without a model
 

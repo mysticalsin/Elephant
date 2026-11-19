@@ -1,7 +1,7 @@
 /**
  * Decides how a file becomes text before it is uploaded.
  * A text layer is used as-is. A scan or an image is read in this browser with Tesseract,
- * whose wasm and English data are served from /assets/tesseract. No model call.
+ * whose wasm and language files are served from /assets/tesseract. No model call.
  */
 
 import { chooseOcrLanguage, ocrBootstrap, textLayerUsable } from '@vision/core';

@@ -106,8 +106,9 @@ CREATE TRIGGER `knowledge_chunks_au` AFTER UPDATE ON `knowledge_chunks` BEGIN
 	INSERT INTO `knowledge_fts`(rowid, text, tenant_id) VALUES (new.rowid, new.text, new.tenant_id);
 END;
 --> statement-breakpoint
--- Knowledge is its own section. Admin holds it. Other seeded roles do not.
--- 0010's check cannot be altered in place, so the table is rebuilt with the extra value.
+-- One section, `knowledge`, held by Admin. The 0010 ids are removed. The down migration puts them back.
+DELETE FROM `role_sections` WHERE `section` IN ('knowledge.read', 'knowledge.admin');
+--> statement-breakpoint
 DROP TABLE IF EXISTS `role_sections__knowledge`;
 --> statement-breakpoint
 CREATE TABLE `role_sections__knowledge` (
@@ -118,7 +119,7 @@ CREATE TABLE `role_sections__knowledge` (
 	CHECK (`section` IN (
 		'videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing',
 		'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss',
-		'knowledge', 'knowledge.read', 'knowledge.admin', 'access.admin', 'platform.admin'
+		'knowledge', 'access.admin', 'platform.admin'
 	))
 );
 --> statement-breakpoint

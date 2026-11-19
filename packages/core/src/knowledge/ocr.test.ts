@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LOW_OCR_CONFIDENCE, OCR_LANGUAGES, chooseOcrLanguage, ocrFacts } from './ocr.js';
 
@@ -44,5 +47,16 @@ describe('ocr language', () => {
     expect(OCR_LANGUAGES).toContain('por');
     expect(OCR_LANGUAGES).toContain('jpn');
     expect(OCR_LANGUAGES).not.toContain('osd');
+    const manifest = JSON.parse(
+      readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), '../../../../scripts/tessdata.manifest.json'),
+        'utf8',
+      ),
+    ) as { files: { name: string; size: number }[] };
+    const shipped = manifest.files.map((file) => file.name.replace(/\.traineddata\.gz$/, ''));
+    expect(shipped.filter((name) => name !== 'osd').sort()).toEqual([...OCR_LANGUAGES].sort());
+    expect(shipped).toContain('osd');
+    expect(manifest.files).toHaveLength(124);
+    expect(manifest.files.reduce((sum, file) => sum + file.size, 0)).toBe(210_201_128);
   });
 });

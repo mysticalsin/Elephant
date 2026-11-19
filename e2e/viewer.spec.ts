@@ -208,16 +208,9 @@ test.describe('landing and verification', () => {
     await enterRoom(page, main.token, main.invited);
     await allowAnalytics(page);
 
-    // The watermark is the viewer's own email, over the picture. The "Watching as"
-    // line is hidden below the sm breakpoint (640px), so on a narrow viewport the
-    // watermark is what names the viewer.
+    // The watermark is the viewer's own email, over the picture.
     await expect(page.getByTestId('watermark')).toHaveText(main.invited);
-    const watching = page.getByText(`Watching as ${main.invited}`);
-    if ((page.viewportSize()?.width ?? 0) >= 640) {
-      await expect(watching).toBeVisible();
-    } else {
-      await expect(watching).toBeHidden();
-    }
+    await expect(page.getByText(`Watching as ${main.invited}`)).toBeVisible();
     // Playlist, the sender and how to reach them; no staff links.
     const playlist = page.getByRole('region', { name: SHARE_TITLE });
     await expect(playlist.getByRole('listitem')).toHaveCount(2);
@@ -461,8 +454,6 @@ test.describe('the room', () => {
   });
 
   test('the player and the playlist sit side by side inside a desktop window', async ({ page }) => {
-    // Two columns begin at the lg breakpoint (1024px). Under that the playlist stacks, which the phone test covers.
-    test.skip((page.viewportSize()?.width ?? 0) < 1024, 'side by side is the desktop layout');
     await enterRoom(page, main.token, uniqueEmail('customer'));
     const player = await page.getByRole('group', { name: /video player/i }).boundingBox();
     const playlist = await page.getByRole('region', { name: SHARE_TITLE }).boundingBox();

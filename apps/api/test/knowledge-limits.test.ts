@@ -137,5 +137,14 @@ describe('knowledge upload limits in the worker', () => {
     expect(removed.status).not.toBe(204);
     const still = await env.BUCKET.list({ prefix: `knowledge/local/${id}/` });
     expect(still.objects.length).toBeGreaterThan(0);
+    expect(await count('SELECT count(*) AS n FROM source_items')).toBe(1);
+
+    const again = await call(deleter.app, 'DELETE', `/api/admin/knowledge/items/${id}`, {
+      cookie: deleter.admin.cookie,
+    });
+    expect(again.status).toBe(204);
+    expect(await count('SELECT count(*) AS n FROM source_items')).toBe(0);
+    const gone = await env.BUCKET.list({ prefix: `knowledge/local/${id}/` });
+    expect(gone.objects.length).toBe(0);
   });
 });

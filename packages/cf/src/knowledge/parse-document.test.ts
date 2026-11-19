@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from '@vision/cf';
 import {
@@ -25,4 +26,39 @@ describe('parseDocument', () => {
       expect(await parseDocument(bytes, mediaType)).toContain(PHRASE);
     }
   });
+
+  it('rejects a spreadsheet whose local header hides a large inflate', async () => {
+    const row = '<row><c t="inlineStr"><is><t>Harbour</t></is></c></row>';
+    const xml = `<?xml version="1.0"?><worksheet><sheetData>${row.repeat(200_000)}</sheetData></worksheet>`;
+    const zip = new JSZip();
+    zip.file('xl/worksheets/sheet1.xml', xml);
+    const raw = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    const lied = new Uint8Array(raw);
+    const view = new DataView(lied.buffer, lied.byteOffset, lied.byteLength);
+    let offset = 0;
+    while (offset + 30 <= lied.byteLength) {
+      if (view.getUint32(offset, true) !== 0x04034b50) break;
+      view.setUint32(offset + 22, 100, true);
+      const nameLen = view.getUint16(offset + 26, true);
+      const extraLen = view.getUint16(offset + 28, true);
+      const compressed = view.getUint32(offset + 18, true);
+      offset += 30 + nameLen + extraLen + compressed;
+    }
+    await expect(
+      parseDocument(lied, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    ).rejects.toThrow(/too large|could not be read/);
+  });
+
+  it('finishes a pathological sheet within two seconds', async () => {
+    const xml = `<?xml version="1.0"?><worksheet>${'<row>'.repeat(100_000)}</worksheet>`;
+    const zip = new JSZip();
+    zip.file('xl/worksheets/sheet1.xml', xml);
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+    const started = Date.now();
+    await parseDocument(
+      bytes,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ).catch(() => undefined);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  }, 2_500);
 });

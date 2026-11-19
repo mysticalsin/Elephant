@@ -37,6 +37,17 @@ function appWithRoutes() {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('script policy by page', () => {
+  it('allows wasm compile on the knowledge shell and not on a public share page', async () => {
+    const app = testApp();
+    const knowledge = await app.request(`${ORIGIN}/knowledge`);
+    const share = await app.request(`${ORIGIN}/s/abc`);
+    expect(knowledge.headers.get('content-security-policy')).toContain("'wasm-unsafe-eval'");
+    expect(share.headers.get('content-security-policy')).not.toContain('wasm-unsafe-eval');
+    expect(share.headers.get('content-security-policy')).toContain("script-src 'self'");
+  });
+});
+
 describe('security headers', () => {
   it('are set on success, not-found, CSRF-rejected and error responses', async () => {
     const app = appWithRoutes();

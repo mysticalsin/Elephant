@@ -73,6 +73,32 @@ async function meSections(app: ReturnType<typeof testApp>, cookie: string): Prom
   return body.user.sections;
 }
 
+describe('knowledge section path', () => {
+  it('does not treat a longer path as the knowledge section', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const holder = await signedIn(deps, 'member');
+    await plantRole('role_knowledge', 'Knowledge only', ['knowledge']);
+    await setRoles(holder.user.id, ['role_knowledge']);
+    const platform = await signedIn(deps, 'member');
+    await plantRole('role_platform_only', 'Platform only', ['platform.admin']);
+    await setRoles(platform.user.id, ['role_platform_only']);
+
+    expect(
+      (await call(app, 'GET', '/api/admin/knowledge/items', { cookie: holder.cookie })).status,
+    ).toBe(200);
+    expect(
+      (await call(app, 'GET', '/api/admin/knowledgeX', { cookie: holder.cookie })).status,
+    ).toBe(403);
+    expect(
+      (await call(app, 'GET', '/api/admin/knowledge/items', { cookie: platform.cookie })).status,
+    ).toBe(403);
+    expect(
+      (await call(app, 'GET', '/api/admin/knowledgeX', { cookie: platform.cookie })).status,
+    ).not.toBe(403);
+  });
+});
+
 describe('knowledge section', () => {
   it('returns 403 without the section and 200 with it', async () => {
     const deps = testDeps();

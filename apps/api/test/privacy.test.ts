@@ -1073,4 +1073,103 @@ describe('buyer content purge and erasure', () => {
     expect(await count('assumption_entries')).toBe(0);
     expect(await all(`SELECT key FROM buyer_content_clock WHERE key LIKE '%VW-B%'`)).toEqual([]);
   });
+
+  async function retentionAudits() {
+    return all<{
+      action: string;
+      actor_type: string;
+      actor_id: string | null;
+      target_id: string | null;
+      ip_prefix: string | null;
+      metadata: string;
+    }>(
+      `SELECT action, actor_type, actor_id, target_id, ip_prefix, metadata
+       FROM audit_log WHERE action = 'retention.run'`,
+    );
+  }
+
+  it('records one audit row of counts after a successful run, not one per buyer', async () => {
+    await seedBuyerContent();
+    const old = NOW - 90 * DAY - 1000;
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at)
+       VALUES ('VW-C', 'S1', 'other@example.test', 'example.test', 'forward', 10, 20)`,
+    );
+    await run(
+      `INSERT INTO share_questions (id, share_id, viewer_id, body, status, answer, created_at)
+       VALUES ('Q-OLD-C', 'S1', 'VW-C', ?, 'open', NULL, ?)`,
+      SECRET_BODY,
+      old,
+    );
+    await run(
+      `INSERT INTO buyer_content_clock (kind, key, first_stored_at) VALUES ('question', 'VW-C:Q-OLD-C', ?)`,
+      old,
+    );
+    await runRetention(
+      { store: createRetentionStore(db), clock: { now: () => NOW + 2500 } },
+      NOW,
+    );
+    const rows = await retentionAudits();
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.actor_type).toBe('system');
+    expect(row.actor_id).toBeNull();
+    expect(row.target_id).toBeNull();
+    expect(row.ip_prefix).toBeNull();
+    const metadata = JSON.parse(row.metadata) as {
+      startedAt: number;
+      endedAt: number;
+      outcome: string;
+      counts: Record<string, number>;
+    };
+    expect(Object.keys(metadata).sort()).toEqual(['counts', 'endedAt', 'outcome', 'startedAt']);
+    expect(metadata.startedAt).toBe(NOW);
+    expect(metadata.endedAt).toBe(NOW + 2500);
+    expect(metadata.outcome).toBe('ok');
+    expect(metadata.counts).toMatchObject({
+      questions: 2,
+      entries: 1,
+      opens: 1,
+      briefs: 1,
+      clocks: 5,
+    });
+    const text = JSON.stringify(row);
+    expect(text).not.toContain(BUYER);
+    expect(text).not.toContain('other@example.test');
+    expect(text).not.toContain('VW-B');
+    expect(text).not.toContain('VW-C');
+    expect(text).not.toContain(SECRET_BODY);
+    expect(text).not.toContain(SECRET_ANSWER);
+    expect(text).not.toContain(SECRET_BRIEF);
+  });
+
+  it('records an error class when a delete fails, and does not store the message', async () => {
+    await seedBuyerContent();
+    await run(
+      `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at)
+       VALUES ('expired-session', ?, 1, 1, 1)`,
+      admin.user.id,
+    );
+    await run(
+      `CREATE TRIGGER fail_sessions BEFORE DELETE ON sessions
+       BEGIN SELECT RAISE(ABORT, 'buyer@example.test VW-B secret-body'); END`,
+    );
+    try {
+      await expect(
+        runRetention({ store: createRetentionStore(db), clock: { now: () => NOW + 1000 } }, NOW),
+      ).rejects.toThrow(/retention failed/);
+      const rows = await retentionAudits();
+      expect(rows).toHaveLength(1);
+      const metadata = JSON.parse(rows[0]!.metadata) as { outcome: string };
+      expect(metadata.outcome).toMatch(/^[A-Za-z_$][A-Za-z0-9_$]*$/);
+      expect(metadata.outcome).not.toBe('ok');
+      const text = JSON.stringify(rows[0]);
+      expect(text).not.toContain('buyer@example.test');
+      expect(text).not.toContain('VW-B');
+      expect(text).not.toContain('secret-body');
+      expect(text).not.toContain(SECRET_BODY);
+    } finally {
+      await run('DROP TRIGGER IF EXISTS fail_sessions');
+    }
+  });
 });

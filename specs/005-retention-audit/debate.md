@@ -312,3 +312,19 @@ Not merge approval. Security Q&A NOT RUN. Bound to 3261efd7aa0b89615ef757f787be2
 CONSENSUS: OPEN
 
 D1, D2, D3, D4, D5 and D7 are resolved. Sentinel 1 through 8 are resolved. D6 is not. A non-author has not done the panel check, so this round does not say AGREED.
+
+## Round 5
+
+**Head reviewed**: `f4ada5fb8152a6a601e10073fc78cdb4509144b3`, the parent of this note. Its parents are `fb728986526860bef23ceed030154ed6205ad5b2` and main `62ff1290da3e65bda384ab21639ef338e29504bb`.
+
+Round 4 stays pinned to `125928f9921492e0fcefe4b7045b3bf5c33dc73e`. That pin is not rewritten. This round does not change a purge predicate.
+
+The new tests keep an abandoned upload, and a screening, that sit exactly on their cutoff. One millisecond earlier is purged. Flipping `lt(uploads.createdAt, before)` to `lte`, and flipping the ended-share `< ${endedBefore}` to `<=`, each failed its test (exit 1). The restored file passed (exit 0).
+
+A dry-run store counts, and does not change, viewers it would anonymise, abandoned uploads, a due buyer concern, and an unsaved clock. Removing each of those four `dryRun` guards failed only that guard's test (exit 1). Restoring the guards passed (exit 0).
+
+VISION-RETENTION-KILLSWITCH is implemented here as the Worker var `RETENTION_PURGE`. It is not a follow-up. That is the close of D7. Rollback is Worker `352143d3` / main `62ff1290`.
+
+CONSENSUS: OPEN
+
+D6 is still unsigned. Devin and Sentinel have not signed this round.

@@ -22,7 +22,7 @@
 
 **Statement budget**. The purge hard stop stays 899. One audit insert follows, so the accounted worst case is 900 statements. `recomputeAll` then runs in the same Worker invocation and is not inside that 900. Cloudflare D1 allows 1000 queries per Worker invocation on Workers Paid and 50 on the Free plan: https://developers.cloudflare.com/d1/platform/limits/. A `db.batch()` counts as one query against that limit. The four buyer concerns each send two deletes in one batch, so those eight statements are four queries. The accounted 900 is therefore at most 900 queries. After a full purge, Workers Paid has at most 100 queries left for `recomputeAll` before `Too many API requests by single Worker invocation`. The Free plan's 50 is already below a full purge. Production runs on Workers Paid. The hard stop was not raised. Test: `packages/core/src/retention.test.ts`, "pins the hard stop at 899".
 
-**Kill switch and dry-run**. `RETENTION_PURGE` is a plain Worker var. It is not a binding. Unset, empty, and `on` keep today's purge. `off` skips the scheduled purge, logs `retention.skipped`, and still runs `recomputeAll`. `dry-run` reports the counts in `retention.dry_run`, writes no audit row, aborts no upload, and deletes nothing. Tests: `apps/api/test/worker.test.ts` and `packages/core/src/retention.test.ts`.
+**Kill switch and dry-run**. VISION-RETENTION-KILLSWITCH is implemented here. It is not a follow-up. The plain Worker var is `RETENTION_PURGE`. It is not a binding. Unset, empty, and `on` keep today's purge. `off` skips the scheduled purge, logs `retention.skipped`, and still runs `recomputeAll`. `dry-run` reports the counts in `retention.dry_run`, writes no audit row, aborts no upload, and deletes nothing. Store-level tests cover viewer anonymisation, abandoned uploads, buyer concerns, and unsaved clocks (`apps/api/test/retention-dry-run.test.ts`). The worker tests remain in `apps/api/test/worker.test.ts`. Rollback is Worker `352143d3` / main `62ff1290`.
 
 **TEST COMMAND**:
 
@@ -64,6 +64,9 @@ npm run format:check && npm run lint && npm run typecheck && npm test && cd serv
 | The reader requires `actor_type = system` and `actor_id` null        | `packages/db/test/retention-run.test.ts`                                                                                                    |
 | `dry-run` deletes nothing                                            | `apps/api/test/worker.test.ts` reports a scheduled dry run                                                                                  |
 | `RETENTION_PURGE=off` skips the purge                                | `apps/api/test/worker.test.ts` skips the scheduled purge                                                                                    |
+| Abandoned-upload `lt(createdAt, before)` stays strict                | `apps/api/test/retention-boundary.test.ts` keeps an upload at the 7-day cutoff                                                              |
+| Ended-share `< endedBefore` stays strict                             | `apps/api/test/retention-boundary.test.ts` keeps a screening that ended exactly at the cutoff                                               |
+| Dry-run does not anonymise, delete uploads, purge buyers, or clocks  | `apps/api/test/retention-dry-run.test.ts`. Removing each guard fails only that test                                                         |
 
 **Features touched**.
 

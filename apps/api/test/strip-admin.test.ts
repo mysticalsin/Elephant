@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { ROLE_IDS, SECTIONS } from '@vision/core';
+import { ROLE_IDS, SECTIONS, SEEDED_ROLES } from '@vision/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -299,6 +299,33 @@ describe('admin sections on a custom role', () => {
       n: number;
     }>();
     expect(left?.n).toBe(0);
+  });
+
+  it('refuses an actual admin deleting a seeded role, including Admin and Manager', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const seeded = SEEDED_ROLES.filter(
+      (role) => role.id === ROLE_IDS.admin || role.id === ROLE_IDS.manager,
+    );
+    expect(seeded.map((role) => role.id)).toEqual([ROLE_IDS.admin, ROLE_IDS.manager]);
+    for (const role of SEEDED_ROLES) {
+      const before = await sectionsOf(role.id);
+      expect(before).toEqual([...role.sections].sort());
+      const res = await call(app, 'DELETE', `/api/admin/access/roles/${role.id}`, {
+        cookie: admin.cookie,
+        json: { reason: 'Remove the seeded role' },
+      });
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { error: { message: string } };
+      expect(body.error.message).toBe('A seeded role cannot be deleted');
+      expect(await sectionsOf(role.id)).toEqual(before);
+      const row = await env.DB.prepare(`SELECT system FROM roles WHERE id = ?`)
+        .bind(role.id)
+        .first<{ system: number }>();
+      expect(row?.system).toBe(1);
+      expect(await audits('role.delete', role.id)).toBe(0);
+    }
   });
 });
 

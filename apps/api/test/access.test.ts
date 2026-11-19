@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { FakeScopeSignals, ROLE_IDS, SECTIONS, sectionLabel, type ScopeSignals } from '@vision/core';
+import { FakeScopeSignals, ROLE_IDS, SECTIONS, type ScopeSignals } from '@vision/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 

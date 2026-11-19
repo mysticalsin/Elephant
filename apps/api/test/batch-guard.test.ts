@@ -265,7 +265,7 @@ describe('batch guards keep the rows they claim to write', () => {
       cookie: actor.cookie,
       json: { roleIds: [ROLE_IDS.manager], reason: 'Step down' },
     });
-    expect(removed.status).toBeGreaterThanOrEqual(400);
+    expect(removed.status).toBe(409);
     expect(await roleIdsOf(only.user.id)).toEqual([ROLE_IDS.admin]);
     expect(await legacyOf(only.user.id)).toEqual({ role: 'admin', disabledAt: null });
     expect(await audits('user.roles_change', only.user.id)).toBe(0);
@@ -274,7 +274,7 @@ describe('batch guards keep the rows they claim to write', () => {
       cookie: actor.cookie,
       json: { disabled: true },
     });
-    expect(disabled.status).toBeGreaterThanOrEqual(400);
+    expect(disabled.status).toBe(409);
     expect(await legacyOf(only.user.id)).toEqual({ role: 'admin', disabledAt: null });
     expect(await roleIdsOf(only.user.id)).toEqual([ROLE_IDS.admin]);
     expect(await audits('user.disable', only.user.id)).toBe(0);
@@ -301,16 +301,10 @@ describe('batch guards keep the rows they claim to write', () => {
       cookie: accessOnly.cookie,
       json: { roleIds: [ROLE_IDS.admin], reason: 'Re-save bootstrap' },
     });
-    expect([200, 403]).toContain(byAccess.status);
+    expect(byAccess.status).toBe(403);
     expect(await roleIdsOf(boss.id)).toEqual([ROLE_IDS.admin]);
     expect(await legacyOf(boss.id)).toMatchObject({ role: 'admin', disabledAt: null });
-    if (byAccess.status === 200) {
-      const body = (await byAccess.json()) as { roleIds: string[] };
-      expect(body.roleIds).toEqual([ROLE_IDS.admin]);
-      expect(await audits('user.roles_change', boss.id)).toBe(1);
-    } else {
-      expect(await audits('user.roles_change', boss.id)).toBe(0);
-    }
+    expect(await audits('user.roles_change', boss.id)).toBe(0);
 
     const admin = await signedIn(deps, 'admin');
     const byAdmin = await call(app, 'PUT', `/api/admin/access/users/${boss.id}/roles`, {
@@ -322,7 +316,7 @@ describe('batch guards keep the rows they claim to write', () => {
     expect(await roleIdsOf(boss.id)).toEqual([ROLE_IDS.admin]);
     expect(body.roleIds).toEqual([ROLE_IDS.admin]);
     expect(await legacyOf(boss.id)).toMatchObject({ role: 'admin' });
-    expect(await audits('user.roles_change', boss.id)).toBe((byAccess.status === 200 ? 1 : 0) + 1);
+    expect(await audits('user.roles_change', boss.id)).toBe(1);
     await consistent();
   });
 

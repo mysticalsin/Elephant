@@ -30,9 +30,7 @@ const mappingBody = {
 async function setRoles(userId: string, roleIds: readonly string[]) {
   await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(userId).run();
   for (const roleId of roleIds) {
-    await env.DB.prepare(
-      'INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)',
-    )
+    await env.DB.prepare('INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)')
       .bind(userId, roleId, START)
       .run();
   }
@@ -72,13 +70,15 @@ describe('access routes', () => {
       expect((await call(app, 'GET', path, { cookie: manager.cookie })).status, path).toBe(403);
     }
     expect(
-      (await call(app, 'GET', `/api/admin/access/decisions?userId=${admin.user.id}`, {
-        cookie: manager.cookie,
-      })).status,
+      (
+        await call(app, 'GET', `/api/admin/access/decisions?userId=${admin.user.id}`, {
+          cookie: manager.cookie,
+        })
+      ).status,
     ).toBe(403);
-    expect((await call(app, 'POST', '/api/admin/uploads', { cookie: bidder.cookie, json: {} })).status).toBe(
-      403,
-    );
+    expect(
+      (await call(app, 'POST', '/api/admin/uploads', { cookie: bidder.cookie, json: {} })).status,
+    ).toBe(403);
     expect(
       (await call(app, 'GET', '/api/shares?scope=all', { cookie: bidder.cookie })).status,
     ).toBe(403);
@@ -94,11 +94,19 @@ describe('access routes', () => {
     await setRoles(pricing.user.id, [ROLE_IDS.pricingApprover]);
 
     expect((await call(app, 'GET', '/api/bids', { cookie: manager.cookie })).status).toBe(404);
-    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: manager.cookie })).status).toBe(404);
+    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: manager.cookie })).status).toBe(
+      404,
+    );
     expect((await call(app, 'GET', '/api/bids', { cookie: reviewer.cookie })).status).toBe(200);
-    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: reviewer.cookie })).status).toBe(403);
-    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: pricing.cookie })).status).toBe(200);
-    expect((await call(app, 'GET', '/api/bids/reviews', { cookie: pricing.cookie })).status).toBe(403);
+    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: reviewer.cookie })).status).toBe(
+      403,
+    );
+    expect((await call(app, 'GET', '/api/bids/pricing', { cookie: pricing.cookie })).status).toBe(
+      200,
+    );
+    expect((await call(app, 'GET', '/api/bids/reviews', { cookie: pricing.cookie })).status).toBe(
+      403,
+    );
   });
 
   it('keeps the bootstrap admin and refuses to remove the last admin', async () => {
@@ -186,7 +194,11 @@ describe('scope recompute', () => {
     signals.team = new Set(['directors']);
     expect(await (await read()).json()).toMatchObject({ regions: 'all', director: true });
     signals.team = new Set(['exec']);
-    const exec = (await (await read()).json()) as { regions: unknown; director: boolean; reason: string };
+    const exec = (await (await read()).json()) as {
+      regions: unknown;
+      director: boolean;
+      reason: string;
+    };
     expect(exec).toMatchObject({ director: false, reason: 'unmapped:team:exec' });
     expect(exec.regions).not.toBe('all');
 
@@ -245,10 +257,16 @@ describe('scope recompute', () => {
       .first<{ id: string }>();
     const resolved = await call(app, 'POST', `/api/admin/access/reviews/${review?.id}/resolve`, {
       cookie: admin.cookie,
-      json: { reason: 'Office confirmed for a month', exceptionRegions: ['emea'], exceptionDays: 30 },
+      json: {
+        reason: 'Office confirmed for a month',
+        exceptionRegions: ['emea'],
+        exceptionDays: 30,
+      },
     });
     expect(resolved.status).toBe(200);
-    expect(await (await call(app, 'GET', '/api/me/scope', { cookie: member.cookie })).json()).toMatchObject({
+    expect(
+      await (await call(app, 'GET', '/api/me/scope', { cookie: member.cookie })).json(),
+    ).toMatchObject({
       regions: ['emea'],
     });
 

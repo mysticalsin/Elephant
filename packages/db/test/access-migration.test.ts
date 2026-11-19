@@ -45,9 +45,7 @@ async function accessTables(): Promise<string[]> {
 }
 
 async function sectionsFor(roleId: string): Promise<string[]> {
-  const { results } = await env.DB.prepare(
-    'SELECT section FROM role_sections WHERE role_id = ?',
-  )
+  const { results } = await env.DB.prepare('SELECT section FROM role_sections WHERE role_id = ?')
     .bind(roleId)
     .all<{ section: string }>();
   return results.map((row) => row.section).sort();
@@ -69,16 +67,16 @@ describe('0010_access', () => {
     const manager = SEEDED_ROLES.find((role) => role.name === 'Manager');
     expect(manager).toBeDefined();
     for (const action of ACTIONS) {
-      expect(can({ sections: manager?.sections ?? [] }, action), action).toBe(can('member', action));
+      expect(can({ sections: manager?.sections ?? [] }, action), action).toBe(
+        can('member', action),
+      );
     }
 
     await execScript(down);
     expect(await accessTables()).toEqual([]);
     await execScript(up);
     expect(await accessTables()).toEqual([...ACCESS_TABLES]);
-    expect(await sectionsFor('role_manager')).toEqual(
-      [...(manager?.sections ?? [])].sort(),
-    );
+    expect(await sectionsFor('role_manager')).toEqual([...(manager?.sections ?? [])].sort());
 
     await env.DB.prepare(
       `INSERT INTO users (id, email, role, created_at) VALUES (?, 'member.access@mantu.com', 'member', 10)`,
@@ -131,9 +129,7 @@ describe('0010_access', () => {
       ).toEqual({ role: 'admin' });
 
       await execScript(up);
-      const memberRole = await env.DB.prepare(
-        'SELECT role_id FROM user_roles WHERE user_id = ?',
-      )
+      const memberRole = await env.DB.prepare('SELECT role_id FROM user_roles WHERE user_id = ?')
         .bind(MEMBER_ID)
         .all<{ role_id: string }>();
       expect(memberRole.results).toEqual([{ role_id: 'role_manager' }]);

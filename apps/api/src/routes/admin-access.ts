@@ -114,7 +114,8 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     try {
       await access.createRole(db, { id, name: body.name, actorId: me.id, at });
     } catch (err) {
-      if (isUniqueViolation(err)) throw new AppError('conflict', 'A role with that name already exists');
+      if (isUniqueViolation(err))
+        throw new AppError('conflict', 'A role with that name already exists');
       throw err;
     }
     if (body.sections && body.sections.length > 0) {

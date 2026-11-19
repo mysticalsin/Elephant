@@ -58,12 +58,12 @@ export default function HomePage() {
         icon={Clapperboard}
         title="No videos yet"
         description={
-          me.data?.role === 'admin'
+          me.data?.sections?.includes('platform.admin')
             ? 'Upload a final-cut video, review what Vision detected, then publish it to the library.'
             : 'Videos appear here once an admin has published them.'
         }
         action={
-          me.data?.role === 'admin' ? (
+          me.data?.sections?.includes('platform.admin') ? (
             <Button asChild>
               <Link to="/admin/upload">Upload a video</Link>
             </Button>

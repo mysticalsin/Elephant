@@ -52,7 +52,11 @@ export async function holdsAdmin(db: Db, userId: string): Promise<boolean> {
     .from(userRoles)
     .innerJoin(users, eq(users.id, userRoles.userId))
     .where(
-      and(eq(userRoles.userId, userId), eq(userRoles.roleId, ROLE_IDS.admin), isNull(users.disabledAt)),
+      and(
+        eq(userRoles.userId, userId),
+        eq(userRoles.roleId, ROLE_IDS.admin),
+        isNull(users.disabledAt),
+      ),
     )
     .limit(1);
   return row !== undefined;
@@ -73,7 +77,12 @@ export async function rolesForUsers(
     .select({ userId: userRoles.userId, id: roles.id, name: roles.name })
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .where(sql`${userRoles.userId} IN (${sql.join(userIds.map((id) => sql`${id}`), sql`, `)})`);
+    .where(
+      sql`${userRoles.userId} IN (${sql.join(
+        userIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    );
   for (const row of rows) {
     const list = grouped.get(row.userId) ?? [];
     list.push({ id: row.id, name: row.name });
@@ -126,10 +135,7 @@ export async function renameRole(
   actorId: string,
   at: number,
 ): Promise<void> {
-  await db
-    .update(roles)
-    .set({ name, updatedBy: actorId, updatedAt: at })
-    .where(eq(roles.id, id));
+  await db.update(roles).set({ name, updatedBy: actorId, updatedAt: at }).where(eq(roles.id, id));
 }
 
 /** Replaces the sections of a role. The Admin role keeps every section. */
@@ -145,11 +151,7 @@ export async function setRoleSections(
     db.delete(roleSections).where(eq(roleSections.roleId, id)),
     ...(sections.length === 0
       ? []
-      : [
-          db.insert(roleSections).values(
-            sections.map((section) => ({ roleId: id, section })),
-          ),
-        ]),
+      : [db.insert(roleSections).values(sections.map((section) => ({ roleId: id, section })))]),
     db.update(roles).set({ updatedBy: actorId, updatedAt: at }).where(eq(roles.id, id)),
   ]);
   return 'ok';
@@ -184,7 +186,12 @@ export async function setUserRoles(
     const known = await db
       .select({ id: roles.id })
       .from(roles)
-      .where(sql`${roles.id} IN (${sql.join(unique.map((id) => sql`${id}`), sql`, `)})`);
+      .where(
+        sql`${roles.id} IN (${sql.join(
+          unique.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      );
     if (known.length !== unique.length) return 'unknown_role';
   }
   const keepsAdmin = unique.includes(ROLE_IDS.admin);
@@ -193,7 +200,9 @@ export async function setUserRoles(
     const [others] = await db
       .select({ n: sql<number>`count(*)` })
       .from(users)
-      .where(and(eq(users.role, 'admin'), isNull(users.disabledAt), sql`${users.id} <> ${user.id}`));
+      .where(
+        and(eq(users.role, 'admin'), isNull(users.disabledAt), sql`${users.id} <> ${user.id}`),
+      );
     if (Number(others?.n ?? 0) === 0) return 'last_admin';
   }
   await db.delete(userRoles).where(eq(userRoles.userId, user.id));
@@ -207,7 +216,10 @@ export async function setUserRoles(
       })),
     );
   }
-  await db.update(users).set({ role: legacyRoleFor(unique) }).where(eq(users.id, user.id));
+  await db
+    .update(users)
+    .set({ role: legacyRoleFor(unique) })
+    .where(eq(users.id, user.id));
   return 'ok';
 }
 
@@ -358,12 +370,22 @@ export async function listDecisions(db: Db, userId: string) {
 }
 
 /** Opens a review unless this person already has an open one for the same reason. */
-export async function openReview(db: Db, userId: string, reason: string, at: number, id: string): Promise<void> {
+export async function openReview(
+  db: Db,
+  userId: string,
+  reason: string,
+  at: number,
+  id: string,
+): Promise<void> {
   const [existing] = await db
     .select({ id: scopeReviews.id })
     .from(scopeReviews)
     .where(
-      and(eq(scopeReviews.userId, userId), eq(scopeReviews.reason, reason), eq(scopeReviews.status, 'open')),
+      and(
+        eq(scopeReviews.userId, userId),
+        eq(scopeReviews.reason, reason),
+        eq(scopeReviews.status, 'open'),
+      ),
     )
     .limit(1);
   if (existing) return;
@@ -456,6 +478,9 @@ export async function expiredExceptions(db: Db, now: number) {
     .from(scopeReviews)
     .where(and(eq(scopeReviews.status, 'resolved')));
   return rows.filter(
-    (row) => row.exceptionExpiresAt !== null && row.exceptionExpiresAt <= now && row.exceptionRegions !== null,
+    (row) =>
+      row.exceptionExpiresAt !== null &&
+      row.exceptionExpiresAt <= now &&
+      row.exceptionRegions !== null,
   );
 }

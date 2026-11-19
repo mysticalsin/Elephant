@@ -29,37 +29,39 @@ describe('seeded roles', () => {
     ]);
   });
 
-  it("gives each seeded role its sections", () => {
-    expect(SEEDED_ROLES.map((role) => ({ name: role.name, sections: [...role.sections] }))).toEqual([
-      { name: 'Admin', sections: [...SECTIONS] },
-      { name: 'Manager', sections: ['videos', 'shares'] },
-      {
-        name: 'Bid manager',
-        sections: [
-          'bid',
-          'bid.qualify',
-          'bid.solution',
-          'bid.pricing',
-          'bid.drafting',
-          'bid.reviews',
-          'winloss',
-          'knowledge.read',
-        ],
-      },
-      {
-        name: 'Bid contributor',
-        sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge.read'],
-      },
-      {
-        name: 'Pricing approver',
-        sections: ['bid', 'bid.pricing', 'bid.pricing.approve'],
-      },
-      { name: 'Reviewer', sections: ['bid', 'bid.reviews'] },
-      {
-        name: 'Director',
-        sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss', 'knowledge.read'],
-      },
-    ]);
+  it('gives each seeded role its sections', () => {
+    expect(SEEDED_ROLES.map((role) => ({ name: role.name, sections: [...role.sections] }))).toEqual(
+      [
+        { name: 'Admin', sections: [...SECTIONS] },
+        { name: 'Manager', sections: ['videos', 'shares'] },
+        {
+          name: 'Bid manager',
+          sections: [
+            'bid',
+            'bid.qualify',
+            'bid.solution',
+            'bid.pricing',
+            'bid.drafting',
+            'bid.reviews',
+            'winloss',
+            'knowledge.read',
+          ],
+        },
+        {
+          name: 'Bid contributor',
+          sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge.read'],
+        },
+        {
+          name: 'Pricing approver',
+          sections: ['bid', 'bid.pricing', 'bid.pricing.approve'],
+        },
+        { name: 'Reviewer', sections: ['bid', 'bid.reviews'] },
+        {
+          name: 'Director',
+          sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss', 'knowledge.read'],
+        },
+      ],
+    );
   });
 
   it('keeps Manager on exactly the access a member has today', () => {

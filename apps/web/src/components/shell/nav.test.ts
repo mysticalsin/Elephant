@@ -21,7 +21,7 @@ describe('navFor', () => {
     expect(nav.admin).toEqual([]);
   });
 
-  it('puts today\'s admin screens under platform.admin and Access under access.admin', () => {
+  it("puts today's admin screens under platform.admin and Access under access.admin", () => {
     const platform = navFor(['platform.admin', 'videos']);
     expect(platform.admin.map((item) => item.label)).toContain('Upload');
     expect(platform.admin.map((item) => item.label)).not.toContain('Access');

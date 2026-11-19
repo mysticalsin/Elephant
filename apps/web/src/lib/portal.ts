@@ -200,6 +200,7 @@ export interface StaffRow {
   email: string;
   name: string;
   role: 'admin' | 'member';
+  roles?: { id: string; name: string }[];
   createdAt: number;
   lastLoginAt: number | null;
   disabledAt: number | null;

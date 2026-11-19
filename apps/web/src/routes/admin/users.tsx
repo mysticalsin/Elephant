@@ -13,10 +13,19 @@ import { When } from '@/components/share/When';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
+import { useSetUserRoles, useAccessRoles } from '@/lib/access';
 import { useMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
 import { errorMessage, usePatchUser, useStaff, type StaffRow } from '@/lib/portal';
@@ -80,6 +89,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [assign, setAssign] = useState<StaffRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rows = staff.items.filter((u) => matchesUser(u, query));
   const copy = pending ? copyFor(pending) : null;
@@ -183,9 +193,8 @@ export default function UsersPage() {
                       <p className="mt-0.5 text-muted-foreground">{u.email}</p>
                     </th>
                     <td className="px-4 py-4">
-                      <Badge tone={u.role === 'admin' ? 'purple' : 'neutral'}>
-                        {u.role === 'admin' ? 'Admin' : 'Member'}
-                      </Badge>
+                      {(u.roles ?? []).map((role) => role.name).join(', ') ||
+                        (u.role === 'admin' ? 'Admin' : 'Manager')}
                     </td>
                     <td className="px-4 py-4">
                       <Badge tone={disabled ? 'danger' : 'success'}>
@@ -211,6 +220,14 @@ export default function UsersPage() {
                             <ShieldCheck aria-hidden="true" />
                           )}
                           {u.role === 'admin' ? 'Make member' : 'Make admin'}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          aria-label={`Assign roles: ${u.name || u.email}`}
+                          onClick={() => setAssign(u)}
+                        >
+                          Roles
                         </Button>
                         <Button
                           variant="secondary"
@@ -276,6 +293,84 @@ export default function UsersPage() {
           );
         }}
       />
+      <AssignRolesDialog user={assign} onClose={() => setAssign(null)} />
     </>
+  );
+}
+
+function AssignRolesDialog({ user, onClose }: { user: StaffRow | null; onClose: () => void }) {
+  const catalog = useAccessRoles();
+  const save = useSetUserRoles();
+  const [selected, setSelected] = useState<string[] | null>(null);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const chosen = selected ?? user?.roles?.map((role) => role.id) ?? [];
+
+  return (
+    <Dialog
+      open={user !== null}
+      onOpenChange={(next) => {
+        if (!next) {
+          setSelected(null);
+          setReason('');
+          setError(null);
+          onClose();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Roles for {user?.name || user?.email}</DialogTitle>
+        </DialogHeader>
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">Roles</legend>
+          {(catalog.data ?? []).map((role) => (
+            <label key={role.id} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={chosen.includes(role.id)}
+                onCheckedChange={(checked) =>
+                  setSelected(
+                    checked ? [...chosen, role.id] : chosen.filter((id) => id !== role.id),
+                  )
+                }
+              />
+              {role.name}
+            </label>
+          ))}
+        </fieldset>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Reason
+          <Input value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button
+            disabled={reason.trim() === '' || user === null}
+            loading={save.isPending}
+            onClick={() => {
+              if (!user) return;
+              save.mutate(
+                { id: user.id, roleIds: chosen, reason },
+                {
+                  onSuccess: () => {
+                    toast.success({ title: 'Roles updated' });
+                    setSelected(null);
+                    setReason('');
+                    onClose();
+                  },
+                  onError: (err) => setError(errorMessage(err)),
+                },
+              );
+            }}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

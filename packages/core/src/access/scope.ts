@@ -2,7 +2,11 @@
 
 export type SignalKind = 'location' | 'team' | 'powerbi';
 
-export const SIGNAL_KINDS = ['location', 'team', 'powerbi'] as const satisfies readonly SignalKind[];
+export const SIGNAL_KINDS = [
+  'location',
+  'team',
+  'powerbi',
+] as const satisfies readonly SignalKind[];
 
 /** Raw directory values, or null when the signal was not supplied. */
 export interface ScopeSignals {
@@ -60,7 +64,11 @@ function closed(
  * The director group short-circuits to every region. A missing signal, an unmapped
  * value, or an empty intersection is an empty scope with one reason.
  */
-export function deriveScope(signals: ScopeSignals, mapping: RegionMapping, now: number): ScopeResult {
+export function deriveScope(
+  signals: ScopeSignals,
+  mapping: RegionMapping,
+  now: number,
+): ScopeResult {
   if (!Number.isFinite(now)) return closed('invalid_time', { missing: true });
 
   const directorGroup = mapping.directorGroup.trim();

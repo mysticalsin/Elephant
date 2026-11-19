@@ -24,7 +24,14 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
     const q = parseQuery(c, PageQuery);
     const cursor = parseCursor(q.cursor);
     const page = await adminUsers.listUsers(db, { limit: q.limit, ...(cursor ? { cursor } : {}) });
-    return c.json({ items: page.items, nextCursor: cursorOf(page.nextCursor) });
+    const roles = await access.rolesForUsers(
+      db,
+      page.items.map((item) => item.id),
+    );
+    return c.json({
+      items: page.items.map((item) => ({ ...item, roles: roles.get(item.id) ?? [] })),
+      nextCursor: cursorOf(page.nextCursor),
+    });
   });
 
   app.patch('/api/admin/users/:id', async (c) => {

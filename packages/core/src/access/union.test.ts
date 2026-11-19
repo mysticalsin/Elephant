@@ -21,8 +21,10 @@ describe('union of roles', () => {
     const held = unionSections([['videos'], ['shares']]);
     expect(held).toEqual(['videos', 'shares']);
     expect(held).not.toContain('platform.admin');
-    expect(SECTIONS.every((section) => section === 'videos' || section === 'shares' || !held.includes(section))).toBe(
-      true,
-    );
+    expect(
+      SECTIONS.every(
+        (section) => section === 'videos' || section === 'shares' || !held.includes(section),
+      ),
+    ).toBe(true);
   });
 });

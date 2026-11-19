@@ -89,9 +89,7 @@ describe('deriveScope', () => {
 
 describe('scopeForAccount', () => {
   it('gives an admin all regions without reading signals', () => {
-    expect(
-      scopeForAccount({ admin: true, signals: null, mapping, now: NOW }),
-    ).toEqual({
+    expect(scopeForAccount({ admin: true, signals: null, mapping, now: NOW })).toEqual({
       regions: 'all',
       director: false,
       missing: false,

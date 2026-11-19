@@ -12,7 +12,9 @@ function flattenSql(file: string): string {
     .split('\n')
     .filter((line) => {
       const trimmed = line.trim();
-      return trimmed !== '' && (!trimmed.startsWith('--') || trimmed.includes('statement-breakpoint'));
+      return (
+        trimmed !== '' && (!trimmed.startsWith('--') || trimmed.includes('statement-breakpoint'))
+      );
     })
     .join(' ');
 }

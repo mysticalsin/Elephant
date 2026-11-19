@@ -1,15 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { env } from 'cloudflare:test';
 import { afterAll, describe, expect, it } from 'vitest';
-
-const upSql = readFileSync(
-  new URL('../../../packages/db/migrations/0011_knowledge.sql', import.meta.url),
-  'utf8',
-);
-const downSql = readFileSync(
-  new URL('../../../packages/db/down/0011_knowledge.sql', import.meta.url),
-  'utf8',
-);
+import downSql from '../../../packages/db/down/0011_knowledge.sql?raw';
+import upSql from '../../../packages/db/migrations/0011_knowledge.sql?raw';
 
 const TABLES = [
   'knowledge_sources',
@@ -48,6 +40,7 @@ async function tableNames(): Promise<string[]> {
 
 describe('0011_knowledge', () => {
   afterAll(async () => {
+    await apply(downSql);
     await apply(upSql);
     await env.DB.prepare(`DELETE FROM users WHERE id = '01KNOWLEDGEUSER0000000000'`).run();
   });

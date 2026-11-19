@@ -14,9 +14,14 @@ import {
   QUESTION_STATUSES,
   RIGHTS_AUDIENCES,
   RIGHTS_STATUSES,
+  type Confidentiality,
   type ConnectionStatus,
   type DataSource,
+  type KnowledgeAdapter,
+  type KnowledgeKind,
+  type KnowledgeLocator,
   type RightsChannel,
+  type RightsFacts,
   type Role,
   type ServerType,
   type StoredUse,
@@ -45,7 +50,8 @@ import {
  * Conventions: text ULID primary keys, integer epoch-millisecond timestamps,
  * booleans as integer 0/1, JSON as text. No SQL defaults for time or ids: callers pass them in.
  *
- * `search_fts` (FTS5) is deliberately NOT declared here; see migrations/0002_fts.sql.
+ * `search_fts` and `knowledge_fts` (FTS5) are deliberately NOT declared here; see migrations/0002_fts.sql
+ * and migrations/0011_knowledge.sql.
  */
 
 const id = () => text('id').primaryKey();
@@ -959,5 +965,129 @@ export const buyerContentClock = sqliteTable(
       'buyer_content_clock_kind_check',
       sql`${t.kind} IN ('entry', 'open', 'brief', 'question')`,
     ),
+  ],
+);
+
+// ---------------------------------------------------------------- knowledge
+// `knowledge_fts` (FTS5) is deliberately not declared here; see migrations/0011_knowledge.sql.
+
+export const knowledgeSources = sqliteTable(
+  'knowledge_sources',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    adapter: text('adapter').$type<KnowledgeAdapter>().notNull(),
+    name: text('name').notNull(),
+    createdAt: integer('created_at').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex('uq_knowledge_sources_tenant_adapter').on(t.tenantId, t.adapter, t.name),
+    index('idx_knowledge_sources_tenant').on(t.tenantId),
+    check('knowledge_sources_adapter_check', sql`${t.adapter} IN ('upload', 'mcp', 'graph')`),
+  ],
+);
+
+export const sourceItems = sqliteTable(
+  'source_items',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => knowledgeSources.id),
+    adapter: text('adapter').$type<KnowledgeAdapter>().notNull(),
+    kind: text('kind').$type<KnowledgeKind>().notNull(),
+    label: text('label').$type<DataSource>().notNull(),
+    confidentiality: text('confidentiality').$type<Confidentiality>().notNull(),
+    region: text('region'),
+    client: text('client'),
+    sector: text('sector'),
+    year: integer('year'),
+    locator: text('locator', { mode: 'json' }).$type<KnowledgeLocator>().notNull(),
+    title: text('title').notNull(),
+    webUrl: text('web_url'),
+    author: text('author'),
+    sourceModifiedAt: integer('source_modified_at'),
+    retrievedAt: integer('retrieved_at').notNull(),
+    retrievedBy: text('retrieved_by')
+      .notNull()
+      .references(() => users.id),
+    contentSha256: text('content_sha256').notNull(),
+    rights: text('rights', { mode: 'json' }).$type<RightsFacts>().notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_source_items_tenant_sha').on(t.tenantId, t.contentSha256),
+    index('idx_source_items_source').on(t.sourceId),
+    index('idx_source_items_filters').on(t.tenantId, t.kind, t.label, t.region, t.year),
+    check('source_items_adapter_check', sql`${t.adapter} IN ('upload', 'mcp', 'graph')`),
+    check(
+      'source_items_kind_check',
+      sql`${t.kind} IN ('proposal', 'success_story', 'rfp', 'company_fact', 'crm_record', 'other')`,
+    ),
+    check(
+      'source_items_label_check',
+      sql`${t.label} IN ('sales_knowledge', 'client_references', 'case_studies', 'recruitment', 'internal_processes', 'project_records', 'marketing', 'confidential_customer')`,
+    ),
+    check(
+      'source_items_confidentiality_check',
+      sql`${t.confidentiality} IN ('internal', 'named_client', 'external')`,
+    ),
+    check(
+      'source_items_year_check',
+      sql`${t.year} IS NULL OR (${t.year} >= 1900 AND ${t.year} <= 2100)`,
+    ),
+  ],
+);
+
+export const itemVersions = sqliteTable(
+  'item_versions',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => sourceItems.id, { onDelete: 'cascade' }),
+    contentSha256: text('content_sha256').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    mediaType: text('media_type').notNull(),
+    createdAt: integer('created_at').notNull(),
+    retrievedAt: integer('retrieved_at').notNull(),
+    retrievedBy: text('retrieved_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex('uq_item_versions_tenant_sha').on(t.tenantId, t.contentSha256),
+    index('idx_item_versions_item').on(t.itemId, t.createdAt),
+    check('item_versions_byte_size_check', sql`${t.byteSize} >= 0`),
+  ],
+);
+
+/** Chunks of one item version. Mirrored into `knowledge_fts` by triggers (migration 0011). */
+export const knowledgeChunks = sqliteTable(
+  'knowledge_chunks',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => sourceItems.id, { onDelete: 'cascade' }),
+    versionId: text('version_id')
+      .notNull()
+      .references(() => itemVersions.id, { onDelete: 'cascade' }),
+    ordinal: integer('ordinal').notNull(),
+    heading: text('heading'),
+    text: text('text').notNull(),
+    tokenCount: integer('token_count').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_knowledge_chunks_version_ordinal').on(t.versionId, t.ordinal),
+    index('idx_knowledge_chunks_item').on(t.itemId),
+    index('idx_knowledge_chunks_tenant').on(t.tenantId),
   ],
 );

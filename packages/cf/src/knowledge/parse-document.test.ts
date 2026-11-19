@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from '@vision/cf';
@@ -49,7 +50,107 @@ describe('parseDocument', () => {
     ).rejects.toThrow(/too large|could not be read/);
   });
 
-  it('rejects a zip once the inflated bytes pass the output cap', async () => {
+  const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const sheet =
+    '<?xml version="1.0"?><worksheet><sheetData><row><c t="inlineStr"><is><t>Hi</t></is></c></row></sheetData></worksheet>';
+
+  function concat(parts: Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  }
+
+  /** One local header. `declared` is the size the header claims, which can disagree with `payload`. */
+  function localEntry(
+    name: string,
+    method: number,
+    payload: Uint8Array,
+    declared: number,
+    flags = 0,
+  ): Uint8Array {
+    const nameBytes = new TextEncoder().encode(name);
+    const out = new Uint8Array(30 + nameBytes.length + payload.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(6, flags, true);
+    view.setUint16(8, method, true);
+    view.setUint32(18, payload.length, true);
+    view.setUint32(22, declared, true);
+    out.set(nameBytes, 30);
+    view.setUint16(26, nameBytes.length, true);
+    out.set(payload, 30 + nameBytes.length);
+    return out;
+  }
+
+  function sheetEntry(): Uint8Array {
+    const payload = new TextEncoder().encode(sheet);
+    return localEntry('xl/worksheets/sheet1.xml', 0, payload, payload.length);
+  }
+
+  it('rejects a zip past the entry cap', async () => {
+    // The last header carries a data descriptor. The entry-count check is the one that reports
+    // the size error; without it this file is refused as unreadable instead.
+    const bytes = concat([
+      ...Array.from({ length: 64 }, (_, index) =>
+        localEntry(`pad-${index}`, 0, Uint8Array.of(index & 0xff), 1),
+      ),
+      localEntry('xl/worksheets/sheet1.xml', 0, Uint8Array.of(0), 1, 0x08),
+    ]);
+    await expect(parseDocument(bytes, xlsx)).rejects.toThrow(/too large/);
+  });
+
+  it('rejects a zip past the declared ratio cap', async () => {
+    const compressed = deflateRawSync(new TextEncoder().encode(sheet));
+    const declared = compressed.length * 101;
+    expect(declared).toBeLessThan(8 * 1024 * 1024);
+    expect(declared / compressed.length).toBeGreaterThan(100);
+    await expect(
+      parseDocument(localEntry('xl/worksheets/sheet1.xml', 8, compressed, declared), xlsx),
+    ).rejects.toThrow(/too large/);
+  });
+
+  it('rejects a zip past the declared size cap', async () => {
+    const tail = '</sheetData></worksheet>';
+    const head =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c t="inlineStr"><is><t>Hi</t></is></c></row>';
+    const payload = new TextEncoder().encode(head + tail);
+    const stored = new Uint8Array(100_000);
+    stored.set(payload);
+    const declared = 8 * 1024 * 1024 + 1;
+    expect(declared / stored.byteLength).toBeLessThanOrEqual(100);
+    expect(stored.byteLength).toBeLessThan(8 * 1024 * 1024);
+    await expect(
+      parseDocument(localEntry('xl/worksheets/sheet1.xml', 0, stored, declared), xlsx),
+    ).rejects.toThrow(/too large/);
+  });
+
+  it('rejects a payload past the byte cap when the header size stays small', async () => {
+    const payload = new Uint8Array(8 * 1024 * 1024 + 1);
+    const stored = concat([localEntry('xl/media/pad.bin', 0, payload, 100), sheetEntry()]);
+    // An unknown method still has to report the size error. The method is only considered
+    // after the compressed length is under the cap.
+    const unknown = localEntry('xl/media/pad.bin', 99, payload, 100);
+    await expect(parseDocument(stored, xlsx)).rejects.toThrow(/too large/);
+    await expect(parseDocument(unknown, xlsx)).rejects.toThrow(/too large/);
+  });
+
+  it('rejects a deflate past the output cap when the header ratio stays under the limit', async () => {
+    const bomb = new Uint8Array(9 * 1024 * 1024);
+    const compressed = deflateRawSync(bomb);
+    const declared = compressed.length * 20;
+    expect(declared).toBeLessThan(8 * 1024 * 1024);
+    expect(declared / compressed.length).toBeLessThanOrEqual(100);
+    expect(compressed.length).toBeLessThan(8 * 1024 * 1024);
+    await expect(
+      parseDocument(localEntry('xl/media/pad.bin', 8, compressed, declared), xlsx),
+    ).rejects.toThrow(/too large/);
+  });
+
+  it('rejects a deflated spreadsheet whose header ratio is past the limit', async () => {
     const zip = new JSZip();
     zip.file('xl/media/pad.bin', new Uint8Array(9 * 1024 * 1024));
     zip.file(

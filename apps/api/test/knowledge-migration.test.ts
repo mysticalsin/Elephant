@@ -220,4 +220,52 @@ describe('0011_knowledge', () => {
       await apply(upSql);
     }
   });
+
+  it('allows one sha for two owners and rejects it for the same owner', async () => {
+    const sha = 'b'.repeat(64);
+    const insertUser = (id: string, email: string) =>
+      env.DB.prepare(
+        `INSERT INTO users (id, email, role, created_at) VALUES (?, ?, 'member', 1700000000000)`,
+      )
+        .bind(id, email)
+        .run();
+    const insertItem = (id: string, owner: string) =>
+      env.DB.prepare(
+        `INSERT INTO source_items (
+           id, tenant_id, source_id, adapter, kind, label, confidentiality,
+           locator, title, retrieved_at, retrieved_by, owner_user_id, content_sha256, rights,
+           created_at, updated_at
+         ) VALUES (
+           ?, 'local', 'local:upload', 'upload', 'other', 'sales_knowledge', 'external',
+           '{"adapter":"upload","filename":"note.png","mediaType":"image/png","byteSize":1}',
+           'Note', 1700000000000, ?, ?, ?,
+           '{"status":"unreviewed","audience":null,"channels":[],"expiresAt":null,"reviewDueAt":null}',
+           1700000000000, 1700000000000
+         )`,
+      )
+        .bind(id, owner, owner, sha)
+        .run();
+    await insertUser('owner-a-sha', 'owner-a-sha@example.com');
+    await insertUser('owner-b-sha', 'owner-b-sha@example.com');
+    await env.DB.prepare(
+      `INSERT INTO knowledge_sources (id, tenant_id, adapter, name, created_at, created_by)
+       VALUES ('local:upload', 'local', 'upload', 'Upload', 1700000000000, 'owner-a-sha')
+       ON CONFLICT (id) DO NOTHING`,
+    ).run();
+    try {
+      await insertItem('item-owner-a', 'owner-a-sha');
+      await insertItem('item-owner-b', 'owner-b-sha');
+      const rows = await env.DB.prepare(
+        `SELECT count(*) AS n FROM source_items WHERE content_sha256 = ?`,
+      )
+        .bind(sha)
+        .first<{ n: number }>();
+      expect(rows?.n).toBe(2);
+      await expect(insertItem('item-owner-a-again', 'owner-a-sha')).rejects.toThrow();
+    } finally {
+      await env.DB.prepare(
+        `DELETE FROM source_items WHERE id IN ('item-owner-a', 'item-owner-b', 'item-owner-a-again')`,
+      ).run();
+    }
+  });
 });

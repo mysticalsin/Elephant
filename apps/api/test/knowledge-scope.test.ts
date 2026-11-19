@@ -295,7 +295,8 @@ describe('knowledge item scope', () => {
     expect(saved.status).toBe(201);
     const id = ((await saved.json()) as { item: { id: string } }).item.id;
     expect(
-      (await call(app, 'GET', `/api/admin/knowledge/items/${id}`, { cookie: custom.cookie })).status,
+      (await call(app, 'GET', `/api/admin/knowledge/items/${id}`, { cookie: custom.cookie }))
+        .status,
     ).toBe(404);
     const listed = (await (
       await call(app, 'GET', '/api/admin/knowledge/items', { cookie: custom.cookie })
@@ -306,5 +307,270 @@ describe('knowledge item scope', () => {
         .status,
     ).toBe(403);
     expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(1);
+  });
+
+  function outline(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(outline);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, outline((value as Record<string, unknown>)[key])]),
+      );
+    }
+    return typeof value;
+  }
+
+  it('answers a hidden duplicate with the same shape as a new file', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const other = await signedIn(deps, 'member');
+    await plantKnowledge(owner.user.id);
+    await plantKnowledge(other.user.id);
+    const hidden = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Internal note',
+          confidentiality: 'internal',
+          ocrText: 'Harbour internal note',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(hidden.status).toBe(201);
+    const hiddenId = ((await hidden.json()) as { item: { id: string } }).item.id;
+
+    const fresh = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'fresh.jpg',
+        {
+          title: 'Fresh note',
+          confidentiality: 'external',
+          ocrText: 'Fresh bytes',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/jpeg',
+      ),
+    });
+    const copy = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        PNG,
+        'mine.png',
+        {
+          title: 'My note',
+          confidentiality: 'external',
+          ocrText: 'My copy',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(copy.status).toBe(fresh.status);
+    expect(copy.status).toBe(201);
+    const freshBody = (await fresh.json()) as {
+      created: boolean;
+      item: { id: string; ownerId: string };
+    };
+    const copyBody = (await copy.json()) as {
+      created: boolean;
+      item: { id: string; ownerId: string };
+    };
+    expect(copyBody.created).toBe(true);
+    expect(copyBody.item.ownerId).toBe(other.user.id);
+    expect(copyBody.item.id).not.toBe(hiddenId);
+    expect(outline(copyBody)).toEqual(outline(freshBody));
+    expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(3);
+  });
+
+  it('does not replace a visible item for someone who does not own it', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const other = await signedIn(deps, 'member');
+    await plantKnowledge(owner.user.id);
+    await plantKnowledge(other.user.id);
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'shared.jpg',
+        {
+          title: 'Shared note',
+          confidentiality: 'external',
+          ocrText: 'Original visible',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/jpeg',
+      ),
+    });
+    const id = ((await saved.json()) as { item: { id: string } }).item.id;
+    const again = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'shared.jpg',
+        {
+          title: 'Hijack',
+          confidentiality: 'external',
+          ocrText: 'Hijacked text',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+          ocrCorrected: '1',
+        },
+        'image/jpeg',
+      ),
+    });
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as { created: boolean; item: { id: string } };
+    expect(body.created).toBe(false);
+    expect(body.item.id).toBe(id);
+    const preview = (
+      (await (
+        await call(app, 'GET', `/api/admin/knowledge/items/${id}`, { cookie: owner.cookie })
+      ).json()) as { preview: string }
+    ).preview;
+    expect(preview).toContain('Original visible');
+    expect(preview).not.toContain('Hijacked');
+    expect(
+      await count(`SELECT count(*) AS n FROM audit_log WHERE action = 'knowledge.update'`),
+    ).toBe(0);
+  });
+
+  it('lets an actual Admin replace the text and records the update', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const admin = await signedIn(deps, 'admin');
+    await plantKnowledge(owner.user.id);
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'shared.jpg',
+        {
+          title: 'Shared note',
+          confidentiality: 'internal',
+          ocrText: 'Original visible',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/jpeg',
+      ),
+    });
+    const id = ((await saved.json()) as { item: { id: string } }).item.id;
+    const again = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'shared.jpg',
+        {
+          title: 'Shared note',
+          confidentiality: 'internal',
+          ocrText: 'Admin corrected',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+          ocrCorrected: '1',
+        },
+        'image/jpeg',
+      ),
+    });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { item: { id: string } }).item.id).toBe(id);
+    const preview = (
+      (await (
+        await call(app, 'GET', `/api/admin/knowledge/items/${id}`, { cookie: admin.cookie })
+      ).json()) as { preview: string }
+    ).preview;
+    expect(preview).toContain('Admin corrected');
+    expect(
+      await count(`SELECT count(*) AS n FROM audit_log WHERE action = 'knowledge.update'`),
+    ).toBe(1);
+  });
+
+  it('returns the caller’s own copy when a visible copy of the same bytes also exists', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const other = await signedIn(deps, 'member');
+    await plantKnowledge(owner.user.id);
+    await plantKnowledge(other.user.id);
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        PNG,
+        'secret.png',
+        {
+          title: 'Internal note',
+          confidentiality: 'internal',
+          ocrText: 'Owner original',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    const ownerId = ((await saved.json()) as { item: { id: string } }).item.id;
+    const mine = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        PNG,
+        'mine.png',
+        {
+          title: 'My note',
+          confidentiality: 'external',
+          ocrText: 'My copy',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(mine.status).toBe(201);
+    const mineId = ((await mine.json()) as { item: { id: string } }).item.id;
+    await env.DB.prepare(`UPDATE source_items SET confidentiality = 'external' WHERE id = ?`)
+      .bind(ownerId)
+      .run();
+    const again = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: other.cookie,
+      body: knowledgeForm(
+        PNG,
+        'mine.png',
+        {
+          title: 'My note',
+          confidentiality: 'external',
+          ocrText: 'My copy revised',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+          ocrCorrected: '1',
+        },
+        'image/png',
+      ),
+    });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { item: { id: string } }).item.id).toBe(mineId);
+    const ownerPreview = (
+      (await (
+        await call(app, 'GET', `/api/admin/knowledge/items/${ownerId}`, { cookie: owner.cookie })
+      ).json()) as { preview: string }
+    ).preview;
+    const minePreview = (
+      (await (
+        await call(app, 'GET', `/api/admin/knowledge/items/${mineId}`, { cookie: other.cookie })
+      ).json()) as { preview: string }
+    ).preview;
+    expect(ownerPreview).toContain('Owner original');
+    expect(minePreview).toContain('My copy revised');
   });
 });

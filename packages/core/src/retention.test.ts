@@ -297,6 +297,32 @@ describe('runRetention', () => {
     expect(calls.filter((c) => c.method === 'listAbandonedUploads')).toHaveLength(4);
   });
 
+  it('reports a dry run and does not write an audit row or abort storage', async () => {
+    const { store, calls } = fakeStore({ deleteOtpChallenges: 3, listAbandonedUploads: 2 });
+    const aborted: string[] = [];
+    const storage = {
+      abortMultipart: (key: string) => {
+        aborted.push(key);
+        return Promise.resolve();
+      },
+    };
+    const logs: [string, unknown][] = [];
+    const result = await runRetention(
+      {
+        store,
+        storage,
+        dryRun: true,
+        log: (event, data) => logs.push([event, data]),
+      },
+      NOW,
+    );
+    expect(result.otpChallenges).toBe(3);
+    expect(calls.some((call) => call.method === 'recordRetentionRun')).toBe(false);
+    expect(aborted).toEqual([]);
+    expect(logs.map((entry) => entry[0])).toContain('retention.dry_run');
+    expect(JSON.stringify(logs)).toContain('"otpChallenges":3');
+  });
+
   it('logs one summary line of counts on success', async () => {
     const { store } = fakeStore({ deleteOtpChallenges: 1 });
     const logs: [string, unknown][] = [];

@@ -121,6 +121,79 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     log.mockRestore();
   });
 
+  it('skips the scheduled purge when RETENTION_PURGE is off', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const db = createDb(env.DB);
+    const user = await users.create(db, {
+      email: 'kill-switch@example.test',
+      role: 'admin',
+      createdAt: Date.now(),
+    });
+    await env.DB.prepare('DELETE FROM access_scopes WHERE user_id = ?').bind(user.id).run();
+    await env.DB.prepare('DELETE FROM otp_challenges').run();
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES ('OLD', 'staff', 'a@example.test', 'h', ?, ?)`,
+    )
+      .bind(now, now - 25 * 3_600_000)
+      .run();
+    try {
+      const returned = worker.scheduled(
+        createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
+        { ...env, RETENTION_PURGE: 'off' },
+        createExecutionContext(),
+      );
+      await returned;
+      const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
+      expect(left.results.map((row) => row.id)).toEqual(['OLD']);
+      expect(log).toHaveBeenCalledWith(
+        'retention.skipped',
+        JSON.stringify({ reason: 'kill_switch' }),
+      );
+      const scope = await env.DB.prepare('SELECT user_id FROM access_scopes WHERE user_id = ?')
+        .bind(user.id)
+        .first<{ user_id: string }>();
+      expect(scope?.user_id).toBe(user.id);
+    } finally {
+      log.mockRestore();
+      await env.DB.prepare('DELETE FROM otp_challenges').run();
+      await env.DB.prepare('DELETE FROM access_scopes WHERE user_id = ?').bind(user.id).run();
+      await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(user.id).run();
+      await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
+    }
+  });
+
+  it('reports a scheduled dry run and deletes nothing', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await env.DB.prepare('DELETE FROM otp_challenges').run();
+    await env.DB.prepare(`DELETE FROM audit_log WHERE action = 'retention.run'`).run();
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES ('OLD', 'staff', 'a@example.test', 'h', ?, ?)`,
+    )
+      .bind(now, now - 25 * 3_600_000)
+      .run();
+    try {
+      const returned = worker.scheduled(
+        createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
+        { ...env, RETENTION_PURGE: 'dry-run' },
+        createExecutionContext(),
+      );
+      await returned;
+      const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
+      expect(left.results.map((row) => row.id)).toEqual(['OLD']);
+      const dry = log.mock.calls.find((call) => call[0] === 'retention.dry_run');
+      expect(JSON.stringify(dry?.[1] ?? '')).toContain('"otpChallenges":1');
+      const audits = await env.DB.prepare(
+        `SELECT id FROM audit_log WHERE action = 'retention.run'`,
+      ).all();
+      expect(audits.results).toEqual([]);
+    } finally {
+      log.mockRestore();
+      await env.DB.prepare('DELETE FROM otp_challenges').run();
+    }
+  });
+
   it('keeps the scheduled event open until the retention audit row is written', async () => {
     await env.DB.prepare(`DELETE FROM audit_log WHERE action = 'retention.run'`).run();
     const ctx = createExecutionContext();

@@ -1,0 +1,62 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { json, renderRoutes, stubApi } from '../../../test/helpers';
+import KnowledgeItemPage from './knowledge-item';
+
+const PAYLOAD = '<script>alert(1)</script><img src=x onerror=alert(1)>';
+
+const item = {
+  id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+  title: 'EU proposal',
+  kind: 'proposal',
+  label: 'sales_knowledge',
+  confidentiality: 'internal',
+  region: 'EU',
+  client: null,
+  sector: null,
+  year: 2026,
+  provenance: {
+    adapter: 'upload',
+    tenantId: 'local',
+    sourceId: 'upload',
+    locator: {
+      adapter: 'upload',
+      filename: 'note.txt',
+      mediaType: 'text/plain',
+      byteSize: 12,
+    },
+    title: 'EU proposal',
+    webUrl: null,
+    author: null,
+    sourceModifiedAt: null,
+    retrievedAt: 1_700_000_000_000,
+    retrievedBy: '01ADMIN',
+    contentSha256: 'ab'.repeat(32),
+    rights: {
+      status: 'unreviewed',
+      audience: null,
+      channels: [],
+      expiresAt: null,
+      reviewDueAt: null,
+    },
+    confidentiality: 'internal',
+    region: 'EU',
+  },
+};
+
+describe('knowledge item text', () => {
+  it('renders extracted text as text', async () => {
+    stubApi({
+      [`/api/admin/knowledge/items/${item.id}`]: () => json({ item, preview: PAYLOAD }),
+    });
+    const view = renderRoutes(
+      [{ path: '/admin/knowledge/:id', element: <KnowledgeItemPage /> }],
+      [`/admin/knowledge/${item.id}`],
+    );
+    expect(await screen.findByText(PAYLOAD)).toBeInTheDocument();
+    expect(view.container.querySelector('script')).toBeNull();
+    expect(view.container.querySelector('img')).toBeNull();
+    expect(view.container.innerHTML).not.toContain('<script>');
+    expect(view.container.innerHTML).not.toContain('<img');
+  });
+});

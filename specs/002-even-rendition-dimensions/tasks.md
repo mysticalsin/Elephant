@@ -21,7 +21,7 @@
 
 ## Phase 3: Check
 
-- [x] T005 Run the gates once and record them. Typecheck, lint, npm test and pytest pass. `format:check` fails on `PrivacyNotice.tsx`, which this branch does not change and which already fails on main. `e2e:ci` is 473 passed, 74 skipped, 1 failed, 7 did not run: the failure is WebKit `e2e/player.spec.ts` expecting `disablePictureInPicture`, which main's player does not set. `security:attack` exits 2 at `attack-tests.ts:2305` (`includes` on a missing field), the crash main already has. `e2e/deep-link-inflight.spec.ts` is not on main, so this branch has no deep-link loop to run. None of those reds is the ladder.
+- [x] T005 Run the gates and record this rebase. `npm run typecheck` exit 0 (27s). `npm run lint` exit 0 (6s). `npm run format:check` exit 0 (7s). `npm test` exit 0 (48s): api 768, web 370, cf 101, core 564, db 107, root 20. `services/media` `python3 -m pytest` exit 0, 80 passed in 33.04s. `npm run security:attack` exit 0, 148/148 checks, about 123s. `npm run e2e:ci` was run twice. The first exited 1 after 8.4m: 469 passed, 74 skipped, 37 screenshot tests did not run, and WebKit `e2e/admin-settings.spec.ts:271` was interrupted by a navigation to `/admin/upload?r=1`. That test alone then passed (2 passed, 21.3s). The second full run exited 0 after 9.2m: 507 passed, 74 skipped. None of that is the ladder.
 
 ## Notes
 

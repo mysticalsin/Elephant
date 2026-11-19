@@ -25,6 +25,19 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
   });
 
+  it('does not serve the page for a missing script', async () => {
+    const missing = await get('/assets/missing.js');
+    const body = await missing.text();
+    expect(missing.status, body).toBe(404);
+    expect(missing.headers.get('cache-control')).toBe('no-store');
+    expect(missing.headers.get('content-type') ?? '').not.toContain('text/html');
+    expect(body).not.toContain('<html');
+    expect(body.toLowerCase()).not.toContain('vision');
+    const page = await get('/library');
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Vision');
+  });
+
   it('falls back to the SPA for client routes and sends no-referrer on /s/*', async () => {
     const res = await get('/s/some-token');
     expect(res.status).toBe(200);

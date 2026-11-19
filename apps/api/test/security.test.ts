@@ -241,6 +241,22 @@ describe('static asset fallback', () => {
 
   afterEach(() => assets.mockClear());
 
+  it('answers a missing script with 404 and still serves the page for an app route', async () => {
+    const spa = '<!doctype html><html><title>Vision</title></html>';
+    const assets = vi.fn(
+      async () => new Response(spa, { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    const missing = await testApp({}, { assets }).request(`${ORIGIN}/assets/missing.js`);
+    const body = await missing.text();
+    expect(missing.status, body).toBe(404);
+    expect(missing.headers.get('cache-control')).toBe('no-store');
+    expect(body).not.toContain('Vision');
+    expect(body).not.toContain('<html');
+    const page = await testApp({}, { assets }).request(`${ORIGIN}/library`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Vision');
+  });
+
   it('serves non-API GET and HEAD requests through the assets handler', async () => {
     const app = testApp({}, { assets });
     const res = await app.request(`${ORIGIN}/library/abc`);

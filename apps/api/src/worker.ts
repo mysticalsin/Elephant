@@ -143,21 +143,22 @@ export default {
   fetch: (request, env, ctx) =>
     httpsRedirect(request, env.ENVIRONMENT) ?? appFor(env).fetch(request, env, ctx),
 
-  // Daily cron (wrangler.jsonc): purges data past retention. The run outlives the handler via waitUntil.
+  // Daily cron (wrangler.jsonc). The handler returns the same promise it passes to
+  // waitUntil, so the event stays open until the audit row is written.
   scheduled: (_controller, env, ctx) => {
-    ctx.waitUntil(
-      (async () => {
-        const { db, clock, storage } = createPlatform(env);
-        await runScheduled(
-          {
-            store: createRetentionStore(db),
-            storage,
-            log: (event, data) => console.log(event, JSON.stringify(data)),
-          },
-          clock,
-        );
-        await recomputeAll({ db, clock });
-      })(),
-    );
+    const { db, clock, storage } = createPlatform(env);
+    const run = (async () => {
+      await runScheduled(
+        {
+          store: createRetentionStore(db),
+          storage,
+          log: (event, data) => console.log(event, JSON.stringify(data)),
+        },
+        clock,
+      );
+      await recomputeAll({ db, clock });
+    })();
+    ctx.waitUntil(run);
+    return run;
   },
 } satisfies ExportedHandler<Env>;

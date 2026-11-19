@@ -51,7 +51,7 @@ export default function AccessPage() {
         }}
       >
         <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-          <TabsList aria-label="Access" className="w-max">
+          <TabsList aria-label="Access" className="max-w-full flex-wrap">
             {TABS.map((item) => (
               <TabsTrigger key={item.value} value={item.value}>
                 {item.label}
@@ -122,7 +122,7 @@ function MappingTab() {
         />
       </label>
       <div className="overflow-x-auto rounded-3xl border border-border bg-card">
-        <table className="w-full min-w-[36rem] border-collapse text-sm">
+        <table className="w-full border-collapse text-sm">
           <caption className="sr-only">Region mapping</caption>
           <thead>
             <tr className="border-b border-border text-left">

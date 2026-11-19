@@ -12,7 +12,7 @@ export interface StaffUser {
 }
 
 /** Sections from the API, or the legacy role when a payload has not caught up. */
-function sectionsOf(user: StaffUser): readonly string[] {
+export function sectionsOf(user: StaffUser): readonly string[] {
   if (user.sections) return user.sections;
   return user.role === 'admin' ? [...SECTIONS] : ['videos', 'shares'];
 }

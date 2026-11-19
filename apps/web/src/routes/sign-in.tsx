@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
-import { safeNext, useMe, type StaffUser } from '@/lib/auth';
+import { safeNext, sectionsOf, useMe, type StaffUser } from '@/lib/auth';
 import { useCountdown } from '@/lib/countdown';
 import { useAuthProvider } from '@/lib/viewer';
 import { ME_KEY } from '@/lib/query';
@@ -124,7 +124,7 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
         body: { email, code: value },
       }),
     // Setting the user is the sign-in: the route sees it and redirects to the destination.
-    onSuccess: ({ user }) => client.setQueryData(ME_KEY, user),
+    onSuccess: ({ user }) => client.setQueryData(ME_KEY, { ...user, sections: sectionsOf(user) }),
     onError: () => {
       setCode('');
       setShake((n) => n + 1);

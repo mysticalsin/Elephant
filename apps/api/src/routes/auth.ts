@@ -13,7 +13,14 @@ import {
   verifyOtp,
   type OtpDeps,
 } from '@vision/core';
-import { adminLinks, allowedDomains, isUniqueViolation, recordAudit, users } from '@vision/db';
+import {
+  adminLinks,
+  allowedDomains,
+  access,
+  isUniqueViolation,
+  recordAudit,
+  users,
+} from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { accessEmail, safeNext } from '../access.js';
 import { ensureScope } from '../access-scope.js';
@@ -150,7 +157,10 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     await users.markSignedIn(deps.db, user.id, deps.clock.now());
     await recordSignIn(c, deps, user, 'otp');
     await startSession(c, deps, user.id);
-    return c.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+    const sections = await access.sectionsForUser(deps.db, user.id);
+    return c.json({
+      user: { id: user.id, email: user.email, name: user.name, role: user.role, sections },
+    });
   });
 
   // Single-use link minted by an operator (scripts/admin-signin-link.ts). It is a browser

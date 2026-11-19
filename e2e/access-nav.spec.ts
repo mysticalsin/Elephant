@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, signInThroughUi, test, uniqueEmail } from './fixtures';
+import { ADMIN_STATE, expect, readCode, signInThroughUi, test, uniqueEmail } from './fixtures';
 
 test.use({ storageState: ADMIN_STATE });
 
@@ -82,23 +82,31 @@ test('a bid manager sees only the bid pipeline', async ({ browser, playwright, b
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
     ignoreHTTPSErrors: true,
+    extraHTTPHeaders: {
+      'X-Vision-Request': '1',
+      Origin: baseURL ?? '',
+    },
   });
-  const page = await context.newPage();
   const api = await adminApi(playwright, baseURL ?? '');
   try {
-    await signInThroughUi(page, email);
-    const me = await page.request.get('/api/me');
-    const body = (await me.json()) as { user: { id: string } };
+    const since = Date.now();
+    const asked = await context.request.post('/api/auth/otp/request', { data: { email } });
+    expect(asked.status()).toBe(202);
+    const code = await readCode(context.request, email, since);
+    const verified = await context.request.post('/api/auth/otp/verify', { data: { email, code } });
+    expect(verified.ok()).toBe(true);
+    const { user } = (await verified.json()) as { user: { id: string } };
     const roles = await api.get('/api/admin/access/roles');
     expect(roles.ok()).toBe(true);
     const catalog = (await roles.json()) as { items: { id: string; name: string }[] };
     const bidManager = catalog.items.find((role) => role.name === 'Bid manager');
     expect(bidManager).toBeTruthy();
-    const assigned = await api.put(`/api/admin/access/users/${body.user.id}/roles`, {
+    const assigned = await api.put(`/api/admin/access/users/${user.id}/roles`, {
       data: { roleIds: [bidManager?.id], reason: 'Coverage for the navigation check' },
     });
     expect(assigned.ok()).toBe(true);
-    await page.reload();
+    const page = await context.newPage();
+    await page.goto('/');
     await expect(nav(page).getByRole('link', { name: 'Bid pipeline' })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Library' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Upload' })).toHaveCount(0);

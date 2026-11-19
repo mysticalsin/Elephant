@@ -100,10 +100,12 @@ async function expectCapped(bytes: Uint8Array) {
   } catch (err) {
     error = err;
   }
-  if (typeof text === 'string') {
-    const counted = jszipInflated(bytes);
-    expect(counted, 'byte counter past the cap').toBeLessThanOrEqual(PART);
-    expect(text.length, 'oversized inflate reached mammoth').toBeLessThanOrEqual(PART);
+  const capped = error instanceof Error && error.message === 'That file is too large';
+  if (!capped) {
+    if (typeof text === 'string' && text.length > PART) {
+      expect(text.length, 'oversized inflate reached mammoth').toBeLessThanOrEqual(PART);
+    }
+    expect(jszipInflated(bytes), 'byte counter past the cap').toBeLessThanOrEqual(PART);
   }
   expect(error).toMatchObject({ message: 'That file is too large' });
 }

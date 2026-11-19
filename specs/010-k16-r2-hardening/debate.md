@@ -76,4 +76,6 @@ Taking the streaming inflate out, and adding the declared size instead, makes th
 
 The six edge tests stay green on the unmutated fix. Moving 256, 32 MiB, or 64 MiB by one byte makes the matching N or N+1 test fail. Those mutants were reverted.
 
+Counting the inflate through `file.internalStream` does not replace `ZipEntries`. pako emits a whole compressed block before `pause()` can stop it, and `loadAsync` drops duplicate names, so the entry cap and the mid-stream abort both need the pinned internal list. `jszip` is exactly `3.10.2`. The contract test guards the fields the cap reads. The route fixtures parse as a small document under the old walk, and a lied uncompressed size is still refused from the bytes that actually inflate.
+
 CONSENSUS: AGREED, risk HIGH

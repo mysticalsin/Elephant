@@ -220,7 +220,12 @@ async function drain(
   let total = 0;
   for (let i = 0; i < MAX_BATCHES_PER_TABLE; i += 1) {
     issued.n += 1;
-    const n = await deleteBatch(RETENTION_BATCH);
+    let n: number;
+    try {
+      n = await deleteBatch(RETENTION_BATCH);
+    } catch (err) {
+      throw new CommittedBatchError(total, errorClassOf(err));
+    }
     total += n;
     if (n < RETENTION_BATCH) break;
   }
@@ -234,17 +239,21 @@ async function purgeAbandonedUploads(
   issued: { n: number },
 ): Promise<number> {
   let total = 0;
-  for (let i = 0; i < UPLOAD_PURGE_MAX_BATCHES; i += 1) {
-    issued.n += 1;
-    const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
-    for (const upload of batch) {
-      if (upload.r2UploadId === null) continue;
-      await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
+  try {
+    for (let i = 0; i < UPLOAD_PURGE_MAX_BATCHES; i += 1) {
+      issued.n += 1;
+      const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
+      for (const upload of batch) {
+        if (upload.r2UploadId === null) continue;
+        await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
+      }
+      if (batch.length === 0) break;
+      issued.n += 1;
+      total += await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
+      if (batch.length < UPLOAD_PURGE_BATCH) break;
     }
-    if (batch.length === 0) break;
-    issued.n += 1;
-    total += await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
-    if (batch.length < UPLOAD_PURGE_BATCH) break;
+  } catch (err) {
+    throw new CommittedBatchError(total, errorClassOf(err));
   }
   return total;
 }
@@ -284,6 +293,17 @@ const ERROR_CLASS = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 function errorClassOf(err: unknown): string {
   const name = err instanceof Error ? err.name : '';
   return ERROR_CLASS.test(name) ? name : 'Error';
+}
+
+/** A later batch threw. `committed` is the row count of the batches that already finished. */
+class CommittedBatchError extends Error {
+  readonly committed: number;
+
+  constructor(committed: number, errorClass: string) {
+    super('retention batch failed');
+    this.name = errorClass;
+    this.committed = committed;
+  }
 }
 
 /** The audit insert failed. The message is fixed so a database error cannot carry row text out. */
@@ -420,6 +440,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     try {
       result[table] = await drain(deleteBatch, issued);
     } catch (err) {
+      if (err instanceof CommittedBatchError) result[table] = err.committed;
       failed.push(table);
       noteFailure(err);
       // The class name only: messages from the database can quote row content.
@@ -433,6 +454,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
       issued,
     );
   } catch (err) {
+    if (err instanceof CommittedBatchError) result.abandonedUploads = err.committed;
     failed.push('abandonedUploads');
     noteFailure(err);
     log?.('retention.failed', { table: 'abandonedUploads', error: errorClassOf(err) });

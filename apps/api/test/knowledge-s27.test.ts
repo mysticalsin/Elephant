@@ -5,6 +5,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  docxLyingUncompressed,
   docxRouteCentralName,
   docxRoutePrepended,
   docxRouteTwoEocd,
@@ -41,5 +42,9 @@ describe('docx cap follows JSZip', () => {
 
   it('rejects a docx with bytes prepended before the zip', async () => {
     await expectCapped(docxRoutePrepended(), 'prepended.docx');
+  }, 60_000);
+
+  it('rejects a docx whose uncompressed size is a lie', async () => {
+    await expectCapped(docxLyingUncompressed(), 'lied-size.docx');
   }, 60_000);
 });

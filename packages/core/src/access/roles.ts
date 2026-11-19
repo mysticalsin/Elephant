@@ -20,9 +20,28 @@ export const SECTIONS = [
 
 export type Section = (typeof SECTIONS)[number];
 
-/** The name a person sees. The id stays `bid` because migration 0010 stores that value. */
+/** The name a person sees. Ids stay as they are, including the ones migration 0010 stores. */
+const SECTION_LABELS: Record<Section, string> = {
+  videos: 'Videos',
+  shares: 'Shares',
+  bid: 'Bid Pipeline',
+  'bid.qualify': 'Qualify',
+  'bid.solution': 'Solution',
+  'bid.pricing': 'Pricing',
+  'bid.pricing.approve': 'Approve price',
+  'bid.drafting': 'Drafting',
+  'bid.reviews': 'Reviews',
+  'bid.approve': 'Approve bid',
+  winloss: 'Win and loss',
+  'knowledge.read': 'Knowledge',
+  'knowledge.admin': 'Knowledge admin',
+  'access.admin': 'Access',
+  'platform.admin': 'Platform',
+};
+
 export function sectionLabel(section: string): string {
-  return section === 'bid' ? 'Bid Pipeline' : section;
+  if (section in SECTION_LABELS) return SECTION_LABELS[section as Section];
+  return section;
 }
 
 const SECTION_SET: ReadonlySet<string> = new Set(SECTIONS);

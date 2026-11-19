@@ -64,3 +64,10 @@ export function navFor(sections: readonly string[]): { primary: NavItem[]; admin
     admin: ADMIN_NAV.filter(allow),
   };
 }
+
+/** Where someone without the library should land. Null when they belong on the library, or have no section. */
+export function firstPlace(sections: readonly string[]): string | null {
+  const nav = navFor(sections);
+  if (nav.primary.some((item) => item.to === '/')) return null;
+  return nav.primary[0]?.to ?? nav.admin[0]?.to ?? null;
+}

@@ -103,8 +103,5 @@ export function can(subject: Role | SectionHolder, action: Action): boolean {
 }
 
 export function assertCan(subject: Role | SectionHolder, action: Action): void {
-  if (!can(subject, action)) {
-    const who = typeof subject === 'string' ? subject : 'user';
-    throw new AppError('forbidden', `Role '${who}' may not perform '${action}'`);
-  }
+  if (!can(subject, action)) throw new AppError('forbidden', 'You do not have access to do that.');
 }

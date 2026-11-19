@@ -16,6 +16,7 @@ import {
 import { ROLE_IDS } from '@vision/core';
 import type { Db } from '../client.js';
 import { auditLog, sessions, shares, userRoles, users } from '../schema.js';
+import { actualAdminSql } from './access.js';
 import { auditInsertIf, type AuditEntry } from './audit.js';
 
 export async function listUsers(db: Db, f: { limit: number; cursor?: { at: number; id: string } }) {
@@ -106,13 +107,14 @@ function legacyRoleStatements(
  */
 export async function changeUser(
   db: Db,
-  target: { id: string; role: 'admin' | 'member'; disabledAt: number | null },
+  target: { id: string; role: 'admin' | 'member'; disabledAt: number | null; email: string },
   change: UserChange,
   at: number,
   grantedBy: string,
+  bootstrapEmail: string,
   audits: AuditEntry[],
   revokeAudit: (shareId: string) => AuditEntry,
-): Promise<'ok' | 'last_admin'> {
+): Promise<'ok' | 'last_admin' | 'forbidden' | 'protected'> {
   const set: Partial<typeof users.$inferInsert> = {};
   if (change.role !== undefined) set.role = change.role;
   if (change.disabled !== undefined)
@@ -129,7 +131,37 @@ export async function changeUser(
 
   // The audit rows and the session cleanup carry the same rule as the UPDATE (which only touches `target`, so
   // the rule reads the same before and after it): they exist only if the change applies.
-  const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${needsAnotherAdmin ?? sql`1 = 1`}`;
+  const privilege = sql`
+    (${change.role !== 'admin'} OR (${actualAdminSql(grantedBy, bootstrapEmail)} AND ${target.id} <> ${grantedBy}))
+    AND (
+      ${change.disabled !== true}
+      OR (
+        EXISTS (SELECT 1 FROM users u WHERE u.id = ${target.id} AND u.email <> ${bootstrapEmail})
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM user_roles ur
+            JOIN role_sections rs ON rs.role_id = ur.role_id
+            WHERE ur.user_id = ${target.id}
+              AND rs.section IN ('platform.admin', 'access.admin')
+          )
+          OR EXISTS (
+            SELECT 1 FROM user_roles ur
+            JOIN role_sections rs ON rs.role_id = ur.role_id
+            WHERE ur.user_id = ${grantedBy} AND rs.section = 'access.admin'
+          )
+        )
+      )
+    )
+    AND (
+      ${change.role === undefined}
+      OR EXISTS (
+        SELECT 1 FROM user_roles ur
+        JOIN role_sections rs ON rs.role_id = ur.role_id
+        WHERE ur.user_id = ${grantedBy} AND rs.section = 'access.admin'
+      )
+    )
+  `;
+  const precondition = sql`EXISTS (SELECT 1 FROM users WHERE id = ${target.id}) AND ${needsAnotherAdmin ?? sql`1 = 1`} AND ${privilege}`;
   const roleChanged = change.role !== undefined && change.role !== target.role;
   const liveShares = change.disabled
     ? await db
@@ -141,7 +173,7 @@ export async function changeUser(
     db
       .update(users)
       .set(set)
-      .where(and(eq(users.id, target.id), needsAnotherAdmin))
+      .where(and(eq(users.id, target.id), sql`${precondition}`))
       .returning({ id: users.id }),
     ...(change.disabled
       ? [db.delete(sessions).where(and(eq(sessions.userId, target.id), precondition))]
@@ -170,7 +202,10 @@ export async function changeUser(
       ? legacyRoleStatements(db, target.id, change.role, grantedBy, at, precondition)
       : []),
   ]);
-  return moved.length > 0 ? 'ok' : 'last_admin';
+  if (moved.length > 0) return 'ok';
+  if (change.disabled && target.email === bootstrapEmail) return 'protected';
+  if (wasActiveAdmin && !stillActiveAdmin && change.role !== undefined) return 'last_admin';
+  return 'forbidden';
 }
 
 /** `share.` matches every action of that group; `%`, `_` and the escape character in the prefix are literal. */

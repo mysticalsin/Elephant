@@ -114,19 +114,66 @@ export async function findRole(db: Db, id: string): Promise<RoleRecord | null> {
   return (await listRoles(db)).find((role) => role.id === id) ?? null;
 }
 
+export function actualAdminSql(actorId: string, bootstrapEmail: string): SQL {
+  return sql`(
+    EXISTS (
+      SELECT 1 FROM user_roles ur
+      JOIN users u ON u.id = ur.user_id
+      WHERE ur.user_id = ${actorId} AND ur.role_id = ${ROLE_IDS.admin} AND u.disabled_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM users u
+      WHERE u.id = ${actorId} AND u.email = ${bootstrapEmail} AND u.disabled_at IS NULL
+    )
+  )`;
+}
+
+function actorSectionsSql(actorId: string): SQL {
+  return sql`(
+    SELECT rs.section FROM user_roles ur
+    JOIN role_sections rs ON rs.role_id = ur.role_id
+    WHERE ur.user_id = ${actorId}
+  )`;
+}
+
 export async function createRole(
   db: Db,
-  input: { id: string; name: string; actorId: string; at: number },
-): Promise<void> {
-  await db.insert(roles).values({
-    id: input.id,
-    name: input.name,
-    system: false,
-    createdBy: input.actorId,
-    updatedBy: input.actorId,
-    createdAt: input.at,
-    updatedAt: input.at,
-  });
+  input: {
+    id: string;
+    name: string;
+    actorId: string;
+    at: number;
+    sections?: readonly Section[];
+    bootstrapEmail: string;
+  },
+): Promise<'ok' | 'conflict' | 'forbidden'> {
+  const sections = input.sections ?? [];
+  const asksForAdmin = sections.some(
+    (section) => section === 'platform.admin' || section === 'access.admin',
+  );
+  const guard = sql`${asksForAdmin ? actualAdminSql(input.actorId, input.bootstrapEmail) : sql`1 = 1`}
+    AND NOT EXISTS (SELECT 1 FROM roles WHERE lower(name) = lower(${input.name}))`;
+  const inserted = await db
+    .insert(roles)
+    .select(
+      sql`SELECT ${input.id}, ${input.name}, 0, ${input.actorId}, ${input.actorId}, ${input.at}, ${input.at}
+          WHERE ${guard}`,
+    )
+    .returning({ id: roles.id });
+  if (inserted.length === 0) {
+    const [clash] = await db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(sql`lower(${roles.name}) = lower(${input.name})`)
+      .limit(1);
+    return clash ? 'conflict' : 'forbidden';
+  }
+  if (sections.length > 0) {
+    await db
+      .insert(roleSections)
+      .values(sections.map((section) => ({ roleId: input.id, section })));
+  }
+  return 'ok';
 }
 
 export async function renameRole(
@@ -135,8 +182,26 @@ export async function renameRole(
   name: string,
   actorId: string,
   at: number,
-): Promise<void> {
-  await db.update(roles).set({ name, updatedBy: actorId, updatedAt: at }).where(eq(roles.id, id));
+): Promise<'ok' | 'conflict' | 'locked' | 'missing'> {
+  const updated = await db
+    .update(roles)
+    .set({ name, updatedBy: actorId, updatedAt: at })
+    .where(
+      and(
+        eq(roles.id, id),
+        sql`${roles.id} <> ${ROLE_IDS.admin}`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM roles other
+          WHERE other.id <> ${id} AND lower(other.name) = lower(${name})
+        )`,
+      ),
+    )
+    .returning({ id: roles.id });
+  if (updated.length > 0) return 'ok';
+  const existing = await findRole(db, id);
+  if (!existing) return 'missing';
+  if (existing.id === ROLE_IDS.admin) return 'locked';
+  return 'conflict';
 }
 
 /** Replaces the sections of a role. The Admin role keeps every section. */
@@ -146,16 +211,55 @@ export async function setRoleSections(
   sections: readonly Section[],
   actorId: string,
   at: number,
-): Promise<'ok' | 'locked'> {
-  if (id === ROLE_IDS.admin && sections.length !== SECTIONS.length) return 'locked';
-  await db.batch([
-    db.delete(roleSections).where(eq(roleSections.roleId, id)),
+  bootstrapEmail: string,
+): Promise<'ok' | 'locked' | 'forbidden' | 'missing'> {
+  const values = sections.length
+    ? sql.join(
+        sections.map((section) => sql`(${section})`),
+        sql`, `,
+      )
+    : sql`('')`;
+  const proposed = sections.length
+    ? sql`(SELECT column1 AS section FROM (VALUES ${values}))`
+    : sql`(SELECT NULL AS section WHERE 0)`;
+  const guard = sql`
+    EXISTS (SELECT 1 FROM roles WHERE id = ${id})
+    AND (${id} <> ${ROLE_IDS.admin} OR ${sections.length} = ${SECTIONS.length})
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM ${proposed} proposed
+        WHERE proposed.section IN ('platform.admin', 'access.admin')
+      )
+      OR ${actualAdminSql(actorId, bootstrapEmail)}
+    )
+    AND (
+      NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = ${actorId} AND role_id = ${id})
+      OR NOT EXISTS (
+        SELECT 1 FROM ${proposed} proposed
+        WHERE proposed.section NOT IN ${actorSectionsSql(actorId)}
+      )
+    )
+  `;
+  const [touched] = await db.batch([
+    db
+      .update(roles)
+      .set({ updatedBy: actorId, updatedAt: at })
+      .where(and(eq(roles.id, id), sql`${guard}`))
+      .returning({ id: roles.id }),
+    db.delete(roleSections).where(and(eq(roleSections.roleId, id), sql`${guard}`)),
     ...(sections.length === 0
       ? []
-      : [db.insert(roleSections).values(sections.map((section) => ({ roleId: id, section })))]),
-    db.update(roles).set({ updatedBy: actorId, updatedAt: at }).where(eq(roles.id, id)),
+      : [
+          db
+            .insert(roleSections)
+            .select(sql`SELECT ${id}, proposed.section FROM ${proposed} proposed WHERE ${guard}`),
+        ]),
   ]);
-  return 'ok';
+  if (touched.length > 0) return 'ok';
+  const existing = await findRole(db, id);
+  if (!existing) return 'missing';
+  if (existing.id === ROLE_IDS.admin && sections.length !== SECTIONS.length) return 'locked';
+  return 'forbidden';
 }
 
 export async function deleteRole(db: Db, id: string): Promise<'ok' | 'system' | 'missing'> {
@@ -180,7 +284,7 @@ export async function setUserRoles(
     bootstrapEmail: string;
     audit?: AuditEntry;
   },
-): Promise<'ok' | 'missing' | 'last_admin' | 'unknown_role'> {
+): Promise<'ok' | 'missing' | 'last_admin' | 'unknown_role' | 'forbidden'> {
   const [user] = await db.select().from(users).where(eq(users.id, input.userId)).limit(1);
   if (!user) return 'missing';
   const unique = [...new Set(input.roleIds)];
@@ -202,7 +306,35 @@ export async function setUserRoles(
     !keepsAdmin && user.role === 'admin' && user.disabledAt === null
       ? sql`EXISTS (SELECT 1 FROM users other WHERE other.role = 'admin' AND other.disabled_at IS NULL AND other.id <> ${user.id})`
       : sql`1 = 1`;
-  const guard: SQL = sql`EXISTS (SELECT 1 FROM users WHERE id = ${user.id}) AND ${needsAnotherAdmin}`;
+  const roleList = unique.length
+    ? sql.join(
+        unique.map((id) => sql`${id}`),
+        sql`, `,
+      )
+    : sql`NULL`;
+  const grantGuard = sql`
+    (
+      ${input.userId} <> ${input.grantedBy}
+      OR NOT EXISTS (
+        SELECT 1 FROM role_sections rs
+        WHERE rs.role_id IN (${roleList})
+          AND rs.section NOT IN ${actorSectionsSql(input.grantedBy)}
+      )
+    )
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM role_sections rs
+        WHERE rs.role_id IN (${roleList})
+          AND rs.section IN ('platform.admin', 'access.admin')
+          AND rs.section NOT IN ${actorSectionsSql(input.userId)}
+      )
+      OR (
+        ${actualAdminSql(input.grantedBy, input.bootstrapEmail)}
+        AND ${input.userId} <> ${input.grantedBy}
+      )
+    )
+  `;
+  const guard: SQL = sql`EXISTS (SELECT 1 FROM users WHERE id = ${user.id}) AND ${needsAnotherAdmin} AND ${grantGuard}`;
   const [moved] = await db.batch([
     db
       .update(users)
@@ -217,7 +349,7 @@ export async function setUserRoles(
     ),
     ...(input.audit ? [auditInsertIf(db, input.audit, guard)] : []),
   ]);
-  return moved.length > 0 ? 'ok' : 'last_admin';
+  return moved.length > 0 ? 'ok' : keepsAdmin || user.role !== 'admin' ? 'forbidden' : 'last_admin';
 }
 
 export async function latestMapping(db: Db): Promise<RegionMapping> {

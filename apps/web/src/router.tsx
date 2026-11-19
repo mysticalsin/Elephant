@@ -137,12 +137,13 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
               {
                 path: 'access',
                 element: <RequireSection section="access.admin" />,
-                loader: () => assertSection(client, 'access.admin'),
                 errorElement: <RouteError />,
-                lazy: async () => {
-                  await assertSection(client, 'access.admin');
-                  return { Component: (await import('@/routes/admin/access')).default };
-                },
+                children: [
+                  {
+                    index: true,
+                    lazy: () => loadDefault(() => import('@/routes/admin/access')),
+                  },
+                ],
               },
             ],
           },

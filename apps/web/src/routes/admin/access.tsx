@@ -2,9 +2,12 @@ import { SECTIONS, sectionLabel, type Section } from '@vision/core';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import {
@@ -20,6 +23,7 @@ import {
   type MappingEntry,
 } from '@/lib/access';
 import { errorMessage } from '@/lib/portal';
+import { ApiError } from '@/lib/api';
 
 const TABS = [
   { value: 'mapping', label: 'Mapping' },
@@ -349,6 +353,8 @@ function RolesTab() {
   const [editing, setEditing] = useState<string | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
 
   return (
     <div className="grid gap-6">
@@ -382,97 +388,141 @@ function RolesTab() {
           Create role
         </Button>
       </form>
-      <ul className="grid gap-3">
-        {(roles.data ?? []).map((role) => (
-          <li key={role.id} className="rounded-3xl border border-border bg-card p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-medium">{role.name}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {role.sections.map(sectionLabel).join(', ')}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setEditing(role.id);
-                    setSections([...role.sections]);
-                    setReason('');
-                  }}
-                >
-                  Sections
-                </Button>
-                {role.system ? null : (
+      {roles.isPending ? (
+        <div role="status" className="grid gap-3">
+          <span className="sr-only">Loading roles</span>
+          <Skeleton className="h-20 w-full rounded-3xl" />
+        </div>
+      ) : roles.isError ? (
+        <EmptyState
+          title={
+            roles.error instanceof ApiError && roles.error.status === 403
+              ? 'You do not have access to roles'
+              : roles.error instanceof ApiError && roles.error.code === 'network'
+                ? 'You are offline'
+                : 'Roles could not be loaded'
+          }
+          description="Check your connection, then try again."
+          action={<Button onClick={() => void roles.refetch()}>Try again</Button>}
+        />
+      ) : (roles.data ?? []).length === 0 ? (
+        <EmptyState title="No roles" description="Create a role to grant sections." />
+      ) : (
+        <ul className="grid gap-3">
+          {(roles.data ?? []).map((role) => (
+            <li key={role.id} className="rounded-3xl border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-medium">{role.name}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {role.sections.map(sectionLabel).join(', ')}
+                  </p>
+                </div>
+                <div className="flex gap-2">
                   <Button
                     type="button"
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      const why = window.prompt('Reason');
-                      if (!why) return;
-                      remove.mutate(
-                        { id: role.id, reason: why },
-                        { onError: (err) => setError(errorMessage(err)) },
-                      );
+                      setEditing(role.id);
+                      setSections([...role.sections]);
+                      setReason('');
                     }}
                   >
-                    Delete
+                    Sections
                   </Button>
-                )}
+                  {role.system ? null : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setDeleting({ id: role.id, name: role.name });
+                        setDeleteReason('');
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
-            {editing === role.id ? (
-              <form
-                className="mt-4 grid gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  update.mutate(
-                    { id: role.id, sections, reason },
-                    {
-                      onSuccess: () => setEditing(null),
-                      onError: (err) => setError(errorMessage(err)),
-                    },
-                  );
-                }}
-              >
-                <fieldset className="grid gap-2 sm:grid-cols-2">
-                  <legend className="sr-only">Sections</legend>
-                  {SECTIONS.map((section) => (
-                    <label key={section} className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={sections.includes(section)}
-                        onCheckedChange={(checked) =>
-                          setSections((current) =>
-                            checked
-                              ? [...current, section]
-                              : current.filter((item) => item !== section),
-                          )
-                        }
-                      />
-                      {sectionLabel(section)}
-                    </label>
-                  ))}
-                </fieldset>
-                <label className="grid gap-1.5 text-sm font-medium">
-                  Reason
-                  <Input
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    required
-                  />
-                </label>
-                <Button type="submit" className="w-fit" loading={update.isPending}>
-                  Save sections
-                </Button>
-              </form>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      {error ? (
+              {editing === role.id ? (
+                <form
+                  className="mt-4 grid gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    update.mutate(
+                      { id: role.id, sections, reason },
+                      {
+                        onSuccess: () => setEditing(null),
+                        onError: (err) => setError(errorMessage(err)),
+                      },
+                    );
+                  }}
+                >
+                  <fieldset className="grid gap-2 sm:grid-cols-2">
+                    <legend className="sr-only">Sections</legend>
+                    {SECTIONS.map((section) => (
+                      <label key={section} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={sections.includes(section)}
+                          onCheckedChange={(checked) =>
+                            setSections((current) =>
+                              checked
+                                ? [...current, section]
+                                : current.filter((item) => item !== section),
+                            )
+                          }
+                        />
+                        {sectionLabel(section)}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label className="grid gap-1.5 text-sm font-medium">
+                    Reason
+                    <Input
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      required
+                    />
+                  </label>
+                  <Button type="submit" className="w-fit" loading={update.isPending}>
+                    Save sections
+                  </Button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeleting(null);
+        }}
+        title={`Delete ${deleting?.name ?? 'role'}`}
+        description={
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            Reason
+            <Input value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)} />
+          </label>
+        }
+        confirmLabel="Delete"
+        danger
+        pending={remove.isPending}
+        error={error}
+        onConfirm={() => {
+          if (!deleting || deleteReason.trim() === '') return;
+          remove.mutate(
+            { id: deleting.id, reason: deleteReason },
+            {
+              onSuccess: () => setDeleting(null),
+              onError: (err) => setError(errorMessage(err)),
+            },
+          );
+        }}
+      />
+      {error && deleting === null ? (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>

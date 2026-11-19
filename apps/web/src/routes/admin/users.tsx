@@ -32,6 +32,59 @@ import { errorMessage, usePatchUser, useStaff, type StaffRow } from '@/lib/porta
 
 type Change = { kind: 'role'; to: 'admin' | 'member' } | { kind: 'disabled'; to: boolean };
 
+function UserActions({
+  user,
+  self,
+  disabled,
+  onOpen,
+  onAssign,
+}: {
+  user: StaffRow;
+  self: boolean;
+  disabled: boolean;
+  onOpen: (user: StaffRow, change: Change) => void;
+  onAssign: (user: StaffRow) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2 lg:justify-end">
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-label={`${user.role === 'admin' ? 'Make member' : 'Make admin'}: ${user.name || user.email}`}
+        onClick={() =>
+          onOpen(user, { kind: 'role', to: user.role === 'admin' ? 'member' : 'admin' })
+        }
+      >
+        {user.role === 'admin' ? (
+          <ShieldOff aria-hidden="true" />
+        ) : (
+          <ShieldCheck aria-hidden="true" />
+        )}
+        {user.role === 'admin' ? 'Make member' : 'Make admin'}
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-label={`Assign roles: ${user.name || user.email}`}
+        onClick={() => onAssign(user)}
+      >
+        Roles
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={self && !disabled}
+        title={self && !disabled ? 'You cannot disable your own account' : undefined}
+        aria-label={`${disabled ? 'Enable' : 'Disable'} account: ${user.name || user.email}`}
+        onClick={() => onOpen(user, { kind: 'disabled', to: !disabled })}
+      >
+        {disabled ? <UserCheck aria-hidden="true" /> : <UserRoundX aria-hidden="true" />}
+        {disabled ? 'Enable' : 'Disable'}
+      </Button>
+    </div>
+  );
+}
+
 interface Pending {
   user: StaffRow;
   change: Change;
@@ -107,7 +160,7 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        description="Everyone who has signed in to Vision. Admins manage the library, users and settings; members share videos."
+        description="People who can sign in. Assign a role to decide what each person can open."
       />
 
       <div className="relative mb-6 max-w-md">
@@ -150,110 +203,108 @@ export default function UsersPage() {
           }
         />
       ) : (
-        <div
-          role="region"
-          aria-label="Users list"
-          tabIndex={0}
-          className="overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
-        >
-          <table className="w-full min-w-[56rem] border-collapse text-sm">
-            <caption className="sr-only">Users</caption>
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th scope="col" className={th}>
-                  Name
-                </th>
-                <th scope="col" className={th}>
-                  Role
-                </th>
-                <th scope="col" className={th}>
-                  Status
-                </th>
-                <th scope="col" className={th}>
-                  Last sign-in
-                </th>
-                <th scope="col" className={`${th} text-right`}>
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((u) => {
-                const self = u.id === me?.id;
-                const disabled = u.disabledAt !== null;
-                return (
-                  <tr key={u.id} className="border-b border-border last:border-0">
-                    <th scope="row" className="px-4 py-4 text-left font-normal">
-                      <p className="font-medium text-heading">
-                        {u.name || u.email}
-                        {self ? (
-                          <span className="ml-2 text-xs text-muted-foreground">(you)</span>
-                        ) : null}
-                      </p>
-                      <p className="mt-0.5 text-muted-foreground">{u.email}</p>
-                    </th>
-                    <td className="px-4 py-4">
-                      {(u.roles ?? []).map((role) => role.name).join(', ') ||
-                        (u.role === 'admin' ? 'Admin' : 'Manager')}
-                    </td>
-                    <td className="px-4 py-4">
-                      <Badge tone={disabled ? 'danger' : 'success'}>
-                        {disabled ? 'Disabled' : 'Active'}
-                      </Badge>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4 text-muted-foreground">
-                      {u.lastLoginAt ? <When ms={u.lastLoginAt} /> : 'Never'}
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`${u.role === 'admin' ? 'Make member' : 'Make admin'}: ${u.name || u.email}`}
-                          onClick={() =>
-                            open(u, { kind: 'role', to: u.role === 'admin' ? 'member' : 'admin' })
-                          }
-                        >
-                          {u.role === 'admin' ? (
-                            <ShieldOff aria-hidden="true" />
-                          ) : (
-                            <ShieldCheck aria-hidden="true" />
-                          )}
-                          {u.role === 'admin' ? 'Make member' : 'Make admin'}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`Assign roles: ${u.name || u.email}`}
-                          onClick={() => setAssign(u)}
-                        >
-                          Roles
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={self && !disabled}
-                          title={
-                            self && !disabled ? 'You cannot disable your own account' : undefined
-                          }
-                          aria-label={`${disabled ? 'Enable' : 'Disable'} account: ${u.name || u.email}`}
-                          onClick={() => open(u, { kind: 'disabled', to: !disabled })}
-                        >
-                          {disabled ? (
-                            <UserCheck aria-hidden="true" />
-                          ) : (
-                            <UserRoundX aria-hidden="true" />
-                          )}
-                          {disabled ? 'Enable' : 'Disable'}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <ul className="grid gap-3 lg:hidden">
+            {rows.map((u) => {
+              const disabled = u.disabledAt !== null;
+              return (
+                <li key={u.id} className="grid gap-3 rounded-3xl border border-border bg-card p-4">
+                  <div>
+                    <p className="font-medium text-heading">
+                      {u.name || u.email}
+                      {u.id === me?.id ? (
+                        <span className="ml-2 text-xs text-muted-foreground">(you)</span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 text-muted-foreground">{u.email}</p>
+                    <p className="mt-2 text-sm">
+                      {(u.roles ?? []).length > 0
+                        ? (u.roles ?? []).map((role) => role.name).join(', ')
+                        : 'No role'}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {disabled ? 'Disabled' : 'Active'}
+                      {' · '}
+                      {u.lastLoginAt ? <When ms={u.lastLoginAt} /> : 'Never signed in'}
+                    </p>
+                  </div>
+                  <UserActions
+                    user={u}
+                    self={u.id === me?.id}
+                    disabled={disabled}
+                    onOpen={open}
+                    onAssign={setAssign}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-3xl border border-border bg-card shadow-card lg:block">
+            <table className="w-full min-w-[56rem] border-collapse text-sm">
+              <caption className="sr-only">Users</caption>
+              <thead>
+                <tr className="border-b border-border bg-muted/40">
+                  <th scope="col" className={th}>
+                    Name
+                  </th>
+                  <th scope="col" className={th}>
+                    Role
+                  </th>
+                  <th scope="col" className={th}>
+                    Status
+                  </th>
+                  <th scope="col" className={th}>
+                    Last sign-in
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((u) => {
+                  const self = u.id === me?.id;
+                  const disabled = u.disabledAt !== null;
+                  return (
+                    <tr key={u.id} className="border-b border-border last:border-0">
+                      <th scope="row" className="px-4 py-4 text-left font-normal">
+                        <p className="font-medium text-heading">
+                          {u.name || u.email}
+                          {self ? (
+                            <span className="ml-2 text-xs text-muted-foreground">(you)</span>
+                          ) : null}
+                        </p>
+                        <p className="mt-0.5 text-muted-foreground">{u.email}</p>
+                      </th>
+                      <td className="px-4 py-4">
+                        {(u.roles ?? []).length > 0
+                          ? (u.roles ?? []).map((role) => role.name).join(', ')
+                          : 'No role'}
+                      </td>
+                      <td className="px-4 py-4">
+                        <Badge tone={disabled ? 'danger' : 'success'}>
+                          {disabled ? 'Disabled' : 'Active'}
+                        </Badge>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-muted-foreground">
+                        {u.lastLoginAt ? <When ms={u.lastLoginAt} /> : 'Never'}
+                      </td>
+                      <td className="px-4 py-4">
+                        <UserActions
+                          user={u}
+                          self={self}
+                          disabled={disabled}
+                          onOpen={open}
+                          onAssign={setAssign}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <ConfirmDialog

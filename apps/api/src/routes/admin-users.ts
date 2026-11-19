@@ -49,13 +49,8 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
       throw new AppError('conflict', 'There must be at least one active admin');
     }
 
-    if (body.role !== undefined) {
-      if (!hasSection(me.sections, 'access.admin')) {
-        throw new AppError('forbidden', 'Admin access required');
-      }
-      if (body.role === 'admin' && target.id === me.id && target.role !== 'admin') {
-        throw new AppError('forbidden', 'You cannot raise your own role');
-      }
+    if (body.role !== undefined && !hasSection(me.sections, 'access.admin')) {
+      throw new AppError('forbidden', 'You do not have access to do that.');
     }
 
     const at = clock.now();
@@ -79,6 +74,7 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
       },
       at,
       me.id,
+      deps.config.secrets.bootstrapAdminEmail,
       audits,
       (shareId) =>
         auditFor(deps, c, {
@@ -89,8 +85,11 @@ export function adminUserRoutes(deps: AppDeps): Hono<AppEnv> {
           at,
         }),
     );
-    if (outcome === 'last_admin') {
+    if (outcome === 'last_admin' || outcome === 'protected') {
       throw new AppError('conflict', 'There must be at least one active admin');
+    }
+    if (outcome === 'forbidden') {
+      throw new AppError('forbidden', 'You do not have access to do that.');
     }
     const updated = await users.findById(db, target.id);
     return c.json({

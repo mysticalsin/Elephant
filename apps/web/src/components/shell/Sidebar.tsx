@@ -48,14 +48,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
       </div>
       <nav aria-label="Primary" className="grid gap-8">
         <NavGroup items={nav.primary} onNavigate={onNavigate} />
-        {nav.admin.length > 0 ? (
-          <div>
-            <p className="mb-2 px-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Admin
-            </p>
-            <NavGroup items={nav.admin} onNavigate={onNavigate} />
-          </div>
-        ) : null}
+        {nav.admin.length > 0 ? <NavGroup items={nav.admin} onNavigate={onNavigate} /> : null}
       </nav>
     </div>
   );

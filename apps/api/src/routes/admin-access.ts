@@ -9,7 +9,6 @@ import {
   SetUserRolesBody,
   UpdateRoleBody,
   newId,
-  ROLE_IDS,
 } from '@vision/core';
 import { access, isUniqueViolation, recordAudit } from '@vision/db';
 import { Hono } from 'hono';
@@ -112,16 +111,18 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     const at = clock.now();
     const id = newId(at);
     const me = currentUser(c);
-    try {
-      await access.createRole(db, { id, name: body.name, actorId: me.id, at });
-    } catch (err) {
-      if (isUniqueViolation(err))
-        throw new AppError('conflict', 'A role with that name already exists');
-      throw err;
-    }
-    if (body.sections && body.sections.length > 0) {
-      await access.setRoleSections(db, id, body.sections, me.id, at);
-    }
+    const outcome = await access.createRole(db, {
+      id,
+      name: body.name,
+      actorId: me.id,
+      at,
+      sections: body.sections ?? [],
+      bootstrapEmail: deps.config.secrets.bootstrapAdminEmail,
+    });
+    if (outcome === 'conflict')
+      throw new AppError('conflict', 'A role with that name already exists');
+    if (outcome === 'forbidden')
+      throw new AppError('forbidden', 'You do not have access to do that.');
     await recordAudit(
       db,
       auditFor(deps, c, {
@@ -144,7 +145,12 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     const at = clock.now();
     if (body.name !== undefined && body.name !== existing.name) {
       try {
-        await access.renameRole(db, id, body.name, me.id, at);
+        const renamed = await access.renameRole(db, id, body.name, me.id, at);
+        if (renamed === 'locked') throw new AppError('conflict', 'Admin cannot be renamed');
+        if (renamed === 'missing') throw new AppError('not_found', 'Role not found');
+        if (renamed === 'conflict') {
+          throw new AppError('conflict', 'A role with that name already exists');
+        }
       } catch (err) {
         if (isUniqueViolation(err)) {
           throw new AppError('conflict', 'A role with that name already exists');
@@ -163,8 +169,18 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
       );
     }
     if (body.sections !== undefined) {
-      const outcome = await access.setRoleSections(db, id, body.sections, me.id, at);
+      const outcome = await access.setRoleSections(
+        db,
+        id,
+        body.sections,
+        me.id,
+        at,
+        deps.config.secrets.bootstrapAdminEmail,
+      );
+      if (outcome === 'missing') throw new AppError('not_found', 'Role not found');
       if (outcome === 'locked') throw new AppError('conflict', 'Admin keeps every section');
+      if (outcome === 'forbidden')
+        throw new AppError('forbidden', 'You do not have access to do that.');
       await recordAudit(
         db,
         auditFor(deps, c, {
@@ -201,13 +217,6 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     const userId = idParam(c, 'id');
     const body = await parseJson(c, SetUserRolesBody);
     const me = currentUser(c);
-    if (
-      userId === me.id &&
-      body.roleIds.includes(ROLE_IDS.admin) &&
-      !(await access.holdsAdmin(db, userId))
-    ) {
-      throw new AppError('forbidden', 'You cannot raise your own role');
-    }
     const at = clock.now();
     const outcome = await access.setUserRoles(db, {
       userId,
@@ -225,6 +234,8 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     if (outcome === 'missing') throw new AppError('not_found', 'User not found');
     if (outcome === 'unknown_role') throw new AppError('validation', 'Unknown role');
+    if (outcome === 'forbidden')
+      throw new AppError('forbidden', 'You do not have access to do that.');
     if (outcome === 'last_admin') {
       throw new AppError('conflict', 'There must be at least one active admin');
     }

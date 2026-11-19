@@ -122,9 +122,10 @@ async function inflateCapped(
   const chunks: Uint8Array[] = [];
   let total = 0;
   let tooBig = false;
+  const payload = new Uint8Array(compressed);
   const writing = (async () => {
     try {
-      await writer.write(compressed);
+      await writer.write(payload);
       await writer.close();
     } catch {
       // The reader stopped early.

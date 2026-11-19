@@ -20,7 +20,9 @@ test('a buyer page reloads once when its script is the page, then shows the erro
   const seen = new Set<string>();
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js')) seen.add(url.pathname);
+    if (!url.pathname.startsWith('/assets/') || !url.pathname.endsWith('.js')) return;
+    const type = (response.headers()['content-type'] ?? '').toLowerCase();
+    if (type.includes('javascript') || type.includes('ecmascript')) seen.add(url.pathname);
   });
   await page.goto('/sign-in');
   await expect(page.getByLabel('Work email')).toBeVisible();

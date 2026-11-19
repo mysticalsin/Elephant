@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  ABANDONED_UPLOAD_RETENTION_MS,
   BUYER_RETENTION_MS,
   DEV_OUTBOX_RETENTION_MS,
   OTP_RETENTION_MS,
@@ -308,6 +309,66 @@ describe('retention cutoff boundary', () => {
     );
     await runRetention({ store: createRetentionStore(db) }, NOW);
     expect(await ids('SELECT id FROM share_questions')).toEqual([]);
+  });
+
+  it('keeps an abandoned upload at the 7-day cutoff and purges one a millisecond older', async () => {
+    const cutoff = NOW - ABANDONED_UPLOAD_RETENTION_MS;
+    await run('DELETE FROM uploads');
+    const ins = (id: string, at: number, completed: number | null) =>
+      run(
+        `INSERT INTO uploads (id, kind, key, r2_upload_id, filename, created_by, created_at, completed_at) VALUES (?, 'final', ?, ?, 'clip.mp4', NULL, ?, ?)`,
+        id,
+        `key-${id}`,
+        `r2-${id}`,
+        at,
+        completed,
+      );
+    await ins('older', cutoff - 1, null);
+    await ins('exact', cutoff, null);
+    await ins('newer', cutoff + 1, null);
+    await ins('done', cutoff - DAY, NOW);
+    await runRetention({ store: createRetentionStore(db) }, NOW);
+    expect(await ids('SELECT id FROM uploads')).toEqual(['done', 'exact', 'newer']);
+  });
+
+  it('keeps a screening that ended exactly at the retention cutoff and anonymises one a millisecond earlier', async () => {
+    const cutoff = retentionCutoff(NOW, 24);
+    const user = await signedIn(deps, 'admin');
+    const share = (id: string, ended: number) =>
+      run(
+        `INSERT INTO shares (id, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, 1, ?)`,
+        id,
+        `h-${id}`,
+        user.user.id,
+        ended,
+      );
+    await share('S-EXACT', cutoff);
+    await share('S-OLDER', cutoff - 1);
+    await share('S-NEWER', cutoff + 1);
+    for (const id of ['S-EXACT', 'S-OLDER', 'S-NEWER']) {
+      await run(
+        `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at) VALUES (?, ?, 'viewer@example.test', 'example.test', 'invited', 1, 1)`,
+        `VW-${id}`,
+        id,
+      );
+      await run(
+        `INSERT INTO share_recipients (share_id, email, invited_at) VALUES (?, 'viewer@example.test', 1)`,
+        id,
+      );
+    }
+    await runRetention({ store: createRetentionStore(db) }, NOW);
+    const emails = await all<{ id: string; email: string }>(
+      'SELECT id, email FROM viewers ORDER BY id',
+    );
+    const byId = Object.fromEntries(emails.map((row) => [row.id, row.email]));
+    expect(byId['VW-S-EXACT']).toBe('viewer@example.test');
+    expect(byId['VW-S-NEWER']).toBe('viewer@example.test');
+    expect(byId['VW-S-OLDER']).toBe('erased:VW-S-OLDER');
+    expect(
+      (
+        await all<{ share_id: string }>('SELECT share_id FROM share_recipients ORDER BY share_id')
+      ).map((row) => row.share_id),
+    ).toEqual(['S-EXACT', 'S-NEWER']);
   });
 });
 

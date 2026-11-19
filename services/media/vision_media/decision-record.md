@@ -25,6 +25,14 @@ QA: PASS
 - The clip is synthetic `testsrc2` at 854x480. The ladder printed `480p 864 480`. `frame_cropping_flag` was 0 on `seg_00000.ts`.
 - The admin upload page accepted `odd-854x480.mp4` and showed Uploaded. The local e2e stack uses `MEDIA_PROVIDER=fake`, so the in-app player is not the ladder. The played H.264 is the ladder output of that same file, and the playhead moved.
 
+## Padding
+
+Each rung pads the even picture to the next multiple of 16, centered, with the offset snapped to an even pixel. That leaves thin black bars of under 16 px on an axis. QA measured 4+4 px for 1440x1080 stored as 1440x1088, 2+2 px for a 730x500 source stored as 704x480, and 4/6 px for 854x480 stored as 864x480. This is the accepted trade-off against an H.264 crop flag. The bars are never 16 px or more.
+
+## No upscaling
+
+Rungs above the source height are not produced. A 730x500 source and an 854x480 source yield only a 480p rung. This is intended.
+
 ## Live High profile
 
 `test_live_ladder_encode_is_h264_high` encodes with `transcode_hls` and reads the profile from that segment. It is skipped only when `ffmpeg` or `ffprobe` is not on PATH. Both were present here.

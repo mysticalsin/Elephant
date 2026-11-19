@@ -55,3 +55,4 @@ export * from './connections/transport.js';
 export * from './notice-copy.js';
 export * from './knowledge/source.js';
 export * from './knowledge/provenance.js';
+export * from './knowledge/chunk.js';

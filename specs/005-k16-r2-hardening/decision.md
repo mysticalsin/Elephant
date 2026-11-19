@@ -1,0 +1,27 @@
+# Decision record: K16 round 2 hardening
+
+- **Done when**: [done-when.md](./done-when.md)
+- **TEST COMMAND**: `npm test -w @vision/cf -- src/knowledge/parse-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-scope.test.ts -t "same 404 as a missing id"`
+- **Plan debate skipped: not high-risk (no auth model change, no schema, no migration, no new deletion of data the caller is allowed to delete)**
+- **Features touched**: DOCX parsing, knowledge delete.
+
+## Decisions
+
+- The cap sits on the central directory, which is the path mammoth asks JSZip to read. `readZip` walks local headers and stops at the first byte that is not a local header. A stored local part can cover another local header. JSZip then seeks to the offset in the central directory and inflates `compressedSize` from that directory, not from the local header. Checking the local headers does not bound that read.
+- DOCX does not go through the 64-entry and 8 MiB `readZip` caps. Those numbers refuse a Word file that is still under the 25 MiB upload: one image per part, and media that does not shrink. The numbers in [plan.md](./plan.md) replace them for DOCX only. XLSX and PPTX stay on `readZip`.
+- The declared ratio stays 100, so the existing upload of a highly compressed `document.xml` is still refused. A central-directory uncompressed size that is lied downward (small enough to pass the ratio and the declared size) is refused while `DecompressionStream` is reading, because the output cap is applied to each chunk.
+- The user-facing sentence is `That file is too large`. That is the sentence `parse.ts`, the upload route, and the other zip checks already return. A second sentence would make the same failure look like a different error.
+- The log event is `knowledge.docx_inflate_cap`. Fields are `reason`, `entries`, and `inflated`. No name and no bytes.
+- Delete uses `findKnowledgeById` with the same scope as get. A hidden row and a missing id both miss that lookup, so both throw `not_found` / `Knowledge item not found`. The route does not load the row with a null scope and then throw `forbidden`.
+- Get already passes that scope and already returns 404 for a hidden item. It is covered by the same test and is not changed.
+- There is no update route in `admin-knowledge.ts`. Replacing text is the upload of the same bytes, and that path uses `findVisibleKnowledgeBySha`. A hidden item is not found there, and the caller gets their own copy. That is the existing rule and it does not return 403.
+- A visible item the caller does not own still returns 403 on delete. Get already returns that item, so the delete status does not reveal it.
+- No new dependency, migration, table, or binding.
+
+## Analyze
+
+The change fits the constitution. Parsing stays in `packages/cf`. The HTTP decision stays in `apps/api`. Tests are synthetic. The caps are stated with units against the 25 MiB upload. No provider is added. Sentinel review was not run.
+
+## Not done
+
+No deploy, no remote migration, and no change to spreadsheet or presentation parsing.

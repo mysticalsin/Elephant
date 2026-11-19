@@ -11,15 +11,15 @@ The ladder scales to the even picture, pads that picture onto a multiple of 16, 
 
 ## Changes
 
-| File | Change | Notes |
-|------|--------|-------|
-| `services/media/vision_media/transcode.py` | modified | `picture_size`, `coded_size`, and the pad filter replace `scale=-2:{height}`. |
-| `services/media/tests/test_transcode.py` | modified | Crop flag, sample aspect, coded sizes, and the untouched-sibling check. |
-| `packages/cf/scripts/generate-media-fixture.py` | modified | Rebase conflict with main's 864 comment. Kept main's note that the committed bytes were made offline, and kept the re-encode-before-overwrite path. |
-| `services/media/tests/test_fixture_generator.py` | added | Publish has no crop; a leftover crop does not replace the destination. |
-| `CHANGELOG.md` | modified | Unreleased note for the pad and the generator refusal. |
-| `specs/002-even-rendition-dimensions/` | added | Design record that already traveled with the repair. |
-| `.specify/bugs/h264-ladder-crop/decision-log.md` | added | Untangle log for the code this repair touches. |
+| File                                             | Change   | Notes                                                                                                                                               |
+| ------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/media/vision_media/transcode.py`       | modified | `picture_size`, `coded_size`, and the pad filter replace `scale=-2:{height}`.                                                                       |
+| `services/media/tests/test_transcode.py`         | modified | Crop flag, sample aspect, coded sizes, and the untouched-sibling check.                                                                             |
+| `packages/cf/scripts/generate-media-fixture.py`  | modified | Rebase conflict with main's 864 comment. Kept main's note that the committed bytes were made offline, and kept the re-encode-before-overwrite path. |
+| `services/media/tests/test_fixture_generator.py` | added    | Publish has no crop; a leftover crop does not replace the destination.                                                                              |
+| `CHANGELOG.md`                                   | modified | Unreleased note for the pad and the generator refusal.                                                                                              |
+| `specs/002-even-rendition-dimensions/`           | added    | Design record that already traveled with the repair.                                                                                                |
+| `.specify/bugs/h264-ladder-crop/decision-log.md` | added    | Untangle log for the code this repair touches.                                                                                                      |
 
 ## Diff Highlights (optional)
 

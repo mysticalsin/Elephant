@@ -83,6 +83,14 @@ async function seedVideo(
   return videoId;
 }
 
+async function place(shareId: string, videoId: string) {
+  await run(
+    `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+    shareId,
+    videoId,
+  );
+}
+
 async function viewerCookie(shareId: string, email = 'buyer@example.test') {
   const viewerId = newId(NOW);
   await run(
@@ -141,6 +149,7 @@ describe('problem room', () => {
     expect(stored?.synthetic).toBe(1);
 
     const uncleared = await seedVideo(1, 'revoked');
+    await place(shareId, uncleared);
     const refused = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId: uncleared, synthetic: true },
@@ -148,6 +157,7 @@ describe('problem room', () => {
     expect(refused.status).toBe(400);
 
     const notSynthetic = await seedVideo(0, 'cleared');
+    await place(shareId, notSynthetic);
     const hidden = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId: notSynthetic, synthetic: true },
@@ -155,6 +165,7 @@ describe('problem room', () => {
     expect(hidden.status).toBe(400);
 
     const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
     const bound = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId, synthetic: false },
@@ -209,11 +220,7 @@ describe('problem room', () => {
     expect(outside.status).toBe(400);
 
     const archived = await seedVideo(1, 'cleared', 'archived');
-    await run(
-      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
-      shareId,
-      archived,
-    );
+    await place(shareId, archived);
     const parked = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId: archived },
@@ -233,6 +240,7 @@ describe('problem room', () => {
       json: templateBody,
     });
     const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId },
@@ -258,11 +266,7 @@ describe('problem room', () => {
       json: templateBody,
     });
     const videoId = await seedVideo(1, 'cleared');
-    await run(
-      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
-      shareId,
-      videoId,
-    );
+    await place(shareId, videoId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId },
@@ -430,6 +434,7 @@ describe('problem room', () => {
       json: templateBody,
     });
     const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId },
@@ -522,6 +527,7 @@ describe('problem room', () => {
       json: templateBody,
     });
     const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId },
@@ -603,6 +609,7 @@ describe('problem room', () => {
       json: templateBody,
     });
     const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
       cookie: staff.cookie,
       json: { videoId },

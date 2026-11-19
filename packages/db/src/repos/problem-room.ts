@@ -16,6 +16,7 @@ import {
   championBriefs,
   problemTemplates,
   proofBindings,
+  shareItems,
   videos,
   viewers,
 } from '../schema.js';
@@ -283,10 +284,14 @@ export async function bindProof(
     .where(eq(problemTemplates.shareId, input.shareId))
     .limit(1);
   const [video] = await db
-    .select({ synthetic: videos.synthetic })
-    .from(videos)
-    .where(eq(videos.id, input.videoId))
+    .select({ synthetic: videos.synthetic, status: videos.status })
+    .from(shareItems)
+    .innerJoin(videos, eq(videos.id, shareItems.videoId))
+    .where(and(eq(shareItems.shareId, input.shareId), eq(shareItems.videoId, input.videoId)))
     .limit(1);
+  if (!video) throw new AppError('validation', 'That story is not in this screening.');
+  if (video.status !== 'published')
+    throw new AppError('validation', 'That story is not available.');
   const rights = await rightsOf(db, input.videoId);
   const verdict = rights ? factsOf(rights) : null;
   const assembled = assembleRoom(

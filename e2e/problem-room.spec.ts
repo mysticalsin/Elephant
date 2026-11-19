@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Staff mark a story synthetic, approve, and bind. The buyer starts a brief.
@@ -26,7 +27,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': '10.251.251.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   videoId = await seedPublishedVideo(admin, {

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Review screenshots of the screening room. Not part of the normal run:
@@ -53,7 +54,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.249.248.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   for (const title of TITLES) {
@@ -97,7 +98,7 @@ for (const [label, size] of [
       viewport: size,
       reducedMotion: 'reduce',
       ignoreHTTPSErrors: true,
-      extraHTTPHeaders: { 'CF-Connecting-IP': `10.${label === 'mobile' ? 31 : 30}.4.4` },
+      extraHTTPHeaders: { 'CF-Connecting-IP': isolatedClientIp(label) },
     });
     const page = await context.newPage();
     await page.goto(`/s/${token}`);
@@ -140,7 +141,7 @@ test('up next countdown, ended page and privacy notice', async ({ browser, baseU
     viewport: DESKTOP,
     reducedMotion: 'reduce',
     ignoreHTTPSErrors: true,
-    extraHTTPHeaders: { 'CF-Connecting-IP': '10.32.4.4' },
+    extraHTTPHeaders: { 'CF-Connecting-IP': isolatedClientIp('up-next') },
   });
   const page = await context.newPage();
   await page.goto(`/s/${token}`);

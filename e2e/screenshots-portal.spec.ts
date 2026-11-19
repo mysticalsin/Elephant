@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test, uniqueEmail } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
 
@@ -47,7 +48,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.246.246.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   const post = async (path: string, data: unknown) => {

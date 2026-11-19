@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readMail, test, uniqueEmail } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
 import { expectNoSeriousViolations } from './helpers/a11y';
@@ -31,7 +32,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': '10.251.251.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   ids.named = await seedPublishedVideo(admin, { title: TITLES.named, section: 'customers' });

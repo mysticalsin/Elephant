@@ -5,6 +5,7 @@ import {
   elementFullscreenShimInstalled,
   installElementFullscreenShim,
 } from './helpers/element-fullscreen';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -63,7 +64,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': '10.250.250.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   owner = (await signInNewMember(playwright, baseURL)).context;

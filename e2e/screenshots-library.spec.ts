@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { DATA_AI_SERVICE_LINE, seedPublishedVideo } from './helpers/seed';
 
 // Review screenshots of the library. Not part of the normal run:
@@ -42,7 +43,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.253.253.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   const seeds = [

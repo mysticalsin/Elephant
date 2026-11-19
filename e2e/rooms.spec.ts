@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test } from './fixtures';
 import { expectNoSeriousViolations } from './helpers/a11y';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Screening rooms end to end, with synthetic people and stories only (`.example` domains): the rights check in
@@ -46,7 +47,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': '10.252.252.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   ids.withdrawn = await seedPublishedVideo(admin, {

@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test as setup } from '@playwright/test';
 import { ADMIN_EMAIL, ADMIN_STATE, readCode } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 
 type Cookies = Awaited<
   ReturnType<import('@playwright/test').APIRequestContext['storageState']>
@@ -23,7 +24,7 @@ setup('sign in as admin', async ({ playwright }, testInfo) => {
       extraHTTPHeaders: {
         'X-Vision-Request': '1',
         Origin: baseURL,
-        'CF-Connecting-IP': '10.250.250.1',
+        'CF-Connecting-IP': isolatedClientIp(baseURL),
       },
     });
     const since = Date.now();

@@ -10,6 +10,7 @@ import {
   toastText,
   uniqueEmail,
 } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
 import { expectNoSeriousViolations } from './helpers/a11y';
@@ -42,7 +43,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.247.247.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   ctx.videoId = await seedPublishedVideo(admin, { title: TITLES.video, section: 'customers' });

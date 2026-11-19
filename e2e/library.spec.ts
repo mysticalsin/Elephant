@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, signInThroughUi, test, uniqueEmail } from './fixtures';
+import { isolatedClientIp } from './helpers/client-ip';
 import { DATA_AI_SERVICE_LINE, seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -38,7 +39,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.252.252.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   ids.frenchAnon = await seedPublishedVideo(admin, {
@@ -416,7 +417,7 @@ test.describe('video page', () => {
       baseURL: baseURL ?? '',
       ignoreHTTPSErrors: true,
       storageState: { cookies: [], origins: [] },
-      extraHTTPHeaders: { 'CF-Connecting-IP': `10.${1 + Math.floor(Math.random() * 253)}.7.7` },
+      extraHTTPHeaders: { 'CF-Connecting-IP': isolatedClientIp('member') },
     });
     const page = await context.newPage();
     await signInThroughUi(page, uniqueEmail());

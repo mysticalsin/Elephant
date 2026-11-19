@@ -6,6 +6,7 @@ import {
   pictureInPictureRefused,
   remotePlaybackBlocked,
 } from './helpers/media-locks';
+import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // The e2e Worker issues playback grants that live 10 s (PLAYBACK_GRANT_TTL_SECONDS in wrangler.jsonc, env e2e) and
@@ -43,7 +44,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': '10.251.251.1',
+      'CF-Connecting-IP': isolatedClientIp(),
     },
   });
   videoId = await seedPublishedVideo(admin, { title: 'Player fixture', section: 'customers' });

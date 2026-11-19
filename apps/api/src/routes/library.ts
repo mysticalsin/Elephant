@@ -16,6 +16,7 @@ import { library, videos } from '@vision/db';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import type { AppDeps } from '../deps.js';
+import { userLimitSubject } from '../limit-subject.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { idParam, parseCursor, parseOptionalJson, parseQuery } from '../validate.js';
@@ -134,7 +135,14 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/search', async (c) => {
-    await enforceSearchLimit(deps.rateLimiter, currentUser(c).id);
+    await enforceSearchLimit(
+      deps.rateLimiter,
+      userLimitSubject(
+        deps.config.environment,
+        currentUser(c).id,
+        c.req.header('CF-Connecting-IP'),
+      ),
+    );
     const { q, limit } = parseQuery(c, SearchQuery);
     const match = ftsMatchQuery(q);
 

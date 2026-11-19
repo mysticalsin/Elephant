@@ -15,11 +15,11 @@
 
 ## Coverage
 
-| Requirement | Test |
-| --- | --- |
-| FR-001, FR-002, FR-004 | Worker test on a successful run with two buyers |
-| FR-003 | Worker test on a failing delete whose message quotes an address and an id |
-| FR-005, FR-006 | API test and page test |
-| FR-007 | Page test and Playwright at 375 px |
+| Requirement            | Test                                                                      |
+| ---------------------- | ------------------------------------------------------------------------- |
+| FR-001, FR-002, FR-004 | Worker test on a successful run with two buyers                           |
+| FR-003                 | Worker test on a failing delete whose message quotes an address and an id |
+| FR-005, FR-006         | API test and page test                                                    |
+| FR-007                 | Page test and Playwright at 375 px                                        |
 
 No requirement is untested. No task lacks a requirement.

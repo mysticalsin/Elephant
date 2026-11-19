@@ -1,0 +1,114 @@
+import { readFileSync } from 'node:fs';
+import { env } from 'cloudflare:test';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const upSql = readFileSync(
+  new URL('../../../packages/db/migrations/0011_knowledge.sql', import.meta.url),
+  'utf8',
+);
+const downSql = readFileSync(
+  new URL('../../../packages/db/down/0011_knowledge.sql', import.meta.url),
+  'utf8',
+);
+
+const TABLES = [
+  'knowledge_sources',
+  'source_items',
+  'item_versions',
+  'knowledge_chunks',
+  'knowledge_fts',
+] as const;
+
+function statements(sql: string): string[] {
+  return sql
+    .split(/--> statement-breakpoint/)
+    .map((part) => part.trim())
+    .filter((part) => part.replace(/--[^\n]*/g, '').trim() !== '');
+}
+
+async function apply(sql: string): Promise<void> {
+  for (const statement of statements(sql)) {
+    try {
+      await env.DB.prepare(statement).run();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`${statement.slice(0, 120)}\n${detail}`);
+    }
+  }
+}
+
+async function tableNames(): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE name IN (${TABLES.map(() => '?').join(', ')}) ORDER BY name`,
+  )
+    .bind(...TABLES)
+    .all<{ name: string }>();
+  return results.map((row) => row.name);
+}
+
+describe('0011_knowledge', () => {
+  afterAll(async () => {
+    await apply(upSql);
+    await env.DB.prepare(`DELETE FROM users WHERE id = '01KNOWLEDGEUSER0000000000'`).run();
+  });
+
+  it('runs up and down on a fresh database and on one with data', async () => {
+    await apply(downSql);
+    await apply(downSql);
+    expect(await tableNames()).toEqual([]);
+
+    await apply(upSql);
+    expect(await tableNames()).toEqual([...TABLES].sort());
+
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, role, created_at) VALUES ('01KNOWLEDGEUSER0000000000', 'knowledge-migration@example.com', 'admin', 1700000000000)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO knowledge_sources (id, tenant_id, adapter, name, created_at, created_by)
+       VALUES ('local:upload', 'local', 'upload', 'Upload', 1700000000000, '01KNOWLEDGEUSER0000000000')`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO source_items (
+         id, tenant_id, source_id, adapter, kind, label, confidentiality, region, client, sector, year,
+         locator, title, web_url, author, source_modified_at, retrieved_at, retrieved_by, content_sha256, rights,
+         created_at, updated_at
+       ) VALUES (
+         'item1', 'local', 'local:upload', 'upload', 'proposal', 'sales_knowledge', 'internal', 'EU', NULL, NULL, 2026,
+         '{"adapter":"upload","filename":"northwind.txt","mediaType":"text/plain","byteSize":24}',
+         'Northwind proposal', NULL, NULL, NULL, 1700000000000, '01KNOWLEDGEUSER0000000000',
+         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+         '{"status":"unreviewed","audience":null,"channels":[],"expiresAt":null,"reviewDueAt":null}',
+         1700000000000, 1700000000000
+       )`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO item_versions (id, tenant_id, item_id, content_sha256, byte_size, media_type, created_at, retrieved_at, retrieved_by)
+       VALUES ('ver1', 'local', 'item1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 24, 'text/plain', 1700000000000, 1700000000000, '01KNOWLEDGEUSER0000000000')`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO knowledge_chunks (id, tenant_id, item_id, version_id, ordinal, heading, text, token_count)
+       VALUES ('ver1:c0', 'local', 'item1', 'ver1', 0, 'Pricing', 'Northwind keeps the invoices in the EU.', 8)`,
+    ).run();
+
+    const hit = await env.DB.prepare(
+      `SELECT count(*) AS n FROM knowledge_fts WHERE knowledge_fts MATCH 'northwind'`,
+    ).first<{ n: number }>();
+    expect(hit?.n).toBe(1);
+
+    const tenant = await env.DB.prepare(
+      `SELECT tenant_id FROM knowledge_sources UNION SELECT tenant_id FROM source_items
+       UNION SELECT tenant_id FROM item_versions UNION SELECT tenant_id FROM knowledge_chunks`,
+    ).all<{ tenant_id: string }>();
+    expect(tenant.results.every((row) => row.tenant_id === 'local')).toBe(true);
+
+    await apply(downSql);
+    expect(await tableNames()).toEqual([]);
+    const user = await env.DB.prepare(
+      `SELECT count(*) AS n FROM users WHERE id = '01KNOWLEDGEUSER0000000000'`,
+    ).first<{ n: number }>();
+    expect(user?.n).toBe(1);
+
+    await apply(upSql);
+    expect(await tableNames()).toEqual([...TABLES].sort());
+  });
+});

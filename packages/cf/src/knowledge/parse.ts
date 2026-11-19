@@ -1,6 +1,8 @@
 // The browser bundle has no types of its own. This names the module for the checker.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="./mammoth-browser.d.ts" />
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./jszip-entries.d.ts" />
 /**
  * Turns an uploaded file into plain text. PDF uses unpdf, DOCX uses mammoth, and XLSX and PPTX
  * are read from their XML with JSZip. TXT and MD are decoded as UTF-8.
@@ -8,6 +10,8 @@
  */
 
 import { AppError } from '@vision/core';
+import JSZip from 'jszip';
+import ZipEntries from 'jszip/lib/zipEntries.js';
 import mammoth from 'mammoth/mammoth.browser.js';
 import { extractText, getDocumentProxy } from 'unpdf';
 
@@ -20,7 +24,6 @@ const DOCX_MAX_ENTRIES = 256;
 const DOCX_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 const DOCX_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const ZIP64_SIZE = 0xffffffff;
-const ZIP64_COUNT = 0xffff;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;
 const MAX_PDF_PAGES = 200;
@@ -243,97 +246,66 @@ function docxTooLarge(
   throw new AppError('validation', 'That file is too large');
 }
 
-function zipView(bytes: Uint8Array): DataView {
-  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-}
-
-/** The end-of-central-directory record, checked against its own comment length. */
-function findEocd(bytes: Uint8Array): number {
-  const view = zipView(bytes);
-  const start = Math.max(0, bytes.byteLength - (22 + 0xffff));
-  for (let i = bytes.byteLength - 22; i >= start; i--) {
-    if (view.getUint32(i, true) !== 0x06054b50) continue;
-    const comment = view.getUint16(i + 20, true);
-    if (i + 22 + comment === bytes.byteLength) return i;
+function entryBytes(data: Uint8Array | string | undefined): Uint8Array {
+  if (typeof data === 'string') {
+    const out = new Uint8Array(data.length);
+    for (let i = 0; i < data.length; i++) out[i] = data.charCodeAt(i) & 0xff;
+    return out;
   }
-  return -1;
+  return data ?? new Uint8Array();
 }
 
-interface CentralRecord {
-  method: number;
-  compressedSize: number;
-  uncompressedSize: number;
-  localOffset: number;
-  name: string;
+function entryMethod(magic: string): number {
+  if (magic === '\u0000\u0000') return 0;
+  if (magic === '\u0008\u0000') return 8;
+  unreadable();
 }
 
 /**
- * Central-directory records. JSZip trusts this list, including an entry whose local
- * header sits inside another entry's stored bytes. The count is capped while walking.
+ * The entries JSZip 3.10.2 lists for this buffer. The count is checked before any
+ * inflate. A declared size can only refuse a file. It never lets one through.
  */
-function centralRecords(bytes: Uint8Array): CentralRecord[] {
-  const eocd = findEocd(bytes);
-  if (eocd < 0) unreadable();
-  const view = zipView(bytes);
-  if (view.getUint16(eocd + 4, true) !== 0 || view.getUint16(eocd + 6, true) !== 0) unreadable();
-  const records = view.getUint16(eocd + 10, true);
-  if (records === ZIP64_COUNT || records > DOCX_MAX_ENTRIES) docxTooLarge('entries', records, 0);
-  const cdSize = view.getUint32(eocd + 12, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-  if (cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE) docxTooLarge('entries', records, 0);
-  if (cdOffset > bytes.byteLength || cdSize > bytes.byteLength - cdOffset) unreadable();
-  const end = cdOffset + cdSize;
-  const entries: CentralRecord[] = [];
-  let at = cdOffset;
-  while (at + 46 <= end && view.getUint32(at, true) === 0x02014b50) {
-    const method = view.getUint16(at + 10, true);
-    const compressedSize = view.getUint32(at + 20, true);
-    const uncompressedSize = view.getUint32(at + 24, true);
-    const nameLen = view.getUint16(at + 28, true);
-    const extraLen = view.getUint16(at + 30, true);
-    const commentLen = view.getUint16(at + 32, true);
-    const localOffset = view.getUint32(at + 42, true);
-    const nameStart = at + 46;
-    const next = nameStart + nameLen + extraLen + commentLen;
-    if (next <= at || next > end) unreadable();
-    entries.push({
-      method,
-      compressedSize,
-      uncompressedSize,
-      localOffset,
-      name: new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLen)),
-    });
-    if (entries.length > DOCX_MAX_ENTRIES) docxTooLarge('entries', entries.length, 0);
-    at = next;
+function jszipEntries(bytes: Uint8Array): ZipEntries['files'] {
+  const zip = new ZipEntries({
+    decodeFileName: (data) => new TextDecoder().decode(data),
+  });
+  try {
+    zip.load(bytes);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    unreadable();
   }
-  if (entries.length === 0) unreadable();
-  return entries;
+  if (zip.files.length > DOCX_MAX_ENTRIES) docxTooLarge('entries', zip.files.length, 0);
+  return zip.files;
 }
 
-/** Compressed bytes for one central-directory entry, using that entry's size and local offset. */
-function centralPayload(bytes: Uint8Array, entry: CentralRecord): Uint8Array {
-  if (entry.localOffset > bytes.byteLength - 30) unreadable();
-  const view = zipView(bytes);
-  if (view.getUint32(entry.localOffset, true) !== 0x04034b50) unreadable();
-  const nameLen = view.getUint16(entry.localOffset + 26, true);
-  const extraLen = view.getUint16(entry.localOffset + 28, true);
-  const start = entry.localOffset + 30 + nameLen + extraLen;
-  if (start < entry.localOffset || start > bytes.byteLength) unreadable();
-  if (entry.compressedSize > bytes.byteLength - start) unreadable();
-  return bytes.subarray(start, start + entry.compressedSize);
+/** A DOCX that contains only the entries already inflated under the cap, stored. */
+async function storeCheckedDocx(
+  files: { name: string; dir: boolean; data: Uint8Array }[],
+): Promise<Uint8Array> {
+  const rebuilt = new JSZip();
+  for (const file of files) {
+    if (file.name.length === 0) continue;
+    if (file.dir || file.name.endsWith('/')) {
+      rebuilt.folder(file.name.replace(/\/$/, ''));
+      continue;
+    }
+    rebuilt.file(file.name, file.data);
+  }
+  return rebuilt.generateAsync({ type: 'uint8array', compression: 'STORE' });
 }
 
 /**
- * Caps a DOCX by the central directory mammoth will read. Declared sizes are checked
- * first. A stream whose declared size stays small is still stopped while it inflates.
+ * Inflate every entry JSZip lists, including directories and duplicate names.
+ * Mammoth then receives a new buffer built from those inflated bytes.
  */
-async function capDocxCentralDirectory(bytes: Uint8Array): Promise<void> {
-  const entries = centralRecords(bytes);
+async function checkedDocx(bytes: Uint8Array): Promise<Uint8Array> {
+  const entries = jszipEntries(bytes);
+  const checked: { name: string; dir: boolean; data: Uint8Array }[] = [];
   let total = 0;
   let index = 0;
   for (const entry of entries) {
     index += 1;
-    if (entry.name.endsWith('/')) continue;
     if (entry.compressedSize === ZIP64_SIZE || entry.uncompressedSize === ZIP64_SIZE) {
       docxTooLarge('entry', index, total);
     }
@@ -345,8 +317,13 @@ async function capDocxCentralDirectory(bytes: Uint8Array): Promise<void> {
     }
     const room = Math.min(DOCX_MAX_ENTRY_BYTES, totalRoom);
     try {
-      const inflated = await inflateCapped(entry.method, centralPayload(bytes, entry), room);
+      const inflated = await inflateCapped(
+        entryMethod(entry.decompressed.compression.magic),
+        entryBytes(entry.decompressed.compressedContent),
+        room,
+      );
       total += inflated.byteLength;
+      checked.push({ name: entry.fileNameStr, dir: entry.dir, data: inflated });
     } catch (err) {
       if (err instanceof AppError && err.message === 'That file is too large') {
         docxTooLarge(totalRoom < DOCX_MAX_ENTRY_BYTES ? 'total' : 'entry', index, total);
@@ -354,12 +331,13 @@ async function capDocxCentralDirectory(bytes: Uint8Array): Promise<void> {
       throw err;
     }
   }
+  return storeCheckedDocx(checked);
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  await capDocxCentralDirectory(bytes);
+  const checked = await checkedDocx(bytes);
   // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
-  const copy = copyBytes(bytes);
+  const copy = copyBytes(checked);
   try {
     const arrayBuffer = copy.buffer.slice(
       copy.byteOffset,
@@ -367,7 +345,8 @@ async function extractDocx(bytes: Uint8Array): Promise<string> {
     ) as ArrayBuffer;
     const result = await mammoth.extractRawText({ arrayBuffer });
     return result.value.trim();
-  } catch {
+  } catch (err) {
+    if (err instanceof AppError) throw err;
     unreadable();
   }
 }

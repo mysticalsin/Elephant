@@ -16,12 +16,16 @@
 - Get already passes that scope and already returns 404 for a hidden item. It is covered by the same test and is not changed.
 - There is no update route in `admin-knowledge.ts`. Replacing text is the upload of the same bytes, and that path uses `findVisibleKnowledgeBySha`. A hidden item is not found there, and the caller gets their own copy. That is the existing rule and it does not return 403.
 - A visible item the caller does not own still returns 403 on delete. Get already returns that item, so the delete status does not reveal it.
-- No new dependency, migration, table, or binding.
+- No new dependency, migration, table, or binding. `jszip` is already a direct dependency of `@vision/cf` at `^3.10.2`, and mammoth's copy dedupes to the same `3.10.2`.
+- S27-1 uses choice (a). Mammoth's public API takes a buffer and calls `JSZip.loadAsync` itself, so the cap cannot hand mammoth an already-built JSZip object without using mammoth internals. The cap loads the upload with `ZipEntries` from `jszip/lib/zipEntries.js` (that same installed 3.10.2). It checks the entry count before any inflate. It then inflates every entry on that list, including directories, duplicate names, and names that differ between the local header and the central directory. A declared uncompressed size or ratio can only refuse a file. Bytes are counted while `DecompressionStream` reads, and the reader is cancelled when the count passes the cap. `storeCheckedDocx` writes a new stored DOCX from those inflated bytes, and that buffer is what `extractDocx` passes to mammoth. Choice (b), passing the original buffer and relying on one deduped `jszip`, still lets mammoth parse an entry the cap skipped. `npm ls jszip` does show one deduped `3.10.2`, and that is not sufficient.
+- S27-1 is not closed by this record. Sentinel's round 2 has not reviewed the fix.
 
 ## Analyze
 
-The change fits the constitution. Parsing stays in `packages/cf`. The HTTP decision stays in `apps/api`. Tests are synthetic. The caps are stated with units against the 25 MiB upload. No provider is added. Sentinel review was not run.
+The change fits the constitution. Parsing stays in `packages/cf`. The HTTP decision stays in `apps/api`. Tests are synthetic. The caps are stated with units against the 25 MiB upload. No provider is added. Sentinel's first review failed on S27-1. This record does not close that finding.
 
 ## Not done
 
 No deploy, no remote migration, and no change to spreadsheet or presentation parsing.
+
+CONSENSUS: AGREED, risk HIGH

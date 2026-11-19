@@ -272,7 +272,7 @@ test.describe('the locked room', () => {
     expect(watched(people[1].email)).toEqual([]);
   });
 
-  test('the only viewer, having declined tracking, stays listed with a dash', async ({
+  test('the only viewer, having declined tracking, is labelled Declined tracking', async ({
     browser,
   }) => {
     const created = await admin.post('/api/shares', {
@@ -310,10 +310,20 @@ test.describe('the locked room', () => {
       hasText: email,
     });
     await expect(row).toBeVisible();
-    await expect(row.getByRole('cell').nth(0)).toHaveText('—');
-    await expect(row.getByRole('cell').nth(1)).toHaveText('—');
-    await expect(row.getByRole('cell').nth(2)).toHaveText('—');
-    await expect(row.getByRole('cell').nth(3)).toHaveText('—');
+    const label = row.getByRole('rowheader').getByText('Declined tracking');
+    await expect(label).toBeVisible();
+    await expect(row.getByRole('cell').filter({ hasText: '—' })).toHaveCount(0);
+
+    await staff.page.setViewportSize({ width: 375, height: 812 });
+    await expect(label).toBeVisible();
+    const box = await label.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    const overflow = await staff.page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
     await staff.context.close();
   });
 

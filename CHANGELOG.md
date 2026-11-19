@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A buyer who declined tracking is labelled Declined tracking on the screening. The figure cells are not blank marks.
 - Privacy and security says buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC). It shows the last recorded run, or that none is recorded yet.
 - Each daily retention run writes one audit row: when it started, when it ended, the outcome (ok or the error class), and how many rows each table lost. The row has no buyer data, addresses, or ids.
 - A recognised page under 80 is flagged. Knowledge items stay until an administrator deletes them. Recognition hosts all 123 language files from the pinned tessdata set, guesses one from the text, and loads only that file. The files are downloaded when the web app is built, and checked against a manifest. They are not stored in git.

@@ -135,12 +135,8 @@ describe('screening detail states', () => {
     expect(screen.queryByText('No views yet')).toBeNull();
     expect(screen.getByTestId('kpi-Viewers')).toHaveTextContent('0');
     const row = within(table).getByRole('row', { name: /viewer5@vision-test.test/ });
-    expect(
-      within(row)
-        .getAllByRole('cell')
-        .slice(0, 4)
-        .map((cell) => cell.textContent),
-    ).toEqual(['—', '—', '—', '—']);
+    expect(within(row).getAllByText('Declined tracking')).toHaveLength(2);
+    expect(within(row).queryByText('—')).toBeNull();
   });
 
   it('labels a buyer who declined tracking instead of blank figures', async () => {
@@ -169,7 +165,7 @@ describe('screening detail states', () => {
     const row = within(await screen.findByRole('table', { name: 'Viewers' })).getByRole('row', {
       name: /viewer5@vision-test.test/,
     });
-    expect(within(row).getByText('Declined tracking')).toBeInTheDocument();
+    expect(within(row).getAllByText('Declined tracking')).toHaveLength(2);
     expect(within(row).queryByText('—')).toBeNull();
   });
 

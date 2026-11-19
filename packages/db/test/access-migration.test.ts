@@ -24,8 +24,14 @@ function script(name: 'TEST_SQL_0010_UP' | 'TEST_SQL_0010_DOWN'): string {
 async function execScript(sql: string): Promise<void> {
   const parts = sql
     .split('--> statement-breakpoint')
-    .map((part) => part.trim())
-    .filter((part) => part.replace(/--[^\n]*/g, '').trim() !== '');
+    .map((part) =>
+      part
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n')
+        .trim(),
+    )
+    .filter((part) => part !== '');
   for (const part of parts) await env.DB.exec(part);
 }
 

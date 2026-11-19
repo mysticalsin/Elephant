@@ -13,6 +13,8 @@ export default tseslint.config(
       '.superpowers/**',
       // MPEG-TS segments are named *.ts; they are media, not TypeScript.
       'packages/cf/fixtures/**',
+      // Tesseract's published worker and wasm glue. Not our source.
+      'apps/web/public/assets/tesseract/**',
       // Deliberate violations that exercise the .semgrep.yml rules (never compiled).
       'scripts/security/semgrep-fixtures/**',
     ],

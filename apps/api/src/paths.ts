@@ -9,6 +9,9 @@ export const isInternalPath = (path: string) => startsWithSegment(path, '/intern
  * Pages and endpoints that carry share tokens in the URL: never leak them through Referer. The built assets are
  * included because a stylesheet's own policy, not the page's, governs what its fonts and images send.
  */
+/** Hashed build output. A missing file must not be replaced with the page. */
+export const isAssetPath = (path: string) => startsWithSegment(path, '/assets');
+
 export const isNoReferrerPath = (path: string) =>
   startsWithSegment(path, '/s') ||
   startsWithSegment(path, '/auth/s') ||

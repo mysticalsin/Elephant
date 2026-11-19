@@ -28,10 +28,12 @@ export function ProblemRoom({
   room,
   onSaveAssumption,
   onSaveBrief,
+  saveError,
 }: {
   room: ProblemRoomPayload;
   onSaveAssumption?: (input: AssumptionSave) => void;
   onSaveBrief?: (body: string) => void;
+  saveError?: string | null;
 }) {
   if (!room.available) return null;
   return (
@@ -42,6 +44,11 @@ export function ProblemRoom({
       <h2 id="problem-title" className="text-lg font-medium text-white">
         Problem
       </h2>
+      {saveError ? (
+        <p role="alert" className="text-sm text-white">
+          {saveError}
+        </p>
+      ) : null}
       <p className="text-white">{room.statement}</p>
       {room.caveats ? <p className="text-white/75">{room.caveats}</p> : null}
       {room.assumptions.length > 0 ? (

@@ -227,6 +227,9 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
       api(`${viewerBase(token)}/room/brief`, { method: 'POST', body: { body } }),
     onSuccess: refreshProblem,
   });
+  const saveError =
+    (saveAssumption.error instanceof ApiError ? saveAssumption.error.message : null) ??
+    (saveBrief.error instanceof ApiError ? saveBrief.error.message : null);
   const report = useCallback(
     (videoId: string, event: Parameters<typeof sendViewerEvent>[2]) => {
       if (!reporting) return;
@@ -288,6 +291,7 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
               room={problem.data}
               onSaveAssumption={(input) => saveAssumption.mutate(input)}
               onSaveBrief={(body) => saveBrief.mutate(body)}
+              saveError={saveError}
             />
           </div>
         ) : null}

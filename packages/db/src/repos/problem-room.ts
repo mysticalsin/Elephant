@@ -433,7 +433,9 @@ export async function briefsFor(db: Db, shareId: string) {
     })
     .from(championBriefs)
     .innerJoin(viewers, eq(viewers.id, championBriefs.viewerId))
-    .where(eq(championBriefs.shareId, shareId));
+    .where(
+      and(eq(championBriefs.shareId, shareId), countedViewerSql(sql`${championBriefs.viewerId}`)),
+    );
   return rows.map((row) => ({
     viewerId: row.viewerId,
     email: row.email,

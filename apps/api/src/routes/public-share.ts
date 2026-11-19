@@ -135,6 +135,13 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
+  /** A denial or a withdrawal is the latest choice. A later Allow is a new choice. */
+  async function refuseIfDenied(viewerId: string): Promise<void> {
+    if (currentConsent(await rooms.latestConsent(db, viewerId)) === false) {
+      throw new AppError('forbidden', 'You said no, so this was not saved.');
+    }
+  }
+
   /** A room failure stays generic. Buyer content never reaches the log. */
   async function roomResult<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -159,7 +166,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
         at: clock.now(),
         gate,
       });
-      if (room.available) {
+      if (room.available && analyticsAllowed(await rooms.latestConsent(db, session.viewerId))) {
         await problemRoom.markOpen(db, {
           shareId: share.id,
           viewerId: session.viewerId,
@@ -177,6 +184,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       if (session.email === 'erased' || session.email.startsWith('erased:')) {
         throw new AppError('forbidden', 'This screening is unavailable');
       }
+      await refuseIfDenied(session.viewerId);
       const body = await parseJson(
         c,
         z.object({ assumptionId: z.string(), value: z.number(), unit: z.string() }),
@@ -200,6 +208,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       if (session.email === 'erased' || session.email.startsWith('erased:')) {
         throw new AppError('forbidden', 'This screening is unavailable');
       }
+      await refuseIfDenied(session.viewerId);
       const body = await parseJson(c, z.object({ body: z.string().min(1).max(4000) }));
       await problemRoom.saveBrief(db, {
         shareId: share.id,

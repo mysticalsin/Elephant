@@ -5,7 +5,8 @@ import { problemRoom, createDb } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
 const NOW = 1_700_000_000_000;
-const deps = testDeps({ clock: { now: () => NOW } });
+let now = NOW;
+const deps = testDeps({ clock: { now: () => now } });
 const app = testApp(deps);
 
 const run = (sql: string, ...binds: unknown[]) =>
@@ -14,6 +15,7 @@ const run = (sql: string, ...binds: unknown[]) =>
     .run();
 
 beforeEach(async () => {
+  now = NOW;
   await env.DB.batch(
     [
       'assumption_entries',
@@ -191,7 +193,7 @@ describe('problem room', () => {
     expect(denied.status).toBe(404);
   });
 
-  it('records an open when the available room is read and stores no assumption', async () => {
+  it('reads an available room before a choice and stores no open or assumption', async () => {
     const { staff, token, shareId } = await seedShare();
     const buyer = await viewerCookie(shareId);
     await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
@@ -211,7 +213,7 @@ describe('problem room', () => {
     const entries = await env.DB.prepare(`SELECT COUNT(*) AS n FROM assumption_entries`).first<{
       n: number;
     }>();
-    expect(opens?.n).toBe(1);
+    expect(opens?.n).toBe(0);
     expect(entries?.n).toBe(0);
   });
 
@@ -250,6 +252,10 @@ describe('problem room', () => {
     expect(allow.status).toBe(200);
     const opened = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
     expect(opened.status).toBe(200);
+    const afterAllow = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
+      n: number;
+    }>();
+    expect(afterAllow?.n).toBe(1);
     const saved = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
       cookie: buyer.cookie,
       json: { assumptionId: 'days', value: 12, unit: 'days' },
@@ -261,6 +267,7 @@ describe('problem room', () => {
     });
     expect(brief.status).toBe(200);
 
+    now += 1;
     const deny = await call(app, 'POST', `/api/public/s/${token}/consent`, {
       cookie: buyer.cookie,
       json: { analytics: false, policyVersion: CONSENT_POLICY_VERSION },

@@ -37,15 +37,26 @@ function appWithRoutes() {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The production directive, copied and loosened. The live header is not changed. */
+const LOOSENED_STYLE_SRC =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'";
+
+function styleSrcDirective(csp: string): string | undefined {
+  return csp
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('style-src '));
+}
+
 describe('production style policy', () => {
+  it('fails the pin on a deliberately loosened copy', () => {
+    expect(styleSrcDirective(LOOSENED_STYLE_SRC)).toBe("style-src 'self'");
+  });
+
   it("pins style-src to 'self'", async () => {
     const res = await testApp().request(`${ORIGIN}/`);
     const csp = res.headers.get('content-security-policy') ?? '';
-    const styleSrc = csp
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith('style-src '));
-    expect(styleSrc).toBe("style-src 'self'");
+    expect(styleSrcDirective(csp)).toBe("style-src 'self'");
   });
 });
 

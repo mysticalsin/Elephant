@@ -6,6 +6,7 @@ import {
   STATEMENT_HARD_STOP,
   purgeBuyerRoomRecords,
   retentionPurgeMode,
+  retentionSkipReason,
   resolveRetentionMonths,
   retentionCutoff,
   runRetention,
@@ -104,12 +105,22 @@ describe('retentionPurgeMode', () => {
     expect(retentionPurgeMode('off')).toBe('off');
     expect(retentionPurgeMode('OFF')).toBe('off');
     expect(retentionPurgeMode('dry-run')).toBe('dry-run');
-    expect(retentionPurgeMode('later')).toBe('on');
+    expect(retentionPurgeMode('later')).toBe('off');
+    expect(retentionSkipReason(undefined)).toBeNull();
+    expect(retentionSkipReason('on')).toBeNull();
+    expect(retentionSkipReason('off')).toBe('kill_switch');
+    expect(retentionSkipReason('OFF')).toBe('kill_switch');
+    expect(retentionSkipReason(' off ')).toBe('kill_switch');
   });
 
   it('does not purge for false, 0, dryrun, OFF, or a spaced off', () => {
     for (const value of ['false', '0', 'dryrun', 'OFF', ' off ']) {
       expect.soft(retentionPurgeMode(value), value).toBe('off');
+    }
+    for (const value of ['false', '0', 'dryrun', 'later']) {
+      expect.soft(retentionSkipReason(value), value).toBe('unrecognised_mode');
+      const logged = JSON.stringify({ reason: retentionSkipReason(value), mode: 'off' });
+      expect.soft(logged, value).not.toContain(value);
     }
   });
 });

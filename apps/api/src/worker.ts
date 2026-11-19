@@ -13,7 +13,7 @@ import {
   VectorizeSearchIndex,
   WorkersAi,
 } from '@vision/cf';
-import { RetentionAuditError, retentionPurgeMode } from '@vision/core';
+import { RetentionAuditError, retentionPurgeMode, retentionSkipReason } from '@vision/core';
 import type {
   Ai,
   Clock,
@@ -151,7 +151,10 @@ export default {
     const mode = retentionPurgeMode(env.RETENTION_PURGE);
     const run = (async () => {
       if (mode === 'off') {
-        console.log('retention.skipped', JSON.stringify({ reason: 'kill_switch' }));
+        console.log(
+          'retention.skipped',
+          JSON.stringify({ reason: retentionSkipReason(env.RETENTION_PURGE) }),
+        );
       } else {
         const dryRun = mode === 'dry-run';
         try {

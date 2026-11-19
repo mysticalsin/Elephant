@@ -130,6 +130,7 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
       )
         .bind(now, now - 25 * 3_600_000)
         .run();
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       const returned = worker.scheduled(
         createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
         { ...env, RETENTION_PURGE: value },
@@ -143,6 +144,10 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
           value,
         )
         .toEqual(['OLD']);
+      const reason = value.trim().toLowerCase() === 'off' ? 'kill_switch' : 'unrecognised_mode';
+      expect.soft(log, value).toHaveBeenCalledWith('retention.skipped', JSON.stringify({ reason }));
+      expect.soft(JSON.stringify(log.mock.calls), value).not.toContain(value.trim());
+      log.mockRestore();
     }
   });
 

@@ -47,14 +47,29 @@ export const BUYER_PURGE_START_AFTER = 889;
 export const STATEMENT_HARD_STOP = 899;
 
 /**
- * Plain Worker var `RETENTION_PURGE`. Unset and any value other than `off` or `dry-run`
- * keep the purge. `off` skips it. `dry-run` reports counts and deletes nothing.
+ * Plain Worker var `RETENTION_PURGE`. Matching trims whitespace and ignores case.
+ * Unset, blank, and `on` run the purge. `dry-run` counts and deletes nothing.
+ * `off` skips it. Any other non-empty value fails closed: the purge is skipped.
  */
 export function retentionPurgeMode(value: string | undefined): 'on' | 'off' | 'dry-run' {
-  const raw = value?.trim().toLowerCase() ?? '';
-  if (raw === 'off') return 'off';
+  const raw = normalisedPurgeValue(value);
+  if (raw === '' || raw === 'on') return 'on';
   if (raw === 'dry-run') return 'dry-run';
-  return 'on';
+  return 'off';
+}
+
+/** Why a scheduled purge is skipped. Null when the purge runs. The raw var is not returned. */
+export function retentionSkipReason(
+  value: string | undefined,
+): 'kill_switch' | 'unrecognised_mode' | null {
+  const raw = normalisedPurgeValue(value);
+  if (raw === '' || raw === 'on' || raw === 'dry-run') return null;
+  if (raw === 'off') return 'kill_switch';
+  return 'unrecognised_mode';
+}
+
+function normalisedPurgeValue(value: string | undefined): string {
+  return value?.trim().toLowerCase() ?? '';
 }
 
 export const BUYER_CONCERNS = ['questions', 'entries', 'opens', 'briefs'] as const;

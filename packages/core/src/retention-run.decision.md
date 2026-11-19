@@ -47,6 +47,24 @@ npm run format:check && npm run lint && npm run typecheck && npm test && cd serv
 | Overdue is Error; later concern keeps counts      | `d7e254ccf04178e3fe7cf36448b4f730584ab564` | 0        | none; that behaviour was already there     |          |
 | Budget skip is Error                              | `a491ad61a0dddc9da39a782a518d821b5389be73` | 1        | `dedbbf860841efce02638df61c1a87bb4aa80f65` | 0        |
 
+**Mutants**. One row per guard. The named test fails if the guard is removed.
+
+| Guard                                                                | Test that fails                                                                                                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metadata is only startedAt, endedAt, outcome, counts                 | `apps/api/test/privacy.test.ts` records one audit row; `apps/api/test/admin-privacy-security.test.ts` drops an email key                    |
+| `errorClassOf` does not return the message                           | `apps/api/test/privacy.test.ts` records an error class; `packages/core/src/retention.test.ts` logs `{ error: 'Error' }` and not the message |
+| `scheduled` returns the promise passed to `waitUntil`                | `apps/api/test/worker.test.ts` keeps the scheduled event open until the audit row is written                                                |
+| A buyer concern has its own catch                                    | `packages/core/src/retention.test.ts` keeps counts from concerns that committed                                                             |
+| The reader drops extra keys                                          | `apps/api/test/admin-privacy-security.test.ts` does not return `buyer@example.test`                                                         |
+| Each purge comparison stays `<`                                      | `apps/api/test/retention-boundary.test.ts`                                                                                                  |
+| The audit insert is awaited                                          | `packages/core/src/retention.test.ts` does not return until the audit insert has finished                                                   |
+| An audit-insert failure still recomputes, and the log has no message | `apps/api/test/worker.test.ts` recomputes access after an audit-insert failure                                                              |
+| `STATEMENT_HARD_STOP` stays 899 and the worst case is 900            | `packages/core/src/retention.test.ts` pins the hard stop at 899                                                                             |
+| A later batch keeps the committed count                              | `packages/core/src/retention.test.ts` and `apps/api/test/retention-batch.test.ts`                                                           |
+| The reader requires `actor_type = system` and `actor_id` null        | `packages/db/test/retention-run.test.ts`                                                                                                    |
+| `dry-run` deletes nothing                                            | `apps/api/test/worker.test.ts` reports a scheduled dry run                                                                                  |
+| `RETENTION_PURGE=off` skips the purge                                | `apps/api/test/worker.test.ts` skips the scheduled purge                                                                                    |
+
 **Features touched**.
 
 - Daily retention run (`packages/core/src/retention.ts`, `packages/db/src/retention-store.ts`, `apps/api/src/worker.ts`)

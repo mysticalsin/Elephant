@@ -2,7 +2,7 @@
 
 - **Done when**: [done-when.md](./done-when.md)
 - **TEST COMMAND**: `npm test -w @vision/cf -- src/knowledge/parse-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-scope.test.ts -t "same 404 as a missing id"`
-- **Plan debate skipped: not high-risk (no auth model change, no schema, no migration, no new deletion of data the caller is allowed to delete)**
+- **Risk**: HIGH. The DOCX caps are new resource limits, and the hidden-item delete changes authorisation. The debate is [debate.md](./debate.md). It ends `CONSENSUS: AGREED`.
 - **Features touched**: DOCX parsing, knowledge delete.
 
 ## Decisions

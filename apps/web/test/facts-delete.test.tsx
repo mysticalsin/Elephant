@@ -42,6 +42,35 @@ describe('company fact delete screen', () => {
     expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('DELETE');
   });
 
+  it('returns focus to Delete after Cancel', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact, revisions: [] }),
+    });
+    renderRoutes(createRoutes, ['/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+    const trigger = await screen.findByRole('button', { name: 'Delete' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
+  });
+
+  it('returns focus to Delete after Escape', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact, revisions: [] }),
+    });
+    renderRoutes(createRoutes, ['/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+    const trigger = await screen.findByRole('button', { name: 'Delete' });
+    await user.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Delete this fact?' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
+  });
+
   it('hides delete when the caller cannot manage the fact', async () => {
     stubApi({
       ...signedInAs({ ...MEMBER, sections: ['bid', 'bid.reviews'] }),

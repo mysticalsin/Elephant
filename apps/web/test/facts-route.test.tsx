@@ -145,6 +145,21 @@ describe('company facts screen', () => {
     expect(screen.getByText(/Changed by/)).toBeInTheDocument();
   });
 
+  it('gives a fact load error a heading and a way back', async () => {
+    stubApi({
+      ...signedInAs({ ...MEMBER, sections: ['bid', 'bid.qualify'] }),
+      '/api/bids/facts/fact-1': () =>
+        json({ error: { code: 'not_found', message: 'Not found' } }, 404),
+    });
+    renderRoutes(createRoutes, ['/bids/facts/fact-1']);
+    expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Company facts' })).toHaveAttribute(
+      'href',
+      '/bids/facts',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Not found');
+  });
+
   it('distinguishes not found from no access', async () => {
     stubApi({
       ...signedInAs({ ...MEMBER, sections: ['bid', 'bid.qualify'] }),

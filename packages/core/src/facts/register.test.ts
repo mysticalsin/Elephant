@@ -61,6 +61,15 @@ describe('company fact rules', () => {
     );
   });
 
+  it('rejects reviewDueAt 0 and accepts 1', () => {
+    expect(parseFactDraft({ ...draft, reviewDueAt: 1 }).reviewDueAt).toBe(1);
+    expect(parseFactPatch({ reviewDueAt: 1 }).reviewDueAt).toBe(1);
+    expect(() => parseFactDraft({ ...draft, reviewDueAt: 0 })).toThrow(
+      /between 1970-01-01 and 9999-12-31/,
+    );
+    expect(() => parseFactPatch({ reviewDueAt: 0 })).toThrow(/between 1970-01-01 and 9999-12-31/);
+  });
+
   it('says an over-long value is too long and an empty value is required', () => {
     expect(() => parseFactDraft({ ...draft, value: '   ' })).toThrow(/A value is required/);
     expect(() => parseFactDraft({ ...draft, value: 'x'.repeat(501) })).toThrow(

@@ -5,7 +5,7 @@ import {
   deflatePayload,
   docxWithDataDescriptor,
   docxWithZip64Extra,
-} from '../../../packages/cf/src/knowledge/docx-cap-fixtures.js';
+} from '../../../packages/cf/test/fixtures/docx-cap-fixtures.js';
 import { docxFixture } from '../../../packages/cf/src/knowledge/fixtures.js';
 import { call, clearKnowledge, count, knowledgeApp, knowledgeForm } from './knowledge-helpers.js';
 

@@ -7,7 +7,7 @@ import {
   deflatePayload,
   docxWithDataDescriptor,
   docxWithZip64Extra,
-} from './docx-cap-fixtures.js';
+} from '../../test/fixtures/docx-cap-fixtures.js';
 import { docxFixture } from './fixtures.js';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';

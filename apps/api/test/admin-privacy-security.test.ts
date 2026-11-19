@@ -54,18 +54,9 @@ describe('privacy and security', () => {
     expect(body.retention.months).toBe(12);
     expect(body.retention.fixed).toEqual(
       expect.arrayContaining([
-        {
-          data: 'buyer questions',
-          period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
-        },
-        {
-          data: 'calculator entries',
-          period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-        },
-        {
-          data: 'champion-brief text',
-          period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-        },
+        { data: 'buyer questions', period: BUYER_ROOM_PURGE_NOTICE },
+        { data: 'calculator entries', period: BUYER_ROOM_PURGE_NOTICE },
+        { data: 'champion-brief text', period: BUYER_ROOM_PURGE_NOTICE },
       ]),
     );
     const meta = await app.request('https://vision.test/api/public/meta');
@@ -133,7 +124,9 @@ describe('privacy and security', () => {
       });
     const second = await call(app, 'GET', '/api/admin/privacy-security', { cookie: admin.cookie });
     const again = (await second.json()) as {
-      retention: { lastRun: { startedAt: number; endedAt: number; outcome: string; counts: typeof counts } };
+      retention: {
+        lastRun: { startedAt: number; endedAt: number; outcome: string; counts: typeof counts };
+      };
     };
     expect(again.retention.lastRun).toEqual({
       startedAt: AT,

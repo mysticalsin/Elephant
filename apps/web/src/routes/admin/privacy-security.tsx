@@ -1,4 +1,4 @@
-import { noticeCookies, refusalErasesStoredEvents } from '@vision/core';
+import { BUYER_ROOM_PURGE_NOTICE, noticeCookies, refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -7,7 +7,7 @@ import { RetentionTab } from '@/components/admin/settings/RetentionTab';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
-import { formatDateTimeWithZone } from '@/lib/format';
+import { formatDateTimeWithZone, formatUtcDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 
 interface PrivacySecurity {
@@ -23,7 +23,56 @@ interface PrivacySecurity {
   };
   videoAccess: { emptyLockMeans: string; lockMeans: string };
   email: { normalises: boolean; maxCharacters: number };
-  retention: { months: number; fixed: { data: string; period: string }[] };
+  retention: {
+    months: number;
+    fixed: { data: string; period: string }[];
+    lastRun: {
+      startedAt: number;
+      endedAt: number;
+      outcome: string;
+      counts: Record<string, number>;
+    } | null;
+  };
+}
+
+const COUNT_LABELS: Record<string, string> = {
+  otpChallenges: 'Sign-in codes',
+  sessions: 'Staff sessions',
+  viewerSessions: 'Viewer sessions',
+  rateLimits: 'Rate-limit rows',
+  devOutbox: 'Outbox rows',
+  viewEvents: 'View events',
+  auditLog: 'Audit rows',
+  readNotifications: 'Read notifications',
+  viewersAnonymised: 'Viewers anonymised',
+  shareRecipients: 'Invited addresses',
+  endedShareSessions: 'Ended screening sessions',
+  abandonedUploads: 'Abandoned uploads',
+  questions: 'Buyer questions',
+  entries: 'Calculator entries',
+  opens: 'Calculator opens',
+  briefs: 'Champion-brief text',
+  clocks: 'Buyer clocks',
+};
+
+function LastRetentionRun({ run }: { run: PrivacySecurity['retention']['lastRun'] }) {
+  if (!run) return <p>No retention run recorded yet.</p>;
+  const purged = Object.entries(run.counts).filter(([, count]) => count > 0);
+  return (
+    <section className="grid gap-2" aria-label="Last retention run">
+      <h3 className="text-xl">Last run</h3>
+      <p>
+        Started {formatUtcDateTime(run.startedAt)}. Ended {formatUtcDateTime(run.endedAt)}. Outcome{' '}
+        {run.outcome}.
+      </p>
+      {purged.length === 0 ? (
+        <p>Nothing was purged.</p>
+      ) : (
+        <p>{purged.map(([key, count]) => `${COUNT_LABELS[key] ?? key} ${count}`).join('. ')}.</p>
+      )}
+      {purged.length > 0 ? <p>Other tables: 0.</p> : null}
+    </section>
+  );
 }
 
 const PARTS = [
@@ -70,19 +119,11 @@ const FACTS: PrivacySecurity = {
     fixed: [
       { data: 'sign-in codes', period: '24 hours' },
       { data: 'read notifications', period: '90 days' },
-      {
-        data: 'buyer questions',
-        period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
-      },
-      {
-        data: 'calculator entries',
-        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-      },
-      {
-        data: 'champion-brief text',
-        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-      },
+      { data: 'buyer questions', period: BUYER_ROOM_PURGE_NOTICE },
+      { data: 'calculator entries', period: BUYER_ROOM_PURGE_NOTICE },
+      { data: 'champion-brief text', period: BUYER_ROOM_PURGE_NOTICE },
     ],
+    lastRun: null,
   },
 };
 
@@ -200,6 +241,9 @@ export default function PrivacySecurityPage({ headingLevel = 1 }: { headingLevel
               </li>
             ))}
           </ul>
+          <div className="mt-6">
+            <LastRetentionRun run={facts.retention.lastRun ?? null} />
+          </div>
         </TabsContent>
 
         <TabsContent value="consent">

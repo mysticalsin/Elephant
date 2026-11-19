@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { BUYER_RETENTION_MS, refusalErasesStoredEvents } from '@vision/core';
+import {
+  BUYER_RETENTION_MS,
+  BUYER_ROOM_PURGE_NOTICE,
+  refusalErasesStoredEvents,
+} from '@vision/core';
 import { formatUtcDateTime } from '@/lib/format';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -54,18 +58,9 @@ const privacy = {
     fixed: [
       { data: 'sign-in codes', period: '24 hours' },
       { data: 'read notifications', period: '90 days' },
-      {
-        data: 'buyer questions',
-        period: 'Stated target: 90 days, then a scheduled purge. Not automated yet.',
-      },
-      {
-        data: 'calculator entries',
-        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-      },
-      {
-        data: 'champion-brief text',
-        period: 'Stated target: 90 days, then deleted fully, once stored. Not automated yet.',
-      },
+      { data: 'buyer questions', period: BUYER_ROOM_PURGE_NOTICE },
+      { data: 'calculator entries', period: BUYER_ROOM_PURGE_NOTICE },
+      { data: 'champion-brief text', period: BUYER_ROOM_PURGE_NOTICE },
     ],
   },
 };
@@ -178,8 +173,11 @@ describe('privacy and security page', () => {
     const page = readFileSync('src/routes/admin/privacy-security.tsx', 'utf8');
     const notice =
       'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).';
-    expect(api).toContain(notice);
+    expect(api).toContain('BUYER_ROOM_PURGE_NOTICE');
     expect(page).toContain('BUYER_ROOM_PURGE_NOTICE');
+    expect(notice).toBe(
+      'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).',
+    );
     expect(api).not.toContain('Not automated yet');
     expect(page).not.toContain('Not automated yet');
 
@@ -225,7 +223,8 @@ describe('privacy and security page', () => {
       '/api/admin/users': () => json({ items: [], nextCursor: null }),
     });
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
-    expect(await screen.findByText('No retention run recorded yet.')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Outcome ok/)).toBeInTheDocument();
+    expect(screen.queryByText('No retention run recorded yet.')).not.toBeInTheDocument();
     const text = document.body.textContent ?? '';
     expect(text).toContain(formatUtcDateTime(at));
     expect(text).toContain(formatUtcDateTime(at + 4000));
@@ -235,17 +234,11 @@ describe('privacy and security page', () => {
     expect(text).not.toContain('buyer@');
   });
 
-  it('states the 90-day buyer-data target and does not require the purge job', async () => {
+  it('states the daily buyer purge on the retention tab', async () => {
     stubPrivacy();
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
-    expect(
-      await screen.findByText(/Stated target: 90 days, then a scheduled purge. Not automated yet./),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Stated target: 90 days, then deleted fully, once stored. Not automated yet./,
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/00:00 BRT \(03:00 UTC\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not automated yet/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
   });
 

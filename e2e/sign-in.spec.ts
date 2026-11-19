@@ -281,7 +281,9 @@ test.describe('theme and layout', () => {
   });
 });
 
-test('sign-in applies the theme without an inline style the CSP would block', async ({ page }) => {
+test('sign-in applies the theme from the external script without a CSP violation', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __csp: string[] };
     w.__csp = [];
@@ -297,7 +299,10 @@ test('sign-in applies the theme without an inline style the CSP would block', as
     scheme: getComputedStyle(document.documentElement).colorScheme,
   }));
   expect(report.csp).toEqual([]);
-  expect(report.style).not.toMatch(/color-scheme/i);
+  // theme-init.js sets this before the stylesheet. style-src stays 'self'; the attribute is
+  // allowed by style-src-attr and names the same scheme the page is using.
+  expect(report.scheme).toMatch(/^(light|dark)$/);
+  expect(report.style).toMatch(new RegExp(`color-scheme:\\s*${report.scheme}\\s*;?`, 'i'));
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), {
       timeout: 5_000,

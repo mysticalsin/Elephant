@@ -341,6 +341,40 @@ describe('buyer room purge', () => {
     expect(logs.map((l) => l[0])).toContain('retention.buyer_purge_skipped');
   });
 
+  it('removes a clock whose content was never saved, and the worst case stays within 900', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    const clocks: number[] = [];
+    (
+      store as RetentionStore & {
+        purgeUnsavedClocks: (before: number, limit: number) => Promise<number>;
+      }
+    ).purgeUnsavedClocks = (before, limit) => {
+      clocks.push(before, limit);
+      calls.push({ method: 'purgeUnsavedClocks', args: [before, limit] });
+      return Promise.resolve(1);
+    };
+    await runRetention({ store }, NOW);
+    expect(clocks).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
+    const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
+    const statements = calls.length + concerns.length;
+    expect(statements).toBe(899);
+    expect(statements).toBeLessThanOrEqual(900);
+  });
+
   it('never starts a buyer statement that would pass 898', async () => {
     const big = Number.MAX_SAFE_INTEGER;
     const { calls, store } = fakeStore({

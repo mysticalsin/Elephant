@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
-import { createDb, schema, users, type Db } from '../index.js';
+import { createDb, createRetentionStore, schema, users, type Db } from '../index.js';
 import { roomMetric, saveAssumption } from './problem-room.js';
 
 const db: Db = createDb(env.DB);
@@ -163,6 +163,42 @@ describe('buyer content clock', () => {
     });
     expect(again.firstStoredAt).toBe(1_000);
     expect(again.value).toBe(11);
+  });
+});
+
+describe('unsaved buyer clocks', () => {
+  it('deletes a due clock whose content is gone and keeps one that still has a row', async () => {
+    const { shareId, viewerId } = await seed();
+    const before = 90_000;
+    await saveAssumption(db, {
+      shareId,
+      viewerId,
+      assumptionId: 'days',
+      value: 10,
+      unit: 'days',
+      min: 0,
+      max: 90,
+      at: 1_000,
+    });
+    await db.delete(schema.assumptionEntries);
+    await db.insert(schema.buyerContentClock).values({
+      kind: 'brief',
+      key: 'never-saved',
+      firstStoredAt: before,
+    });
+    await db.insert(schema.buyerContentClock).values({
+      kind: 'question',
+      key: 'question-gone',
+      firstStoredAt: 1_000,
+    });
+    const store = createRetentionStore(db);
+    await (
+      store as { purgeUnsavedClocks: (bound: number, limit: number) => Promise<number> }
+    ).purgeUnsavedClocks(before, 500);
+    const clocks = await db.select().from(schema.buyerContentClock);
+    expect(clocks.map((row) => row.key).sort()).toEqual(
+      [`${shareId}:${viewerId}`, 'never-saved'].sort(),
+    );
   });
 });
 

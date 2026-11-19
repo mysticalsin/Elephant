@@ -21,8 +21,9 @@ export const MONTH_MS = 30.44 * DAY_MS;
 
 /**
  * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
- * is 889. The buyer purge then reserves 9 (two deletes for each of four concerns, plus one observation), worst case 898.
- * Re-checked against main 8426aeb: that merge added no retention statements. The cap is 900. Two statements stay unused.
+ * is 889. The buyer purge then reserves 10 (two deletes for each of four concerns, one delete for a clock
+ * whose content was never saved, plus one observation), worst case 899.
+ * Re-checked against main 8426aeb: that merge added no retention statements. The cap is 900. One statement stays unused.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
  */
 export const RETENTION_BATCH = 500;
@@ -34,13 +35,13 @@ export const BUYER_OVERDUE_GRACE_MS = DAY_MS;
 /** Buyer purge starts only when the earlier jobs have issued this many statements or fewer. */
 export const BUYER_PURGE_START_AFTER = 889;
 /** Do not start a statement that would take the running total past this. */
-export const STATEMENT_HARD_STOP = 898;
+export const STATEMENT_HARD_STOP = 899;
 
 export const BUYER_CONCERNS = ['questions', 'entries', 'opens', 'briefs'] as const;
 export type BuyerConcern = (typeof BUYER_CONCERNS)[number];
 
 export interface BuyerBacklog {
-  concern: BuyerConcern;
+  concern: BuyerConcern | 'clocks';
   leftover: number;
   oldest: number | null;
 }
@@ -104,6 +105,11 @@ export interface RetentionStore {
   purgeBuyerConcern(concern: BuyerConcern, before: number, limit: number): Promise<number>;
   /** One statement. Counts and oldest `first_stored_at` per concern. No values, bodies, or answers. */
   observeBuyerBacklog(before: number): Promise<BuyerBacklog[]>;
+  /**
+   * One statement. Clock rows older than `before` whose content row is already gone, or was never saved.
+   * A clock that still has its content is left for that concern's delete.
+   */
+  purgeUnsavedClocks(before: number, limit: number): Promise<number>;
 }
 
 export interface RetentionDeps {
@@ -196,6 +202,12 @@ export async function purgeBuyerRoomRecords(
     next += 2;
     await store.purgeBuyerConcern(concern, before, RETENTION_BATCH);
   }
+  if (next + 1 > STATEMENT_HARD_STOP) {
+    log?.('retention.buyer_purge_skipped', { issued: next });
+    return { issued: next, skipped: true, overdue: false, backlog: [] };
+  }
+  next += 1;
+  await store.purgeUnsavedClocks(before, RETENTION_BATCH);
   if (next + 1 > STATEMENT_HARD_STOP) {
     log?.('retention.buyer_purge_skipped', { issued: next });
     return { issued: next, skipped: true, overdue: false, backlog: [] };

@@ -75,7 +75,40 @@ export function createRetentionStore(db: Db): RetentionStore {
     },
     purgeBuyerConcern: (concern, before, limit) => purgeBuyerConcern(db, concern, before, limit),
     observeBuyerBacklog: (before) => observeBuyerBacklog(db, before),
+    purgeUnsavedClocks: (before, limit) => purgeUnsavedClocks(db, before, limit),
   };
+}
+
+/** A clock with no content row. The key shape matches the purge for that kind. */
+function unsavedClockWhere(before: number) {
+  return sql`first_stored_at < ${before} AND (
+    (kind = 'entry' AND NOT EXISTS (
+      SELECT 1 FROM assumption_entries e
+      WHERE buyer_content_clock.key = e.share_id || ':' || e.viewer_id || ':' || e.assumption_id
+    ))
+    OR (kind = 'open' AND NOT EXISTS (
+      SELECT 1 FROM calculator_opens o
+      WHERE buyer_content_clock.key = o.share_id || ':' || o.viewer_id
+    ))
+    OR (kind = 'brief' AND NOT EXISTS (
+      SELECT 1 FROM champion_briefs b
+      WHERE buyer_content_clock.key = b.share_id || ':' || b.viewer_id
+    ))
+    OR (kind = 'question' AND NOT EXISTS (
+      SELECT 1 FROM share_questions q
+      WHERE buyer_content_clock.key = q.viewer_id || ':' || q.id
+    ))
+  )`;
+}
+
+async function purgeUnsavedClocks(db: Db, before: number, limit: number): Promise<number> {
+  const where = unsavedClockWhere(before);
+  const result = await db.run(
+    sql`DELETE FROM buyer_content_clock WHERE rowid IN (
+      SELECT rowid FROM buyer_content_clock WHERE ${where} ORDER BY first_stored_at, kind, key LIMIT ${limit}
+    )`,
+  );
+  return result.meta.changes;
 }
 
 /** Two deletes, selection inside each, one batch. The clock goes first so a crash cannot orphan it. */
@@ -126,7 +159,9 @@ async function observeBuyerBacklog(db: Db, before: number) {
         UNION ALL
         SELECT 'opens', COUNT(*), MIN(first_stored_at) FROM calculator_opens WHERE first_stored_at < ${before}
         UNION ALL
-        SELECT 'briefs', COUNT(*), MIN(first_stored_at) FROM champion_briefs WHERE first_stored_at < ${before}`,
+        SELECT 'briefs', COUNT(*), MIN(first_stored_at) FROM champion_briefs WHERE first_stored_at < ${before}
+        UNION ALL
+        SELECT 'clocks', COUNT(*), MIN(first_stored_at) FROM buyer_content_clock WHERE ${unsavedClockWhere(before)}`,
   );
   return rows.map((row) => ({
     concern: row.concern,

@@ -71,6 +71,10 @@ function fakeStore(
       void concern;
       return Promise.resolve(0);
     },
+    purgeUnsavedClocks: (before, limit) => {
+      calls.push({ method: 'purgeUnsavedClocks', args: [before, limit] });
+      return Promise.resolve(0);
+    },
     observeBuyerBacklog: (before) => {
       calls.push({ method: 'observeBuyerBacklog', args: [before] });
       return Promise.resolve([]);
@@ -245,6 +249,11 @@ describe('buyer room purge', () => {
       expect(bound).toBe(before);
       return Promise.resolve(1);
     };
+    store.purgeUnsavedClocks = (bound) => {
+      order.push('clocks');
+      expect(bound).toBe(before);
+      return Promise.resolve(0);
+    };
     store.observeBuyerBacklog = (bound) => {
       order.push('observe');
       expect(bound).toBe(before);
@@ -260,6 +269,7 @@ describe('buyer room purge', () => {
       'opens',
       'briefs-clock',
       'briefs',
+      'clocks',
       'observe',
     ]);
 
@@ -370,12 +380,13 @@ describe('buyer room purge', () => {
     await runRetention({ store }, NOW);
     expect(clocks).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
     const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
-    const statements = calls.length + concerns.length;
+    // `calls` omits the settings read. Each concern call is two statements.
+    const statements = 1 + calls.length + concerns.length;
     expect(statements).toBe(899);
     expect(statements).toBeLessThanOrEqual(900);
   });
 
-  it('never starts a buyer statement that would pass 898', async () => {
+  it('never starts a buyer statement that would pass 899', async () => {
     const big = Number.MAX_SAFE_INTEGER;
     const { calls, store } = fakeStore({
       deleteOtpChallenges: big,
@@ -395,9 +406,11 @@ describe('buyer room purge', () => {
     const concerns = calls.filter((c) => c.method === 'purgeBuyerConcern');
     const observes = calls.filter((c) => c.method === 'observeBuyerBacklog');
     expect(concerns).toHaveLength(4);
+    expect(calls.filter((call) => call.method === 'purgeUnsavedClocks')).toHaveLength(1);
     expect(observes).toHaveLength(1);
-    expect(concerns.length * 2 + observes.length).toBe(9);
-    expect(calls.length).toBeLessThanOrEqual(898);
+    const statements = 1 + calls.length + concerns.length;
+    expect(statements).toBe(899);
+    expect(statements).toBeLessThanOrEqual(900);
   });
 });
 

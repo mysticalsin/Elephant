@@ -6,6 +6,8 @@ import {
   noticeCookies,
   refusalErasesStoredEvents,
   resolveRetentionMonths,
+  retentionPurgeMode,
+  retentionSkipReason,
 } from '@vision/core';
 import { latestRetentionRun, rooms, settingsRepo } from '@vision/db';
 import { Hono } from 'hono';
@@ -60,6 +62,8 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
           { data: 'calculator entries', period: BUYER_ROOM_PURGE_NOTICE },
           { data: 'champion-brief text', period: BUYER_ROOM_PURGE_NOTICE },
         ],
+        purgeMode: retentionPurgeMode(deps.retentionPurge),
+        purgeUnrecognised: retentionSkipReason(deps.retentionPurge) === 'unrecognised_mode',
         lastRun: await latestRetentionRun(deps.db),
       },
     });

@@ -88,6 +88,10 @@ function fakeStore(
       calls.push({ method: 'observeBuyerBacklog', args: [before] });
       return Promise.resolve([]);
     },
+    beginRetentionRun: () => {
+      calls.push({ method: 'beginRetentionRun', args: [] });
+      return Promise.resolve();
+    },
     recordRetentionRun: () => {
       calls.push({ method: 'recordRetentionRun', args: [] });
       return Promise.resolve();
@@ -298,7 +302,7 @@ describe('runRetention', () => {
       listAbandonedUploads: big,
     });
     await runRetention({ store }, NOW);
-    expect(calls.length).toBeLessThanOrEqual(900);
+    expect(calls.length).toBeLessThanOrEqual(902);
   });
 
   it('purges uploads unfinished after 7 days: aborts their parts, then deletes them; a failed abort does not keep the row', async () => {
@@ -428,7 +432,7 @@ describe('runRetention', () => {
       runRetention({ store, log: (event, data) => logs.push([event, data]) }, NOW),
     ).rejects.toMatchObject({ name: 'RetentionAuditError' });
     expect(calls.some((call) => call.method === 'deleteOtpChallenges')).toBe(true);
-    expect(logs).toEqual([['retention.audit_failed', { error: 'Error' }]]);
+    expect(logs).toEqual([['retention.audit_failed', { error: 'Error', phase: 'finish' }]]);
     expect(JSON.stringify(logs)).not.toContain(secret);
     expect(JSON.stringify(logs)).not.toContain('buyer@example.test');
   });
@@ -642,10 +646,10 @@ describe('buyer room purge', () => {
     expect(clocks).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
     const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
     // `calls` omits the settings read. Each concern call is two statements.
-    // The audit insert is the last statement.
+    // The run opens one audit row, checkpoints the counts, then writes the outcome.
     const statements = 1 + calls.length + concerns.length;
-    expect(statements).toBe(900);
-    expect(statements).toBeLessThanOrEqual(900);
+    expect(statements).toBe(902);
+    expect(statements).toBeLessThanOrEqual(902);
   });
 
   it('never starts a buyer statement that would pass 899', async () => {
@@ -671,11 +675,11 @@ describe('buyer room purge', () => {
     expect(calls.filter((call) => call.method === 'purgeUnsavedClocks')).toHaveLength(1);
     expect(observes).toHaveLength(1);
     const statements = 1 + calls.length + concerns.length;
-    expect(statements).toBe(900);
-    expect(statements).toBeLessThanOrEqual(900);
+    expect(statements).toBe(902);
+    expect(statements).toBeLessThanOrEqual(902);
   });
 
-  it('counts 900 statements on the worst-case path and pins the hard stop at 899', async () => {
+  it('counts 902 statements on the worst-case path and pins the hard stop at 899', async () => {
     expect(STATEMENT_HARD_STOP).toBe(899);
     const big = Number.MAX_SAFE_INTEGER;
     const { calls, store } = fakeStore({
@@ -694,11 +698,12 @@ describe('buyer room purge', () => {
     });
     await runRetention({ store }, NOW);
     const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
-    // Settings read, plus one extra statement for the second delete inside each concern, plus the audit insert.
+    // Settings read, plus one extra statement for the second delete inside each concern,
+    // plus the opening insert, the count checkpoint, and the outcome update.
     const statements = 1 + calls.length + concerns.length;
-    expect(statements).toBe(900);
-    expect(statements).toBe(STATEMENT_HARD_STOP + 1);
-    expect(statements).toBeLessThanOrEqual(900);
+    expect(statements).toBe(902);
+    expect(statements).toBe(STATEMENT_HARD_STOP + 3);
+    expect(statements).toBeLessThanOrEqual(902);
   });
 });
 

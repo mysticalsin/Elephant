@@ -233,7 +233,7 @@ describe('privacy and security page', () => {
     expect(text).toContain(formatUtcDateTime(at + 4000));
     expect(text).toContain('Outcome ok');
     expect(text).toContain('Buyer questions 2');
-    expect(text).toContain('Other tables: 0.');
+    expect(text).not.toContain('Other tables: 0.');
     expect(text).not.toContain('buyer@');
   });
 
@@ -360,6 +360,54 @@ describe('privacy and security page', () => {
     expect(await screen.findByText(/Dry run/)).toBeInTheDocument();
     expect(screen.getByText('No retention run recorded yet.')).toBeInTheDocument();
     expect(screen.getByText(/Last recorded live run/)).toBeInTheDocument();
+  });
+
+  it('shows a stale running row as interrupted', async () => {
+    const at = Date.now() - 16 * 60 * 1000;
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: {
+            ...privacy.retention,
+            lastRun: {
+              startedAt: at,
+              endedAt: at,
+              outcome: 'running',
+              counts: {
+                otpChallenges: 0,
+                sessions: 0,
+                viewerSessions: 0,
+                rateLimits: 0,
+                devOutbox: 0,
+                viewEvents: 0,
+                auditLog: 0,
+                readNotifications: 0,
+                viewersAnonymised: 0,
+                shareRecipients: 0,
+                endedShareSessions: 0,
+                abandonedUploads: 0,
+                questions: 1,
+                entries: 0,
+                opens: 0,
+                briefs: 0,
+                clocks: 0,
+              },
+            },
+          },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    const alert = await screen.findByRole('alert');
+    expect(alert.className).toMatch(/text-danger/);
+    expect(alert.textContent).toMatch(/Interrupted/);
+    expect(screen.getByText(/Buyer questions 1/)).toBeInTheDocument();
   });
 
   it('does not say other tables are zero', async () => {

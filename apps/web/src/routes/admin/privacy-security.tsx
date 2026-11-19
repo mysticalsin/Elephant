@@ -1,4 +1,9 @@
-import { BUYER_ROOM_PURGE_NOTICE, noticeCookies, refusalErasesStoredEvents } from '@vision/core';
+import {
+  BUYER_ROOM_PURGE_NOTICE,
+  noticeCookies,
+  refusalErasesStoredEvents,
+  retentionRunAppearance,
+} from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -6,7 +11,7 @@ import { DomainsTab } from '@/components/admin/settings/DomainsTab';
 import { RetentionTab } from '@/components/admin/settings/RetentionTab';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 import { formatDateTimeWithZone, formatUtcDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 
@@ -26,11 +31,14 @@ interface PrivacySecurity {
   retention: {
     months: number;
     fixed: { data: string; period: string }[];
+    purgeMode?: 'on' | 'off' | 'dry-run';
+    purgeUnrecognised?: boolean;
     lastRun: {
       startedAt: number;
       endedAt: number;
       outcome: string;
       counts: Record<string, number>;
+      failed?: string[];
     } | null;
   };
 }
@@ -53,24 +61,52 @@ const COUNT_LABELS: Record<string, string> = {
   opens: 'Calculator opens',
   briefs: 'Champion-brief text',
   clocks: 'Buyer clocks',
+  buyerRoom: 'Buyer room',
 };
 
+function tableName(key: string): string {
+  return COUNT_LABELS[key] ?? key;
+}
+
+function ModeLine({
+  mode,
+  unrecognised,
+}: {
+  mode: PrivacySecurity['retention']['purgeMode'];
+  unrecognised: boolean;
+}) {
+  const label = unrecognised
+    ? 'Off, because the value was unrecognised'
+    : mode === 'dry-run'
+      ? 'Dry run'
+      : mode === 'off'
+        ? 'Off'
+        : 'On';
+  return <p>Purge mode: {label}.</p>;
+}
+
 function LastRetentionRun({ run }: { run: PrivacySecurity['retention']['lastRun'] }) {
-  if (!run) return <p>No retention run recorded yet.</p>;
-  const purged = Object.entries(run.counts).filter(([, count]) => count > 0);
+  const appearance = run ? retentionRunAppearance(run, Date.now()) : null;
+  const purged = Object.entries(run?.counts ?? {}).filter(([, count]) => count > 0);
+  const counts = purged.map(([key, count]) => `${tableName(key)} ${count}`).join('. ');
+  const failed = (run?.failed ?? []).map(tableName).join(', ');
+  const when = run
+    ? `Started ${formatUtcDateTime(run.startedAt)}. Ended ${formatUtcDateTime(run.endedAt)}.`
+    : '';
   return (
     <section className="grid gap-2" aria-label="Last retention run">
-      <h3 className="text-xl">Last run</h3>
-      <p>
-        Started {formatUtcDateTime(run.startedAt)}. Ended {formatUtcDateTime(run.endedAt)}. Outcome{' '}
-        {run.outcome}.
-      </p>
-      {purged.length === 0 ? (
-        <p>Nothing was purged.</p>
-      ) : (
-        <p>{purged.map(([key, count]) => `${COUNT_LABELS[key] ?? key} ${count}`).join('. ')}.</p>
-      )}
-      {purged.length > 0 ? <p>Other tables: 0.</p> : null}
+      <h3 className="text-xl">Last recorded live run</h3>
+      {!run ? <p>No retention run recorded yet.</p> : null}
+      {appearance === 'ok' ? <p>{when} Outcome ok.</p> : null}
+      {appearance === 'running' ? <p>Running. {when}</p> : null}
+      {appearance === 'failed' || appearance === 'interrupted' ? (
+        <p role="alert" className="text-sm text-danger">
+          {appearance === 'interrupted' ? 'Interrupted.' : 'Failed.'} {failed ? `${failed}. ` : ''}
+          {when}
+        </p>
+      ) : null}
+      {run && counts ? <p>{counts}.</p> : null}
+      {run && !counts ? <p>Nothing was purged.</p> : null}
     </section>
   );
 }
@@ -241,8 +277,27 @@ export default function PrivacySecurityPage({ headingLevel = 1 }: { headingLevel
               </li>
             ))}
           </ul>
-          <div className="mt-6">
-            <LastRetentionRun run={facts.retention.lastRun ?? null} />
+          <div className="mt-6 grid gap-3">
+            <ModeLine
+              mode={facts.retention.purgeMode}
+              unrecognised={facts.retention.purgeUnrecognised === true}
+            />
+            {privacy.isError ? (
+              <div className="grid gap-3">
+                <p role="alert" className="text-sm text-danger">
+                  {privacy.error instanceof ApiError && privacy.error.status === 0
+                    ? 'You are offline. The retention run could not be loaded.'
+                    : 'The retention run could not be loaded.'}
+                </p>
+                <Button type="button" variant="secondary" onClick={() => void privacy.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            ) : privacy.isPlaceholderData || privacy.isPending ? (
+              <p>Loading the retention run.</p>
+            ) : (
+              <LastRetentionRun run={facts.retention.lastRun ?? null} />
+            )}
           </div>
         </TabsContent>
 

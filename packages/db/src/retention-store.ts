@@ -1,15 +1,18 @@
 import {
   RETENTION_RUN_ACTION,
+  newId,
   type BuyerConcern,
   type BuyerPurgeCount,
+  type RetentionRunAudit,
   type RetentionStore,
 } from '@vision/core';
-import { and, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from './client.js';
 import { recordAudit } from './repos/audit.js';
 import * as settingsRepo from './repos/settings.js';
 import {
   assumptionEntries,
+  auditLog,
   buyerContentClock,
   calculatorOpens,
   championBriefs,
@@ -28,6 +31,7 @@ function counted(value: unknown): number {
 
 export function createRetentionStore(db: Db, options?: { dryRun?: boolean }): RetentionStore {
   const dryRun = options?.dryRun === true;
+  let openRunId: string | null = null;
   async function countLimited(table: string, where: ReturnType<typeof sql>, limit: number) {
     const rows = await db.all<{ n: number }>(
       // nosemgrep: vision-sql-raw-non-literal -- `table` is a fixed literal passed by the calls below; no input reaches it.
@@ -109,18 +113,41 @@ export function createRetentionStore(db: Db, options?: { dryRun?: boolean }): Re
       purgeBuyerConcern(db, concern, before, limit, dryRun),
     observeBuyerBacklog: (before) => observeBuyerBacklog(db, before),
     purgeUnsavedClocks: (before, limit) => purgeUnsavedClocks(db, before, limit, dryRun),
-    recordRetentionRun: (audit) =>
-      recordAudit(db, {
+    beginRetentionRun: async (audit) => {
+      const id = newId(audit.startedAt);
+      openRunId = id;
+      await db.insert(auditLog).values({
+        id,
         actorType: 'system',
+        actorId: null,
         action: RETENTION_RUN_ACTION,
-        metadata: {
-          startedAt: audit.startedAt,
-          endedAt: audit.endedAt,
-          outcome: audit.outcome,
-          counts: audit.counts,
-        },
-        at: audit.endedAt,
-      }),
+        metadata: retentionMetadata(audit),
+        createdAt: audit.startedAt,
+      });
+    },
+    recordRetentionRun: async (audit) => {
+      const metadata = retentionMetadata(audit);
+      if (openRunId === null) {
+        await recordAudit(db, {
+          actorType: 'system',
+          action: RETENTION_RUN_ACTION,
+          metadata,
+          at: audit.endedAt,
+        });
+        return;
+      }
+      await db.update(auditLog).set({ metadata }).where(eq(auditLog.id, openRunId));
+    },
+  };
+}
+
+function retentionMetadata(audit: RetentionRunAudit) {
+  return {
+    startedAt: audit.startedAt,
+    endedAt: audit.endedAt,
+    outcome: audit.outcome,
+    counts: audit.counts,
+    ...(audit.failed && audit.failed.length > 0 ? { failed: [...audit.failed] } : {}),
   };
 }
 

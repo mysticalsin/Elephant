@@ -264,7 +264,7 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
        WHEN NEW.action = 'retention.run'
        BEGIN SELECT RAISE(ABORT, '${secret}'); END`,
     ).run();
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const ctx = createExecutionContext();
       const returned = worker.scheduled(
@@ -282,7 +282,7 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
       expect((caught as { cause?: unknown }).cause).toBeUndefined();
       const auditLog = log.mock.calls.find((call) => call[0] === 'retention.audit_failed');
       // D1's query error reports its class as Error. The log keeps that token and not the message.
-      expect(auditLog?.[1]).toBe(JSON.stringify({ error: 'Error' }));
+      expect(auditLog?.[1]).toBe(JSON.stringify({ error: 'Error', phase: 'begin' }));
       expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
       expect(JSON.stringify(log.mock.calls)).not.toContain('buyer@example.test');
       const scope = await env.DB.prepare('SELECT user_id FROM access_scopes WHERE user_id = ?')
@@ -290,7 +290,7 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
         .first<{ user_id: string }>();
       expect(scope?.user_id).toBe(user.id);
       const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
-      expect(left.results).toEqual([]);
+      expect(left.results.map((row) => row.id)).toEqual(['OLD']);
     } finally {
       log.mockRestore();
       await env.DB.prepare('DROP TRIGGER IF EXISTS fail_retention_audit').run();

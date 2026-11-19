@@ -120,6 +120,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       ai: createAi(env, config),
       search: createSearch(env, config),
       mcp: createMcp(config),
+      retentionPurge: env.RETENTION_PURGE,
       ...(config.auth.provider === 'cloudflare-access'
         ? {
             accessVerifier: new CloudflareAccessVerifier({
@@ -163,7 +164,10 @@ export default {
               store: createRetentionStore(db, { dryRun }),
               ...(dryRun ? {} : { storage }),
               dryRun,
-              log: (event, data) => console.log(event, JSON.stringify(data)),
+              log: (event, data) => {
+                const write = event === 'retention.audit_failed' ? console.error : console.log;
+                write(event, JSON.stringify(data));
+              },
             },
             clock,
           );

@@ -23,9 +23,10 @@ export const MONTH_MS = 30.44 * DAY_MS;
  * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
  * is 889. The buyer purge then reserves 10 (two deletes for each of four concerns, one delete for a clock
  * whose content was never saved, plus one observation), worst case 899.
- * Re-checked against main d5af913: that merge added no retention statements. One audit insert follows.
- * The cap is 900, so the worst case including that insert is 900.
- * recomputeAll then runs in the same invocation and is not part of that 900.
+ * Re-checked against main d5af913: that merge added no retention statements.
+ * The purge hard stop stays 899. A live run then writes three audit statements:
+ * open the row, checkpoint the counts, and set the outcome. The worst case is 902.
+ * recomputeAll then runs in the same invocation and is not part of that 902.
  * D1 allows 1000 queries per invocation on Workers Paid and 50 on Free
  * (https://developers.cloudflare.com/d1/platform/limits/). A db.batch() counts as one query.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
@@ -108,9 +109,24 @@ export type RetentionRunCounts = Record<RetentionCountKey, number>;
 export interface RetentionRunAudit {
   startedAt: number;
   endedAt: number;
-  /** `ok`, or the error's class name. Never the message. */
+  /** `ok`, `running`, or the error's class name. Never the message. */
   outcome: string;
   counts: RetentionRunCounts;
+  /** Tables whose purge threw. Omitted when none did. */
+  failed?: readonly string[];
+}
+
+/** A scheduled run still marked running after this is treated as interrupted. */
+export const RETENTION_RUN_MAX_MS = 15 * 60 * 1000;
+
+export function retentionRunAppearance(
+  run: Pick<RetentionRunAudit, 'outcome' | 'startedAt'>,
+  now: number,
+): 'ok' | 'running' | 'interrupted' | 'failed' {
+  if (run.outcome === 'running') {
+    return now - run.startedAt > RETENTION_RUN_MAX_MS ? 'interrupted' : 'running';
+  }
+  return run.outcome === 'ok' ? 'ok' : 'failed';
 }
 
 const RUN_OUTCOME = /^(ok|[A-Za-z_$][A-Za-z0-9_$]*)$/;
@@ -130,12 +146,20 @@ export function retentionRunFromMetadata(metadata: unknown): RetentionRunAudit |
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
     counts[key] = value;
   }
+  const failed = failedTables(body['failed']);
   return {
     startedAt: body['startedAt'],
     endedAt: body['endedAt'],
     outcome: body['outcome'],
     counts,
+    ...(failed.length > 0 ? { failed } : {}),
   };
+}
+
+function failedTables(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const allowed = new Set<string>([...RETENTION_COUNT_KEYS, 'buyerRoom']);
+  return value.filter((item): item is string => typeof item === 'string' && allowed.has(item));
 }
 
 export interface BuyerPurgeCount {
@@ -213,6 +237,8 @@ export interface RetentionStore {
    * A clock that still has its content is left for that concern's delete.
    */
   purgeUnsavedClocks(before: number, limit: number): Promise<number>;
+  /** One statement. Opens the run as `running` before any live delete. */
+  beginRetentionRun(audit: RetentionRunAudit): Promise<void>;
   /** One statement. The run's times, outcome, and counts. No row body, address, or id. */
   recordRetentionRun(audit: RetentionRunAudit): Promise<void>;
 }
@@ -314,6 +340,28 @@ export interface BuyerPurgeOutcome {
 
 function emptyBuyerCounts(): BuyerPurgeCounts {
   return { questions: 0, entries: 0, opens: 0, briefs: 0, clocks: 0 };
+}
+
+function zeroCounts(): RetentionRunCounts {
+  return {
+    otpChallenges: 0,
+    sessions: 0,
+    viewerSessions: 0,
+    rateLimits: 0,
+    devOutbox: 0,
+    viewEvents: 0,
+    auditLog: 0,
+    readNotifications: 0,
+    viewersAnonymised: 0,
+    shareRecipients: 0,
+    endedShareSessions: 0,
+    abandonedUploads: 0,
+    questions: 0,
+    entries: 0,
+    opens: 0,
+    briefs: 0,
+    clocks: 0,
+  };
 }
 
 function buyerStop(
@@ -428,8 +476,25 @@ export async function purgeBuyerRoomRecords(
  * Purges data past its retention (daily cron). Each table is drained in bounded batches; a failing table is
  * logged by name and skipped so the others still run, and the run then fails so the cron shows the error.
  */
+function auditFailure(log: RetentionDeps['log'], err: unknown, phase: 'begin' | 'finish'): never {
+  log?.('retention.audit_failed', { error: errorClassOf(err), phase });
+  throw new RetentionAuditError(errorClassOf(err));
+}
+
 export async function runRetention(deps: RetentionDeps, now: number): Promise<RetentionResult> {
   const { store, log } = deps;
+  if (!deps.dryRun) {
+    try {
+      await store.beginRetentionRun({
+        startedAt: now,
+        endedAt: now,
+        outcome: 'running',
+        counts: zeroCounts(),
+      });
+    } catch (err) {
+      auditFailure(log, err, 'begin');
+    }
+  }
   const months = resolveRetentionMonths(await store.retentionSetting());
   const eventsBefore = retentionCutoff(now, months);
   const issued = { n: 1 };
@@ -534,23 +599,25 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     briefs: buyerCounts.briefs,
     clocks: buyerCounts.clocks,
   };
+  const recorded = {
+    startedAt: now,
+    endedAt: deps.clock?.now() ?? now,
+    outcome,
+    counts,
+    ...(failed.length > 0 ? { failed } : {}),
+  };
   if (deps.dryRun) {
     log?.('retention.dry_run', counts);
   } else {
     try {
-      await store.recordRetentionRun({
-        startedAt: now,
-        endedAt: deps.clock?.now() ?? now,
-        outcome,
-        counts,
-      });
+      await store.recordRetentionRun({ ...recorded, outcome: 'running' });
+      await store.recordRetentionRun(recorded);
     } catch (err) {
       // The class only. The database message can quote the row that was just purged.
-      log?.('retention.audit_failed', { error: errorClassOf(err) });
-      throw new RetentionAuditError(errorClassOf(err));
+      auditFailure(log, err, 'finish');
     }
   }
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);
-  log?.('retention.done', { ...result, buyerBacklog: backlog });
+  if (!deps.dryRun) log?.('retention.done', { ...result, buyerBacklog: backlog });
   return result;
 }

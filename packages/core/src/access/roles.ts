@@ -76,6 +76,7 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
       'bid.pricing',
       'bid.drafting',
       'bid.reviews',
+      'knowledge',
       'winloss',
     ],
   },
@@ -83,7 +84,7 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
     id: ROLE_IDS.bidContributor,
     name: 'Bid contributor',
     system: true,
-    sections: ['bid', 'bid.solution', 'bid.drafting'],
+    sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge'],
   },
   {
     id: ROLE_IDS.pricingApprover,
@@ -96,7 +97,7 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
     id: ROLE_IDS.director,
     name: 'Director',
     system: true,
-    sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss'],
+    sections: ['bid', 'bid.qualify', 'bid.approve', 'knowledge', 'winloss'],
   },
 ];
 

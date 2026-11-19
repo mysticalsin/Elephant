@@ -71,12 +71,13 @@ describe('seeded roles', () => {
             'bid.pricing',
             'bid.drafting',
             'bid.reviews',
+            'knowledge',
             'winloss',
           ],
         },
         {
           name: 'Bid contributor',
-          sections: ['bid', 'bid.solution', 'bid.drafting'],
+          sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge'],
         },
         {
           name: 'Pricing approver',
@@ -85,7 +86,7 @@ describe('seeded roles', () => {
         { name: 'Reviewer', sections: ['bid', 'bid.reviews'] },
         {
           name: 'Director',
-          sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss'],
+          sections: ['bid', 'bid.qualify', 'bid.approve', 'knowledge', 'winloss'],
         },
       ],
     );

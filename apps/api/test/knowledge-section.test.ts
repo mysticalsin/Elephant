@@ -110,7 +110,7 @@ describe('knowledge section', () => {
     await plantRole('role_knowledge', 'Knowledge only', ['knowledge']);
     await setRoles(platform.user.id, ['role_platform_only']);
     await setRoles(holder.user.id, ['role_knowledge']);
-    await setRoles(bidder.user.id, [ROLE_IDS.bidManager]);
+    await setRoles(bidder.user.id, [ROLE_IDS.pricingApprover]);
 
     const paths = [
       ['GET', '/api/admin/knowledge/items'],
@@ -136,7 +136,7 @@ describe('knowledge section', () => {
     const bid = await meSections(app, bidder.cookie);
     expect(bid).not.toContain('knowledge.read');
     expect(bid).not.toContain('knowledge.admin');
-    expect(bid).not.toContain('knowledge');
+    expect(bid).toContain('knowledge');
   });
 
   it('refuses an access-only caller granting knowledge to themselves, and allows it when they already hold it', async () => {

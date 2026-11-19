@@ -178,7 +178,8 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
       expect(String(caught)).not.toContain('buyer@example.test');
       expect((caught as { cause?: unknown }).cause).toBeUndefined();
       const auditLog = log.mock.calls.find((call) => call[0] === 'retention.audit_failed');
-      expect(auditLog?.[1]).toBe(JSON.stringify({ error: 'DrizzleQueryError' }));
+      // D1's query error reports its class as Error. The log keeps that token and not the message.
+      expect(auditLog?.[1]).toBe(JSON.stringify({ error: 'Error' }));
       expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
       expect(JSON.stringify(log.mock.calls)).not.toContain('buyer@example.test');
       const scope = await env.DB.prepare('SELECT user_id FROM access_scopes WHERE user_id = ?')

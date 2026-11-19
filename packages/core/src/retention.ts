@@ -286,6 +286,17 @@ function errorClassOf(err: unknown): string {
   return ERROR_CLASS.test(name) ? name : 'Error';
 }
 
+/** The audit insert failed. The message is fixed so a database error cannot carry row text out. */
+export class RetentionAuditError extends Error {
+  readonly errorClass: string;
+
+  constructor(errorClass: string) {
+    super('retention audit failed');
+    this.name = 'RetentionAuditError';
+    this.errorClass = errorClass;
+  }
+}
+
 /**
  * Four concerns, oldest first, each as two deletes. One shared observation. Not a second scheduler.
  * A row is due when its first-stored time is strictly older than 90 × 24 hours. Erasure does not call this.
@@ -446,30 +457,36 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     log?.('retention.failed', { table: 'buyerRoom', error: errorClassOf(err) });
   }
   const outcome = failed.length > 0 ? (failureClass ?? 'Error') : 'ok';
-  await store.recordRetentionRun({
-    startedAt: now,
-    endedAt: deps.clock?.now() ?? now,
-    outcome,
-    counts: {
-      otpChallenges: result.otpChallenges,
-      sessions: result.sessions,
-      viewerSessions: result.viewerSessions,
-      rateLimits: result.rateLimits,
-      devOutbox: result.devOutbox,
-      viewEvents: result.viewEvents,
-      auditLog: result.auditLog,
-      readNotifications: result.readNotifications,
-      viewersAnonymised: result.viewersAnonymised,
-      shareRecipients: result.shareRecipients,
-      endedShareSessions: result.endedShareSessions,
-      abandonedUploads: result.abandonedUploads,
-      questions: buyerCounts.questions,
-      entries: buyerCounts.entries,
-      opens: buyerCounts.opens,
-      briefs: buyerCounts.briefs,
-      clocks: buyerCounts.clocks,
-    },
-  });
+  try {
+    await store.recordRetentionRun({
+      startedAt: now,
+      endedAt: deps.clock?.now() ?? now,
+      outcome,
+      counts: {
+        otpChallenges: result.otpChallenges,
+        sessions: result.sessions,
+        viewerSessions: result.viewerSessions,
+        rateLimits: result.rateLimits,
+        devOutbox: result.devOutbox,
+        viewEvents: result.viewEvents,
+        auditLog: result.auditLog,
+        readNotifications: result.readNotifications,
+        viewersAnonymised: result.viewersAnonymised,
+        shareRecipients: result.shareRecipients,
+        endedShareSessions: result.endedShareSessions,
+        abandonedUploads: result.abandonedUploads,
+        questions: buyerCounts.questions,
+        entries: buyerCounts.entries,
+        opens: buyerCounts.opens,
+        briefs: buyerCounts.briefs,
+        clocks: buyerCounts.clocks,
+      },
+    });
+  } catch (err) {
+    // The class only. The database message can quote the row that was just purged.
+    log?.('retention.audit_failed', { error: errorClassOf(err) });
+    throw new RetentionAuditError(errorClassOf(err));
+  }
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);
   log?.('retention.done', { ...result, buyerBacklog: backlog });
   return result;

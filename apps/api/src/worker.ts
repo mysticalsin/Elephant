@@ -13,6 +13,7 @@ import {
   VectorizeSearchIndex,
   WorkersAi,
 } from '@vision/cf';
+import { RetentionAuditError } from '@vision/core';
 import type {
   Ai,
   Clock,
@@ -148,14 +149,22 @@ export default {
   scheduled: (_controller, env, ctx) => {
     const { db, clock, storage } = createPlatform(env);
     const run = (async () => {
-      await runScheduled(
-        {
-          store: createRetentionStore(db),
-          storage,
-          log: (event, data) => console.log(event, JSON.stringify(data)),
-        },
-        clock,
-      );
+      try {
+        await runScheduled(
+          {
+            store: createRetentionStore(db),
+            storage,
+            log: (event, data) => console.log(event, JSON.stringify(data)),
+          },
+          clock,
+        );
+      } catch (err) {
+        if (err instanceof RetentionAuditError) {
+          await recomputeAll({ db, clock });
+          throw err;
+        }
+        throw err;
+      }
       await recomputeAll({ db, clock });
     })();
     ctx.waitUntil(run);

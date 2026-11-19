@@ -63,11 +63,13 @@ async function seedShare() {
 async function seedVideo(
   synthetic: 0 | 1,
   status: 'cleared' | 'revoked' | 'illustrative' = 'cleared',
+  videoStatus: 'published' | 'archived' | 'deleted' | 'processing' = 'published',
 ) {
   const videoId = newId(NOW);
   await run(
-    `INSERT INTO videos (id, title, status, created_at, updated_at, synthetic) VALUES (?, 'Synthetic story', 'published', ?, ?, ?)`,
+    `INSERT INTO videos (id, title, status, created_at, updated_at, synthetic) VALUES (?, 'Synthetic story', ?, ?, ?, ?)`,
     videoId,
+    videoStatus,
     NOW,
     NOW,
     synthetic,
@@ -191,6 +193,36 @@ describe('problem room', () => {
       json: templateBody,
     });
     expect(denied.status).toBe(404);
+  });
+
+  it('refuses a proof that is not live or is not in this screening', async () => {
+    const { staff, shareId } = await seedShare();
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const outsider = await seedVideo(1, 'cleared');
+    const outside = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId: outsider },
+    });
+    expect(outside.status).toBe(400);
+
+    const archived = await seedVideo(1, 'cleared', 'archived');
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      shareId,
+      archived,
+    );
+    const parked = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId: archived },
+    });
+    expect(parked.status).toBe(400);
+    const bindings = await env.DB.prepare(`SELECT COUNT(*) AS n FROM proof_bindings`).first<{
+      n: number;
+    }>();
+    expect(bindings?.n).toBe(0);
   });
 
   it('reads an available room before a choice and stores no open or assumption', async () => {

@@ -4,11 +4,11 @@
 
 CONSENSUS: AGREED in round 2 of 3. Recorded in `debate.md`.
 
-| Role | Round 1 | Round 2 |
-| --- | --- | --- |
-| Optimist | OBJECT | AGREE |
-| Pessimist | OBJECT | AGREE |
-| Realist | OBJECT | AGREE |
+| Role      | Round 1 | Round 2 |
+| --------- | ------- | ------- |
+| Optimist  | OBJECT  | AGREE   |
+| Pessimist | OBJECT  | AGREE   |
+| Realist   | OBJECT  | AGREE   |
 
 The block that changed the plan: a fact is eligible for a later draft only when it is verified and the review date is not overdue. This slice enforces that rule as `registerFillBlock` and does not fill a draft.
 
@@ -21,7 +21,9 @@ The block that changed the plan: a fact is eligible for a later draft only when 
 
 `npm run typecheck && npm run lint && npm run format:check && npm test`
 
-Result on the implementation commit: typecheck 0, lint 0, format 0, test 0.
+Result on the implementation commit: typecheck 0, lint 0, test 0.
+
+`npm run format:check` passes at this commit.
 
 Unit counts: api 896, web 399, cf 117, core 614, db 108, checks 25. Total 2159.
 

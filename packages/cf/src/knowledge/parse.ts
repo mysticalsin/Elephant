@@ -14,6 +14,13 @@ import { extractText, getDocumentProxy } from 'unpdf';
 const MAX_ZIP_ENTRIES = 64;
 const MAX_ZIP_UNCOMPRESSED = 8 * 1024 * 1024;
 const MAX_ZIP_RATIO = 100;
+// DOCX is read from the central directory. A real file under the 25 MiB upload
+// has one part per image, so these sit above the local-header caps used for spreadsheets.
+const DOCX_MAX_ENTRIES = 256;
+const DOCX_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+const DOCX_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+const ZIP64_SIZE = 0xffffffff;
+const ZIP64_COUNT = 0xffff;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;
 const MAX_PDF_PAGES = 200;
@@ -220,8 +227,137 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
   }
 }
 
+function docxTooLarge(
+  reason: 'entries' | 'entry' | 'total',
+  entries: number,
+  inflated: number,
+): never {
+  console.error(
+    JSON.stringify({
+      event: 'knowledge.docx_inflate_cap',
+      reason,
+      entries,
+      inflated,
+    }),
+  );
+  throw new AppError('validation', 'That file is too large');
+}
+
+function zipView(bytes: Uint8Array): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+/** The end-of-central-directory record, checked against its own comment length. */
+function findEocd(bytes: Uint8Array): number {
+  const view = zipView(bytes);
+  const start = Math.max(0, bytes.byteLength - (22 + 0xffff));
+  for (let i = bytes.byteLength - 22; i >= start; i--) {
+    if (view.getUint32(i, true) !== 0x06054b50) continue;
+    const comment = view.getUint16(i + 20, true);
+    if (i + 22 + comment === bytes.byteLength) return i;
+  }
+  return -1;
+}
+
+interface CentralRecord {
+  method: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  localOffset: number;
+  name: string;
+}
+
+/**
+ * Central-directory records. JSZip trusts this list, including an entry whose local
+ * header sits inside another entry's stored bytes. The count is capped while walking.
+ */
+function centralRecords(bytes: Uint8Array): CentralRecord[] {
+  const eocd = findEocd(bytes);
+  if (eocd < 0) unreadable();
+  const view = zipView(bytes);
+  if (view.getUint16(eocd + 4, true) !== 0 || view.getUint16(eocd + 6, true) !== 0) unreadable();
+  const records = view.getUint16(eocd + 10, true);
+  if (records === ZIP64_COUNT || records > DOCX_MAX_ENTRIES) docxTooLarge('entries', records, 0);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE) docxTooLarge('entries', records, 0);
+  if (cdOffset > bytes.byteLength || cdSize > bytes.byteLength - cdOffset) unreadable();
+  const end = cdOffset + cdSize;
+  const entries: CentralRecord[] = [];
+  let at = cdOffset;
+  while (at + 46 <= end && view.getUint32(at, true) === 0x02014b50) {
+    const method = view.getUint16(at + 10, true);
+    const compressedSize = view.getUint32(at + 20, true);
+    const uncompressedSize = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const localOffset = view.getUint32(at + 42, true);
+    const nameStart = at + 46;
+    const next = nameStart + nameLen + extraLen + commentLen;
+    if (next <= at || next > end) unreadable();
+    entries.push({
+      method,
+      compressedSize,
+      uncompressedSize,
+      localOffset,
+      name: new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLen)),
+    });
+    if (entries.length > DOCX_MAX_ENTRIES) docxTooLarge('entries', entries.length, 0);
+    at = next;
+  }
+  if (entries.length === 0) unreadable();
+  return entries;
+}
+
+/** Compressed bytes for one central-directory entry, using that entry's size and local offset. */
+function centralPayload(bytes: Uint8Array, entry: CentralRecord): Uint8Array {
+  if (entry.localOffset > bytes.byteLength - 30) unreadable();
+  const view = zipView(bytes);
+  if (view.getUint32(entry.localOffset, true) !== 0x04034b50) unreadable();
+  const nameLen = view.getUint16(entry.localOffset + 26, true);
+  const extraLen = view.getUint16(entry.localOffset + 28, true);
+  const start = entry.localOffset + 30 + nameLen + extraLen;
+  if (start < entry.localOffset || start > bytes.byteLength) unreadable();
+  if (entry.compressedSize > bytes.byteLength - start) unreadable();
+  return bytes.subarray(start, start + entry.compressedSize);
+}
+
+/**
+ * Caps a DOCX by the central directory mammoth will read. Declared sizes are checked
+ * first. A stream whose declared size stays small is still stopped while it inflates.
+ */
+async function capDocxCentralDirectory(bytes: Uint8Array): Promise<void> {
+  const entries = centralRecords(bytes);
+  let total = 0;
+  let index = 0;
+  for (const entry of entries) {
+    index += 1;
+    if (entry.name.endsWith('/')) continue;
+    if (entry.compressedSize === ZIP64_SIZE || entry.uncompressedSize === ZIP64_SIZE) {
+      docxTooLarge('entry', index, total);
+    }
+    const totalRoom = DOCX_MAX_TOTAL_BYTES - total;
+    if (entry.uncompressedSize > DOCX_MAX_ENTRY_BYTES) docxTooLarge('entry', index, total);
+    if (entry.uncompressedSize > totalRoom) docxTooLarge('total', index, total);
+    if (entry.compressedSize > 0 && entry.uncompressedSize / entry.compressedSize > MAX_ZIP_RATIO) {
+      docxTooLarge('entry', index, total);
+    }
+    const room = Math.min(DOCX_MAX_ENTRY_BYTES, totalRoom);
+    try {
+      const inflated = await inflateCapped(entry.method, centralPayload(bytes, entry), room);
+      total += inflated.byteLength;
+    } catch (err) {
+      if (err instanceof AppError && err.message === 'That file is too large') {
+        docxTooLarge(totalRoom < DOCX_MAX_ENTRY_BYTES ? 'total' : 'entry', index, total);
+      }
+      throw err;
+    }
+  }
+}
+
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  await readZip(bytes);
+  await capDocxCentralDirectory(bytes);
   // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
   const copy = copyBytes(bytes);
   try {

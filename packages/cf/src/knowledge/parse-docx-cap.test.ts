@@ -270,7 +270,9 @@ describe('docx central directory caps', () => {
       const inflated = await inflatedBytesOf(async () => {
         await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
       });
-      expect(inflated).toBeGreaterThan(TOTAL_CAP);
+      // Stored parts ahead of the bombs count toward the cap, so the deflate output
+      // stops just short of the cap rather than one byte past it.
+      expect(inflated).toBeGreaterThan(TOTAL_CAP - 1024 * 1024);
       expect(inflated).toBeLessThanOrEqual(TOTAL_CAP + ENTRY_SLACK);
       expect(inflated).toBeLessThan(part * payloads.length);
     });

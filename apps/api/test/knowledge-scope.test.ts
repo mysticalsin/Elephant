@@ -117,7 +117,7 @@ describe('knowledge item scope', () => {
         cookie: other.cookie,
       },
     );
-    expect(deniedInternal.status).toBe(403);
+    expect(deniedInternal.status).toBe(404);
     const deniedExternal = await call(app, 'DELETE', `/api/admin/knowledge/items/${externalId}`, {
       cookie: other.cookie,
     });
@@ -305,7 +305,7 @@ describe('knowledge item scope', () => {
     expect(
       (await call(app, 'DELETE', `/api/admin/knowledge/items/${id}`, { cookie: custom.cookie }))
         .status,
-    ).toBe(403);
+    ).toBe(404);
     expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(1);
   });
 

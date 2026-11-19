@@ -5,6 +5,7 @@
 
 import { DATA_SOURCES, type DataSource } from '../connections/permissions.js';
 import { AppError } from '../errors.js';
+import { ocrFacts, type OcrFacts, type OcrPageFact } from './ocr.js';
 import { RIGHTS_AUDIENCES, RIGHTS_CHANNELS, RIGHTS_STATUSES, type RightsFacts } from '../rooms.js';
 import type {
   Confidentiality,
@@ -55,6 +56,32 @@ function readAdapter(value: unknown): KnowledgeAdapter {
   return value as KnowledgeAdapter;
 }
 
+function isConfidence(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100;
+}
+
+/** Absent OCR is fine. A present but unusable OCR block rejects the whole locator. */
+function readOcr(value: unknown): OcrFacts | null | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || value.derived !== true || !isConfidence(value.confidence)) return null;
+  if (typeof value.corrected !== 'boolean') return null;
+  if (!Array.isArray(value.pages) || value.pages.length > 200) return null;
+  const pages: OcrPageFact[] = [];
+  for (const entry of value.pages) {
+    if (!isRecord(entry) || !isConfidence(entry.confidence)) return null;
+    if (
+      typeof entry.page !== 'number' ||
+      !Number.isInteger(entry.page) ||
+      entry.page < 1 ||
+      entry.page > 200
+    ) {
+      return null;
+    }
+    pages.push({ page: entry.page, confidence: entry.confidence });
+  }
+  return ocrFacts(value.confidence, pages, value.corrected);
+}
+
 function readUploadLocator(value: Record<string, unknown>): UploadLocator | null {
   const filename = nonEmpty(value.filename, 300);
   const mediaType = nonEmpty(value.mediaType, 200);
@@ -68,7 +95,11 @@ function readUploadLocator(value: Record<string, unknown>): UploadLocator | null
   ) {
     return null;
   }
-  return { adapter: 'upload', filename, mediaType, byteSize };
+  const ocr = readOcr(value.ocr);
+  if (ocr === null) return null;
+  const locator: UploadLocator = { adapter: 'upload', filename, mediaType, byteSize };
+  if (ocr !== undefined) locator.ocr = ocr;
+  return locator;
 }
 
 function readMcpLocator(value: Record<string, unknown>): McpLocator | null {

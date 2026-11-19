@@ -6,10 +6,13 @@
 import {
   AppError,
   feedKnowledge,
+  ocrFacts,
   sha256HexBytes,
+  textLayerUsable,
   titleFromFilename,
   uploadKnowledgeSource,
   type KnowledgeKind,
+  type OcrPageFact,
   type RightsFacts,
 } from '@vision/core';
 import { extractDocument, MAX_KNOWLEDGE_BYTES } from './parse.js';
@@ -18,6 +21,9 @@ const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
+const PNG = 'image/png';
+const JPEG = 'image/jpeg';
+
 const BY_EXTENSION: Readonly<Record<string, string>> = {
   pdf: 'application/pdf',
   docx: DOCX,
@@ -25,6 +31,9 @@ const BY_EXTENSION: Readonly<Record<string, string>> = {
   pptx: PPTX,
   txt: 'text/plain',
   md: 'text/markdown',
+  png: PNG,
+  jpg: JPEG,
+  jpeg: JPEG,
 };
 
 const UNREVIEWED: RightsFacts = {
@@ -78,6 +87,8 @@ function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
 
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46];
 const ZIP_MAGIC = [0x50, 0x4b];
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 
 function isPdf(bytes: Uint8Array): boolean {
   return startsWith(bytes, PDF_MAGIC);
@@ -91,9 +102,45 @@ function isZip(bytes: Uint8Array): boolean {
 function magicMatches(mediaType: string, bytes: Uint8Array): boolean {
   if (mediaType === 'application/pdf') return isPdf(bytes);
   if (mediaType === DOCX || mediaType === XLSX || mediaType === PPTX) return isZip(bytes);
+  if (mediaType === PNG) return startsWith(bytes, PNG_MAGIC);
+  if (mediaType === JPEG) return startsWith(bytes, JPEG_MAGIC);
   if (mediaType === 'text/plain' || mediaType === 'text/markdown')
-    return !isPdf(bytes) && !isZip(bytes);
+    return !isPdf(bytes) && !isZip(bytes) && !startsWith(bytes, PNG_MAGIC);
   return false;
+}
+
+function confidenceOf(value: string | undefined): number | null {
+  if (value === undefined || !/^\d{1,3}$/.test(value.trim())) return null;
+  const confidence = Number(value.trim());
+  return confidence <= 100 ? confidence : null;
+}
+
+function pagesOf(value: string | undefined): OcrPageFact[] | null {
+  if (value === undefined || value.trim() === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.length > 200) return null;
+  const pages: OcrPageFact[] = [];
+  for (const entry of parsed) {
+    if (typeof entry !== 'object' || entry === null) return null;
+    const page = (entry as { page?: unknown }).page;
+    const confidence = (entry as { confidence?: unknown }).confidence;
+    if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 200) return null;
+    if (
+      typeof confidence !== 'number' ||
+      !Number.isInteger(confidence) ||
+      confidence < 0 ||
+      confidence > 100
+    ) {
+      return null;
+    }
+    pages.push({ page, confidence });
+  }
+  return pages;
 }
 
 function optional(value: string | undefined): string | null {
@@ -125,6 +172,10 @@ export async function readUpload(
     year?: string | undefined;
     author?: string | undefined;
     webUrl?: string | undefined;
+    ocrText?: string | undefined;
+    ocrConfidence?: string | undefined;
+    ocrPages?: string | undefined;
+    ocrCorrected?: string | undefined;
   },
   actorId: string,
   at: number,
@@ -144,7 +195,22 @@ export async function readUpload(
   const stored = new Uint8Array(bytes.byteLength);
   stored.set(bytes);
   const contentSha256 = await sha256HexBytes(stored);
-  const text = await extractDocument(stored.slice(), mediaType);
+  const image = mediaType === PNG || mediaType === JPEG;
+  // Images have no text layer. A PDF with too little text is a scan. Everything else is read here.
+  const extracted = image ? '' : await extractDocument(stored.slice(), mediaType);
+  const needsReviewed = image || (mediaType === 'application/pdf' && !textLayerUsable(extracted));
+  let text = extracted;
+  let ocr: ReturnType<typeof ocrFacts> | undefined;
+  if (needsReviewed) {
+    const provided = optional(meta.ocrText);
+    const confidence = confidenceOf(meta.ocrConfidence);
+    if (provided === null || confidence === null)
+      throw new AppError('validation', 'That file needs text');
+    const pages = pagesOf(meta.ocrPages);
+    if (pages === null) throw new AppError('validation', 'That file could not be read');
+    text = provided;
+    ocr = ocrFacts(confidence, pages, meta.ocrCorrected === '1');
+  }
   const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
   const item = feedKnowledge(uploadKnowledgeSource(), {
     provenance: {
@@ -156,6 +222,7 @@ export async function readUpload(
         filename: locatorName(file.name),
         mediaType,
         byteSize: bytes.byteLength,
+        ...(ocr === undefined ? {} : { ocr }),
       },
       title,
       webUrl: optional(meta.webUrl),

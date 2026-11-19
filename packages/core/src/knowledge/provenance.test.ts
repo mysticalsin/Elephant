@@ -71,4 +71,31 @@ describe('knowledge port', () => {
       expect((caught as AppError).message).not.toContain('Northwind');
     }
   });
+
+  it('keeps OCR facts and marks a low page even when the caller does not', () => {
+    const source = uploadKnowledgeSource();
+    const provenance = valid();
+    provenance.locator = {
+      adapter: 'upload',
+      filename: 'scan.png',
+      mediaType: 'image/png',
+      byteSize: 69,
+      ocr: {
+        derived: true,
+        confidence: 90,
+        corrected: false,
+        low: false,
+        pages: [{ page: 1, confidence: 40 }],
+      },
+    };
+    const accepted = feedKnowledge(source, item(provenance));
+    if (accepted.provenance.locator.adapter !== 'upload') throw new Error('locator');
+    expect(accepted.provenance.locator.ocr).toEqual({
+      derived: true,
+      confidence: 90,
+      corrected: false,
+      low: true,
+      pages: [{ page: 1, confidence: 40 }],
+    });
+  });
 });

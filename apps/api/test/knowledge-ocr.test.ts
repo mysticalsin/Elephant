@@ -4,7 +4,9 @@ import { call, clearKnowledge, count, knowledgeApp, knowledgeForm } from './know
 
 /** A 1×1 PNG. The worker stores the text the browser reviewed; it does not read the pixels. */
 const PNG = Uint8Array.from(
-  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+  ),
   (char) => char.charCodeAt(0),
 );
 
@@ -73,7 +75,14 @@ describe('knowledge image and scanned pdf uploads', () => {
     });
     expect(saved.status, await saved.clone().text()).toBe(201);
     const body = (await saved.json()) as {
-      item: { id: string; provenance: { locator: { ocr?: { derived: boolean; confidence: number; low: boolean; corrected: boolean } } } };
+      item: {
+        id: string;
+        provenance: {
+          locator: {
+            ocr?: { derived: boolean; confidence: number; low: boolean; corrected: boolean };
+          };
+        };
+      };
     };
     expect(body.item.provenance.locator.ocr).toEqual({
       derived: true,
@@ -142,7 +151,9 @@ describe('knowledge image and scanned pdf uploads', () => {
     const body = (await saved.json()) as {
       item: {
         id: string;
-        provenance: { locator: { ocr?: { low: boolean; pages: { page: number; confidence: number }[] } } };
+        provenance: {
+          locator: { ocr?: { low: boolean; pages: { page: number; confidence: number }[] } };
+        };
       };
     };
     // Page 1 is under the line even though the average sent as confidence is not.

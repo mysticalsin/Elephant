@@ -5,6 +5,7 @@
 
 import type { DataSource } from '../connections/permissions.js';
 import type { RightsFacts } from '../rooms.js';
+import type { OcrFacts } from './ocr.js';
 
 export const KNOWLEDGE_ADAPTERS = ['upload', 'mcp', 'graph'] as const;
 export type KnowledgeAdapter = (typeof KNOWLEDGE_ADAPTERS)[number];
@@ -32,6 +33,8 @@ export interface UploadLocator {
   filename: string;
   mediaType: string;
   byteSize: number;
+  /** Set when the stored text came from OCR and was shown before it was saved. */
+  ocr?: OcrFacts;
 }
 
 export interface McpLocator {

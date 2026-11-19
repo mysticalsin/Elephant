@@ -1,6 +1,6 @@
 # Feature Specification: Company facts register
 
-**Feature Branch**: `005-company-facts`
+**Feature Branch**: `009-company-facts`
 
 **Created**: 2026-11-19
 

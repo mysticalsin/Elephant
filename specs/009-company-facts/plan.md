@@ -1,8 +1,8 @@
 # Implementation Plan: Company facts register
 
-**Branch**: `005-company-facts` | **Date**: 2026-11-19 | **Spec**: [spec.md](./spec.md)
+**Branch**: `009-company-facts` | **Date**: 2026-11-19 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/005-company-facts/spec.md`
+**Input**: Feature specification from `/specs/009-company-facts/spec.md`
 
 ## Done when
 
@@ -104,7 +104,7 @@ An administrator can deploy a rollback. This plan does not. The down migration d
 ## Project Structure
 
 ```text
-specs/005-company-facts/
+specs/009-company-facts/
 ├── spec.md
 ├── plan.md
 ├── tasks.md

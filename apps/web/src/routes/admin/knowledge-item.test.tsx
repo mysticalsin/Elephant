@@ -72,16 +72,13 @@ describe('knowledge item text', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(
-      fetchMock.mock.calls.some(
-        (call) => (call[1] as RequestInit | undefined)?.method === 'DELETE',
-      ),
-    ).toBe(false);
+    const sentDelete = () =>
+      fetchMock.mock.calls.some((call) => {
+        const init = (call as readonly unknown[])[1] as RequestInit | undefined;
+        return init?.method === 'DELETE';
+      });
+    expect(sentDelete()).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Delete this item' }));
-    expect(
-      fetchMock.mock.calls.some(
-        (call) => (call[1] as RequestInit | undefined)?.method === 'DELETE',
-      ),
-    ).toBe(true);
+    expect(sentDelete()).toBe(true);
   });
 });

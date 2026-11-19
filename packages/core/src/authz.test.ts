@@ -89,6 +89,7 @@ describe('assertCan', () => {
       expect(err).toBeInstanceOf(AppError);
       expect((err as AppError).code).toBe('forbidden');
       expect((err as AppError).status).toBe(403);
+      expect((err as AppError).message).not.toMatch(/user\.manage|video\.write/);
     }
   });
 });

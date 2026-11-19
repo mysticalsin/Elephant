@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, can, type Action } from '../authz.js';
-import { SEEDED_ROLES, SECTIONS } from './roles.js';
+import { SEEDED_ROLES, SECTIONS, sectionLabel } from './roles.js';
 
 const byName = (name: string) => {
   const role = SEEDED_ROLES.find((item) => item.name === name);
@@ -79,5 +79,14 @@ describe('seeded roles', () => {
   it('denies an unknown action and an unknown section', () => {
     expect(can({ sections: ['videos'] }, 'not.an.action' as Action)).toBe(false);
     expect(can({ sections: ['not-a-section'] }, 'video.read_published')).toBe(false);
+  });
+
+  it('names every section in words, never as a raw key', () => {
+    for (const section of SECTIONS) {
+      const label = sectionLabel(section);
+      expect(label, section).not.toBe(section);
+      expect(label, section).not.toMatch(/\./);
+    }
+    expect(sectionLabel('bid')).toBe('Bid Pipeline');
   });
 });

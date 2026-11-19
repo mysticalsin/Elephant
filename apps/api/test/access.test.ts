@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { FakeScopeSignals, ROLE_IDS, type ScopeSignals } from '@vision/core';
+import { FakeScopeSignals, ROLE_IDS, SECTIONS, sectionLabel, type ScopeSignals } from '@vision/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -419,5 +419,130 @@ describe('section boundaries', () => {
     expect(sections).not.toContain('access.admin');
     expect(sections).toContain('videos');
     expect(sections).toContain('bid');
+  });
+});
+
+describe('who may grant a section', () => {
+  async function onlyAccess(deps: ReturnType<typeof testDeps>) {
+    const actor = await signedIn(deps, 'member');
+    await setRoles(actor.user.id, []);
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at) VALUES ('role_access_only', 'Access only', 0, ?, ?)`,
+    )
+      .bind(START, START)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO role_sections (role_id, section) VALUES ('role_access_only', 'access.admin')`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, 'role_access_only', ?)`,
+    )
+      .bind(actor.user.id, START)
+      .run();
+    return actor;
+  }
+
+  it('refuses an access admin who edits a role they hold to gain every section', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const actor = await onlyAccess(deps);
+    const res = await call(app, 'PUT', '/api/admin/access/roles/role_access_only', {
+      cookie: actor.cookie,
+      json: { sections: [...SECTIONS], reason: 'All of them' },
+    });
+    expect(res.status).toBe(403);
+    const held = await env.DB.prepare(
+      `SELECT section FROM role_sections WHERE role_id = 'role_access_only'`,
+    ).all<{ section: string }>();
+    expect(held.results.map((row) => row.section)).toEqual(['access.admin']);
+  });
+
+  it('refuses creating an all-sections role and assigning it to yourself', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const actor = await onlyAccess(deps);
+    const created = await call(app, 'POST', '/api/admin/access/roles', {
+      cookie: actor.cookie,
+      json: { name: 'Everything', reason: 'Mine', sections: [...SECTIONS] },
+    });
+    expect(created.status).toBe(403);
+    const bid = await call(app, 'POST', '/api/admin/access/roles', {
+      cookie: actor.cookie,
+      json: { name: 'Pipeline only', reason: 'Mine', sections: ['bid'] },
+    });
+    expect(bid.status).toBe(201);
+    const roleId = ((await bid.json()) as { role: { id: string } }).role.id;
+    const assigned = await call(app, 'PUT', `/api/admin/access/users/${actor.user.id}/roles`, {
+      cookie: actor.cookie,
+      json: { roleIds: ['role_access_only', roleId], reason: 'Mine' },
+    });
+    expect(assigned.status).toBe(403);
+  });
+
+  it('lets an actual admin grant a section to someone else, and blocks an access admin from granting platform', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const actor = await onlyAccess(deps);
+    const other = await signedIn(deps, 'member');
+    const created = await call(app, 'POST', '/api/admin/access/roles', {
+      cookie: admin.cookie,
+      json: { name: 'Library only', reason: 'For a colleague', sections: ['videos'] },
+    });
+    expect(created.status).toBe(201);
+    const roleId = ((await created.json()) as { role: { id: string } }).role.id;
+    const granted = await call(app, 'PUT', `/api/admin/access/users/${other.user.id}/roles`, {
+      cookie: admin.cookie,
+      json: { roleIds: [ROLE_IDS.manager, roleId], reason: 'Library too' },
+    });
+    expect(granted.status).toBe(200);
+    const platform = await call(app, 'POST', '/api/admin/access/roles', {
+      cookie: actor.cookie,
+      json: { name: 'Platform too', reason: 'No', sections: ['platform.admin'] },
+    });
+    expect(platform.status).toBe(403);
+  });
+
+  it('never disables the bootstrap admin, and requires access admin to disable an admin-section user', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const { users } = await import('@vision/db');
+    const boss = await users.create(deps.db, {
+      email: 'admin@mantu.com',
+      role: 'admin',
+      createdAt: START,
+    });
+    const admin = await signedIn(deps, 'admin');
+    const platform = await signedIn(deps, 'member');
+    await setRoles(platform.user.id, []);
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_at, updated_at) VALUES ('role_platform_gate', 'Platform gate', 0, ?, ?)`,
+    )
+      .bind(START, START)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO role_sections (role_id, section) VALUES ('role_platform_gate', 'platform.admin')`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, 'role_platform_gate', ?)`,
+    )
+      .bind(platform.user.id, START)
+      .run();
+    expect(
+      (
+        await call(app, 'PATCH', `/api/admin/users/${boss.id}`, {
+          cookie: admin.cookie,
+          json: { disabled: true },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(app, 'PATCH', `/api/admin/users/${admin.user.id}`, {
+          cookie: platform.cookie,
+          json: { disabled: true },
+        })
+      ).status,
+    ).toBe(403);
   });
 });

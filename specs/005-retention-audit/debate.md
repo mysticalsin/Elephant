@@ -4,7 +4,7 @@
 
 **Voices**: optimist, pessimist, realist, then Devin and Sentinel in Round 4.
 
-**Head under debate**: `61ff78321ff1ce0f17d7aa6c8b5c6532c611b5ea`
+**Head under debate**: `125928f9921492e0fcefe4b7045b3bf5c33dc73e`
 
 ## Round 1
 
@@ -41,7 +41,7 @@ The scheduled handler returns the promise it passes to `waitUntil`. One audit ro
 
 ## Round 4
 
-**Head**: `61ff78321ff1ce0f17d7aa6c8b5c6532c611b5ea`, tree `e505fc35becccf20851b9fa2f6e57f6901d07af0`.
+**Head**: `125928f9921492e0fcefe4b7045b3bf5c33dc73e`, tree `a54b529e53a04303ea4ba81545cb76ecc2a6d24c`.
 
 This round reviews that commit. It contains every behaviour change in this fix and the decision record, including the mutant table. The commit that adds this round is that commit's child. A git commit cannot contain its own hash, so the pin is the parent of this round.
 
@@ -291,7 +291,7 @@ Not merge approval. Security Q&A NOT RUN. Bound to 3261efd7aa0b89615ef757f787be2
 
 ### Response to Sentinel
 
-**1.** This round is pinned to `61ff78321ff1ce0f17d7aa6c8b5c6532c611b5ea`. The line above names that head. Devin's challenge and this challenge are included verbatim, and each numbered item is answered here. `decision.md` points at this round. The round's own commit is the child of that head. Resolved, with that pin.
+**1.** This round is pinned to `125928f9921492e0fcefe4b7045b3bf5c33dc73e`. The line above names that head. Devin's challenge and this challenge are included verbatim, and each numbered item is answered here. `decision.md` points at this round. The round's own commit is the child of that head. Resolved, with that pin.
 
 **2.** The audit insert is caught. The log is `retention.audit_failed` with the error class only. `recomputeAll` still runs, then the error is rethrown without the database message. The red-first test is the one named under D2. Resolved.
 

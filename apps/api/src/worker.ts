@@ -158,7 +158,7 @@ export default {
           await runScheduled(
             {
               store: createRetentionStore(db, { dryRun }),
-              storage: dryRun ? undefined : storage,
+              ...(dryRun ? {} : { storage }),
               dryRun,
               log: (event, data) => console.log(event, JSON.stringify(data)),
             },

@@ -45,6 +45,18 @@ describe('problem room', () => {
     expect(screen.getAllByText('synthetic brief the buyer can share internally')).toHaveLength(1);
   });
 
+  it('shows the plain words a refused save returned', () => {
+    renderWithProviders(
+      <ProblemRoom
+        room={open}
+        onSaveAssumption={() => undefined}
+        saveError="You said no, so this was not saved."
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('You said no, so this was not saved.');
+    expect(screen.getByRole('alert').textContent).not.toMatch(/cloudflare|demo|beta|prototype/i);
+  });
+
   it('starts a draft when there is no brief and keeps the status separate', () => {
     renderWithProviders(<ProblemRoom room={open} onSaveBrief={() => undefined} />);
     expect(screen.getByRole('textbox', { name: 'Champion brief' })).toBeInTheDocument();

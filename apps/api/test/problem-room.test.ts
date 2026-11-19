@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId, newShareToken, newViewerSessionToken } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId, newShareToken, newViewerSessionToken } from '@vision/core';
 import { problemRoom, createDb } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -25,6 +25,7 @@ beforeEach(async () => {
       'share_questions',
       'audit_log',
       'viewer_sessions',
+      'viewer_consents',
       'viewers',
       'share_items',
       'share_recipients',
@@ -212,6 +213,114 @@ describe('problem room', () => {
     }>();
     expect(opens?.n).toBe(1);
     expect(entries?.n).toBe(0);
+  });
+
+  it('records nothing before a choice, and a denial stops a later open, save, and brief', async () => {
+    const { staff, token, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const other = await viewerCookie(shareId, 'other@example.test');
+    await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: templateBody,
+    });
+    const videoId = await seedVideo(1, 'cleared');
+    await run(
+      `INSERT INTO share_items (share_id, video_id, position) VALUES (?, ?, 0)`,
+      shareId,
+      videoId,
+    );
+    await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+      cookie: staff.cookie,
+      json: { videoId },
+    });
+
+    const undecided = await call(app, 'GET', `/api/public/s/${token}/room`, {
+      cookie: buyer.cookie,
+    });
+    expect(undecided.status).toBe(200);
+    const beforeChoice = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
+      n: number;
+    }>();
+    expect(beforeChoice?.n).toBe(0);
+
+    const allow = await call(app, 'POST', `/api/public/s/${token}/consent`, {
+      cookie: buyer.cookie,
+      json: { analytics: true, policyVersion: CONSENT_POLICY_VERSION },
+    });
+    expect(allow.status).toBe(200);
+    const opened = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(opened.status).toBe(200);
+    const saved = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 12, unit: 'days' },
+    });
+    expect(saved.status).toBe(200);
+    const brief = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: buyer.cookie,
+      json: { body: 'Synthetic brief the buyer started' },
+    });
+    expect(brief.status).toBe(200);
+
+    const deny = await call(app, 'POST', `/api/public/s/${token}/consent`, {
+      cookie: buyer.cookie,
+      json: { analytics: false, policyVersion: CONSENT_POLICY_VERSION },
+    });
+    expect(deny.status).toBe(200);
+    const again = await call(app, 'GET', `/api/public/s/${token}/room`, { cookie: buyer.cookie });
+    expect(again.status).toBe(200);
+    const assumption = await call(app, 'POST', `/api/public/s/${token}/room/assumptions`, {
+      cookie: buyer.cookie,
+      json: { assumptionId: 'days', value: 9, unit: 'days' },
+    });
+    expect(assumption.status).toBe(403);
+    const assumptionBody = (await assumption.json()) as { error?: { message?: string } };
+    expect(assumptionBody.error?.message).toBe('You said no, so this was not saved.');
+    expect(assumption.headers.get('cache-control')).toBe('private, no-store');
+    const briefAgain = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: buyer.cookie,
+      json: { body: 'A later brief' },
+    });
+    expect(briefAgain.status).toBe(403);
+    expect(JSON.stringify(await briefAgain.json())).not.toMatch(/cloudflare|demo|beta|prototype/i);
+
+    const opens = await env.DB.prepare(`SELECT COUNT(*) AS n FROM calculator_opens`).first<{
+      n: number;
+    }>();
+    const entries = await env.DB.prepare(`SELECT COUNT(*) AS n FROM assumption_entries`).first<{
+      n: number;
+    }>();
+    const briefs = await env.DB.prepare(`SELECT COUNT(*) AS n FROM champion_briefs`).first<{
+      n: number;
+    }>();
+    const clocks = await env.DB.prepare(`SELECT COUNT(*) AS n FROM buyer_content_clock`).first<{
+      n: number;
+    }>();
+    expect(opens?.n).toBe(0);
+    expect(entries?.n).toBe(0);
+    expect(briefs?.n).toBe(0);
+    expect(clocks?.n).toBe(0);
+
+    await run(
+      `INSERT INTO champion_briefs (id, share_id, viewer_id, status, body, first_stored_at) VALUES (?, ?, ?, 'draft', 'left behind after no', ?)`,
+      newId(NOW),
+      shareId,
+      buyer.viewerId,
+      NOW,
+    );
+    const otherAllow = await call(app, 'POST', `/api/public/s/${token}/consent`, {
+      cookie: other.cookie,
+      json: { analytics: true, policyVersion: CONSENT_POLICY_VERSION },
+    });
+    expect(otherAllow.status).toBe(200);
+    const otherBrief = await call(app, 'POST', `/api/public/s/${token}/room/brief`, {
+      cookie: other.cookie,
+      json: { body: 'The other buyer brief' },
+    });
+    expect(otherBrief.status).toBe(200);
+    const detail = await call(app, 'GET', `/api/shares/${shareId}`, { cookie: staff.cookie });
+    const shown = (await detail.json()) as { briefs?: { viewerId: string; body: string }[] };
+    expect(shown.briefs?.map((row) => row.viewerId)).toEqual([other.viewerId]);
+    expect(JSON.stringify(shown.briefs)).not.toContain('left behind after no');
   });
 
   it('returns only the internal code when the room read fails', async () => {

@@ -204,43 +204,8 @@ export default function UsersPage() {
         />
       ) : (
         <>
-          <ul className="grid gap-3 lg:hidden">
-            {rows.map((u) => {
-              const disabled = u.disabledAt !== null;
-              return (
-                <li key={u.id} className="grid gap-3 rounded-3xl border border-border bg-card p-4">
-                  <div>
-                    <p className="font-medium text-heading">
-                      {u.name || u.email}
-                      {u.id === me?.id ? (
-                        <span className="ml-2 text-xs text-muted-foreground">(you)</span>
-                      ) : null}
-                    </p>
-                    <p className="mt-0.5 text-muted-foreground">{u.email}</p>
-                    <p className="mt-2 text-sm">
-                      {(u.roles ?? []).length > 0
-                        ? (u.roles ?? []).map((role) => role.name).join(', ')
-                        : 'No role'}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {disabled ? 'Disabled' : 'Active'}
-                      {' · '}
-                      {u.lastLoginAt ? <When ms={u.lastLoginAt} /> : 'Never signed in'}
-                    </p>
-                  </div>
-                  <UserActions
-                    user={u}
-                    self={u.id === me?.id}
-                    disabled={disabled}
-                    onOpen={open}
-                    onAssign={setAssign}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-          <div className="hidden overflow-x-auto rounded-3xl border border-border bg-card shadow-card lg:block">
-            <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <div className="hidden rounded-3xl border border-border bg-card shadow-card lg:block">
+            <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Users</caption>
               <thead>
                 <tr className="border-b border-border bg-muted/40">
@@ -304,6 +269,41 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
+          <ul className="grid gap-3 lg:hidden">
+            {rows.map((u) => {
+              const disabled = u.disabledAt !== null;
+              return (
+                <li key={u.id} className="grid gap-3 rounded-3xl border border-border bg-card p-4">
+                  <div>
+                    <p className="font-medium text-heading">
+                      {u.name || u.email}
+                      {u.id === me?.id ? (
+                        <span className="ml-2 text-xs text-muted-foreground">(you)</span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 text-muted-foreground">{u.email}</p>
+                    <p className="mt-2 text-sm">
+                      {(u.roles ?? []).length > 0
+                        ? (u.roles ?? []).map((role) => role.name).join(', ')
+                        : 'No role'}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {disabled ? 'Disabled' : 'Active'}
+                      {' · '}
+                      {u.lastLoginAt ? <When ms={u.lastLoginAt} /> : 'Never signed in'}
+                    </p>
+                  </div>
+                  <UserActions
+                    user={u}
+                    self={u.id === me?.id}
+                    disabled={disabled}
+                    onOpen={open}
+                    onAssign={setAssign}
+                  />
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
 

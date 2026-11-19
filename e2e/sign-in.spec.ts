@@ -182,7 +182,7 @@ test.describe('admin', () => {
   test('an admin sees the Admin section and the admin pages', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Primary' });
-    await expect(nav.getByText('Admin', { exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Users' })).toBeVisible();
     await nav.getByRole('link', { name: 'Users' }).click();
     await expect(page).toHaveURL('/admin/users');
     await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();

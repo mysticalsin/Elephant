@@ -49,8 +49,13 @@ export async function recordAudit(db: Db, entry: AuditEntry): Promise<void> {
  * the batch. Lets a conditional mutation and its audit row stand or fall together.
  */
 export function auditInsertIf(db: Db, entry: AuditEntry, guard: SQL) {
+  return auditInsertIfId(db, newId(entry.at), entry, guard);
+}
+
+/** Same as `auditInsertIf`, with the id chosen by the caller so later statements can depend on this row. */
+export function auditInsertIfId(db: Db, id: string, entry: AuditEntry, guard: SQL) {
   return db.insert(auditLog).select(
-    sql`SELECT ${newId(entry.at)}, ${entry.actorType}, ${entry.actorId ?? null}, ${entry.action},
+    sql`SELECT ${id}, ${entry.actorType}, ${entry.actorId ?? null}, ${entry.action},
         ${entry.targetType ?? null}, ${entry.targetId ?? null},
         ${entry.metadata ? JSON.stringify(entry.metadata) : null}, ${entry.ipPrefix ?? null}, ${entry.at}
         WHERE ${guard}`,

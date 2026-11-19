@@ -828,6 +828,123 @@ export const championBriefs = sqliteTable(
   ],
 );
 
+export const roles = sqliteTable(
+  'roles',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    system: integer('system', { mode: 'boolean' }).notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('roles_name_unique').on(t.name),
+    check('roles_system_check', sql`${t.system} IN (0, 1)`),
+  ],
+);
+
+export const roleSections = sqliteTable(
+  'role_sections',
+  {
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    section: text('section').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.roleId, t.section] }),
+    check(
+      'role_sections_section_check',
+      sql`${t.section} IN ('videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing', 'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss', 'knowledge.read', 'knowledge.admin', 'access.admin', 'platform.admin')`,
+    ),
+  ],
+);
+
+export const userRoles = sqliteTable(
+  'user_roles',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    grantedBy: text('granted_by').references(() => users.id, { onDelete: 'set null' }),
+    grantedAt: integer('granted_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.roleId] }),
+    index('idx_user_roles_role_id').on(t.roleId),
+  ],
+);
+
+export const accessRegionMap = sqliteTable(
+  'access_region_map',
+  {
+    mappingVersion: integer('mapping_version').notNull(),
+    kind: text('kind').notNull(),
+    value: text('value').notNull(),
+    region: text('region').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.mappingVersion, t.kind, t.value] }),
+    check('access_region_map_kind_check', sql`${t.kind} IN ('location', 'team', 'powerbi')`),
+  ],
+);
+
+export const accessScopes = sqliteTable('access_scopes', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  regions: text('regions', { mode: 'json' }).$type<'all' | string[]>().notNull(),
+  director: integer('director', { mode: 'boolean' }).notNull(),
+  computedAt: integer('computed_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const scopeDecisions = sqliteTable(
+  'scope_decisions',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    inputs: text('inputs', { mode: 'json' }).$type<unknown>().notNull(),
+    mappingVersion: integer('mapping_version').notNull(),
+    result: text('result', { mode: 'json' }).$type<unknown>().notNull(),
+    reason: text('reason'),
+    computedAt: integer('computed_at').notNull(),
+  },
+  (t) => [index('idx_scope_decisions_user').on(t.userId, t.computedAt)],
+);
+
+export const scopeReviews = sqliteTable(
+  'scope_reviews',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    status: text('status', { enum: ['open', 'resolved'] }).notNull(),
+    exceptionRegions: text('exception_regions', { mode: 'json' }).$type<string[] | null>(),
+    exceptionExpiresAt: integer('exception_expires_at'),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    resolutionReason: text('resolution_reason'),
+    createdAt: integer('created_at').notNull(),
+    resolvedAt: integer('resolved_at'),
+  },
+  (t) => [
+    index('idx_scope_reviews_user').on(t.userId, t.status),
+    uniqueIndex('scope_reviews_one_open')
+      .on(t.userId, t.reason)
+      .where(sql`${t.status} = 'open'`),
+    check('scope_reviews_status_check', sql`${t.status} IN ('open', 'resolved')`),
+  ],
+);
+
 /** Content-free first-seen key. No value, unit, body, or brief text. */
 export const buyerContentClock = sqliteTable(
   'buyer_content_clock',

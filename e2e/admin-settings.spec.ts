@@ -301,7 +301,7 @@ test.describe('users', () => {
       await page.goto('/admin/users');
       await page.getByLabel('Search users').fill(email);
       const row = page.getByRole('row').filter({ hasText: email });
-      await expect(row).toContainText('Member');
+      await expect(row).toContainText('Manager');
       await row.getByRole('button', { name: /^Make admin/ }).click();
       await page
         .getByRole('dialog', { name: /^Make .* an admin\?/ })
@@ -318,7 +318,7 @@ test.describe('users', () => {
         .getByRole('dialog', { name: /^Make .* a member\?/ })
         .getByRole('button', { name: 'Make member' })
         .click();
-      await expect(row).toContainText('Member');
+      await expect(row).toContainText('Manager');
       await member.reload();
       await expect(nav(member).getByRole('link', { name: 'Audit log' })).toHaveCount(0);
     } finally {

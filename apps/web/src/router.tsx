@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { Navigate, createBrowserRouter, useSearchParams, type RouteObject } from 'react-router';
 import { fetchMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
-import { RequireAdmin, RequireUser, Splash } from '@/components/guards';
+import { RequireAdmin, RequireSection, RequireUser, Splash } from '@/components/guards';
 import { AppShell } from '@/components/shell/AppShell';
 import { installStaleChunkReload, loadDefault } from '@/lib/stale-chunk';
 import { NotFoundPage } from '@/routes/not-found';
@@ -62,28 +62,25 @@ const adminPages = (): RouteObject[] => [
   lazyPage('privacy', () => import('@/routes/admin/privacy')),
 ];
 
-/**
- * Admin routes answer a 404 to anyone else before any admin module or data loads: the area does not reveal
- * itself, and nothing under /api/admin is requested for a member. (The API enforces the role regardless.)
- */
-async function assertAdmin(client: QueryClient): Promise<null> {
+async function assertSection(client: QueryClient, section: string): Promise<null> {
   const me = await client.ensureQueryData({
     queryKey: ME_KEY,
     queryFn: fetchMe,
     staleTime: 5 * 60_000,
   });
-  if (me?.role !== 'admin') throw new Response(null, { status: 404, statusText: 'Not Found' });
+  if (!me?.sections?.includes(section))
+    throw new Response(null, { status: 404, statusText: 'Not Found' });
   return null;
 }
 
-/** The loader runs in parallel with lazy modules, so each admin page checks the role before loading its code. */
-function gateLazy(route: RouteObject, client: QueryClient): RouteObject {
+/** The loader runs in parallel with lazy modules, so each admin page checks the section before loading its code. */
+function gateLazy(route: RouteObject, client: QueryClient, section: string): RouteObject {
   const load = route.lazy as (() => Promise<Partial<RouteObject>>) | undefined;
   if (!load) return route;
   return {
     ...route,
     lazy: async () => {
-      await assertAdmin(client);
+      await assertSection(client, section);
       return load();
     },
   } as RouteObject;
@@ -121,11 +118,34 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
         children: [
           ...staffPages(),
           {
+            path: 'bids',
+            loader: () => assertSection(client, 'bid'),
+            lazy: async () => {
+              await assertSection(client, 'bid');
+              return { Component: (await import('@/routes/bids')).default };
+            },
+          },
+          {
             path: 'admin',
-            element: <RequireAdmin />,
-            loader: () => assertAdmin(client),
-            errorElement: <RouteError />,
-            children: adminPages().map((route) => gateLazy(route, client)),
+            children: [
+              {
+                element: <RequireAdmin />,
+                loader: () => assertSection(client, 'platform.admin'),
+                errorElement: <RouteError />,
+                children: adminPages().map((route) => gateLazy(route, client, 'platform.admin')),
+              },
+              {
+                path: 'access',
+                element: <RequireSection section="access.admin" />,
+                errorElement: <RouteError />,
+                children: [
+                  {
+                    index: true,
+                    lazy: () => loadDefault(() => import('@/routes/admin/access')),
+                  },
+                ],
+              },
+            ],
           },
         ],
       },

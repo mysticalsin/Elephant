@@ -112,7 +112,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const found = await uploads.findById(db, idParam(c, 'id'));
     if (!found) throw new AppError('not_found', 'Upload not found');
-    assertCan(user.role, actionFor(found.kind));
+    assertCan(user, actionFor(found.kind));
     return { user, upload: asActive(found) };
   }
 
@@ -125,7 +125,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/admin/uploads', async (c) => {
     const user = currentUser(c);
     const body = await parseJson(c, CreateUploadBody);
-    assertCan(user.role, body.kind === 'source' ? 'source.write' : 'video.write');
+    assertCan(user, body.kind === 'source' ? 'source.write' : 'video.write');
     if (body.videoId) await requireLiveVideo(body.videoId);
 
     const now = clock.now();

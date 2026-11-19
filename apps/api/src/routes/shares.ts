@@ -72,7 +72,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const share = await shares.findPublicById(db, idParam(c, 'id'));
     const own = share?.createdBy === user.id;
-    if (!share || !(own ? can(user.role, 'share.read_own') : can(user.role, 'share.read_all'))) {
+    if (!share || !(own ? can(user, 'share.read_own') : can(user, 'share.read_all'))) {
       throw new AppError('not_found', 'Screening not found');
     }
     return share;
@@ -83,7 +83,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const share = await visibleShare(c);
     const own = share.createdBy === user.id;
-    if (!can(user.role, own ? 'share.revoke_own' : 'share.revoke_any')) {
+    if (!can(user, own ? 'share.revoke_own' : 'share.revoke_any')) {
       throw new AppError('not_found', 'Screening not found');
     }
     return share;
@@ -124,7 +124,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   /** What the chooser shows before a screening is created: may each video go out, and as what. */
   app.get('/api/shares/preflight', async (c) => {
-    assertCan(currentUser(c).role, 'share.create');
+    assertCan(currentUser(c), 'share.create');
     const { videos: videoIds } = parseQuery(c, PreflightQuery);
     // Only published videos are judged: a member must learn nothing about the rest (not even that they exist).
     const published = new Set(
@@ -145,7 +145,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/shares', async (c) => {
     const user = currentUser(c);
-    assertCan(user.role, 'share.create');
+    assertCan(user, 'share.create');
     await enforceShareCreateLimit(deps.rateLimiter, user.id);
     const now = clock.now();
     const body = await parseJson(
@@ -297,7 +297,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/shares', async (c) => {
     const user = currentUser(c);
     const q = parseQuery(c, ShareListQuery);
-    assertCan(user.role, q.scope === 'all' ? 'share.read_all' : 'share.read_own');
+    assertCan(user, q.scope === 'all' ? 'share.read_all' : 'share.read_own');
     const cursor = parseCursor(q.cursor);
     const now = clock.now();
     const page = await shares.list(db, {

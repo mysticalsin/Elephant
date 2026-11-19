@@ -37,6 +37,7 @@ import { systemClock } from './deps.js';
 import { httpsRedirect } from './https.js';
 import type { Env } from './env.js';
 import { runScheduled } from './scheduled.js';
+import { recomputeAll } from './access-scope.js';
 import type { AppEnv } from './types.js';
 
 export { VisionMedia } from '@vision/cf';
@@ -144,16 +145,19 @@ export default {
 
   // Daily cron (wrangler.jsonc): purges data past retention. The run outlives the handler via waitUntil.
   scheduled: (_controller, env, ctx) => {
-    const { db, clock, storage } = createPlatform(env);
     ctx.waitUntil(
-      runScheduled(
-        {
-          store: createRetentionStore(db),
-          storage,
-          log: (event, data) => console.log(event, JSON.stringify(data)),
-        },
-        clock,
-      ),
+      (async () => {
+        const { db, clock, storage } = createPlatform(env);
+        await runScheduled(
+          {
+            store: createRetentionStore(db),
+            storage,
+            log: (event, data) => console.log(event, JSON.stringify(data)),
+          },
+          clock,
+        );
+        await recomputeAll({ db, clock });
+      })(),
     );
   },
 } satisfies ExportedHandler<Env>;

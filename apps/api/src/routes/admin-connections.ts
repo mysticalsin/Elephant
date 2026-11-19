@@ -38,7 +38,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
   function actor(c: Parameters<typeof currentUser>[0]) {
     credentialKey();
     const user = currentUser(c);
-    assertCan(user.role, 'settings.write');
+    assertCan(user, 'settings.write');
     return user;
   }
 

@@ -101,11 +101,11 @@ describe('stale chunk reload', () => {
     expect(screen.queryByRole('heading', { name: 'This page could not load' })).toBeNull();
   });
 
-  it('reloads once when the preloader reports a missing script', () => {
+  it('reloads once when the preloader reports a missing script', async () => {
     const replace = installLocation('http://localhost/library');
     createAppRouter(createQueryClient());
     window.dispatchEvent(new Event('vite:preloadError'));
-    expect(replace).toHaveBeenCalledWith('/library?r=1');
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/library?r=1'));
     window.dispatchEvent(new Event('vite:preloadError'));
     expect(replace).toHaveBeenCalledTimes(1);
   });

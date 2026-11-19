@@ -9,6 +9,7 @@ import type {
   RateLimiter,
   SearchIndex,
   SessionStore,
+  ScopeSignalProvider,
   Storage,
   Workflow,
 } from '@vision/core';
@@ -40,6 +41,8 @@ export interface AppDeps {
   beforeConnectionWrite?: () => Promise<void>;
   /** Present when AUTH_PROVIDER=cloudflare-access. */
   accessVerifier?: AccessVerifier;
+  /** Directory signals. Unset until the Entra and Power BI adapters exist. */
+  scopeSignals?: ScopeSignalProvider;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

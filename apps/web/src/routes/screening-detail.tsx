@@ -255,6 +255,7 @@ export default function ScreeningDetailPage() {
       const failure = (
         <EmptyState
           icon={MonitorPlay}
+          level={missing ? 1 : 2}
           title={missing ? 'Screening not found' : 'Could not load this screening'}
           description={
             missing

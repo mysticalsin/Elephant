@@ -285,7 +285,7 @@ describe('screening detail states', () => {
     );
     renderDetail();
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Screening not found' }),
+      await screen.findByRole('heading', { level: 1, name: 'Screening not found' }),
     ).toBeVisible();
     expect(screen.getByRole('link', { name: 'Back to my screenings' })).toHaveAttribute(
       'href',

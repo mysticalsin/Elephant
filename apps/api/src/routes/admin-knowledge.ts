@@ -1,4 +1,4 @@
-import { readUpload } from '@vision/cf';
+import { readUpload } from '@vision/cf/knowledge/upload';
 import {
   AppError,
   assertCan,

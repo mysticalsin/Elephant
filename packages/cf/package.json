@@ -7,7 +7,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./seal": "./src/connections/seal.ts"
+    "./seal": "./src/connections/seal.ts",
+    "./knowledge/upload": "./src/knowledge/upload.ts",
+    "./knowledge/parse": "./src/knowledge/parse.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.node.json",

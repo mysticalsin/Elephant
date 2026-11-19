@@ -1,4 +1,5 @@
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -75,6 +76,20 @@ def test_fixture_yields_three_renditions_and_master(fixture_hls):
         assert r.bandwidth >= r.average_bandwidth > 0
     for r in renditions:
         assert f"\n{r.name}/index.m3u8" in master
+
+
+def test_live_ladder_encode_is_h264_high(tmp_path: Path):
+    """Profile comes from a segment this ladder just encoded. A committed file is not read.
+    Skipped only when ffmpeg or ffprobe is missing from PATH.
+    """
+    if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+        pytest.skip("ffmpeg/ffprobe not on PATH")
+    clip = make_clip(tmp_path / "src.mp4", width=320, height=240, seconds=2, audio=None)
+    renditions = transcode_hls(clip, probe(clip), tmp_path / "hls")
+    segment = tmp_path / "hls" / renditions[0].name / "seg_00000.ts"
+    video = next(s for s in ffprobe_json(segment)["streams"] if s["codec_type"] == "video")
+    assert video["codec_name"] == "h264"
+    assert video["profile"] == "High"
 
 
 def test_fixture_renditions_are_h264_high_aac_with_aligned_6s_segments(fixture_hls):

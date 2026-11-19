@@ -350,11 +350,14 @@ describe('runRetention', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let reached = false;
     let inserted = false;
-    store.recordRetentionRun = () =>
-      gate.then(() => {
+    store.recordRetentionRun = () => {
+      reached = true;
+      return gate.then(() => {
         inserted = true;
       });
+    };
     let settled = false;
     const pending = runRetention({ store }, NOW).then(
       () => {
@@ -364,7 +367,8 @@ describe('runRetention', () => {
         settled = true;
       },
     );
-    await Promise.resolve();
+    for (let i = 0; i < 10000 && !reached; i += 1) await Promise.resolve();
+    expect(reached).toBe(true);
     await Promise.resolve();
     expect(settled).toBe(false);
     expect(inserted).toBe(false);

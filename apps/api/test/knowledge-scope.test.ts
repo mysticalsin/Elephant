@@ -573,4 +573,52 @@ describe('knowledge item scope', () => {
     expect(ownerPreview).toContain('Owner original');
     expect(minePreview).toContain('My copy revised');
   });
+
+  it('returns the same 404 as a missing id for a hidden knowledge item', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const owner = await signedIn(deps, 'member');
+    const other = await signedIn(deps, 'member');
+    await plantKnowledge(owner.user.id);
+    await plantKnowledge(other.user.id);
+
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: owner.cookie,
+      body: knowledgeForm(
+        PNG,
+        'hidden.png',
+        {
+          title: 'Hidden note',
+          confidentiality: 'internal',
+          ocrText: 'Hidden from the other holder',
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(saved.status).toBe(201);
+    const id = ((await saved.json()) as { item: { id: string } }).item.id;
+    const missingId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+
+    const hiddenGet = await call(app, 'GET', `/api/admin/knowledge/items/${id}`, {
+      cookie: other.cookie,
+    });
+    const missingGet = await call(app, 'GET', `/api/admin/knowledge/items/${missingId}`, {
+      cookie: other.cookie,
+    });
+    expect(hiddenGet.status).toBe(missingGet.status);
+    expect(await hiddenGet.json()).toEqual(await missingGet.json());
+
+    const hiddenDelete = await call(app, 'DELETE', `/api/admin/knowledge/items/${id}`, {
+      cookie: other.cookie,
+    });
+    const missingDelete = await call(app, 'DELETE', `/api/admin/knowledge/items/${missingId}`, {
+      cookie: other.cookie,
+    });
+    expect(hiddenDelete.status).toBe(missingDelete.status);
+    expect(hiddenDelete.status).toBe(404);
+    expect(await hiddenDelete.json()).toEqual(await missingDelete.json());
+    expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(1);
+  });
 });

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A Word file is refused when its zip central directory would inflate past 32 MiB for one part, 64 MiB in total, or list more than 256 entries. The refusal is logged and stores nothing. Deleting a knowledge item the caller cannot see returns the same 404 as a missing item.
+- A Word file is refused when its zip central directory would inflate past 32 MiB for one part, 64 MiB in total, or list more than 256 entries. The refusal is logged and stores nothing. Deleting a knowledge item the caller cannot see returns the same 404 as a missing item. Spec: specs/010-k16-r2-hardening.
 - A new staff user who is not the bootstrap admin gets the Manager role. Sign-in stores member, and that maps to Manager. A published video whose rights audience is internal stays in the Library for every signed-in member, including when that rights row is still unreviewed. A published video with no rights row stays listed too. The Library does not filter by audience. Both defaults were confirmed on 2026-11-19. Tests pin them. Nothing in the product changed.
 - The deploy page names every migration through 0011, and there is no 0009. Production `style-src` stays `'self'`. Vite's dev server injects inline styles, and that does not change the production policy.
 - A recognised page under 80 is flagged. Knowledge items stay until an administrator deletes them. Recognition hosts all 123 language files from the pinned tessdata set, guesses one from the text, and loads only that file. The files are downloaded when the web app is built, and checked against a manifest. They are not stored in git.

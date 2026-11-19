@@ -2,7 +2,7 @@
 
 **Branch**: `cursor/vision-k16-r2-hardening` | **Date**: 2026-11-19 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/005-k16-r2-hardening/spec.md`
+**Input**: Feature specification from `/specs/010-k16-r2-hardening/spec.md`
 
 ## Summary
 
@@ -111,7 +111,7 @@ XLSX and PPTX keep 64 entries and 8 MiB. Those readers inflate every part themse
 ### Documentation (this feature)
 
 ```text
-specs/005-k16-r2-hardening/
+specs/010-k16-r2-hardening/
 ├── spec.md
 ├── done-when.md
 ├── plan.md

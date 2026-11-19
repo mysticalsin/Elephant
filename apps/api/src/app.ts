@@ -7,7 +7,7 @@ import { requireAdmin } from './middleware/auth.js';
 import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { securityHeaders } from './middleware/security-headers.js';
-import { isApiPath, isInternalPath, isPlayPath } from './paths.js';
+import { isApiPath, isAssetPath, isInternalPath, isPlayPath } from './paths.js';
 import { adminAnalysisRoutes } from './routes/admin-analysis.js';
 import { adminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { adminPrivacyRoutes } from './routes/admin-privacy.js';
@@ -42,6 +42,12 @@ const jsonBodyLimit = bodyLimit({
   onError: (c) =>
     c.json({ error: { code: 'payload_too_large', message: 'Request body is too large' } }, 413),
 });
+
+/** A missing hashed file comes back as the page (status 200, HTML) or as a 404 page. Neither may be cached or executed. */
+function isPageFallback(asset: Response): boolean {
+  if (asset.status === 404) return true;
+  return (asset.headers.get('content-type') ?? '').toLowerCase().includes('text/html');
+}
 
 export interface AppOptions {
   /** Serves the SPA and other static files for non-API GET/HEAD requests (the Worker's ASSETS binding). */
@@ -87,12 +93,18 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     app.route('/', devRoutes(deps));
   }
 
-  app.notFound((c) => {
+  app.notFound(async (c) => {
     const isStaticRequest =
       !isApiPath(c.req.path) &&
       !isInternalPath(c.req.path) &&
       (c.req.method === 'GET' || c.req.method === 'HEAD');
-    return options.assets && isStaticRequest ? options.assets(c.req.raw) : jsonNotFound(c);
+    if (!(options.assets && isStaticRequest)) return jsonNotFound(c);
+    const asset = await options.assets(c.req.raw);
+    // The asset host answers a missing hashed file with the page, so the browser tries to run HTML as a script.
+    if (isAssetPath(c.req.path) && isPageFallback(asset)) {
+      return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
+    }
+    return asset;
   });
 
   return app;

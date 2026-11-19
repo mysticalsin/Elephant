@@ -79,6 +79,26 @@ describe('company facts register', () => {
     expect(count?.n).toBe(0);
   });
 
+  it('refuses reviewDueAt 9e15 with 400 and writes no row', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const distant = await call(app, 'POST', '/api/bids/facts', {
+      cookie: admin.cookie,
+      json: factBody({ reviewDueAt: 9e15 }),
+    });
+    expect(distant.status).toBe(400);
+    const distantBody = (await distant.json()) as { error: { message: string; code: string } };
+    expect(distantBody.error.code).toBe('validation');
+    expect(distantBody.error.message).toBe(
+      'A review date must be between 1970-01-01 and 9999-12-31',
+    );
+    const stillEmpty = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{
+      n: number;
+    }>();
+    expect(stillEmpty?.n).toBe(0);
+  });
+
   it('stores a fact, a rate card and a skill, and lists an overdue fact only for its owner', async () => {
     const deps = testDeps();
     const app = testApp(deps);

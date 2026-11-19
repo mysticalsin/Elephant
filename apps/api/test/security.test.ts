@@ -37,6 +37,18 @@ function appWithRoutes() {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('production style policy', () => {
+  it("pins style-src to 'self'", async () => {
+    const res = await testApp().request(`${ORIGIN}/`);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    const styleSrc = csp
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('style-src '));
+    expect(styleSrc).toBe("style-src 'self'");
+  });
+});
+
 describe('script policy by page', () => {
   it('allows wasm compile on the knowledge shell and not on a public share page', async () => {
     const app = testApp();

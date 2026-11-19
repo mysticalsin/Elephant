@@ -43,4 +43,4 @@ Attack suite: `148/148 checks passed`.
 
 ## Recommendation
 
-The migration list is verified. The viewer assertion from the old pull request is not part of this branch. Keep the pull request a draft. Do not merge or deploy.
+The migration list is verified. The viewer assertion from the old pull request is not part of this branch. The pull request is ready for review. It is not a draft, and this change does not merge it.

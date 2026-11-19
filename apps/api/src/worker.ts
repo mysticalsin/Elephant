@@ -120,7 +120,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       ai: createAi(env, config),
       search: createSearch(env, config),
       mcp: createMcp(config),
-      retentionPurge: env.RETENTION_PURGE,
+      ...(env.RETENTION_PURGE !== undefined ? { retentionPurge: env.RETENTION_PURGE } : {}),
       ...(config.auth.provider === 'cloudflare-access'
         ? {
             accessVerifier: new CloudflareAccessVerifier({

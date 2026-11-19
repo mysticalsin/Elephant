@@ -1,3 +1,6 @@
+// The browser bundle has no types of its own. This names the module for the checker.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="./mammoth-browser.d.ts" />
 /**
  * Turns an uploaded file into plain text. PDF uses unpdf, DOCX uses mammoth, and XLSX and PPTX
  * are read from their XML with JSZip. TXT and MD are decoded as UTF-8.
@@ -7,7 +10,16 @@
 import { AppError } from '@vision/core';
 import JSZip from 'jszip';
 import mammoth from 'mammoth/mammoth.browser.js';
-import { extractText } from 'unpdf';
+import { extractText, getDocumentProxy } from 'unpdf';
+
+const MAX_ZIP_ENTRIES = 64;
+const MAX_ZIP_UNCOMPRESSED = 8 * 1024 * 1024;
+const MAX_ZIP_RATIO = 100;
+const MAX_XML_CHARS = 1_000_000;
+const MAX_XML_MATCHES = 5_000;
+const MAX_PDF_PAGES = 200;
+const PDF_MAX_IMAGE_PIXELS = 4_000_000;
+const PDF_TIMEOUT_MS = 20_000;
 
 export const MAX_KNOWLEDGE_BYTES = 25 * 1024 * 1024;
 
@@ -29,7 +41,47 @@ function decodeXml(value: string): string {
 }
 
 function textsMatching(xml: string, pattern: RegExp): string[] {
-  return [...xml.matchAll(pattern)].map((match) => decodeXml(match[1] ?? ''));
+  if (xml.length > MAX_XML_CHARS) throw new AppError('validation', 'That file is too large');
+  const out: string[] = [];
+  for (const match of xml.matchAll(pattern)) {
+    if (out.length >= MAX_XML_MATCHES) throw new AppError('validation', 'That file is too large');
+    out.push(decodeXml(match[1] ?? ''));
+  }
+  return out;
+}
+
+/** Reads zip local headers only. A data descriptor or an extreme ratio is refused before inflate. */
+function assertZipSafe(bytes: Uint8Array): void {
+  if (bytes.byteLength < 30) throw new AppError('validation', 'That file could not be read');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 0;
+  let entries = 0;
+  let uncompressed = 0;
+  while (offset + 30 <= bytes.byteLength) {
+    if (view.getUint32(offset, true) !== 0x04034b50) break;
+    const flags = view.getUint16(offset + 6, true);
+    const compressed = view.getUint32(offset + 18, true);
+    const rawSize = view.getUint32(offset + 22, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    entries += 1;
+    if (entries > MAX_ZIP_ENTRIES) throw new AppError('validation', 'That file is too large');
+    if ((flags & 0x08) !== 0 || compressed === 0xffffffff || rawSize === 0xffffffff) {
+      throw new AppError('validation', 'That file could not be read');
+    }
+    if (compressed > 0 && rawSize / compressed > MAX_ZIP_RATIO) {
+      throw new AppError('validation', 'That file is too large');
+    }
+    uncompressed += rawSize;
+    if (uncompressed > MAX_ZIP_UNCOMPRESSED)
+      throw new AppError('validation', 'That file is too large');
+    const next = offset + 30 + nameLen + extraLen + compressed;
+    if (next < offset || next > bytes.byteLength) {
+      throw new AppError('validation', 'That file could not be read');
+    }
+    offset = next;
+  }
+  if (entries === 0) throw new AppError('validation', 'That file could not be read');
 }
 
 function copyBytes(bytes: Uint8Array): Uint8Array {
@@ -41,15 +93,39 @@ function copyBytes(bytes: Uint8Array): Uint8Array {
 async function extractPdf(bytes: Uint8Array): Promise<string> {
   // pdf.js detaches the buffer it is given. The caller still needs its own copy.
   const copy = copyBytes(bytes);
+  const read = async () => {
+    const doc = await getDocumentProxy(copy, { maxImageSize: PDF_MAX_IMAGE_PIXELS });
+    try {
+      if (doc.numPages > MAX_PDF_PAGES) throw new AppError('validation', 'That file is too large');
+      const { text } = await extractText(doc, { mergePages: true });
+      return (Array.isArray(text) ? text.join('\n') : text).trim();
+    } finally {
+      const closer = doc as { destroy?: () => Promise<void> | void };
+      try {
+        await closer.destroy?.();
+      } catch {
+        // The text is already in hand.
+      }
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { text } = await extractText(copy, { mergePages: true });
-    return (Array.isArray(text) ? text.join('\n') : text).trim();
-  } catch {
-    unreadable();
+    return await Promise.race([
+      read(),
+      new Promise<string>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('pdf timeout')), PDF_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    return unreadable();
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
+  assertZipSafe(bytes);
   // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
   const copy = copyBytes(bytes);
   try {
@@ -82,6 +158,7 @@ function cellText(attrs: string, inner: string, shared: readonly string[]): stri
 
 /** Worksheet text from the package XML: inline strings, shared strings and plain values. */
 async function extractXlsx(bytes: Uint8Array): Promise<string> {
+  assertZipSafe(bytes);
   try {
     const zip = await JSZip.loadAsync(bytes);
     const shared = await sharedStrings(zip);
@@ -108,6 +185,7 @@ async function extractXlsx(bytes: Uint8Array): Promise<string> {
 }
 
 async function extractPptx(bytes: Uint8Array): Promise<string> {
+  assertZipSafe(bytes);
   try {
     const zip = await JSZip.loadAsync(bytes);
     const names = Object.keys(zip.files)

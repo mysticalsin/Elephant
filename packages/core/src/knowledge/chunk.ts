@@ -6,6 +6,8 @@
 
 /** Rough token: four characters, the usual English approximation. Packing uses this and nothing else. */
 export const CHUNK_TARGET_TOKENS = 1000;
+/** Past this, a document is refused rather than inserted as hundreds of rows. */
+export const MAX_KNOWLEDGE_CHUNKS = 100;
 
 export interface TextChunk {
   id: string;

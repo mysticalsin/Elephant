@@ -1,5 +1,7 @@
 import {
+  AppError,
   chunkDocument,
+  MAX_KNOWLEDGE_CHUNKS,
   type DataSource,
   type KnowledgeItem,
   type KnowledgeKind,
@@ -105,6 +107,9 @@ export async function insertKnowledgeItem(
   if (existing) return 'exists';
 
   const chunks = chunkDocument(input.versionId, item.text);
+  if (chunks.length > MAX_KNOWLEDGE_CHUNKS) {
+    throw new AppError('validation', 'That file is too large');
+  }
   try {
     await db.batch([
       ensureUploadSource(db, input.actorId, input.at),

@@ -161,12 +161,26 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
           );
     if (!row) throw new AppError('not_found', 'Knowledge item not found');
     if (outcome === 'created') {
-      await deps.storage.put(knowledgeOriginalKey(id), draft.bytes, {
-        contentType: draft.mediaType,
-      });
-      await deps.storage.put(knowledgeTextKey(id), draft.item.text, {
-        contentType: 'text/plain; charset=utf-8',
-      });
+      try {
+        await deps.storage.put(knowledgeOriginalKey(id), draft.bytes, {
+          contentType: draft.mediaType,
+        });
+        await deps.storage.put(knowledgeTextKey(id), draft.item.text, {
+          contentType: 'text/plain; charset=utf-8',
+        });
+      } catch (err) {
+        await knowledge
+          .deleteKnowledgeItem(deps.db, UPLOAD_TENANT_ID, id, {
+            actorType: 'system',
+            action: 'knowledge.delete',
+            targetType: 'knowledge_item',
+            targetId: id,
+            at,
+          })
+          .catch(() => undefined);
+        await deps.storage.deletePrefix(knowledgeItemPrefix(id)).catch(() => undefined);
+        throw err instanceof Error ? err : new Error('storage failed');
+      }
     }
     return c.json(
       { created: outcome === 'created', item: present(row) },
@@ -185,9 +199,12 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     assertCan(user.role, 'source.read');
     const q = c.req.query('q') ?? '';
+    const regionQuery = c.req.query('region') ?? '';
+    if (q.length > 200) throw new AppError('validation', 'That query is too long');
+    if (regionQuery.length > 80) throw new AppError('validation', 'That region is too long');
     const kind = filterKind(c.req.query('kind'));
     const label = filterLabel(c.req.query('label'));
-    const region = c.req.query('region');
+    const region = regionQuery;
     const year = filterYear(c.req.query('year'));
     const hits = await knowledge.searchKnowledge(deps.db, UPLOAD_TENANT_ID, {
       match: ftsMatchQuery(q),
@@ -247,7 +264,11 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       }),
     );
     if (!removed) throw new AppError('not_found', 'Knowledge item not found');
-    await deps.storage.deletePrefix(knowledgeItemPrefix(id));
+    try {
+      await deps.storage.deletePrefix(knowledgeItemPrefix(id));
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('storage failed');
+    }
     return c.body(null, 204);
   });
 

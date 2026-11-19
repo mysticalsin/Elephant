@@ -71,6 +71,31 @@ export function mediaTypeFor(filename: string, declared: string): string | null 
   return null;
 }
 
+function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
+  if (bytes.byteLength < signature.length) return false;
+  return signature.every((byte, index) => bytes[index] === byte);
+}
+
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46];
+const ZIP_MAGIC = [0x50, 0x4b];
+
+function isPdf(bytes: Uint8Array): boolean {
+  return startsWith(bytes, PDF_MAGIC);
+}
+
+function isZip(bytes: Uint8Array): boolean {
+  return startsWith(bytes, ZIP_MAGIC);
+}
+
+/** The claimed type has to match the leading bytes. Text must not be a PDF or a zip. */
+function magicMatches(mediaType: string, bytes: Uint8Array): boolean {
+  if (mediaType === 'application/pdf') return isPdf(bytes);
+  if (mediaType === DOCX || mediaType === XLSX || mediaType === PPTX) return isZip(bytes);
+  if (mediaType === 'text/plain' || mediaType === 'text/markdown')
+    return !isPdf(bytes) && !isZip(bytes);
+  return false;
+}
+
 function optional(value: string | undefined): string | null {
   if (value === undefined) return null;
   const trimmed = value.trim();
@@ -104,13 +129,17 @@ export async function readUpload(
   actorId: string,
   at: number,
 ): Promise<UploadDraft> {
+  if (file.size === 0) throw new AppError('validation', 'That file is empty');
   if (file.size > MAX_KNOWLEDGE_BYTES) throw new AppError('validation', 'That file is too large');
   const mediaType = mediaTypeFor(file.name, file.type);
   if (!mediaType) throw new AppError('validation', 'That file type is not supported');
 
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength === 0) throw new AppError('validation', 'That file is empty');
   if (bytes.byteLength > MAX_KNOWLEDGE_BYTES)
     throw new AppError('validation', 'That file is too large');
+  if (!magicMatches(mediaType, bytes))
+    throw new AppError('validation', 'That file type is not supported');
   // Hash a stable copy. Parsers may detach the buffer they receive.
   const stored = new Uint8Array(bytes.byteLength);
   stored.set(bytes);

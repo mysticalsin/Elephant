@@ -210,6 +210,8 @@ export interface RetentionDeps {
    * or its delete methods still run.
    */
   dryRun?: boolean;
+  /** Tests pass a buyer result. The cron leaves this unset. */
+  buyerPurge?: typeof purgeBuyerRoomRecords;
   /** Read again for the audit's end. When absent, the end is `now`. */
   clock?: Clock;
 }
@@ -478,7 +480,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
   let backlog: BuyerBacklog[] = [];
   let buyerCounts = emptyBuyerCounts();
   try {
-    const buyer = await purgeBuyerRoomRecords(store, now, issued.n, log);
+    const buyer = await (deps.buyerPurge ?? purgeBuyerRoomRecords)(store, now, issued.n, log);
     issued.n = buyer.issued;
     backlog = buyer.backlog;
     buyerCounts = buyer.counts;

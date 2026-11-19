@@ -15,8 +15,8 @@
 - **Q: What does an upload prefill?** → A: Labeled lines in the extracted text. `Buyer:`, `Need:` and `Scope:` come from the RFP. `Context:` comes from the paste. Each filled field shows that span.
 - **Q: What stays yellow?** → A: Pricing, legal and contract terms, staffing commitments, dates, and client-specific claims stay empty until the owner section validates them, even when a source contains a value. A certification, a price, or a client reference requested by the RFP stays empty unless the certification is a verified, current fact in the register.
 - **Q: Company claims?** → A: A value that names Mantu or Amaris is not taken from the upload or the paste. Only a fact citation can carry it.
-- **Q: How long are bids kept?** → A: OPEN (owner). Until Tony decides, keep them until they are deleted. No automatic deletion. Same working rule as Knowledge and as company facts.
-- **Q: What does share do?** → A: OPEN (owner). Until Tony decides, share creates no outbound send. It records an internal link that only a person with `bid` can open.
+- **Q: How long are bids kept?** → A: Decided by Tony, 19 Nov 2026, 14:15 BRT: "Keep company facts and bids until deleted, same as Knowledge." No automatic deletion.
+- **Q: What does share do?** → A: This slice records an internal link that only a person with `bid` can open. It does not send mail. Sending a bid to an outside client is a later change.
 
 ## User Scenarios & Testing
 

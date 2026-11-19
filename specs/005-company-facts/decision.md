@@ -4,11 +4,11 @@
 
 CONSENSUS: AGREED in round 2 of 3. Recorded in `debate.md`.
 
-| Role | Round 1 | Round 2 |
-| --- | --- | --- |
-| Optimist | OBJECT | AGREE |
-| Pessimist | OBJECT | AGREE |
-| Realist | OBJECT | AGREE |
+| Role      | Round 1 | Round 2 |
+| --------- | ------- | ------- |
+| Optimist  | OBJECT  | AGREE   |
+| Pessimist | OBJECT  | AGREE   |
+| Realist   | OBJECT  | AGREE   |
 
 The block that changed the plan: a fact is eligible for a later draft only when it is verified and the review date is not overdue. This slice enforces that rule as `registerFillBlock` and does not fill a draft.
 
@@ -52,12 +52,11 @@ Full suite: `CI=1 npm run e2e:ci`. Exit 0. 529 passed, 74 skipped, Chromium and 
 - Access: `bid` hides the route (404). The owner section or platform admin is required to write (403).
 - Audit actions `fact.create`, `fact.update`, `fact.verify`
 
-## Open decisions
+## Retention
 
-Until Tony decides:
+Decided by Tony, 19 Nov 2026, 14:15 BRT: "Keep company facts and bids until deleted, same as Knowledge."
 
-- Facts are kept until they are deleted. The daily retention job does not delete them. This matches the Knowledge rule and is not a final period.
-- A later share of a bid sends nothing. The link is internal to people who hold `bid`.
+Facts stay until someone deletes them. The daily retention job does not delete them. There is no new period and no new delete path in this slice. Sending a bid to an outside client is not this change.
 
 ## Verdict
 

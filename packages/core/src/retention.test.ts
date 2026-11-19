@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  BID_RETENTION,
+  FACT_RETENTION,
   KNOWLEDGE_RETENTION,
   RETENTION_BATCH,
   purgeBuyerRoomRecords,
@@ -96,6 +98,11 @@ describe('resolveRetentionMonths', () => {
 describe('knowledge retention', () => {
   it('keeps an item until an administrator deletes it', () => {
     expect(KNOWLEDGE_RETENTION).toBe('keep-until-deleted');
+  });
+
+  it('keeps facts and bids until they are deleted', () => {
+    expect(FACT_RETENTION).toBe('keep-until-deleted');
+    expect(BID_RETENTION).toBe('keep-until-deleted');
   });
 });
 

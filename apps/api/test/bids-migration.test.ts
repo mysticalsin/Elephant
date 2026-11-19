@@ -46,9 +46,11 @@ describe('0016_bids', () => {
 
     await apply(downSql);
     await apply(downSql);
-    expect(await names(`SELECT name FROM sqlite_master WHERE name IN ('bids', 'bid_fields', 'bid_shares')`)).toEqual(
-      [],
-    );
+    expect(
+      await names(
+        `SELECT name FROM sqlite_master WHERE name IN ('bids', 'bid_fields', 'bid_shares')`,
+      ),
+    ).toEqual([]);
 
     await apply(upSql);
     expect(

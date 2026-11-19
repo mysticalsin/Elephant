@@ -61,10 +61,14 @@ Citation span is at most 500 characters. The server slices it. The client does n
 - OCR on a scan is reviewed by the person before it is stored. Missing reviewed text does not create a filled draft.
 - Share must not call the mailer.
 
-## Open decisions
+## Retention
 
-Recorded in `decision.md`. Until Tony decides: facts and bids are kept until deleted, with no automatic deletion. Share sends nothing and only exposes `/bids/:id` to a person with `bid`.
+Decided. Facts and bids are kept until deleted, the same rule as Knowledge. This plan does not add a delete or a purge.
+
+## Share
+
+This slice does not send mail. Share records `/bids/:id` for a person with `bid`. Sending to an outside client is a later change.
 
 ## Constitution Check
 
-Fits the ports. No new infrastructure. No model. No second retention writer: the daily job does not mention these tables. The working retention rule matches Knowledge and is marked open.
+Fits the ports. No new infrastructure. No model. No second retention writer: the daily job does not mention these tables. Facts and bids stay until deleted, the same rule as Knowledge.

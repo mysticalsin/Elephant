@@ -2,11 +2,11 @@
 
 Risk: high. Migration 0016, permissions, and a share path. The same three reviewers debated this plan with the facts register. Round 2 closed it.
 
-| Role | Round 1 | Round 2 |
-| --- | --- | --- |
-| Optimist | OBJECT | AGREE |
-| Pessimist | OBJECT | AGREE |
-| Realist | OBJECT | AGREE |
+| Role      | Round 1 | Round 2 |
+| --------- | ------- | ------- |
+| Optimist  | OBJECT  | AGREE   |
+| Pessimist | OBJECT  | AGREE   |
+| Realist   | OBJECT  | AGREE   |
 
 CONSENSUS: AGREED
 
@@ -21,11 +21,14 @@ No third round. The blocks that changed this plan:
 - `/bids` is added to the recognition script policy, and `POST /api/bids` uses the existing large body limit.
 - A successful validate sets the field to filled, so the coverage count moves.
 
-## Owner decisions after the debate
+## Retention
 
-Tony has not closed retention or the meaning of share. Until he does, the working rules are:
+Decided by Tony, 19 Nov 2026, 14:15 BRT: "Keep company facts and bids until deleted, same as Knowledge."
 
-- Facts and bids are kept until they are deleted. Nothing deletes them on a schedule. This matches the Knowledge rule.
-- Share creates no outbound send. The link is `/bids/:id`, and only a person with `bid` can open it.
+The daily job does not delete bids. There is no automatic deletion in this slice.
 
-These stay open. They are not treated as a final product decision.
+## Share in this slice
+
+Share creates no outbound send. The link is `/bids/:id`, and only a person with `bid` can open it.
+
+Sending a generated bid to an outside client is a later change. It is not this slice.

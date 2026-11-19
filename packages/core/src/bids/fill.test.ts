@@ -55,7 +55,14 @@ describe('proposal fill', () => {
   });
 
   it('leaves price, a client reference and a certification instruction empty and yellow', () => {
-    for (const id of ['price', 'client_claim', 'dates', 'legal_terms', 'staffing', 'certification']) {
+    for (const id of [
+      'price',
+      'client_claim',
+      'dates',
+      'legal_terms',
+      'staffing',
+      'certification',
+    ]) {
       const item = field(id);
       expect(item.status, id).toBe('empty');
       expect(item.value, id).toBe('');
@@ -105,7 +112,9 @@ describe('proposal fill', () => {
       ownerSection: 'bid.qualify' as const,
     };
     const unverified = fillProposal({ ...base, facts: [{ ...fact, verifiedAt: null }] });
-    expect(unverified.find((item) => item.id === 'certification')?.reason).toBe('Fact not verified');
+    expect(unverified.find((item) => item.id === 'certification')?.reason).toBe(
+      'Fact not verified',
+    );
     const overdue = fillProposal({
       ...base,
       facts: [{ ...fact, reviewDueAt: PAST }],
@@ -135,13 +144,13 @@ describe('proposal fill', () => {
         rule: 'document',
       }).ok,
     ).toBe(true);
-    expect(
-      checkClaim({
-        value: 'Mantu',
-        citation: { type: 'context', span: 'Mantu', start: 0, end: 5 },
-        rule: 'context',
-      }).reason,
-    ).toBe('Company claims come from the facts register');
+    const company = checkClaim({
+      value: 'Mantu',
+      citation: { type: 'context', span: 'Mantu', start: 0, end: 5 },
+      rule: 'context',
+    });
+    expect(company.ok).toBe(false);
+    if (!company.ok) expect(company.reason).toBe('Company claims come from the facts register');
   });
 
   it('counts filled fields over every field, including the ones left yellow', () => {

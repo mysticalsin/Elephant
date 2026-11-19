@@ -21,7 +21,7 @@ describe('bid list', () => {
       '/api/bids': () => json({ bids: [] }),
     });
     renderRoutes(createRoutes, ['/bids']);
-    expect(await screen.findByRole('heading', { name: 'Bid Pipeline', exact: true })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Bid Pipeline' })).toBeInTheDocument();
     expect(await screen.findByText('No bids')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'New bid' })).toHaveLength(1);
   });

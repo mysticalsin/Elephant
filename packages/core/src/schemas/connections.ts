@@ -1,3 +1,4 @@
+import '../zod-jitless.js';
 import { z } from 'zod';
 import { IdSchema } from './common.js';
 import { DATA_SOURCES, SERVER_TYPES, STORED_USES } from '../connections/permissions.js';

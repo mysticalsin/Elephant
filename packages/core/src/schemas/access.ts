@@ -1,3 +1,4 @@
+import '../zod-jitless.js';
 import { z } from 'zod';
 import { SECTIONS } from '../access/roles.js';
 import { SIGNAL_KINDS } from '../access/scope.js';

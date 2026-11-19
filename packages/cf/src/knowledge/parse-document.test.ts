@@ -150,6 +150,53 @@ describe('parseDocument', () => {
     ).rejects.toThrow(/too large/);
   });
 
+  it('stops inflating once the output passes the cap', async () => {
+    const outputCap = 8 * 1024 * 1024;
+    // One decompressor chunk past the cap. The rest of a 9 MiB bomb must not be read.
+    const inflateStop = outputCap + 4096;
+    const bomb = new Uint8Array(9 * 1024 * 1024);
+    const compressed = deflateRawSync(bomb);
+    const declared = compressed.length * 20;
+    const scope = globalThis as typeof globalThis & {
+      DecompressionStream: new (format: string) => {
+        writable: WritableStream<Uint8Array>;
+        readable: ReadableStream<Uint8Array>;
+      };
+    };
+    const real = scope.DecompressionStream;
+    let inflated = 0;
+    function Counting(this: unknown, format: string) {
+      if (new.target === undefined) throw new TypeError('DecompressionStream');
+      const stream = new real(format);
+      const source = stream.readable.getReader();
+      const readable = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          const next = await source.read();
+          if (next.done) {
+            controller.close();
+            return;
+          }
+          inflated += next.value.byteLength;
+          controller.enqueue(next.value);
+        },
+        cancel(reason) {
+          return source.cancel(reason);
+        },
+      });
+      return { writable: stream.writable, readable };
+    }
+    scope.DecompressionStream = Counting as unknown as typeof real;
+    try {
+      await expect(
+        parseDocument(localEntry('xl/media/pad.bin', 8, compressed, declared), xlsx),
+      ).rejects.toThrow(/too large/);
+    } finally {
+      scope.DecompressionStream = real;
+    }
+    expect(inflated).toBeGreaterThan(outputCap);
+    expect(inflated).toBeLessThanOrEqual(inflateStop);
+  });
+
   it('rejects a deflated spreadsheet whose header ratio is past the limit', async () => {
     const zip = new JSZip();
     zip.file('xl/media/pad.bin', new Uint8Array(9 * 1024 * 1024));

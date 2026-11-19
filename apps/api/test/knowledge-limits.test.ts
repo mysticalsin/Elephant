@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import JSZip from 'jszip';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pdfFixture, txtFixture } from '../../../packages/cf/src/knowledge/fixtures.js';
-import type { Storage } from '@vision/core';
+import { knowledgeItemPrefix, type Storage } from '@vision/core';
 import { call, clearKnowledge, count, knowledgeApp, knowledgeForm } from './knowledge-helpers.js';
 
 beforeEach(clearKnowledge);
@@ -146,5 +146,35 @@ describe('knowledge upload limits in the worker', () => {
     expect(await count('SELECT count(*) AS n FROM source_items')).toBe(0);
     const gone = await env.BUCKET.list({ prefix: `knowledge/local/${id}/` });
     expect(gone.objects.length).toBe(0);
+  });
+
+  it('removes an object already stored when a later write fails', async () => {
+    const phrase = new TextEncoder().encode('Northwind keeps the regional proposal\n');
+    const first = await knowledgeApp();
+    const keys: string[] = [];
+    const storage: Storage = new Proxy(first.deps.storage, {
+      get(target, prop, receiver) {
+        if (prop === 'put') {
+          return async (key: string, body: Uint8Array | string, opts: { contentType: string }) => {
+            keys.push(key);
+            await target.put(key, body, opts);
+            throw new Error('storage failed');
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const app = (await import('../src/app.js')).createApp({ ...first.deps, storage });
+    const created = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: first.admin.cookie,
+      body: knowledgeForm(phrase, 'note.txt'),
+    });
+    expect(created.status).toBeGreaterThanOrEqual(500);
+    expect(keys.length).toBeGreaterThan(0);
+    const id = keys[0]?.split('/')[2] ?? '';
+    const left = await env.BUCKET.list({ prefix: knowledgeItemPrefix(id) });
+    expect(left.objects.length).toBe(0);
+    expect(await count('SELECT count(*) AS n FROM source_items')).toBe(0);
   });
 });

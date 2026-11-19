@@ -107,10 +107,11 @@ export function useOverdueFacts() {
   });
 }
 
-export function useFact(id: string) {
+export function useFact(id: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: [...KEY, 'one', id],
     retry: false,
+    enabled: (options?.enabled ?? true) && id !== '',
     queryFn: () => factsResource.getOne(id),
   });
 }

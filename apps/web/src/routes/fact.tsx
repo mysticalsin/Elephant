@@ -31,7 +31,8 @@ export default function FactPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const fact = useFact(id);
+  const [leaving, setLeaving] = useState(false);
+  const fact = useFact(id, { enabled: !leaving });
   const update = useUpdateFact(id);
   const verify = useVerifyFact(id);
   const remove = useDeleteFact(id);
@@ -188,11 +189,12 @@ export default function FactPage() {
             setDeleteError('');
             remove.mutate(undefined, {
               onSuccess: () => {
+                setLeaving(true);
+                void queryClient.cancelQueries({ queryKey: ['facts', 'one', id] });
                 const focusFactId = focusFactAfterDelete(queryClient, id);
-                void navigate('/bids/facts', { state: { deletedFact: true, focusFactId } });
-                window.setTimeout(() => {
-                  queryClient.removeQueries({ queryKey: ['facts', 'one', id] });
-                }, 0);
+                void navigate('/bids/facts', {
+                  state: { deletedFact: true, focusFactId, deletedId: id },
+                });
               },
               onError: (err) => setDeleteError(deleteFailure(err)),
             });

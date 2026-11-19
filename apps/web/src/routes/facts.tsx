@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { FACT_COMPANY_LABEL, FACT_KIND_LABEL, sectionLabel } from '@vision/core';
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -31,7 +32,18 @@ export default function FactsPage() {
   const placed = useRef(false);
   const list = useFacts();
   const overdue = useOverdueFacts();
-  const focus = location.state as { deletedFact?: boolean; focusFactId?: string | null } | null;
+  const queryClient = useQueryClient();
+  const focus = location.state as {
+    deletedFact?: boolean;
+    focusFactId?: string | null;
+    deletedId?: string;
+  } | null;
+
+  useEffect(() => {
+    if (!focus?.deletedId) return;
+    void queryClient.cancelQueries({ queryKey: ['facts', 'one', focus.deletedId] });
+    queryClient.removeQueries({ queryKey: ['facts', 'one', focus.deletedId] });
+  }, [focus?.deletedId, queryClient]);
 
   useEffect(() => {
     if (!focus?.deletedFact || placed.current) return;

@@ -121,6 +121,31 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     log.mockRestore();
   });
 
+  it('does not purge when RETENTION_PURGE is false, 0, dryrun, OFF, or a spaced off', async () => {
+    const now = Date.now();
+    for (const value of ['false', '0', 'dryrun', 'OFF', ' off ']) {
+      await env.DB.prepare('DELETE FROM otp_challenges').run();
+      await env.DB.prepare(
+        `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES ('OLD', 'staff', 'a@example.test', 'h', ?, ?)`,
+      )
+        .bind(now, now - 25 * 3_600_000)
+        .run();
+      const returned = worker.scheduled(
+        createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
+        { ...env, RETENTION_PURGE: value },
+        createExecutionContext(),
+      );
+      await returned;
+      const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
+      expect
+        .soft(
+          left.results.map((row) => row.id),
+          value,
+        )
+        .toEqual(['OLD']);
+    }
+  });
+
   it('skips the scheduled purge when RETENTION_PURGE is off', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const db = createDb(env.DB);

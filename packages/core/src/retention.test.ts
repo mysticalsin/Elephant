@@ -106,6 +106,12 @@ describe('retentionPurgeMode', () => {
     expect(retentionPurgeMode('dry-run')).toBe('dry-run');
     expect(retentionPurgeMode('later')).toBe('on');
   });
+
+  it('does not purge for false, 0, dryrun, OFF, or a spaced off', () => {
+    for (const value of ['false', '0', 'dryrun', 'OFF', ' off ']) {
+      expect.soft(retentionPurgeMode(value), value).toBe('off');
+    }
+  });
 });
 
 describe('resolveRetentionMonths', () => {

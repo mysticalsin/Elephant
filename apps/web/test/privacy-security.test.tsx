@@ -1,4 +1,5 @@
-import { refusalErasesStoredEvents } from '@vision/core';
+import { readFileSync } from 'node:fs';
+import { BUYER_RETENTION_MS, refusalErasesStoredEvents } from '@vision/core';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -108,6 +109,17 @@ describe('privacy and security page', () => {
         .map(([input]) => String(input))
         .filter((path) => path.startsWith('/api/admin')),
     ).toEqual([]);
+  });
+
+  it('keeps the privacy parts inside their own strip at a phone width', async () => {
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/settings?tab=privacy']);
+    const list = await screen.findByRole('tablist', { name: 'Privacy and security' });
+    const scroller = list.parentElement;
+    expect(scroller).not.toBeNull();
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.className).toContain('max-w-full');
+    expect(list.className).toContain('w-max');
   });
 
   it('opens the old retention and domain tabs on the new parts', async () => {
@@ -224,6 +236,14 @@ describe('privacy and security page', () => {
 });
 
 describe('privacy notice retention', () => {
+  it('takes the buyer period from the retention clock', () => {
+    const source = readFileSync('src/components/viewer/PrivacyNotice.tsx', 'utf8');
+    const days = BUYER_RETENTION_MS / (24 * 60 * 60 * 1000);
+    expect(source).toContain('BUYER_RETENTION_MS');
+    expect(source).not.toContain(`kept for ${days} days`);
+    expect(source).toContain('buyerKeptFor()');
+  });
+
   it('says 12 months when the setting is 12, and names the two session cookies', () => {
     const full = renderWithProviders(
       <PrivacyNoticeFull contact="privacy@mantu.com" retentionMonths={12} />,
@@ -237,8 +257,9 @@ describe('privacy notice retention', () => {
       /Watch tracking waits until you choose Allow|waits for Allow|only after you allow/i,
     );
     expect(text).toMatch(
-      /Questions and answers stay until you ask us to delete them. The target is to remove them after 90 days, and that scheduled removal is not running yet/,
+      /Questions you ask, numbers you enter in the calculator, and champion-brief text are kept for 90 days and then deleted fully/,
     );
+    expect(text).not.toMatch(/not running/);
     expect(text).not.toMatch(/kept with the screening until you ask us to delete them/);
     expect(text).toMatch(/Strictly necessary cookies only/);
     expect(text).not.toMatch(/Our sign-in provider's cookie/);

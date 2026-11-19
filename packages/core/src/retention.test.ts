@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   RETENTION_BATCH,
+  purgeBuyerRoomRecords,
   resolveRetentionMonths,
   retentionCutoff,
   runRetention,
@@ -15,7 +17,13 @@ const NOW = 1_800_000_000_000;
 /** Records every call; `remaining` says how many rows each method still has to delete. */
 function fakeStore(
   remaining: Partial<
-    Record<keyof Omit<RetentionStore, 'retentionSetting' | 'deleteAbandonedUploads'>, number>
+    Record<
+      keyof Omit<
+        RetentionStore,
+        'retentionSetting' | 'deleteAbandonedUploads' | 'purgeBuyerConcern' | 'observeBuyerBacklog'
+      >,
+      number
+    >
   > = {},
   setting: unknown = undefined,
 ) {
@@ -57,6 +65,19 @@ function fakeStore(
     deleteAbandonedUploads: (ids) => {
       calls.push({ method: 'deleteAbandonedUploads', args: [ids.length] });
       return Promise.resolve(ids.length);
+    },
+    purgeBuyerConcern: (concern, before, limit) => {
+      calls.push({ method: 'purgeBuyerConcern', args: [before, limit] });
+      void concern;
+      return Promise.resolve(0);
+    },
+    purgeUnsavedClocks: (before, limit) => {
+      calls.push({ method: 'purgeUnsavedClocks', args: [before, limit] });
+      return Promise.resolve(0);
+    },
+    observeBuyerBacklog: (before) => {
+      calls.push({ method: 'observeBuyerBacklog', args: [before] });
+      return Promise.resolve([]);
     },
   };
   return { store, calls };
@@ -215,5 +236,207 @@ describe('runRetention', () => {
     const logs: [string, unknown][] = [];
     await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
     expect(logs).toEqual([['retention.done', expect.objectContaining({ otpChallenges: 1 })]]);
+  });
+});
+
+describe('buyer room purge', () => {
+  it('runs questions, calculator records, then brief text from runRetention on a 90-day clock', async () => {
+    const order: string[] = [];
+    const { store } = fakeStore();
+    const before = NOW - 90 * DAY;
+    store.purgeBuyerConcern = (concern, bound) => {
+      order.push(`${concern}-clock`, concern);
+      expect(bound).toBe(before);
+      return Promise.resolve(1);
+    };
+    store.purgeUnsavedClocks = (bound) => {
+      order.push('clocks');
+      expect(bound).toBe(before);
+      return Promise.resolve(0);
+    };
+    store.observeBuyerBacklog = (bound) => {
+      order.push('observe');
+      expect(bound).toBe(before);
+      return Promise.resolve([]);
+    };
+    await runRetention({ store }, NOW);
+    expect(order).toEqual([
+      'questions-clock',
+      'questions',
+      'entries-clock',
+      'entries',
+      'opens-clock',
+      'opens',
+      'briefs-clock',
+      'briefs',
+      'clocks',
+      'observe',
+    ]);
+
+    const dueAt = NOW - 90 * DAY - 1;
+    const keptAt = NOW - 90 * DAY;
+    const seen: number[] = [];
+    store.purgeBuyerConcern = (concern, bound) => {
+      if (concern === 'questions') {
+        for (const at of [dueAt, keptAt]) if (at < bound) seen.push(at);
+      }
+      return Promise.resolve(0);
+    };
+    store.observeBuyerBacklog = () => Promise.resolve([]);
+    await purgeBuyerRoomRecords(store, NOW, 1);
+    expect(seen).toEqual([dueAt]);
+
+    const scheduled = readFileSync(
+      new URL('../../../apps/api/src/scheduled.ts', import.meta.url),
+      'utf8',
+    );
+    expect(scheduled).toContain('runRetention');
+    expect(scheduled).not.toContain('purgeBuyer');
+    expect(scheduled).not.toMatch(/\d+ \d+ \* \* \*/);
+    const wrangler = readFileSync(
+      new URL('../../../apps/api/wrangler.jsonc', import.meta.url),
+      'utf8',
+    );
+    expect(wrangler).toContain('0 3 * * *');
+    expect(wrangler.match(/0 3 \* \* \*/g)).toHaveLength(1);
+  });
+
+  it('keeps two deletes per concern when questions are full, and logs leftovers without content', async () => {
+    const secret = 'buyer-secret-body';
+    const { store } = fakeStore();
+    const calls: string[] = [];
+    store.purgeBuyerConcern = (concern) => {
+      calls.push(concern);
+      return Promise.resolve(concern === 'questions' ? 500 : 1);
+    };
+    store.observeBuyerBacklog = () => {
+      calls.push('observe');
+      return Promise.resolve([
+        { concern: 'questions', leftover: 4, oldest: NOW - 10 * DAY },
+        { concern: 'entries', leftover: 1, oldest: NOW - 2 * DAY },
+        { concern: 'opens', leftover: 0, oldest: null },
+        { concern: 'briefs', leftover: 0, oldest: null },
+      ]);
+    };
+    const logs: [string, unknown][] = [];
+    await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
+    expect(calls.filter((c) => c === 'questions')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'entries')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'opens')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'briefs')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'observe')).toHaveLength(1);
+    const done = logs.find((l) => l[0] === 'retention.done');
+    expect(JSON.stringify(done)).toContain('"leftover":4');
+    expect(JSON.stringify(done)).not.toContain(secret);
+  });
+
+  it('fails the run when a leftover is older than 90 days plus one day', async () => {
+    const { store } = fakeStore();
+    store.observeBuyerBacklog = () =>
+      Promise.resolve([{ concern: 'briefs', leftover: 2, oldest: NOW - 90 * DAY - DAY - 1 }]);
+    const logs: [string, unknown][] = [];
+    await expect(runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW)).rejects.toThrow(
+      /retention failed/,
+    );
+    const overdue = logs.find((l) => l[0] === 'retention.overdue');
+    expect(overdue?.[1]).toMatchObject({ concern: 'briefs', leftover: 2 });
+    expect(JSON.stringify(logs)).not.toContain('brief-text');
+  });
+
+  it('does not start the buyer purge once 889 statements are already issued', async () => {
+    const { store, calls } = fakeStore();
+    const logs: [string, unknown][] = [];
+    await purgeBuyerRoomRecords(store, NOW, 890, (e, d) => logs.push([e, d]));
+    expect(calls.filter((c) => c.method === 'purgeBuyerConcern')).toHaveLength(0);
+    expect(logs.map((l) => l[0])).toContain('retention.buyer_purge_skipped');
+  });
+
+  it('removes a clock whose content was never saved, and the worst case stays within 900', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    const clocks: number[] = [];
+    (
+      store as RetentionStore & {
+        purgeUnsavedClocks: (before: number, limit: number) => Promise<number>;
+      }
+    ).purgeUnsavedClocks = (before, limit) => {
+      clocks.push(before, limit);
+      calls.push({ method: 'purgeUnsavedClocks', args: [before, limit] });
+      return Promise.resolve(1);
+    };
+    await runRetention({ store }, NOW);
+    expect(clocks).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
+    const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
+    // `calls` omits the settings read. Each concern call is two statements.
+    const statements = 1 + calls.length + concerns.length;
+    expect(statements).toBe(899);
+    expect(statements).toBeLessThanOrEqual(900);
+  });
+
+  it('never starts a buyer statement that would pass 899', async () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const { calls, store } = fakeStore({
+      deleteOtpChallenges: big,
+      deleteSessions: big,
+      deleteViewerSessions: big,
+      deleteRateLimits: big,
+      deleteDevOutbox: big,
+      deleteViewEvents: big,
+      deleteAuditLog: big,
+      deleteReadNotifications: big,
+      anonymiseEndedViewers: big,
+      deleteEndedShareRecipients: big,
+      deleteEndedShareViewerSessions: big,
+      listAbandonedUploads: big,
+    });
+    await runRetention({ store }, NOW);
+    const concerns = calls.filter((c) => c.method === 'purgeBuyerConcern');
+    const observes = calls.filter((c) => c.method === 'observeBuyerBacklog');
+    expect(concerns).toHaveLength(4);
+    expect(calls.filter((call) => call.method === 'purgeUnsavedClocks')).toHaveLength(1);
+    expect(observes).toHaveLength(1);
+    const statements = 1 + calls.length + concerns.length;
+    expect(statements).toBe(899);
+    expect(statements).toBeLessThanOrEqual(900);
+  });
+});
+
+describe('buyer retention notes', () => {
+  it('states the 90-day full delete for questions, calculator entries, and brief text', () => {
+    const page = readFileSync(new URL('../../../docs/gdpr/retention.md', import.meta.url), 'utf8');
+    expect(page).toContain('buyer questions');
+    expect(page).toContain('calculator entries');
+    expect(page).toContain('champion-brief text');
+    expect(page).toContain('90 × 24 hours');
+    expect(page).toContain('deleted fully');
+    const notice = readFileSync(
+      new URL('../../../docs/gdpr/privacy-notice.md', import.meta.url),
+      'utf8',
+    );
+    expect(notice).toContain('deleted fully');
+    expect(notice).toContain('90 days');
+    expect(notice).toContain('30 days');
+  });
+
+  it('says a restore is not served until the buyer purge and erasures are applied again', () => {
+    const page = readFileSync(new URL('../../../docs/runbook.md', import.meta.url), 'utf8');
+    expect(page).toContain('30 days');
+    expect(page).toContain('buyer-content purge');
+    expect(page).toContain('before the restored database is served');
+    expect(page).toContain('retention.overdue');
+    expect(page).toContain('Worker error-rate alert must be on');
   });
 });

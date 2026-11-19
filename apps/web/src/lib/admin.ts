@@ -335,6 +335,10 @@ const ACTION_LABEL: Record<string, string> = {
   'connection.allowlist_remove': 'removed a connection host',
   'connection.origin_disallowed': 'moved a connection off an allowed host',
   'connection.delete': 'deleted a connection',
+  'problem.approve': 'approved a problem template',
+  'problem.bind': 'bound a proof to a problem',
+  'problem.release': 'released a champion brief',
+  'problem.synthetic': 'marked a story synthetic',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */

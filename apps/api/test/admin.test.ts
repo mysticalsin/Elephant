@@ -601,6 +601,7 @@ describe('publish', () => {
   it('publishes into Anonymised when all detections are dismissed and the admin confirms', async () => {
     const ctx = await setup();
     const { videoId } = await seedVideo(ctx, { detections: [{ status: 'dismissed' }] });
+    await env.DB.prepare('UPDATE videos SET synthetic = 1 WHERE id = ?').bind(videoId).run();
     const res = await publish(ctx, videoId, { section: 'anonymised', noCustomerConfirmed: true });
     expect(res.status).toBe(200);
     expect(await one('SELECT status, section FROM videos')).toEqual({

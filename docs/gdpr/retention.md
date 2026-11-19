@@ -5,7 +5,7 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 ## How it runs
 
 - A cron trigger runs the job daily at **03:00 UTC** (`"crons": ["0 3 * * *"]` in `apps/api/wrangler.jsonc`). It does not run in the `dev` and `e2e` environments.
-- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, so a run stays under 900 D1 statements (the upload purge below adds at most 8). A bigger backlog drains over the following days. The cap keeps a run under D1's per-invocation statement limit.
+- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, plus at most 8 statements for abandoned uploads and one settings read: **889**. The buyer purge below reserves **10** more (two deletes for each of four concerns, one delete for a clock whose content was never saved, and one observation), so the worst case is **899**. Re-checked against main `8426aeb`: that merge added no retention statements. The cap is **900**, so one statement stays unused. A statement that would pass 899 is not started. Erasure is a separate request and is not under this cap. A bigger backlog drains over the following days.
 - A failing table is logged by name (`retention.failed`, with the error class only) and skipped. The others still run. The run then fails so the cron history shows it. The next run retries.
 - Logs carry table names and counts, never row content (`retention.done`).
 - Check it: `cd apps/api && npx wrangler tail vision --search retention`.
@@ -26,6 +26,13 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 | Invited addresses (`share_recipients`) | Same rule: the screening ended more than `retentionMonths` ago. Deleted. | **24 months** after the screening ended |
 | Viewer sessions of ended screenings (`viewer_sessions`) | Same rule. (Sessions normally die within 7 days; this also removes sessions of a screening that was revoked.) | **24 months** after the screening ended |
 | Abandoned uploads (`uploads`): the row, with the file name, and its R2 multipart upload | Started more than 7 days ago and never completed. The Worker aborts the R2 upload first (a failure there does not keep the row), then deletes the row. At most 100 per run. Completed uploads are not touched: their file name belongs to a video. | 7 days |
+| Buyer questions (`share_questions`) | `created_at` is older than 90 × 24 hours. The row is deleted fully: body, answer, and the index entries for `idx_share_questions_share_id_created_at` and `idx_share_questions_viewer_id`. Answering does not move the clock. | 90 × 24 hours |
+| Calculator entries (`assumption_entries`) and opens (`calculator_opens`) | `first_stored_at` is older than 90 × 24 hours. The value, the unit, and the open mark are deleted fully. Replacing a number does not move the clock. | 90 × 24 hours |
+| Champion-brief text (`champion_briefs`) | `first_stored_at` is older than 90 × 24 hours. The body is deleted fully. Editing the draft does not move the clock. | 90 × 24 hours |
+
+The buyer clock row (`buyer_content_clock`) holds the kind, the key, and `first_stored_at` only. It is deleted in the same batch as its content, and a clock whose content was never saved, or is already gone, is deleted once that clock is older than 90 × 24 hours. A clock that still has its content stays until that content is deleted. Erasure deletes the clock with the content. These tables are not in `search_fts`. This slice stores no R2 object for them. In short: buyer questions, calculator entries, and champion-brief text are deleted fully after 90 × 24 hours.
+
+A leftover whose first-stored time is older than 90 days plus 24 hours is logged as `retention.overdue` (concern, leftover count, oldest time) and the run fails. The log has no question body, answer, value, or brief text. If the earlier jobs have already issued more than 889 statements, the buyer purge does not start and those earlier deletes stay.
 
 ### The retention setting
 
@@ -58,7 +65,7 @@ Deleting a video (admin) removes its metadata and its R2 files, and keeps a tomb
 
 ## Backups
 
-D1 Time Travel keeps 30 days of history. A restore brings back rows the job deleted, up to 30 days back. After a restore, run the job's effect again (it runs on its own at 03:00 UTC), and re-apply any privacy erase done since the restore point. See [runbook.md](../runbook.md#backups).
+D1 Time Travel keeps 30 days of history. A live delete does not remove that backup copy, so "deleted fully" does not cover the backup window. A restore brings back rows the job deleted, up to 30 days back. Do not serve the restored database until the buyer-content purge has been applied again and every erasure since the bookmark has been applied again. The daily job also runs on its own at 03:00 UTC. See [runbook.md](../runbook.md#backups).
 
 ## Erased viewers and analytics
 

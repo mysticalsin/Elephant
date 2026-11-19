@@ -1,6 +1,7 @@
 import {
   BROWSER_STORE_RULE,
   BROWSER_STORES,
+  BUYER_RETENTION_MS,
   cookieSentence,
   noticeCookies,
   type NoticeAuthProvider,
@@ -8,9 +9,17 @@ import {
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function keptFor(months: number | null): string {
   if (months === null) return 'the retention period';
   return `${months} ${months === 1 ? 'month' : 'months'}`;
+}
+
+/** Questions, calculator numbers, and brief text. The same clock the purge uses. */
+function buyerKeptFor(): string {
+  const days = Math.round(BUYER_RETENTION_MS / DAY_MS);
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
 /** The one-paragraph version shown where the viewer gives their email address (spec §11). */
@@ -86,6 +95,7 @@ export function PrivacyNoticeFull({
           <li>
             Viewing activity is recorded only after you allow it in the screening. If you withdraw
             that permission, we erase the viewing activity already stored for you on that screening,
+            the numbers you entered, the mark that you opened the room, and any champion-brief text,
             and we replace your last visit time with the time you said no. Your choice (allow or no)
             is kept as a record. We also record that the erasure happened: a one-way hash of the
             viewer id, how many viewing rows were removed, and the time, without your email address
@@ -142,12 +152,12 @@ export function PrivacyNoticeFull({
       </Section>
       <Section title="How long we keep it">
         <p className={body}>
-          Viewing activity is deleted after {keptFor(retentionMonths)}. Questions and answers stay
-          until you ask us to delete them. The target is to remove them after 90 days, and that
-          scheduled removal is not running yet. Sign-in codes are deleted after 24 hours. Our
-          sign-in provider keeps its own sign-in log for as long as its own schedule says, which we
-          do not control, and only when that provider sends the code; ask us if you want it erased.
-          Your session ends when the screening does, or after 7 days.
+          Viewing activity is deleted after {keptFor(retentionMonths)}. Questions you ask, numbers
+          you enter in the calculator, and champion-brief text are kept for {buyerKeptFor()} and
+          then deleted fully. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps
+          its own sign-in log for as long as its own schedule says, which we do not control, and
+          only when that provider sends the code; ask us if you want it erased. Your session ends
+          when the screening does, or after 7 days.
         </p>
       </Section>
       <Section title="Cookies">

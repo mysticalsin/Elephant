@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The privacy and security parts scroll inside their own strip, so a narrow window does not widen the page. The notice states how long questions, calculator numbers, and brief text are kept from the same clock as the purge. A screening that belongs to someone else shows the heading "Screening not found".
+- A denial or a withdrawal records no later room open, calculator entry, or brief. Staff do not see a brief from a viewer whose latest choice is no. The room says "You said no, so this was not saved." A proof must be a published story in that screening. A problem template name is at most 200 characters, the statement 2000, and the assumption list 20. Migration 0007 checks the bounded columns and indexes viewer id for the denial deletes. The 90-day purge also deletes a clock whose content was never saved. The retention worst case is 899 statements. The cap is 900, so one statement stays unused.
+- A denial or a withdrawal also deletes that viewer's calculator entries, the mark that they opened the room, and their champion-brief text. Their questions stay until the 90-day purge. The problem-room count leaves out viewers who denied or withdrew, and it shows the day count, the date range, and an empty or error state. The notice says those records are deleted after 90 days.
 - Migration 0006 also checks auth method and permission against the code enums.
 - Deleting an MCP connection asks for confirmation before the connection and its sealed token are removed.
 - Before Allow, a viewer page also ignores removeItem, clear, and a direct property write. Withdrawing on an ended screening clears the viewer storage keys.

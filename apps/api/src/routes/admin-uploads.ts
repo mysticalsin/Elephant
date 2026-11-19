@@ -130,6 +130,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
 
     const now = clock.now();
     const videoId = body.videoId ?? newId(now);
+    const createsStory = body.kind === 'final' && body.videoId === undefined;
     const key =
       body.kind === 'source'
         ? sourceFileKey(videoId, newId(now), body.filename)
@@ -149,6 +150,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
         partSize: UPLOAD_PART_SIZE,
         createdBy: user.id,
         createdAt: now,
+        synthetic: createsStory && body.synthetic,
       });
     } catch (err) {
       await storage.abortMultipart(key, r2UploadId).catch(() => undefined);
@@ -275,6 +277,7 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
           await videos.createWithFirstVersion(db, {
             ...source,
             title: titleFromFilename(upload.filename),
+            synthetic: upload.synthetic,
           });
         result = { videoId: ids.videoId, versionId: ids.versionId };
       }

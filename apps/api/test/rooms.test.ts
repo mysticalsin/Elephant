@@ -32,6 +32,12 @@ beforeEach(async () => {
       'view_events',
       'view_stats',
       'viewer_sessions',
+      'assumption_entries',
+      'calculator_opens',
+      'champion_briefs',
+      'buyer_content_clock',
+      'proof_bindings',
+      'problem_templates',
       'viewers',
       'share_recipients',
       'share_items',
@@ -492,6 +498,13 @@ describe('domain lock: no way to tell who is on the list', () => {
   const NEUTRAL =
     'If this address can view this link, a code is on its way. Otherwise ask the person who shared it.';
   const TABLES = [
+    'assumption_entries',
+    'calculator_opens',
+    'champion_briefs',
+    'buyer_content_clock',
+    'proof_bindings',
+    'problem_templates',
+    'share_questions',
     'viewers',
     'viewer_sessions',
     'otp_challenges',

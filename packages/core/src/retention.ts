@@ -21,10 +21,30 @@ export const MONTH_MS = 30.44 * DAY_MS;
 
 /**
  * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
- * stays under 900 D1 statements per run; a bigger backlog drains over the following days.
+ * is 889. The buyer purge then reserves 10 (two deletes for each of four concerns, one delete for a clock
+ * whose content was never saved, plus one observation), worst case 899.
+ * Re-checked against main 8426aeb: that merge added no retention statements. The cap is 900. One statement stays unused.
+ * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
  */
 export const RETENTION_BATCH = 500;
 export const MAX_BATCHES_PER_TABLE = 80;
+/** Buyer questions, calculator rows, and brief text. A fixed 90 × 24 hours, not `retentionMonths`. */
+export const BUYER_RETENTION_MS = 90 * DAY_MS;
+/** One run interval. A leftover older than 90 days plus this is overdue. */
+export const BUYER_OVERDUE_GRACE_MS = DAY_MS;
+/** Buyer purge starts only when the earlier jobs have issued this many statements or fewer. */
+export const BUYER_PURGE_START_AFTER = 889;
+/** Do not start a statement that would take the running total past this. */
+export const STATEMENT_HARD_STOP = 899;
+
+export const BUYER_CONCERNS = ['questions', 'entries', 'opens', 'briefs'] as const;
+export type BuyerConcern = (typeof BUYER_CONCERNS)[number];
+
+export interface BuyerBacklog {
+  concern: BuyerConcern | 'clocks';
+  leftover: number;
+  oldest: number | null;
+}
 
 /** The stored `retentionMonths` setting when it is a whole number in range, else the default. */
 export function resolveRetentionMonths(stored: unknown): number {
@@ -78,6 +98,18 @@ export interface RetentionStore {
   ): Promise<{ id: string; key: string; r2UploadId: string | null }[]>;
   /** Deletes those uploads, only while they are still incomplete; resolves to how many were deleted. */
   deleteAbandonedUploads(ids: readonly string[]): Promise<number>;
+  /**
+   * One concern: two deletes in one batch (the content-free clock rows for the due keys, then those content rows).
+   * Selection is inside each DELETE. Returns how many content rows went.
+   */
+  purgeBuyerConcern(concern: BuyerConcern, before: number, limit: number): Promise<number>;
+  /** One statement. Counts and oldest `first_stored_at` per concern. No values, bodies, or answers. */
+  observeBuyerBacklog(before: number): Promise<BuyerBacklog[]>;
+  /**
+   * One statement. Clock rows older than `before` whose content row is already gone, or was never saved.
+   * A clock that still has its content is left for that concern's delete.
+   */
+  purgeUnsavedClocks(before: number, limit: number): Promise<number>;
 }
 
 export interface RetentionDeps {
@@ -103,9 +135,13 @@ export interface RetentionResult {
   abandonedUploads: number;
 }
 
-async function drain(deleteBatch: (limit: number) => Promise<number>): Promise<number> {
+async function drain(
+  deleteBatch: (limit: number) => Promise<number>,
+  issued: { n: number },
+): Promise<number> {
   let total = 0;
   for (let i = 0; i < MAX_BATCHES_PER_TABLE; i += 1) {
+    issued.n += 1;
     const n = await deleteBatch(RETENTION_BATCH);
     total += n;
     if (n < RETENTION_BATCH) break;
@@ -114,19 +150,80 @@ async function drain(deleteBatch: (limit: number) => Promise<number>): Promise<n
 }
 
 /** Aborts the storage side of each abandoned upload (a failure there must not keep the row), then deletes the rows. */
-async function purgeAbandonedUploads(deps: RetentionDeps, before: number): Promise<number> {
+async function purgeAbandonedUploads(
+  deps: RetentionDeps,
+  before: number,
+  issued: { n: number },
+): Promise<number> {
   let total = 0;
   for (let i = 0; i < UPLOAD_PURGE_MAX_BATCHES; i += 1) {
+    issued.n += 1;
     const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
     for (const upload of batch) {
       if (upload.r2UploadId === null) continue;
       await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
     }
-    total +=
-      batch.length === 0 ? 0 : await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
+    if (batch.length === 0) break;
+    issued.n += 1;
+    total += await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
     if (batch.length < UPLOAD_PURGE_BATCH) break;
   }
   return total;
+}
+
+export interface BuyerPurgeOutcome {
+  issued: number;
+  skipped: boolean;
+  overdue: boolean;
+  backlog: BuyerBacklog[];
+}
+
+/**
+ * Four concerns, oldest first, each as two deletes. One shared observation. Not a second scheduler.
+ * A row is due when its first-stored time is strictly older than 90 × 24 hours. Erasure does not call this.
+ */
+export async function purgeBuyerRoomRecords(
+  store: RetentionStore,
+  now: number,
+  issued: number,
+  log?: RetentionDeps['log'],
+): Promise<BuyerPurgeOutcome> {
+  if (issued > BUYER_PURGE_START_AFTER) {
+    log?.('retention.buyer_purge_skipped', { issued });
+    return { issued, skipped: true, overdue: false, backlog: [] };
+  }
+  const before = now - BUYER_RETENTION_MS;
+  let next = issued;
+  for (const concern of BUYER_CONCERNS) {
+    if (next + 2 > STATEMENT_HARD_STOP) {
+      log?.('retention.buyer_purge_skipped', { issued: next });
+      return { issued: next, skipped: true, overdue: false, backlog: [] };
+    }
+    next += 2;
+    await store.purgeBuyerConcern(concern, before, RETENTION_BATCH);
+  }
+  if (next + 1 > STATEMENT_HARD_STOP) {
+    log?.('retention.buyer_purge_skipped', { issued: next });
+    return { issued: next, skipped: true, overdue: false, backlog: [] };
+  }
+  next += 1;
+  await store.purgeUnsavedClocks(before, RETENTION_BATCH);
+  if (next + 1 > STATEMENT_HARD_STOP) {
+    log?.('retention.buyer_purge_skipped', { issued: next });
+    return { issued: next, skipped: true, overdue: false, backlog: [] };
+  }
+  next += 1;
+  const backlog = await store.observeBuyerBacklog(before);
+  const overdueAt = now - BUYER_RETENTION_MS - BUYER_OVERDUE_GRACE_MS;
+  const overdue = backlog.filter((row) => row.oldest !== null && row.oldest < overdueAt);
+  for (const row of overdue) {
+    log?.('retention.overdue', {
+      concern: row.concern,
+      leftover: row.leftover,
+      oldest: row.oldest,
+    });
+  }
+  return { issued: next, skipped: false, overdue: overdue.length > 0, backlog };
 }
 
 /**
@@ -137,6 +234,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
   const { store, log } = deps;
   const months = resolveRetentionMonths(await store.retentionSetting());
   const eventsBefore = retentionCutoff(now, months);
+  const issued = { n: 1 };
 
   const jobs: [keyof RetentionResult, (limit: number) => Promise<number>][] = [
     ['otpChallenges', (l) => store.deleteOtpChallenges(now - OTP_RETENTION_MS, l)],
@@ -155,8 +253,6 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     ['viewersAnonymised', (l) => store.anonymiseEndedViewers(eventsBefore, l)],
     ['shareRecipients', (l) => store.deleteEndedShareRecipients(eventsBefore, l)],
     ['endedShareSessions', (l) => store.deleteEndedShareViewerSessions(eventsBefore, l)],
-    // Upload filenames can name a customer; an upload nobody finished has no other owner.
-    ['abandonedUploads', () => purgeAbandonedUploads(deps, now - ABANDONED_UPLOAD_RETENTION_MS)],
   ];
 
   const result: RetentionResult = {
@@ -176,14 +272,40 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
   const failed: string[] = [];
   for (const [table, deleteBatch] of jobs) {
     try {
-      result[table] = await drain(deleteBatch);
+      result[table] = await drain(deleteBatch, issued);
     } catch (err) {
       failed.push(table);
       // The class name only: messages from the database can quote row content.
       log?.('retention.failed', { table, error: err instanceof Error ? err.name : typeof err });
     }
   }
+  try {
+    result.abandonedUploads = await purgeAbandonedUploads(
+      deps,
+      now - ABANDONED_UPLOAD_RETENTION_MS,
+      issued,
+    );
+  } catch (err) {
+    failed.push('abandonedUploads');
+    log?.('retention.failed', {
+      table: 'abandonedUploads',
+      error: err instanceof Error ? err.name : typeof err,
+    });
+  }
+  let backlog: BuyerBacklog[] = [];
+  try {
+    const buyer = await purgeBuyerRoomRecords(store, now, issued.n, log);
+    issued.n = buyer.issued;
+    backlog = buyer.backlog;
+    if (buyer.skipped || buyer.overdue) failed.push('buyerRoom');
+  } catch (err) {
+    failed.push('buyerRoom');
+    log?.('retention.failed', {
+      table: 'buyerRoom',
+      error: err instanceof Error ? err.name : typeof err,
+    });
+  }
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);
-  log?.('retention.done', { ...result });
+  log?.('retention.done', { ...result, buyerBacklog: backlog });
   return result;
 }

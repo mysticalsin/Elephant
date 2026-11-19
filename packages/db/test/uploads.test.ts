@@ -183,6 +183,37 @@ describe('videos: creating from an upload', () => {
     });
   });
 
+  it('stores the synthetic flag only when the story is created with it', async () => {
+    const u = await seedUser();
+    const marked = newId(tick());
+    const markedVersion = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      ...base(u.id, marked, markedVersion),
+      title: 'Test story',
+      synthetic: true,
+    });
+    expect(
+      (
+        await env.DB.prepare('SELECT synthetic FROM videos WHERE id = ?')
+          .bind(marked)
+          .first<{ synthetic: number }>()
+      )?.synthetic,
+    ).toBe(1);
+
+    const plain = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      ...base(u.id, plain, newId(tick())),
+      title: 'Real story',
+    });
+    expect(
+      (
+        await env.DB.prepare('SELECT synthetic FROM videos WHERE id = ?')
+          .bind(plain)
+          .first<{ synthetic: number }>()
+      )?.synthetic,
+    ).toBe(0);
+  });
+
   it('writes nothing when the version cannot be inserted', async () => {
     const u = await seedUser();
     const videoId = newId(tick());

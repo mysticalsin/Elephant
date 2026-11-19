@@ -15,6 +15,7 @@ import {
   newShareToken,
   normalizeShareBodyInput,
   PatchShareBody,
+  ProblemTemplateBody,
   resolveExpiry,
   resolveRightsGate,
   rightsVerdict,
@@ -24,7 +25,7 @@ import {
   shareState,
   summarizeViewers,
 } from '@vision/core';
-import { library, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
+import { library, problemRoom, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
@@ -359,6 +360,14 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       stats,
       new Map(items.map((i) => [i.videoId, i.durationMs])),
     );
+    let problemMetric: { error: true } | Awaited<ReturnType<typeof problemRoom.roomMetric>>;
+    let briefs: Awaited<ReturnType<typeof problemRoom.briefsFor>> = [];
+    try {
+      problemMetric = await problemRoom.roomMetric(db, share.id, clock.now());
+      briefs = await problemRoom.briefsFor(db, share.id);
+    } catch {
+      problemMetric = { error: true };
+    }
     return c.json({
       share: present(share),
       items: items.map((i) => {
@@ -370,7 +379,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
           status: available ? 'available' : 'unavailable',
         };
       }),
-      viewers,
+      viewers: viewers.map((viewer, index) => ({ ...viewer, id: shown[index]?.id })),
       viewersTruncated,
       totals: { ...totals, averageCompletion: completion.average },
       videoCompletion: completion.byVideo,
@@ -380,6 +389,8 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         videoId: t.videoId,
         at: t.at,
       })),
+      problemMetric,
+      briefs,
     });
   });
 
@@ -500,6 +511,82 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
     if (!applied) throw new AppError('not_found', 'No open question to answer');
     return c.json({ id: questionId, status: 'answered', answeredAt: now });
+  });
+
+  app.post('/api/shares/:id/problem-template', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const body = await parseJson(c, ProblemTemplateBody);
+    const now = clock.now();
+    await problemRoom.approveTemplate(db, {
+      shareId: share.id,
+      name: body.name,
+      statement: body.statement,
+      assumptions: body.assumptions,
+      by: user.id,
+      at: now,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.approve',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id },
+        at: now,
+      }),
+    );
+    return c.json({ approved: true });
+  });
+
+  app.post('/api/shares/:id/problem-proof', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const body = await parseJson(c, z.object({ videoId: IdSchema }));
+    const now = clock.now();
+    const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
+    await problemRoom.bindProof(db, {
+      shareId: share.id,
+      videoId: body.videoId,
+      by: user.id,
+      at: now,
+      gate,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.bind',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id, videoId: body.videoId },
+        at: now,
+      }),
+    );
+    return c.json({ bound: true });
+  });
+
+  app.post('/api/shares/:id/briefs/:viewerId/release', async (c) => {
+    const user = currentUser(c);
+    const share = await changeableShare(c);
+    const viewerId = idParam(c, 'viewerId');
+    const now = clock.now();
+    await problemRoom.releaseBrief(db, {
+      shareId: share.id,
+      viewerId,
+      by: user.id,
+      at: now,
+    });
+    await recordAudit(
+      db,
+      auditFor(deps, c, {
+        action: 'problem.release',
+        targetType: 'share',
+        targetId: share.id,
+        metadata: { shareId: share.id, viewerId },
+        at: now,
+      }),
+    );
+    return c.json({ released: true });
   });
 
   return app;

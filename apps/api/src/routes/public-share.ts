@@ -19,6 +19,8 @@ import {
   normalizeEvent,
   parseViewerCookie,
   PlaybackGrantBody,
+  resolveRightsGate,
+  ROOM_SETTING_KEYS,
   serializeViewerCookie,
   sessionIdHash,
   sha256Hex,
@@ -39,8 +41,9 @@ import {
   withNewViewerToken,
   type OtpDeps,
 } from '@vision/core';
-import { recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
+import { problemRoom, recordAudit, rooms, settingsRepo, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { getCookie, setCookie } from 'hono/cookie';
 import { accessEmail } from '../access.js';
 import { afterResponse } from '../after-response.js';
@@ -129,6 +132,91 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       privacyContactEmail: config.privacyContactEmail,
       authProvider: config.auth.provider,
       retentionMonths: resolveRetentionMonths(stored),
+    });
+  });
+
+  /** A denial or a withdrawal is the latest choice. A later Allow is a new choice. */
+  async function refuseIfDenied(viewerId: string): Promise<void> {
+    if (currentConsent(await rooms.latestConsent(db, viewerId)) === false) {
+      throw new AppError('forbidden', 'You said no, so this was not saved.');
+    }
+  }
+
+  /** A room failure stays generic. Buyer content never reaches the log. */
+  async function roomResult<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new Error('room failed', { cause: err });
+    }
+  }
+
+  app.get(`${base}/room`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      const gate = resolveRightsGate(await settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate));
+      const room = await problemRoom.roomFor(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        at: clock.now(),
+        gate,
+      });
+      if (room.available && analyticsAllowed(await rooms.latestConsent(db, session.viewerId))) {
+        await problemRoom.markOpen(db, {
+          shareId: share.id,
+          viewerId: session.viewerId,
+          at: clock.now(),
+        });
+      }
+      return c.json(room);
+    });
+  });
+
+  app.post(`${base}/room/assumptions`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      await refuseIfDenied(session.viewerId);
+      const body = await parseJson(
+        c,
+        z.object({ assumptionId: z.string(), value: z.number(), unit: z.string() }),
+      );
+      await problemRoom.saveRoomAssumption(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        assumptionId: body.assumptionId,
+        value: body.value,
+        unit: body.unit,
+        at: clock.now(),
+      });
+      return c.json({ stored: true });
+    });
+  });
+
+  app.post(`${base}/room/brief`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    return roomResult(async () => {
+      const { share, session } = await viewerContext(c);
+      if (session.email === 'erased' || session.email.startsWith('erased:')) {
+        throw new AppError('forbidden', 'This screening is unavailable');
+      }
+      await refuseIfDenied(session.viewerId);
+      const body = await parseJson(c, z.object({ body: z.string().min(1).max(4000) }));
+      await problemRoom.saveBrief(db, {
+        shareId: share.id,
+        viewerId: session.viewerId,
+        body: body.body,
+        at: clock.now(),
+      });
+      return c.json({ stored: true });
     });
   });
 

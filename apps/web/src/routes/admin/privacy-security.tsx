@@ -130,13 +130,15 @@ export default function PrivacySecurityPage({ headingLevel = 1 }: { headingLevel
           setParams(search, { replace: true });
         }}
       >
-        <TabsList aria-label="Privacy and security">
-          {PARTS.map((item) => (
-            <TabsTrigger key={item.value} value={item.value}>
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className="max-w-full min-w-0 overflow-x-auto">
+          <TabsList aria-label="Privacy and security" className="w-max">
+            {PARTS.map((item) => (
+              <TabsTrigger key={item.value} value={item.value}>
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
 
         <TabsContent value="cookies">
           <section className="grid gap-3">

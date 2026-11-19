@@ -188,6 +188,8 @@ export const videos = sqliteTable(
     publishedAt: integer('published_at'),
     archivedAt: integer('archived_at'),
     createdBy: text('created_by'),
+    /** Server-set. Existing stories stay 0. A client boolean is never written here. */
+    synthetic: integer('synthetic', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [
     index('idx_videos_status_published_at').on(t.status, t.publishedAt),
@@ -195,6 +197,7 @@ export const videos = sqliteTable(
     index('idx_videos_service_line_id').on(t.serviceLineId),
     index('idx_videos_offer_id').on(t.offerId),
     index('idx_videos_owner_user_id').on(t.ownerUserId),
+    check('videos_synthetic_check', sql`${t.synthetic} IN (0, 1)`),
     index('idx_videos_current_version_id').on(t.currentVersionId),
     index('idx_videos_published_version_id').on(t.publishedVersionId),
   ],
@@ -334,6 +337,8 @@ export const uploads = sqliteTable(
     createdBy: text('created_by'),
     createdAt: integer('created_at').notNull(),
     completedAt: integer('completed_at'),
+    /** Set when this upload creates a story. A new version does not change the story. */
+    synthetic: integer('synthetic', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [
     index('idx_uploads_video_id').on(t.videoId),
@@ -715,4 +720,127 @@ export const devOutbox = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('idx_dev_outbox_created_at').on(t.createdAt)],
+);
+
+/** One problem template per screening. `synthetic` is set by the server, never by a client field. */
+export const problemTemplates = sqliteTable(
+  'problem_templates',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shares.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    problemStatement: text('problem_statement').notNull(),
+    assumptions: text('assumptions').notNull(),
+    synthetic: integer('synthetic', { mode: 'boolean' }).notNull(),
+    status: text('status', { enum: ['draft', 'approved'] })
+      .notNull()
+      .default('draft'),
+    approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
+    approvedAt: integer('approved_at'),
+    firstStoredAt: integer('first_stored_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('problem_templates_share_id_unique').on(t.shareId),
+    check('problem_templates_synthetic_check', sql`${t.synthetic} IN (0, 1)`),
+    check('problem_templates_status_check', sql`${t.status} IN ('draft', 'approved')`),
+  ],
+);
+
+export const proofBindings = sqliteTable(
+  'proof_bindings',
+  {
+    id: id(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => problemTemplates.id, { onDelete: 'cascade' }),
+    videoId: text('video_id')
+      .notNull()
+      .references(() => videos.id, { onDelete: 'cascade' }),
+    boundBy: text('bound_by').references(() => users.id, { onDelete: 'set null' }),
+    boundAt: integer('bound_at').notNull(),
+    firstStoredAt: integer('first_stored_at').notNull(),
+  },
+  (t) => [uniqueIndex('proof_bindings_template_id_unique').on(t.templateId)],
+);
+
+export const assumptionEntries = sqliteTable(
+  'assumption_entries',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shares.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => viewers.id, { onDelete: 'cascade' }),
+    assumptionId: text('assumption_id').notNull(),
+    value: real('value').notNull(),
+    unit: text('unit').notNull(),
+    firstStoredAt: integer('first_stored_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('assumption_entries_buyer_assumption').on(t.shareId, t.viewerId, t.assumptionId),
+    index('idx_assumption_entries_viewer_id').on(t.viewerId),
+  ],
+);
+
+export const calculatorOpens = sqliteTable(
+  'calculator_opens',
+  {
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shares.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => viewers.id, { onDelete: 'cascade' }),
+    firstStoredAt: integer('first_stored_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shareId, t.viewerId] }),
+    index('idx_calculator_opens_viewer_id').on(t.viewerId),
+  ],
+);
+
+export const championBriefs = sqliteTable(
+  'champion_briefs',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => shares.id, { onDelete: 'cascade' }),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => viewers.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['draft', 'released'] })
+      .notNull()
+      .default('draft'),
+    body: text('body').notNull(),
+    firstStoredAt: integer('first_stored_at').notNull(),
+    releasedBy: text('released_by').references(() => users.id, { onDelete: 'set null' }),
+    releasedAt: integer('released_at'),
+  },
+  (t) => [
+    uniqueIndex('champion_briefs_buyer').on(t.shareId, t.viewerId),
+    index('idx_champion_briefs_viewer_id').on(t.viewerId),
+    check('champion_briefs_status_check', sql`${t.status} IN ('draft', 'released')`),
+  ],
+);
+
+/** Content-free first-seen key. No value, unit, body, or brief text. */
+export const buyerContentClock = sqliteTable(
+  'buyer_content_clock',
+  {
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    firstStoredAt: integer('first_stored_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.key] }),
+    check(
+      'buyer_content_clock_kind_check',
+      sql`${t.kind} IN ('entry', 'open', 'brief', 'question')`,
+    ),
+  ],
 );

@@ -37,6 +37,8 @@ const adminPages = (): RouteObject[] => [
     lazy: () => loadDefault(() => import('@/routes/admin/dashboard')),
   },
   lazyPage('upload', () => import('@/routes/admin/upload')),
+  lazyPage('knowledge', () => import('@/routes/admin/knowledge')),
+  lazyPage('knowledge/:id', () => import('@/routes/admin/knowledge-item')),
   lazyPage('review', () => import('@/routes/admin/review-queue')),
   lazyPage('review/:videoId', () => import('@/routes/admin/review')),
   lazyPage('videos', () => import('@/routes/admin/videos')),

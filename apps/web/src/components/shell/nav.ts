@@ -7,6 +7,7 @@ import {
   Film,
   KeyRound,
   LayoutDashboard,
+  Library,
   ListChecks,
   Lock,
   MonitorPlay,
@@ -45,6 +46,7 @@ export const BID_NAV: readonly NavItem[] = [
 export const ADMIN_NAV: readonly NavItem[] = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, section: 'platform.admin', end: true },
   { to: '/admin/upload', label: 'Upload', icon: Upload, section: 'platform.admin' },
+  { to: '/admin/knowledge', label: 'Knowledge', icon: Library, section: 'platform.admin' },
   { to: '/admin/review', label: 'Review queue', icon: ListChecks, section: 'platform.admin' },
   { to: '/admin/videos', label: 'Videos', icon: Film, section: 'platform.admin' },
   { to: '/admin/screenings', label: 'All screenings', icon: Share2, section: 'platform.admin' },

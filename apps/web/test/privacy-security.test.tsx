@@ -110,6 +110,17 @@ describe('privacy and security page', () => {
     ).toEqual([]);
   });
 
+  it('keeps the privacy parts inside their own strip at a phone width', async () => {
+    stubPrivacy();
+    renderRoutes(createRoutes, ['/admin/settings?tab=privacy']);
+    const list = await screen.findByRole('tablist', { name: 'Privacy and security' });
+    const scroller = list.parentElement;
+    expect(scroller).not.toBeNull();
+    expect(scroller?.className).toContain('overflow-x-auto');
+    expect(scroller?.className).toContain('max-w-full');
+    expect(list.className).toContain('w-max');
+  });
+
   it('opens the old retention and domain tabs on the new parts', async () => {
     stubPrivacy();
     const retention = renderRoutes(createRoutes, ['/admin/settings?tab=retention']);

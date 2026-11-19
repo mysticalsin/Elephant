@@ -10,6 +10,6 @@ Record the two defaults Tony set on 2026-11-19 and pin the code that already imp
 ## Tests
 
 - `apps/api/test/auth.test.ts`: first sign-in of `new.staff@mantu.com` (the test bootstrap address is `admin@mantu.com`) stores `users.role = member` and `user_roles.role_id = ROLE_IDS.manager`.
-- `apps/api/test/library.test.ts`: a published video owned by the admin, with `video_rights.audience = 'internal'`, is returned by `GET /api/library` for the signed-in member. That member's only role id is `ROLE_IDS.manager`.
+- `apps/api/test/library.test.ts`: a published video owned by the admin, with `video_rights.audience = 'internal'` and status `cleared`, is returned by `GET /api/library` for the signed-in member. That member's only role id is `ROLE_IDS.manager`. The next two tests pin the cases a cleared-row check misses: audience `internal` with status `unreviewed`, and a published video with no `video_rights` row. Both are listed for that Manager.
 
 TEST COMMAND: npm run test -w @vision/api -- test/auth.test.ts test/library.test.ts -t "access default"

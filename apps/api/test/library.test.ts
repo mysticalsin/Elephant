@@ -409,6 +409,64 @@ describe('GET /api/library', () => {
     expect(res.status).toBe(200);
     expect(ids((await json(res)).items)).toContain(video.videoId);
   });
+
+  it('access default: an unreviewed internal video is listed for a Manager', async () => {
+    const ctx = await setup();
+    const memberRoles = await env.DB.prepare(
+      `SELECT role_id FROM user_roles WHERE user_id = ? ORDER BY role_id`,
+    )
+      .bind(ctx.member.user.id)
+      .all<{ role_id: string }>();
+    expect(ctx.member.user.role).toBe('member');
+    expect(memberRoles.results.map((row) => row.role_id)).toEqual([ROLE_IDS.manager]);
+
+    const video = await seedVideo(ctx, {
+      title: 'Unreviewed briefing',
+      ownerId: ctx.admin.user.id,
+    });
+    expect(ctx.member.user.id).not.toBe(ctx.admin.user.id);
+    await env.DB.prepare(
+      `INSERT INTO video_rights (video_id, status, audience, channels, updated_at)
+       VALUES (?, 'unreviewed', 'internal', '[]', ?)`,
+    )
+      .bind(video.videoId, START)
+      .run();
+    expect(
+      await env.DB.prepare(`SELECT status, audience FROM video_rights WHERE video_id = ?`)
+        .bind(video.videoId)
+        .first<{ status: string; audience: string }>(),
+    ).toEqual({ status: 'unreviewed', audience: 'internal' });
+
+    const res = await get(ctx, '/api/library', ctx.member);
+    expect(res.status).toBe(200);
+    expect(ids((await json(res)).items)).toContain(video.videoId);
+  });
+
+  it('access default: a published video with no rights row is listed for a Manager', async () => {
+    const ctx = await setup();
+    const memberRoles = await env.DB.prepare(
+      `SELECT role_id FROM user_roles WHERE user_id = ? ORDER BY role_id`,
+    )
+      .bind(ctx.member.user.id)
+      .all<{ role_id: string }>();
+    expect(ctx.member.user.role).toBe('member');
+    expect(memberRoles.results.map((row) => row.role_id)).toEqual([ROLE_IDS.manager]);
+
+    const video = await seedVideo(ctx, {
+      title: 'Published with no rights',
+      ownerId: ctx.admin.user.id,
+    });
+    expect(ctx.member.user.id).not.toBe(ctx.admin.user.id);
+    expect(
+      await env.DB.prepare(`SELECT video_id FROM video_rights WHERE video_id = ?`)
+        .bind(video.videoId)
+        .first(),
+    ).toBeNull();
+
+    const res = await get(ctx, '/api/library', ctx.member);
+    expect(res.status).toBe(200);
+    expect(ids((await json(res)).items)).toContain(video.videoId);
+  });
 });
 
 describe('GET /api/library/customers', () => {

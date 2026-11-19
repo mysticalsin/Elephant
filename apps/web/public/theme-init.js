@@ -11,4 +11,6 @@
     theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   var root = document.documentElement;
   root.classList.toggle('dark', dark);
+  // The stylesheet sets this too, but it has not loaded yet. Without it the used value stays "normal".
+  root.style.colorScheme = dark ? 'dark' : 'light';
 })();

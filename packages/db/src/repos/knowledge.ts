@@ -43,17 +43,24 @@ function ensureUploadSource(db: Db, actorId: string, at: number) {
     .onConflictDoNothing({ target: knowledgeSources.id });
 }
 
-export async function findKnowledgeBySha(
+/**
+ * A matching item the caller is allowed to see. Their own row wins when several copies exist.
+ * A hidden internal item is not returned, so the caller can store their own copy.
+ */
+export async function findVisibleKnowledgeBySha(
   db: Db,
   tenantId: string,
   contentSha256: string,
+  scope: KnowledgeScope,
 ): Promise<KnowledgeRow | null> {
   const rows = await db
     .select()
     .from(sourceItems)
-    .where(and(eq(sourceItems.tenantId, tenantId), eq(sourceItems.contentSha256, contentSha256)))
-    .limit(1);
-  return rows[0] ?? null;
+    .where(and(eq(sourceItems.tenantId, tenantId), eq(sourceItems.contentSha256, contentSha256)));
+  const visible = rows.filter(
+    (row) => scope.admin || row.confidentiality !== 'internal' || row.ownerUserId === scope.userId,
+  );
+  return visible.find((row) => row.ownerUserId === scope.userId) ?? visible[0] ?? null;
 }
 
 export async function findKnowledgeById(
@@ -122,7 +129,8 @@ export interface NewKnowledgeItem {
 
 /**
  * Inserts the item, its first version and its chunks, with the audit row, in one batch.
- * The same bytes (tenant + sha256) insert nothing and resolve `'exists'`.
+ * The same owner and the same bytes insert nothing and resolve `'exists'`.
+ * Another owner's copy of those bytes is a different item.
  */
 export async function insertKnowledgeItem(
   db: Db,
@@ -130,12 +138,18 @@ export async function insertKnowledgeItem(
   audit: AuditEntry,
 ): Promise<'created' | 'exists'> {
   const { item } = input;
-  const existing = await findKnowledgeBySha(
-    db,
-    item.provenance.tenantId,
-    item.provenance.contentSha256,
-  );
-  if (existing) return 'exists';
+  const existing = await db
+    .select()
+    .from(sourceItems)
+    .where(
+      and(
+        eq(sourceItems.tenantId, item.provenance.tenantId),
+        eq(sourceItems.ownerUserId, input.actorId),
+        eq(sourceItems.contentSha256, item.provenance.contentSha256),
+      ),
+    )
+    .limit(1);
+  if (existing[0]) return 'exists';
 
   const chunks = chunkDocument(input.versionId, item.text);
   if (chunks.length > MAX_KNOWLEDGE_CHUNKS) {

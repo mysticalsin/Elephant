@@ -185,7 +185,7 @@ test('sign-in and the library do not load recognition files', async ({
   baseURL,
 }) => {
   const anon = await browser.newContext({
-    baseURL,
+    baseURL: baseURL ?? '',
     ignoreHTTPSErrors: true,
     storageState: { cookies: [], origins: [] },
   });

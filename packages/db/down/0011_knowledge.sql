@@ -86,6 +86,8 @@ DROP TABLE IF EXISTS `knowledge_chunks`;
 --> statement-breakpoint
 DROP INDEX IF EXISTS `idx_item_versions_item`;
 --> statement-breakpoint
+DROP INDEX IF EXISTS `uq_item_versions_item_sha`;
+--> statement-breakpoint
 DROP INDEX IF EXISTS `uq_item_versions_tenant_sha`;
 --> statement-breakpoint
 DROP TABLE IF EXISTS `item_versions`;
@@ -95,6 +97,8 @@ DROP INDEX IF EXISTS `idx_source_items_filters`;
 DROP INDEX IF EXISTS `idx_source_items_owner`;
 --> statement-breakpoint
 DROP INDEX IF EXISTS `idx_source_items_source`;
+--> statement-breakpoint
+DROP INDEX IF EXISTS `uq_source_items_owner_sha`;
 --> statement-breakpoint
 DROP INDEX IF EXISTS `uq_source_items_tenant_sha`;
 --> statement-breakpoint

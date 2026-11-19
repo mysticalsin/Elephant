@@ -45,7 +45,7 @@ CREATE TABLE `source_items` (
 	FOREIGN KEY (`owner_user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `uq_source_items_tenant_sha` ON `source_items` (`tenant_id`, `content_sha256`);
+CREATE UNIQUE INDEX `uq_source_items_owner_sha` ON `source_items` (`tenant_id`, `owner_user_id`, `content_sha256`);
 --> statement-breakpoint
 CREATE INDEX `idx_source_items_source` ON `source_items` (`source_id`);
 --> statement-breakpoint
@@ -67,7 +67,7 @@ CREATE TABLE `item_versions` (
 	FOREIGN KEY (`retrieved_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `uq_item_versions_tenant_sha` ON `item_versions` (`tenant_id`, `content_sha256`);
+CREATE UNIQUE INDEX `uq_item_versions_item_sha` ON `item_versions` (`item_id`, `content_sha256`);
 --> statement-breakpoint
 CREATE INDEX `idx_item_versions_item` ON `item_versions` (`item_id`, `created_at`);
 --> statement-breakpoint

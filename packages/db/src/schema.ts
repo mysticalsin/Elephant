@@ -1024,7 +1024,7 @@ export const sourceItems = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (t) => [
-    uniqueIndex('uq_source_items_tenant_sha').on(t.tenantId, t.contentSha256),
+    uniqueIndex('uq_source_items_owner_sha').on(t.tenantId, t.ownerUserId, t.contentSha256),
     index('idx_source_items_source').on(t.sourceId),
     index('idx_source_items_owner').on(t.ownerUserId),
     index('idx_source_items_filters').on(t.tenantId, t.kind, t.label, t.region, t.year),
@@ -1066,7 +1066,7 @@ export const itemVersions = sqliteTable(
       .references(() => users.id),
   },
   (t) => [
-    uniqueIndex('uq_item_versions_tenant_sha').on(t.tenantId, t.contentSha256),
+    uniqueIndex('uq_item_versions_item_sha').on(t.itemId, t.contentSha256),
     index('idx_item_versions_item').on(t.itemId, t.createdAt),
     check('item_versions_byte_size_check', sql`${t.byteSize} >= 0`),
   ],

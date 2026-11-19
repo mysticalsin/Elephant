@@ -3,7 +3,6 @@ import {
   AppError,
   DATA_SOURCES,
   ftsMatchQuery,
-  hasSection,
   KNOWLEDGE_KINDS,
   knowledgeItemPrefix,
   knowledgeOriginalKey,
@@ -17,7 +16,7 @@ import {
   type DataSource,
   type KnowledgeKind,
 } from '@vision/core';
-import { knowledge, type KnowledgeRow } from '@vision/db';
+import { access, knowledge, type KnowledgeRow } from '@vision/db';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -106,8 +105,12 @@ async function rollbackAfterFailedStore(deps: AppDeps, id: string, at: number): 
   }
 }
 
-function viewer(user: { id: string; sections: readonly string[] }) {
-  return { userId: user.id, admin: hasSection(user.sections, 'platform.admin') };
+/** An actual Admin is the seeded Admin role or the bootstrap account, not a custom platform-admin role. */
+async function knowledgeViewer(deps: AppDeps, user: { id: string }) {
+  return {
+    userId: user.id,
+    admin: await access.isActualAdmin(deps.db, user.id, deps.config.secrets.bootstrapAdminEmail),
+  };
 }
 
 function filterYear(value: string | undefined): number | undefined {
@@ -157,12 +160,16 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       at,
     );
 
-    const existing = await knowledge.findKnowledgeBySha(
+    const scope = await knowledgeViewer(deps, user);
+    // Hidden bytes are a new item for this caller. A visible item is returned, and only its
+    // owner or an actual Admin may replace the stored text.
+    const existing = await knowledge.findVisibleKnowledgeBySha(
       deps.db,
       draft.item.provenance.tenantId,
       draft.item.provenance.contentSha256,
+      scope,
     );
-    if (existing) {
+    if (existing && (scope.admin || existing.ownerUserId === user.id)) {
       const replaced = await knowledge.replaceKnowledgeText(
         deps.db,
         existing,
@@ -191,6 +198,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       if (!row) throw new AppError('not_found', 'Knowledge item not found');
       return c.json({ created: false, item: present(row) }, 200);
     }
+    if (existing) return c.json({ created: false, item: present(existing) }, 200);
 
     const id = newId(at);
     const versionId = newId(at + 1);
@@ -222,10 +230,11 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     const row =
       outcome === 'created'
         ? await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id)
-        : await knowledge.findKnowledgeBySha(
+        : await knowledge.findVisibleKnowledgeBySha(
             deps.db,
             UPLOAD_TENANT_ID,
             draft.item.provenance.contentSha256,
+            scope,
           );
     if (!row) throw new AppError('not_found', 'Knowledge item not found');
     if (outcome === 'created') {
@@ -249,7 +258,11 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/admin/knowledge/items', async (c) => {
     currentUser(c);
-    const items = await knowledge.listKnowledge(deps.db, UPLOAD_TENANT_ID, viewer(currentUser(c)));
+    const items = await knowledge.listKnowledge(
+      deps.db,
+      UPLOAD_TENANT_ID,
+      await knowledgeViewer(deps, currentUser(c)),
+    );
     return c.json({ items: items.map(present) });
   });
 
@@ -273,7 +286,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
         ...(region ? { region } : {}),
         ...(year === undefined ? {} : { year }),
       },
-      viewer(currentUser(c)),
+      await knowledgeViewer(deps, currentUser(c)),
     );
     const terms = tokenizeQuery(q);
     const byChunk = new Map(hits.map((hit) => [hit.chunkId, hit]));
@@ -306,7 +319,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       deps.db,
       UPLOAD_TENANT_ID,
       idParam(c, 'id'),
-      viewer(currentUser(c)),
+      await knowledgeViewer(deps, currentUser(c)),
     );
     if (!row) throw new AppError('not_found', 'Knowledge item not found');
     const preview = await knowledge.knowledgePreview(deps.db, row.id);
@@ -320,7 +333,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     const user = currentUser(c);
     const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id, null);
     if (!existing) throw new AppError('not_found', 'Knowledge item not found');
-    const scope = viewer(user);
+    const scope = await knowledgeViewer(deps, user);
     if (!scope.admin && existing.ownerUserId !== user.id) {
       throw new AppError('forbidden', 'Admin access required');
     }

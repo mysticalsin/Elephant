@@ -1,4 +1,5 @@
-import { refusalErasesStoredEvents } from '@vision/core';
+import { readFileSync } from 'node:fs';
+import { BUYER_RETENTION_MS, refusalErasesStoredEvents } from '@vision/core';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -235,6 +236,14 @@ describe('privacy and security page', () => {
 });
 
 describe('privacy notice retention', () => {
+  it('takes the buyer period from the retention clock', () => {
+    const source = readFileSync('src/components/viewer/PrivacyNotice.tsx', 'utf8');
+    const days = BUYER_RETENTION_MS / (24 * 60 * 60 * 1000);
+    expect(source).toContain('BUYER_RETENTION_MS');
+    expect(source).not.toContain(`kept for ${days} days`);
+    expect(source).toContain('buyerKeptFor()');
+  });
+
   it('says 12 months when the setting is 12, and names the two session cookies', () => {
     const full = renderWithProviders(
       <PrivacyNoticeFull contact="privacy@mantu.com" retentionMonths={12} />,

@@ -7,6 +7,7 @@ import {
   Film,
   KeyRound,
   LayoutDashboard,
+  Library,
   ListChecks,
   Lock,
   MonitorPlay,
@@ -42,6 +43,10 @@ export const BID_NAV: readonly NavItem[] = [
   { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid' },
 ];
 
+export const KNOWLEDGE_NAV: readonly NavItem[] = [
+  { to: '/knowledge', label: sectionLabel('knowledge'), icon: Library, section: 'knowledge' },
+];
+
 export const ADMIN_NAV: readonly NavItem[] = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, section: 'platform.admin', end: true },
   { to: '/admin/upload', label: 'Upload', icon: Upload, section: 'platform.admin' },
@@ -60,7 +65,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
 export function navFor(sections: readonly string[]): { primary: NavItem[]; admin: NavItem[] } {
   const allow = (item: NavItem) => hasSection(sections, item.section);
   return {
-    primary: [...STAFF_NAV, ...BID_NAV].filter(allow),
+    primary: [...STAFF_NAV, ...BID_NAV, ...KNOWLEDGE_NAV].filter(allow),
     admin: ADMIN_NAV.filter(allow),
   };
 }

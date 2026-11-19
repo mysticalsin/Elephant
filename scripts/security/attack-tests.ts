@@ -173,6 +173,8 @@ async function headers(w: World): Promise<void> {
     /src="(\/assets\/[^"]+\.js)"/.exec((await anon.get('/')).text)?.[1] ?? '/assets/none.js';
   const paths: [string, string][] = [
     ['/', 'SPA shell'],
+    ['/knowledge', 'knowledge shell'],
+    ['/assets/tesseract/worker.min.js', 'recognition worker'],
     ['/sign-in', 'SPA route'],
     [asset, 'static asset'],
     ['/api/me', '401 JSON'],
@@ -187,9 +189,15 @@ async function headers(w: World): Promise<void> {
     const h = r.headers;
     const csp = String(h['content-security-policy'] ?? '');
     const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1] ?? '';
+    const mayCompile =
+      p === '/knowledge' ||
+      p.startsWith('/knowledge/') ||
+      p === '/assets/tesseract' ||
+      p.startsWith('/assets/tesseract/');
     const good =
       /default-src 'self'/.test(csp) &&
-      scriptSrc === "'self'" &&
+      // wasm compile is on the knowledge shell and the recognition worker. JavaScript eval stays closed.
+      scriptSrc === (mayCompile ? "'self' 'wasm-unsafe-eval'" : "'self'") &&
       /frame-ancestors 'none'/.test(csp) &&
       /object-src 'none'/.test(csp) &&
       /base-uri 'none'/.test(csp) &&

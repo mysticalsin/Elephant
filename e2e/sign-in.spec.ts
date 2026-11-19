@@ -298,5 +298,9 @@ test('sign-in applies the theme without an inline style the CSP would block', as
   }));
   expect(report.csp).toEqual([]);
   expect(report.style).not.toMatch(/color-scheme/i);
-  expect(report.scheme === 'light' || report.scheme === 'dark').toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), {
+      timeout: 5_000,
+    })
+    .toMatch(/^(light|dark)$/);
 });

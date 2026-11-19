@@ -124,6 +124,18 @@ export async function findRole(db: Db, id: string): Promise<RoleRecord | null> {
   return (await listRoles(db)).find((role) => role.id === id) ?? null;
 }
 
+/** The seeded Admin role, or the bootstrap account. A custom role with platform admin is not this. */
+export async function isActualAdmin(
+  db: Db,
+  userId: string,
+  bootstrapEmail: string,
+): Promise<boolean> {
+  const rows = await db.all<{ ok: number }>(
+    sql`SELECT 1 AS ok WHERE ${actualAdminSql(userId, bootstrapEmail)} LIMIT 1`,
+  );
+  return rows.length > 0;
+}
+
 export function actualAdminSql(actorId: string, bootstrapEmail: string): SQL {
   return sql`(
     EXISTS (

@@ -157,7 +157,7 @@ describe('batch guards keep the rows they claim to write', () => {
     await consistent();
   });
 
-  it('keeps all 15 sections when the Admin role is saved with all 15', async () => {
+  it('keeps every section when the Admin role is saved with every section', async () => {
     const deps = testDeps();
     const app = testApp(deps);
     const admin = await signedIn(deps, 'admin');

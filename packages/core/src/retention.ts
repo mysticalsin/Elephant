@@ -30,6 +30,11 @@ export const RETENTION_BATCH = 500;
 export const MAX_BATCHES_PER_TABLE = 80;
 /** Buyer questions, calculator rows, and brief text. A fixed 90 × 24 hours, not `retentionMonths`. */
 export const BUYER_RETENTION_MS = 90 * DAY_MS;
+/**
+ * Knowledge items have no expiry. The daily job does not delete them.
+ * An administrator delete is the only removal.
+ */
+export const KNOWLEDGE_RETENTION = 'keep-until-deleted' as const;
 /** One run interval. A leftover older than 90 days plus this is overdue. */
 export const BUYER_OVERDUE_GRACE_MS = DAY_MS;
 /** Buyer purge starts only when the earlier jobs have issued this many statements or fewer. */

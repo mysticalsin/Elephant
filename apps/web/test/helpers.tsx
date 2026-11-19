@@ -24,7 +24,9 @@ export function stubApi(handlers: Record<string, () => Response | Promise<Respon
   return fetchMock;
 }
 
-export const signedInAs = (user: typeof MEMBER | typeof ADMIN) => ({
+export const signedInAs = (
+  user: (typeof MEMBER | typeof ADMIN) & { sections?: readonly string[] },
+) => ({
   '/api/me': () =>
     json({
       user: {

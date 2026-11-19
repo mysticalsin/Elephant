@@ -13,6 +13,7 @@ import { adminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { adminPrivacyRoutes } from './routes/admin-privacy.js';
 import { adminPrivacySecurityRoutes } from './routes/admin-privacy-security.js';
 import { adminConnectionRoutes } from './routes/admin-connections.js';
+import { adminKnowledgeRoutes } from './routes/admin-knowledge.js';
 import { adminReviewRoutes } from './routes/admin-review.js';
 import { adminSettingsRoutes } from './routes/admin-settings.js';
 import { adminSourceRoutes } from './routes/admin-sources.js';
@@ -38,11 +39,18 @@ import type { AppEnv } from './types.js';
  * parse whatever an anonymous client posts. Upload parts stream up to 50 MiB and carry their own exact limit.
  */
 export const MAX_JSON_BODY_BYTES = 64 * 1024;
+/** 25 MiB file plus a small multipart envelope. The handler still refuses a file over 25 MiB. */
+const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
 const UPLOAD_PART_PATH = /^\/api\/admin\/uploads\/[^/]+\/parts\/[^/]+$/;
+const KNOWLEDGE_UPLOAD_PATH = '/api/admin/knowledge/items';
 const jsonBodyLimit = bodyLimit({
   maxSize: MAX_JSON_BODY_BYTES,
   onError: (c) =>
     c.json({ error: { code: 'payload_too_large', message: 'Request body is too large' } }, 413),
+});
+const knowledgeBodyLimit = bodyLimit({
+  maxSize: KNOWLEDGE_BODY_BYTES,
+  onError: (c) => c.json({ error: { code: 'validation', message: 'That file is too large' } }, 400),
 });
 
 /** A missing hashed file comes back as the page (status 200, HTML) or as a 404 page. Neither may be cached or executed. */
@@ -63,9 +71,13 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', securityHeaders);
   app.use('*', requestContext);
   app.use('*', csrf);
-  app.use('/api/*', (c, next) =>
-    c.req.method === 'PUT' && UPLOAD_PART_PATH.test(c.req.path) ? next() : jsonBodyLimit(c, next),
-  );
+  app.use('/api/*', (c, next) => {
+    if (c.req.method === 'PUT' && UPLOAD_PART_PATH.test(c.req.path)) return next();
+    if (c.req.method === 'POST' && c.req.path === KNOWLEDGE_UPLOAD_PATH) {
+      return knowledgeBodyLimit(c, next);
+    }
+    return jsonBodyLimit(c, next);
+  });
   const session = loadSession(deps);
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.
@@ -85,6 +97,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', bidRoutes());
   app.route('/', adminSettingsRoutes(deps));
   app.route('/', adminConnectionRoutes(deps));
+  app.route('/', adminKnowledgeRoutes(deps));
   app.route('/', adminPrivacySecurityRoutes(deps));
   app.route('/', adminPrivacyRoutes(deps));
   app.route('/', libraryRoutes(deps));

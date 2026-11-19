@@ -493,6 +493,33 @@ describe('buyer room purge', () => {
     expect(audit?.outcome).toBe('Error');
   });
 
+  it('stores a budget skip as Error', async () => {
+    const { store } = fakeStore();
+    let audit: RetentionRunAudit | undefined;
+    store.recordRetentionRun = (row) => {
+      audit = row;
+      return Promise.resolve();
+    };
+    await expect(
+      runRetention(
+        {
+          store,
+          buyerPurge: () =>
+            Promise.resolve({
+              issued: 890,
+              skipped: true,
+              overdue: false,
+              backlog: [],
+              counts: { questions: 0, entries: 0, opens: 0, briefs: 0, clocks: 0 },
+              error: null,
+            }),
+        },
+        NOW,
+      ),
+    ).rejects.toThrow(/buyerRoom/);
+    expect(audit?.outcome).toBe('Error');
+  });
+
   it('keeps counts from concerns that committed when a later concern throws', async () => {
     const { store } = fakeStore();
     store.purgeBuyerConcern = (concern) => {

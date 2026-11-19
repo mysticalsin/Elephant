@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import { isApiPath, isKnowledgeShell, isNoReferrerPath } from '../paths.js';
+import { isApiPath, isKnowledgeShell, isNoReferrerPath, isOcrAsset } from '../paths.js';
 import type { AppEnv } from '../types.js';
 
 const CSP_TAIL = [
@@ -17,13 +17,15 @@ const CSP_TAIL = [
 ].join('; ');
 
 /**
- * The knowledge shell compiles recognition in the page. `wasm-unsafe-eval` allows that compile.
- * It does not allow JavaScript eval. Public share pages and every other response leave it off.
+ * Recognition compiles in the knowledge page and in the worker script that page loads.
+ * `wasm-unsafe-eval` allows that compile. It does not allow JavaScript eval.
+ * Public share pages and every other response leave it off.
  */
 function contentSecurityPolicy(path: string): string {
-  const script = isKnowledgeShell(path)
-    ? "script-src 'self' 'wasm-unsafe-eval'"
-    : "script-src 'self'";
+  const script =
+    isKnowledgeShell(path) || isOcrAsset(path)
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : "script-src 'self'";
   return `default-src 'self'; ${script}; ${CSP_TAIL}`;
 }
 

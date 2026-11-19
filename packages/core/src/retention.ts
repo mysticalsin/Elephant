@@ -25,6 +25,9 @@ export const MONTH_MS = 30.44 * DAY_MS;
  * whose content was never saved, plus one observation), worst case 899.
  * Re-checked against main d5af913: that merge added no retention statements. One audit insert follows.
  * The cap is 900, so the worst case including that insert is 900.
+ * recomputeAll then runs in the same invocation and is not part of that 900.
+ * D1 allows 1000 queries per invocation on Workers Paid and 50 on Free
+ * (https://developers.cloudflare.com/d1/platform/limits/). A db.batch() counts as one query.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
  */
 export const RETENTION_BATCH = 500;

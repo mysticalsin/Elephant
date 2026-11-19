@@ -67,11 +67,11 @@ None.
 
 ### Sentinel review
 
-NOT RUN.
+Challenged at head `3261efd7` (tree `6cdae133`). The challenge is `ecd699e3f7131d8c4c720d34e52355a09a3d137ee7adf4f6df6f1ec1f0e34056`. Devin's challenge is `f8e27cb64287a7dcc0cc3840a6354b09ca4f7945ca8de6a4438e527d0f6e57cb`. Round 4 of [debate.md](./debate.md) answers both. It is OPEN because a non-author has not signed the hands-on panel check. This is not merge approval.
 
 ## Rollback
 
-An administrator can deploy a previous build. This plan does not. The extra audit rows are ordinary audit rows and age out with that log. There is no down migration because there is no migration.
+Deploy the previous Worker version `352143d3`. That build is main `d5af913a`. There is no migration and no down migration. Rows the purge already deleted cannot be put back. The safety is the kill switch: set the Worker var `RETENTION_PURGE` to `off`. The scheduled purge is skipped and logged. `dry-run` reports counts and deletes nothing. This plan does not deploy.
 
 ## Risk
 
@@ -91,7 +91,13 @@ Each behaviour was red before the change that made it pass.
 ## TEST COMMAND
 
 ```bash
-npm test -w @vision/api -- test/privacy.test.ts test/admin-privacy-security.test.ts test/worker.test.ts && npm test -w @vision/web -- test/privacy-security.test.tsx src/routes/screening-detail.test.tsx && npm test -w @vision/core -- src/retention.test.ts
+npm run format:check && npm run lint && npm run typecheck && npm test && cd services/media && uv run pytest
+```
+
+The slice also runs:
+
+```bash
+npm test -w @vision/api -- test/privacy.test.ts test/admin-privacy-security.test.ts test/worker.test.ts test/retention-boundary.test.ts test/retention-batch.test.ts && npm test -w @vision/web -- test/privacy-security.test.tsx src/routes/screening-detail.test.tsx && npm test -w @vision/core -- src/retention.test.ts && npm test -w @vision/db -- test/retention-run.test.ts
 ```
 
 ## Test plan

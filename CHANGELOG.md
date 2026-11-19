@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The daily purge can be stopped with the Worker var `RETENTION_PURGE`. `off` skips it and logs that. `dry-run` reports what would be purged and deletes nothing. Leave the var unset and the purge runs as before. A row exactly 90 days old is kept. One a millisecond older is purged. A failed later batch keeps the count of the batches that already committed. If the audit insert fails, the run logs the error class, recomputes access, and then reports the failure.
 - A buyer who declined tracking is labelled Declined tracking on the screening. The figure cells are not blank marks.
 - Privacy and security says buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC). It shows the last recorded run, or that none is recorded yet.
 - Each daily retention run writes one audit row: when it started, when it ended, the outcome (ok or the error class), and how many rows each table lost. The row has no buyer data, addresses, or ids.

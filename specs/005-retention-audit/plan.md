@@ -81,12 +81,12 @@ An administrator can deploy a previous build. This plan does not. The extra audi
 
 Each behaviour was red before the change that made it pass.
 
-| Commit | Test | Why it failed |
-| --- | --- | --- |
-| `412bf972471996f612ca8d8f96d2257e15cd8d44` | `apps/api/test/privacy.test.ts`: one row of counts for two buyers; an error class that does not store the message | `runRetention` wrote no audit row |
-| `d0994bdfe5aa5c0b3312fbbef2c785db79218b50` | `apps/api/test/admin-privacy-security.test.ts` and `apps/web/test/privacy-security.test.tsx`: the daily job sentence, the last run, and the empty state | The notice still said "Not automated yet" and returned no run |
-| `437c2cad6ce8c3b46af494e3a96fd732eb9ad963` | `apps/web/src/routes/screening-detail.test.tsx`: the row says "Declined tracking" | The figure cells were dashes |
-| The commit that follows this plan | `apps/api/test/worker.test.ts`: `scheduled` returns the promise `waitUntil` receives, and the audit row exists when it settles | The handler returned `undefined`, so a truncated `waitUntil` could drop the insert |
+| Commit                                     | Test                                                                                                                                                    | Why it failed                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `412bf972471996f612ca8d8f96d2257e15cd8d44` | `apps/api/test/privacy.test.ts`: one row of counts for two buyers; an error class that does not store the message                                       | `runRetention` wrote no audit row                                                  |
+| `d0994bdfe5aa5c0b3312fbbef2c785db79218b50` | `apps/api/test/admin-privacy-security.test.ts` and `apps/web/test/privacy-security.test.tsx`: the daily job sentence, the last run, and the empty state | The notice still said "Not automated yet" and returned no run                      |
+| `437c2cad6ce8c3b46af494e3a96fd732eb9ad963` | `apps/web/src/routes/screening-detail.test.tsx`: the row says "Declined tracking"                                                                       | The figure cells were dashes                                                       |
+| `e07386156595964157c0133a233371ddc6754ecb` | `apps/api/test/worker.test.ts`: `scheduled` returns the promise `waitUntil` receives, and the audit row exists when it settles                          | The handler returned `undefined`, so a truncated `waitUntil` could drop the insert |
 
 ## TEST COMMAND
 
@@ -124,6 +124,6 @@ apps/web/src/components/share/ViewerTable.tsx
 
 ## Complexity Tracking
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-| --- | --- | --- |
+| Violation                                                                           | Why Needed                                                                                                            | Simpler Alternative Rejected Because                                                                                                                                |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Constitution said the run stays under 900 D1 statements. The worst case is now 900. | The audit insert is one statement. The purge accounting was already 899, and the cap of 900 had one statement unused. | Lowering the buyer hard stop would skip the backlog observation on a full day. A new table would be a migration this slice does not need. Amended to "at most 900". |

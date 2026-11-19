@@ -14,12 +14,12 @@ npm test -w @vision/api -- test/privacy.test.ts test/admin-privacy-security.test
 
 **Commits**. Failing test, then the change.
 
-| Change | Red | Fix |
-| --- | --- | --- |
-| Count-only audit row | `412bf972471996f612ca8d8f96d2257e15cd8d44` | `85c1a293cc2f65dcc06964e0c2cf8049b7a7480f` |
-| Notice and last run | `d0994bdfe5aa5c0b3312fbbef2c785db79218b50` | `4a1eafe814bce455fcb4c86679b9b3db38f62bc6` |
-| Declined tracking label | `437c2cad6ce8c3b46af494e3a96fd732eb9ad963` | `80d48857244e415d3317e27dc69cddf121296282` |
-| Scheduled event stays open until the audit insert | filled when that pair is committed | filled when that pair is committed |
+| Change                                            | Red                                        | Fix                                        |
+| ------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Count-only audit row                              | `412bf972471996f612ca8d8f96d2257e15cd8d44` | `85c1a293cc2f65dcc06964e0c2cf8049b7a7480f` |
+| Notice and last run                               | `d0994bdfe5aa5c0b3312fbbef2c785db79218b50` | `4a1eafe814bce455fcb4c86679b9b3db38f62bc6` |
+| Declined tracking label                           | `437c2cad6ce8c3b46af494e3a96fd732eb9ad963` | `80d48857244e415d3317e27dc69cddf121296282` |
+| Scheduled event stays open until the audit insert | `e07386156595964157c0133a233371ddc6754ecb` | `ec712fbf7dc1a6377a9ba81b000275e946946895` |
 
 **Features touched**.
 

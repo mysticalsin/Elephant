@@ -184,6 +184,9 @@ describe('privacy and security page', () => {
     stubPrivacy();
     const empty = renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
     expect(await screen.findByText('No retention run recorded yet.')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Retention' }).textContent ?? '').not.toMatch(
+      /\bautomated\b/i,
+    );
     empty.unmount();
 
     const at = Date.UTC(2026, 10, 19, 3, 0, 0);

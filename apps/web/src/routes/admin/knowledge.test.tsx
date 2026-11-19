@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
@@ -78,6 +78,7 @@ describe('knowledge page states', () => {
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByText('No results')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: item.title })).not.toBeInTheDocument();
+    cleanup();
 
     vi.stubGlobal(
       'fetch',
@@ -85,7 +86,10 @@ describe('knowledge page states', () => {
         const path = String(input).split('?')[0] ?? '';
         if (path.endsWith('/api/admin/knowledge/items')) return json({ items: [item] });
         if (path.endsWith('/api/admin/knowledge/search')) {
-          return json({ error: { code: 'internal', message: 'Something went wrong. Try again.' } }, 500);
+          return json(
+            { error: { code: 'internal', message: 'Something went wrong. Try again.' } },
+            500,
+          );
         }
         return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
       }),
@@ -107,6 +111,7 @@ describe('knowledge page states', () => {
     page();
     await user.upload(screen.getByLabelText('Upload'), file);
     expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    cleanup();
 
     stubApi({
       '/api/admin/knowledge/items': () => json({ created: false, item }),
@@ -114,6 +119,7 @@ describe('knowledge page states', () => {
     page();
     await user.upload(screen.getByLabelText('Upload'), file);
     expect(await screen.findByText('That file is already here')).toBeInTheDocument();
+    cleanup();
 
     vi.stubGlobal(
       'fetch',

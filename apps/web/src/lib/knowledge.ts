@@ -71,6 +71,7 @@ const ITEMS_KEY = ['knowledge', 'items'] as const;
 export function useKnowledgeItems() {
   return useQuery({
     queryKey: ITEMS_KEY,
+    retry: false,
     queryFn: () => api<{ items: KnowledgeItem[] }>('/api/admin/knowledge/items'),
   });
 }
@@ -88,6 +89,7 @@ export function useKnowledgeSearch(params: URLSearchParams, enabled: boolean) {
   return useQuery({
     queryKey: ['knowledge', 'search', query],
     enabled,
+    retry: false,
     queryFn: () => api<{ hits: KnowledgeHit[] }>(`/api/admin/knowledge/search?${query}`),
   });
 }

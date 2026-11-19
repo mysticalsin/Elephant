@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { KnowledgeText } from '@/components/admin/KnowledgeText';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,7 @@ export default function KnowledgeItemPage() {
   const navigate = useNavigate();
   const query = useKnowledgeItem(id);
   const remove = useDeleteKnowledge();
+  const [confirm, setConfirm] = useState(false);
   const item = query.data?.item;
 
   return (
@@ -28,13 +31,7 @@ export default function KnowledgeItemPage() {
         title={item?.title ?? 'Knowledge'}
         actions={
           item ? (
-            <Button
-              variant="danger"
-              loading={remove.isPending}
-              onClick={() => {
-                remove.mutate(item.id, { onSuccess: () => navigate('/admin/knowledge') });
-              }}
-            >
+            <Button variant="danger" onClick={() => setConfirm(true)}>
               Delete
             </Button>
           ) : null
@@ -63,6 +60,18 @@ export default function KnowledgeItemPage() {
               Knowledge
             </Link>
           </p>
+          <ConfirmDialog
+            open={confirm}
+            onOpenChange={setConfirm}
+            title="Delete"
+            description={item.title}
+            confirmLabel="Delete this item"
+            danger
+            pending={remove.isPending}
+            onConfirm={() => {
+              remove.mutate(item.id, { onSuccess: () => navigate('/admin/knowledge') });
+            }}
+          />
         </div>
       ) : null}
     </>

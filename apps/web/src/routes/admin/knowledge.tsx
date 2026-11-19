@@ -105,7 +105,6 @@ export default function KnowledgePage() {
     setSubmitted(params);
   };
 
-  const error = upload.error instanceof ApiError ? upload.error.message : null;
   const hits = search.data?.hits;
 
   return (
@@ -202,7 +201,14 @@ export default function KnowledgePage() {
               />
             </div>
           </div>
-          {error ? <p className="mt-4 text-danger">{error}</p> : null}
+          {upload.isSuccess ? (
+            <p className="mt-4">{upload.data.created ? 'Uploaded' : 'That file is already here'}</p>
+          ) : null}
+          {upload.isError ? (
+            <p className="mt-4 text-danger">
+              {upload.error instanceof ApiError ? upload.error.message : 'Could not upload'}
+            </p>
+          ) : null}
         </div>
 
         <form onSubmit={onSearch} className="grid gap-4 sm:grid-cols-2">
@@ -255,32 +261,46 @@ export default function KnowledgePage() {
           </div>
         </form>
 
-        {hits ? (
-          <ul className="grid gap-4">
-            {hits.map((hit) => (
-              <li
-                key={hit.location.chunkId}
-                className="rounded-3xl border border-border bg-card p-5"
-              >
-                <h2 className="text-lg">
-                  <Link to={`/admin/knowledge/${hit.item.id}`} className="text-heading">
-                    {hit.item.title}
-                  </Link>
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {words(hit.item.kind)} · {words(hit.item.label)}
-                  {hit.item.region ? ` · ${hit.item.region}` : ''}
-                  {hit.item.year ? ` · ${hit.item.year}` : ''}
-                </p>
-                <div className="mt-3">
-                  <KnowledgeText text={hit.text} />
-                </div>
-              </li>
-            ))}
-          </ul>
+        {submitted ? (
+          search.isError ? (
+            <p className="text-danger">Could not search</p>
+          ) : search.isPending || search.isFetching ? (
+            <p>Loading</p>
+          ) : !hits || hits.length === 0 ? (
+            <p>No results</p>
+          ) : (
+            <ul className="grid gap-4">
+              {hits.map((hit) => (
+                <li
+                  key={hit.location.chunkId}
+                  className="rounded-3xl border border-border bg-card p-5"
+                >
+                  <h2 className="text-lg">
+                    <Link to={`/admin/knowledge/${hit.item.id}`} className="text-heading">
+                      {hit.item.title}
+                    </Link>
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {words(hit.item.kind)} · {words(hit.item.label)}
+                    {hit.item.region ? ` · ${hit.item.region}` : ''}
+                    {hit.item.year ? ` · ${hit.item.year}` : ''}
+                  </p>
+                  <div className="mt-3">
+                    <KnowledgeText text={hit.text} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : items.isPending ? (
+          <p>Loading</p>
+        ) : items.isError ? (
+          <p className="text-danger">Could not load knowledge</p>
+        ) : (items.data?.items?.length ?? 0) === 0 ? (
+          <p>No items</p>
         ) : (
           <ul className="grid gap-3">
-            {(items.data?.items ?? []).map((item) => (
+            {items.data?.items.map((item) => (
               <li key={item.id}>
                 <Link to={`/admin/knowledge/${item.id}`} className="text-lg text-heading">
                   {item.title}

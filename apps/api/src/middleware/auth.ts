@@ -1,4 +1,4 @@
-import { AppError } from '@vision/core';
+import { AppError, hasSection } from '@vision/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv, StaffUser } from '../types.js';
 
@@ -8,11 +8,12 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Every /api/admin/* route inherits this (mounted in createApp); the role is checked server-side. */
+/** Admin routes check a section. Access administration is separate from the rest of the admin area. */
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.var.user;
   if (!user) throw new AppError('unauthenticated', 'Sign in required');
-  if (user.role !== 'admin') throw new AppError('forbidden', 'Admin access required');
+  const section = c.req.path.startsWith('/api/admin/access') ? 'access.admin' : 'platform.admin';
+  if (!hasSection(user.sections, section)) throw new AppError('forbidden', 'Admin access required');
   await next();
 };
 

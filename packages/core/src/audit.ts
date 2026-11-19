@@ -54,6 +54,15 @@ export const AUDIT_ACTIONS = [
   'problem.bind',
   'problem.release',
   'problem.synthetic',
+  'role.create',
+  'role.rename',
+  'role.sections_update',
+  'role.delete',
+  'user.roles_change',
+  'access.mapping_update',
+  'access.review_resolve',
+  'access.exception_expire',
+  'access.recompute',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

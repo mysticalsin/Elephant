@@ -16,9 +16,10 @@ import {
 import { adminLinks, allowedDomains, isUniqueViolation, recordAudit, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import { accessEmail, safeNext } from '../access.js';
+import { ensureScope } from '../access-scope.js';
 import { afterResponse } from '../after-response.js';
 import type { AppDeps } from '../deps.js';
-import { requireUser } from '../middleware/auth.js';
+import { currentUser, requireUser } from '../middleware/auth.js';
 import { endSession, startSession } from '../middleware/session.js';
 import type { AppEnv } from '../types.js';
 import { parseJson } from '../validate.js';
@@ -215,6 +216,11 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/me', requireUser, (c) => c.json({ user: c.var.user }));
+
+  app.get('/api/me/scope', requireUser, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await ensureScope(deps, currentUser(c).id));
+  });
 
   return app;
 }

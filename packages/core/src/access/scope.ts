@@ -32,6 +32,9 @@ export interface ScopeResult {
   reason: string | null;
 }
 
+export const SCOPE_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_EXCEPTION_DAYS = 30;
+
 const EMPTY = {
   regions: [],
   director: false,

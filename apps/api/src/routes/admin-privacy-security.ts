@@ -20,7 +20,7 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.get('/api/admin/privacy-security', async (c) => {
-    assertCan(currentUser(c).role, 'settings.write');
+    assertCan(currentUser(c), 'settings.write');
     const stored = await settingsRepo.get(deps.db, RETENTION_KEY);
     const months = resolveRetentionMonths(stored);
     const usingDefault = !(
@@ -73,7 +73,7 @@ export function adminPrivacySecurityRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/admin/privacy-security/consents', async (c) => {
-    assertCan(currentUser(c).role, 'settings.write');
+    assertCan(currentUser(c), 'settings.write');
     const query = parseQuery(c, ConsentListQuery);
     const cursor = parseCursor(query.cursor);
     const page = await rooms.listConsentReceipts(

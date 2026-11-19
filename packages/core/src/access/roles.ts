@@ -80,8 +80,11 @@ export const SEEDED_ROLES: readonly SeededRole[] = [
 ];
 
 /** True only for a known section the holder actually has. Anything else is denied. */
-export function hasSection(sections: readonly string[], section: string): boolean {
-  return SECTION_SET.has(section) && sections.includes(section);
+export function hasSection(
+  sections: readonly string[] | null | undefined,
+  section: string,
+): boolean {
+  return SECTION_SET.has(section) && (sections?.includes(section) ?? false);
 }
 
 /**

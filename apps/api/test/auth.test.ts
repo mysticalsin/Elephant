@@ -115,8 +115,20 @@ function guarded(user: StaffUser | undefined) {
   return app;
 }
 
-const member: StaffUser = { id: 'u1', email: 'm@mantu.com', name: null, role: 'member' };
-const admin: StaffUser = { id: 'u2', email: 'a@mantu.com', name: null, role: 'admin' };
+const member: StaffUser = {
+  id: 'u1',
+  email: 'm@mantu.com',
+  name: null,
+  role: 'member',
+  sections: ['videos', 'shares'],
+};
+const admin: StaffUser = {
+  id: 'u2',
+  email: 'a@mantu.com',
+  name: null,
+  role: 'admin',
+  sections: ['platform.admin'],
+};
 
 describe('auth guards (deny by default)', () => {
   it('rejects an anonymous caller with 401 on both guards', async () => {
@@ -649,6 +661,7 @@ describe('sessions: GET /api/me, expiry, sign-out', () => {
         email: 'tony.walteur@mantu.com',
         name: 'Tony Walteur',
         role: 'member',
+        sections: ['videos', 'shares'],
       },
     });
     expect(res.headers.get('cache-control')).toBe('no-store');

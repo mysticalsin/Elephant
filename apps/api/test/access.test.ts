@@ -186,7 +186,7 @@ describe('scope recompute', () => {
     signals.team = new Set(['directors']);
     expect(await (await read()).json()).toMatchObject({ regions: 'all', director: true });
     signals.team = new Set(['exec']);
-    const exec = await (await read()).json();
+    const exec = (await (await read()).json()) as { regions: unknown; director: boolean; reason: string };
     expect(exec).toMatchObject({ director: false, reason: 'unmapped:team:exec' });
     expect(exec.regions).not.toBe('all');
 

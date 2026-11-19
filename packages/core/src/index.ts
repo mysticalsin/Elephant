@@ -7,6 +7,7 @@ export * from './authz.js';
 export * from './access/roles.js';
 export * from './access/scope.js';
 export * from './access/signals.js';
+export * from './access/bids.js';
 export * from './ports.js';
 export * from './ai/index.js';
 export * from './storage-keys.js';

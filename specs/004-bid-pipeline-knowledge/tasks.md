@@ -27,3 +27,5 @@
 - [x] T011 Constitution amendment for principles X and XI. `.specify/memory/constitution.md`
 - [x] T012 Decision log. `specs/004-bid-pipeline-knowledge/decisions.md`
 - [x] T013 Cut the chained kind line and the internal name on the load error.
+- [x] T014 Cutoff 80, keep-until-deleted, and language detection. `packages/core/src/knowledge/ocr.ts`, `packages/core/src/retention.ts`
+- [ ] T015 After the access change is on main, rebase and add the Knowledge section in migration 0011. `knowledge.read` and `knowledge.write`. Admin gets it. A user without it is 403 and the nav item is hidden. Not `/bids/knowledge`.

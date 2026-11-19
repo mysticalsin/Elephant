@@ -1,6 +1,6 @@
 # Bid Pipeline store
 
-The staff section is labelled Bid Pipeline. The routes, tables and audit actions stay `knowledge`. This page is the store a later proposal step will read. It does not draft a proposal.
+The decided section is Knowledge, on its own, with knowledge.read and knowledge.write. It is not under Bid Pipeline and it is not /bids/knowledge. This branch still shows Bid Pipeline until the access change is on main. The permission and the nav move go into migration 0011, not 0010. Admin gets Knowledge by default. An item stays until an administrator deletes it. The daily retention job does not expire it.
 
 ## What runs without a model
 
@@ -8,7 +8,7 @@ Parsing, deduplication, chunking, metadata, search and field extraction are rule
 
 - PDF, DOCX, XLSX, PPTX, TXT and MD are read with unpdf, mammoth and JSZip. The same file bytes do not add a version.
 - A PDF page with a usable text layer keeps that text. The layer is the source.
-- PNG, JPEG, and a PDF page with no usable text layer are read in the browser with Tesseract before the file is saved. The person sees the text and the confidence, and can correct the text. A page under 60 is stored with `low` set. It is not treated as settled text.
+- PNG, JPEG, and a PDF page with no usable text layer are read in the browser with Tesseract before the file is saved. The person sees the text and the confidence, and can correct the text. A page under 80 is stored with `low` set. It is not treated as settled text.
 - The Worker does not run OCR. There is no OCR binding and no paid OCR API.
 - Chunks are heading-sized pieces of the stored text. Search is FTS5 with BM25. A hit is the passage itself: the item, the chunk, the character span and the provenance.
 
@@ -25,7 +25,7 @@ Storing a file, reading its text, and finding a passage do not need that judgmen
 
 ## OCR in the browser
 
-Tesseract.js (Apache-2.0) runs in a same-origin Web Worker. The worker script, the LSTM wasm glue and `eng.traineddata.gz` are files under `/assets/tesseract`. Nothing is loaded from another host.
+Tesseract.js (Apache-2.0) runs in a same-origin Web Worker. The worker script, the LSTM wasm glue, the script detector, and every language's trained data are files under `/assets/tesseract`. Nothing is loaded from another host. The script is detected first. The language is guessed from the text layer or from a first recognition pass. Only that language file is fetched.
 
 `script-src` includes `'wasm-unsafe-eval'` because that worker compiles its WebAssembly with `WebAssembly.instantiate`. The token does not allow JavaScript `eval`. The wasm and the language data never leave this origin, and the worker is not loaded until a scan or an image needs it.
 

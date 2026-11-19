@@ -12,12 +12,10 @@
 
 ### Session 2026-11-19
 
-These are open. They are not filled in.
-
-- **Q: Below what confidence is a page low?** The request says a low-confidence page is flagged and not trusted silently. It does not give the number. The code uses 60 until the owner sets one.
-- **Q: How long is an item kept?** No period was given. Nothing in this feature purges the store.
-- **Q: After access roles land, where does Bid Pipeline sit, and which permission replaces source read and source write?** This branch still uses the administrator source actions and `/admin/knowledge`. The other change names a bid section and `/bids`. The move is not decided here.
-- **Q: Which languages besides English does recognition read?** Only English is installed. No other language was named.
+- **Q: Below what confidence is a page low?** → A: 80. A page under 80 out of 100 is flagged for review.
+- **Q: How long is an item kept?** → A: Keep until deleted. No auto-expiry.
+- **Q: Which languages does recognition read?** → A: Every language the documents come in. No fixed list. The script is detected, then the language is guessed from the text layer or a first recognition pass. Only that language's data is loaded.
+- **Q: Where does the section sit?** → A: Its own top-level section, labelled Knowledge, with knowledge.read and knowledge.write. It does not live under Bid Pipeline, and it is not /bids/knowledge. The code for that move waits until the access change is on main, and it lands in migration 0011, not 0010. Admin gets Knowledge by default.
 
 ## User Scenarios & Testing
 
@@ -95,13 +93,13 @@ An administrator can open one item, see where it came from, and delete it after 
 - **FR-003**: The same bytes do not add a second copy.
 - **FR-004**: A PDF with a usable text layer keeps that text.
 - **FR-005**: A PNG, a JPEG, or a PDF without a usable text layer is stored only with text the person has seen and can correct, plus the confidence.
-- **FR-006**: A page the owner has not yet defined as low is still flagged by the number in the code. The number itself is [NEEDS CLARIFICATION: confidence cutoff].
+- **FR-006**: A page with confidence below 80 out of 100 is flagged for review. The cutoff is one named setting.
 - **FR-007**: Search returns the passage and where it sits.
 - **FR-008**: Delete asks first, then removes the item, its search entry, and its stored files.
 - **FR-009**: Parsing, deduplication, chunking, search, and field extraction do not call a model.
-- **FR-010**: How long an item is kept is [NEEDS CLARIFICATION: retention period].
-- **FR-011**: Where the section sits after the access change, and which permission replaces the current source actions, is [NEEDS CLARIFICATION: section and permission].
-- **FR-012**: Languages other than English are [NEEDS CLARIFICATION: language list].
+- **FR-010**: An item is kept until an administrator deletes it. Nothing expires it.
+- **FR-011**: Knowledge is its own top-level section, labelled Knowledge, with knowledge.read and knowledge.write. It is not under Bid Pipeline and it is not /bids/knowledge. Admin holds it by default. The permission is added in the knowledge migration after the access change is on main.
+- **FR-012**: Recognition supports every language its engine has trained data for. The script and the language are detected. Only the data for that language is loaded.
 
 ### Key Entities
 
@@ -121,6 +119,5 @@ An administrator can open one item, see where it came from, and delete it after 
 ## Assumptions
 
 - The person using the store is an administrator. Members and anonymous callers are refused.
-- English is the only recognition language until FR-012 is answered.
-- The low cutoff stays 60 until FR-006 is answered. That number was not in the request.
+- The section label on this branch stays Bid Pipeline until the access change is on main. The decided label is Knowledge.
 - No model is called in this feature. A later proposal draft, and a later check of a claim against a quoted span, are the judgments that would need one. They are not this feature.

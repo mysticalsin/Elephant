@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOW_OCR_CONFIDENCE, chooseOcrLanguage, ocrFacts } from './ocr.js';
+import { LOW_OCR_CONFIDENCE, OCR_LANGUAGES, chooseOcrLanguage, ocrFacts } from './ocr.js';
 
 describe('ocr cutoff', () => {
   it('flags a page below 80 and accepts 80', () => {
@@ -35,5 +35,10 @@ describe('ocr language', () => {
         text: '港の提案は本日の地域レビューの準備ができています。',
       }),
     ).toBe('jpn');
+    expect(OCR_LANGUAGES).toContain('eng');
+    expect(OCR_LANGUAGES).toContain('fra');
+    expect(OCR_LANGUAGES).toContain('por');
+    expect(OCR_LANGUAGES).toContain('jpn');
+    expect(OCR_LANGUAGES).not.toContain('osd');
   });
 });

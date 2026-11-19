@@ -4,7 +4,7 @@
  * whose wasm and English data are served from /assets/tesseract. No model call.
  */
 
-import { textLayerUsable } from '@vision/core';
+import { chooseOcrLanguage, ocrBootstrap, textLayerUsable } from '@vision/core';
 
 export class PrepareError extends Error {
   constructor(message: string) {
@@ -33,6 +33,8 @@ export type PreparedFile = ReviewedText | DirectFile;
 
 interface OcrEngine {
   recognize(image: Blob): Promise<{ data: { text: string; confidence: number } }>;
+  detect(image: Blob): Promise<{ data: { script: string | null } }>;
+  reinitialize(langs: string): Promise<unknown>;
   terminate(): Promise<unknown>;
 }
 
@@ -82,6 +84,20 @@ function clampConfidence(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+function workerOptions(onProgress: (ratio: number) => void): WorkerOptions {
+  return {
+    workerPath: asset('/assets/tesseract/worker.min.js'),
+    corePath: asset('/assets/tesseract/tesseract-core-lstm.wasm.js'),
+    langPath: asset('/assets/tesseract'),
+    workerBlobURL: false,
+    gzip: true,
+    cacheMethod: 'none',
+    logger: (message) => {
+      if (message.status === 'recognizing text') onProgress(message.progress);
+    },
+  };
+}
+
 async function loadCreateWorker(): Promise<CreateWorker> {
   const loaded: unknown = await import('tesseract.js');
   if (isRecord(loaded) && typeof loaded['createWorker'] === 'function') {
@@ -97,34 +113,56 @@ async function loadCreateWorker(): Promise<CreateWorker> {
   throw new PrepareError('That file could not be read');
 }
 
+async function detectScript(blob: Blob, createWorker: CreateWorker): Promise<string | undefined> {
+  const osd = await createWorker(
+    'osd',
+    0,
+    workerOptions(() => undefined),
+  );
+  try {
+    const found = await osd.detect(blob);
+    return found.data.script ?? undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await osd.terminate();
+  }
+}
+
 async function recogniseBlobs(
   blobs: readonly Blob[],
   onProgress: (ratio: number) => void,
 ): Promise<ReviewedText> {
   onProgress(0);
   const createWorker = await loadCreateWorker();
-  const worker = await createWorker('eng', 1, {
-    workerPath: asset('/assets/tesseract/worker.min.js'),
-    corePath: asset('/assets/tesseract/tesseract-core-lstm.wasm.js'),
-    langPath: asset('/assets/tesseract'),
-    workerBlobURL: false,
-    gzip: true,
-    cacheMethod: 'none',
-    logger: (message) => {
-      if (message.status === 'recognizing text') onProgress(message.progress);
-    },
-  });
+  const first = blobs[0];
+  const script = first ? await detectScript(first, createWorker) : undefined;
+  const worker = await createWorker(ocrBootstrap(script), 1, workerOptions(onProgress));
   try {
     const pages: OcrPage[] = [];
     const parts: string[] = [];
-    for (let index = 0; index < blobs.length; index += 1) {
+    const read = async (blob: Blob) => {
+      const result = await worker.recognize(blob);
+      return { text: result.data.text.trim(), confidence: clampConfidence(result.data.confidence) };
+    };
+    let start = 0;
+    if (first) {
+      const sample = await read(first);
+      const language = chooseOcrLanguage({ ...(script ? { script } : {}), text: sample.text });
+      if (language !== ocrBootstrap(script)) {
+        await worker.reinitialize(language);
+      } else {
+        pages.push({ page: 1, confidence: sample.confidence });
+        if (sample.text !== '') parts.push(sample.text);
+        start = 1;
+      }
+    }
+    for (let index = start; index < blobs.length; index += 1) {
       const blob = blobs[index];
       if (!blob) continue;
-      const result = await worker.recognize(blob);
-      const confidence = clampConfidence(result.data.confidence);
-      pages.push({ page: index + 1, confidence });
-      const text = result.data.text.trim();
-      if (text !== '') parts.push(text);
+      const result = await read(blob);
+      pages.push({ page: index + 1, confidence: result.confidence });
+      if (result.text !== '') parts.push(result.text);
       onProgress((index + 1) / blobs.length);
     }
     const confidence =

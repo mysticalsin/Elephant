@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Four markers stay on purpose. The owner has not set the low cutoff, the retention period, the permission after the access change, or languages besides English. They are listed under Clarifications. They were not guessed.
+- The four questions are answered in Clarifications. The Knowledge section itself is not in this branch yet: it waits for the access change, then lands in migration 0011.
 - Routes, libraries, and the resource method names live in `plan.md` and `decisions.md`.

@@ -22,7 +22,7 @@ One store an administrator can add to, search, and delete. The staff label is Bi
 
 **Performance Goals**: Recognition and pdf.js load only when a scan or a PDF needs them. The first script is not those libraries.
 
-**Constraints**: No new binding, no paid API, no remote migration, no deploy. English only until the language question is answered. The low cutoff stays 60 until the owner sets it.
+**Constraints**: No new binding, no paid API, no remote migration, no deploy. The low cutoff is 80. Items stay until deleted. Every Tesseract language file is a static asset. The Knowledge section move waits for the access change and then goes into migration 0011.
 
 **Scale/Scope**: One administrator section. Files up to 25 MB. At most 200 PDF pages and 100 text pieces.
 
@@ -53,7 +53,7 @@ None. This is a staff store. It does not record a viewer.
 
 ### Retention
 
-OPEN (owner). No purge was specified, so none was added.
+Keep until deleted. The daily retention job does not expire knowledge items. An administrator delete is the only removal.
 
 ### Migration
 

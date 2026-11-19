@@ -1,9 +1,4 @@
-import {
-  BUYER_ROOM_PURGE_NOTICE,
-  noticeCookies,
-  refusalErasesStoredEvents,
-  retentionRunAppearance,
-} from '@vision/core';
+import { BUYER_ROOM_PURGE_NOTICE, noticeCookies, refusalErasesStoredEvents } from '@vision/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -86,29 +81,69 @@ function ModeLine({
 }
 
 function LastRetentionRun({ run }: { run: PrivacySecurity['retention']['lastRun'] }) {
-  const appearance = run ? retentionRunAppearance(run, Date.now()) : null;
   const purged = Object.entries(run?.counts ?? {}).filter(([, count]) => count > 0);
   const counts = purged.map(([key, count]) => `${tableName(key)} ${count}`).join('. ');
   const failed = (run?.failed ?? []).map(tableName).join(', ');
-  const when = run
-    ? `Started ${formatUtcDateTime(run.startedAt)}. Ended ${formatUtcDateTime(run.endedAt)}.`
-    : '';
+  const reading = run ? retentionPanelReading(run) : null;
+  const when = run ? runTimes(run, reading?.showsEnded === true) : '';
   return (
     <section className="grid gap-2" aria-label="Last retention run">
       <h3 className="text-xl">Last recorded live run</h3>
       {!run ? <p>No retention run recorded yet.</p> : null}
-      {appearance === 'ok' ? <p>{when} Outcome ok.</p> : null}
-      {appearance === 'running' ? <p>Running. {when}</p> : null}
-      {appearance === 'failed' || appearance === 'interrupted' ? (
+      {reading?.status === 'ok' ? <p>{when} Outcome ok.</p> : null}
+      {reading?.status === 'Interrupted' ? (
         <p role="alert" className="text-sm text-danger">
-          {appearance === 'interrupted' ? 'Interrupted.' : 'Failed.'} {failed ? `${failed}. ` : ''}
+          Interrupted. {reading.message}. {failed ? `${failed}. ` : ''}
+          {when}
+        </p>
+      ) : null}
+      {reading?.status === 'Failed' ? (
+        <p role="alert" className="text-sm text-danger">
+          Failed. {failed ? `${failed}. ` : ''}
           {when}
         </p>
       ) : null}
       {run && counts ? <p>{counts}.</p> : null}
-      {run && !counts ? <p>Nothing was purged.</p> : null}
+      {reading?.nothingPurged ? <p>Nothing was purged.</p> : null}
     </section>
   );
+}
+
+/** What the panel says about a stored run. An unfinished row is not an empty purge. */
+export function retentionPanelReading(run: {
+  outcome: string;
+  startedAt: number;
+  endedAt: number;
+  counts: Record<string, number>;
+}): {
+  status: 'Interrupted' | 'ok' | 'Failed';
+  message: string;
+  nothingPurged: boolean;
+  showsEnded: boolean;
+} {
+  const recorded = Object.values(run.counts).some((count) => count > 0);
+  const open = run.outcome === 'running' || (run.outcome !== 'ok' && !recorded);
+  if (open) {
+    return {
+      status: 'Interrupted',
+      message: 'Rows may have been deleted',
+      nothingPurged: false,
+      showsEnded: run.endedAt !== run.startedAt,
+    };
+  }
+  const nothingPurged = run.outcome === 'ok' && !recorded;
+  return {
+    status: run.outcome === 'ok' ? 'ok' : 'Failed',
+    message: nothingPurged ? 'Nothing was purged' : '',
+    nothingPurged,
+    showsEnded: true,
+  };
+}
+
+function runTimes(run: { startedAt: number; endedAt: number }, showEnded: boolean): string {
+  const started = `Started ${formatUtcDateTime(run.startedAt)}.`;
+  if (!showEnded) return started;
+  return `${started} Ended ${formatUtcDateTime(run.endedAt)}.`;
 }
 
 const PARTS = [

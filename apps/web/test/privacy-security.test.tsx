@@ -5,7 +5,7 @@ import {
   refusalErasesStoredEvents,
 } from '@vision/core';
 import { formatUtcDateTime } from '@/lib/format';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { PrivacyNoticeFull, PrivacyNoticeShort } from '@/components/viewer/PrivacyNotice';
@@ -360,6 +360,100 @@ describe('privacy and security page', () => {
     expect(await screen.findByText(/Dry run/)).toBeInTheDocument();
     expect(screen.getByText('No retention run recorded yet.')).toBeInTheDocument();
     expect(screen.getByText(/Last recorded live run/)).toBeInTheDocument();
+  });
+
+  const zeroCounts = {
+    otpChallenges: 0,
+    sessions: 0,
+    viewerSessions: 0,
+    rateLimits: 0,
+    devOutbox: 0,
+    viewEvents: 0,
+    auditLog: 0,
+    readNotifications: 0,
+    viewersAnonymised: 0,
+    shareRecipients: 0,
+    endedShareSessions: 0,
+    abandonedUploads: 0,
+    questions: 0,
+    entries: 0,
+    opens: 0,
+    briefs: 0,
+    clocks: 0,
+  };
+
+  async function showRetentionRun(lastRun: Record<string, unknown>) {
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: { ...privacy.retention, lastRun },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+  }
+
+  it('treats a running row and a failed finish with no counts as interrupted', async () => {
+    const at = Date.now();
+    await showRetentionRun({
+      startedAt: at,
+      endedAt: at,
+      outcome: 'running',
+      counts: zeroCounts,
+    });
+    let alert = await screen.findByRole('alert');
+    expect(alert.className).toMatch(/text-danger/);
+    expect(alert.textContent).toMatch(/Interrupted/);
+    expect(alert.textContent).toMatch(/Rows may have been deleted/);
+    expect(alert.textContent).not.toMatch(/Ended/);
+    expect(screen.queryByText(/Nothing was purged/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Running\./)).not.toBeInTheDocument();
+
+    cleanup();
+    await showRetentionRun({
+      startedAt: at,
+      endedAt: at + 4000,
+      outcome: 'running',
+      counts: zeroCounts,
+    });
+    alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Interrupted/);
+    expect(alert.textContent).toMatch(/Rows may have been deleted/);
+    expect(alert.textContent).toMatch(/Ended/);
+    expect(screen.queryByText(/Nothing was purged/)).not.toBeInTheDocument();
+
+    cleanup();
+    await showRetentionRun({
+      startedAt: at,
+      endedAt: at,
+      outcome: 'Error',
+      counts: zeroCounts,
+    });
+    alert = await screen.findByRole('alert');
+    expect(alert.className).toMatch(/text-danger/);
+    expect(alert.textContent).toMatch(/Interrupted/);
+    expect(alert.textContent).toMatch(/Rows may have been deleted/);
+    expect(alert.textContent).not.toMatch(/Failed/);
+    expect(alert.textContent).not.toMatch(/Ended/);
+    expect(screen.queryByText(/Nothing was purged/)).not.toBeInTheDocument();
+
+    cleanup();
+    await showRetentionRun({
+      startedAt: at,
+      endedAt: at + 4000,
+      outcome: 'ok',
+      counts: zeroCounts,
+    });
+    expect(await screen.findByText('Nothing was purged.')).toBeInTheDocument();
+    expect(screen.getByText(/Outcome ok/)).toBeInTheDocument();
+    expect(screen.queryByText(/Rows may have been deleted/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Ended/)).toBeInTheDocument();
   });
 
   it('shows a stale running row as interrupted', async () => {

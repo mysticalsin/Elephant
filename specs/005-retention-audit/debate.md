@@ -366,3 +366,7 @@ D6 (non-author panel QA) is outside this sign-off.
 Sentinel's KS-1 delta and Inspector's D6 are pending.
 
 CONSENSUS: OPEN
+
+## Residual
+
+N2 (Low), left open: a failed begin insert is visible only in the logs. The purge does not run, so there is no row for the panel to show.

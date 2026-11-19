@@ -43,6 +43,17 @@ export const BUYER_PURGE_START_AFTER = 889;
 /** Do not start a statement that would take the running total past this. */
 export const STATEMENT_HARD_STOP = 899;
 
+/**
+ * Plain Worker var `RETENTION_PURGE`. Unset and any value other than `off` or `dry-run`
+ * keep the purge. `off` skips it. `dry-run` reports counts and deletes nothing.
+ */
+export function retentionPurgeMode(value: string | undefined): 'on' | 'off' | 'dry-run' {
+  const raw = value?.trim().toLowerCase() ?? '';
+  if (raw === 'off') return 'off';
+  if (raw === 'dry-run') return 'dry-run';
+  return 'on';
+}
+
 export const BUYER_CONCERNS = ['questions', 'entries', 'opens', 'briefs'] as const;
 export type BuyerConcern = (typeof BUYER_CONCERNS)[number];
 
@@ -194,6 +205,11 @@ export interface RetentionDeps {
   storage?: Pick<Storage, 'abortMultipart'>;
   /** Receives table names and counts only, never row content. */
   log?: (event: string, data: Record<string, unknown>) => void;
+  /**
+   * Report the rows that match and delete nothing. The store must be in dry-run too,
+   * or its delete methods still run.
+   */
+  dryRun?: boolean;
   /** Read again for the audit's end. When absent, the end is `now`. */
   clock?: Clock;
 }
@@ -244,7 +260,7 @@ async function purgeAbandonedUploads(
       issued.n += 1;
       const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
       for (const upload of batch) {
-        if (upload.r2UploadId === null) continue;
+        if (deps.dryRun || upload.r2UploadId === null) continue;
         await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
       }
       if (batch.length === 0) break;
@@ -479,35 +495,40 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     log?.('retention.failed', { table: 'buyerRoom', error: errorClassOf(err) });
   }
   const outcome = failed.length > 0 ? (failureClass ?? 'Error') : 'ok';
-  try {
-    await store.recordRetentionRun({
-      startedAt: now,
-      endedAt: deps.clock?.now() ?? now,
-      outcome,
-      counts: {
-        otpChallenges: result.otpChallenges,
-        sessions: result.sessions,
-        viewerSessions: result.viewerSessions,
-        rateLimits: result.rateLimits,
-        devOutbox: result.devOutbox,
-        viewEvents: result.viewEvents,
-        auditLog: result.auditLog,
-        readNotifications: result.readNotifications,
-        viewersAnonymised: result.viewersAnonymised,
-        shareRecipients: result.shareRecipients,
-        endedShareSessions: result.endedShareSessions,
-        abandonedUploads: result.abandonedUploads,
-        questions: buyerCounts.questions,
-        entries: buyerCounts.entries,
-        opens: buyerCounts.opens,
-        briefs: buyerCounts.briefs,
-        clocks: buyerCounts.clocks,
-      },
-    });
-  } catch (err) {
-    // The class only. The database message can quote the row that was just purged.
-    log?.('retention.audit_failed', { error: errorClassOf(err) });
-    throw new RetentionAuditError(errorClassOf(err));
+  const counts = {
+    otpChallenges: result.otpChallenges,
+    sessions: result.sessions,
+    viewerSessions: result.viewerSessions,
+    rateLimits: result.rateLimits,
+    devOutbox: result.devOutbox,
+    viewEvents: result.viewEvents,
+    auditLog: result.auditLog,
+    readNotifications: result.readNotifications,
+    viewersAnonymised: result.viewersAnonymised,
+    shareRecipients: result.shareRecipients,
+    endedShareSessions: result.endedShareSessions,
+    abandonedUploads: result.abandonedUploads,
+    questions: buyerCounts.questions,
+    entries: buyerCounts.entries,
+    opens: buyerCounts.opens,
+    briefs: buyerCounts.briefs,
+    clocks: buyerCounts.clocks,
+  };
+  if (deps.dryRun) {
+    log?.('retention.dry_run', counts);
+  } else {
+    try {
+      await store.recordRetentionRun({
+        startedAt: now,
+        endedAt: deps.clock?.now() ?? now,
+        outcome,
+        counts,
+      });
+    } catch (err) {
+      // The class only. The database message can quote the row that was just purged.
+      log?.('retention.audit_failed', { error: errorClassOf(err) });
+      throw new RetentionAuditError(errorClassOf(err));
+    }
   }
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);
   log?.('retention.done', { ...result, buyerBacklog: backlog });

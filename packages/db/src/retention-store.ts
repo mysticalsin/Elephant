@@ -21,8 +21,22 @@ import {
  * Adapts D1 to core's RetentionStore. Each method is one `DELETE ... WHERE rowid IN (SELECT rowid ... LIMIT n)`,
  * since SQLite has no `DELETE ... LIMIT`. Table and column names are fixed literals; only values are bound.
  */
-export function createRetentionStore(db: Db): RetentionStore {
+function counted(value: unknown): number {
+  const n = typeof value === 'bigint' || typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+export function createRetentionStore(db: Db, options?: { dryRun?: boolean }): RetentionStore {
+  const dryRun = options?.dryRun === true;
+  async function countLimited(table: string, where: ReturnType<typeof sql>, limit: number) {
+    const rows = await db.all<{ n: number }>(
+      // nosemgrep: vision-sql-raw-non-literal -- `table` is a fixed literal passed by the calls below; no input reaches it.
+      sql`SELECT COUNT(*) AS n FROM (SELECT rowid FROM ${sql.raw(table)} WHERE ${where} LIMIT ${limit})`,
+    );
+    return counted(rows[0]?.n);
+  }
   async function deleteLimited(table: string, where: ReturnType<typeof sql>, limit: number) {
+    if (dryRun) return countLimited(table, where, limit);
     const result = await db.run(
       // nosemgrep: vision-sql-raw-non-literal -- `table` is a fixed literal passed by the calls below; no input reaches it.
       sql`DELETE FROM ${sql.raw(table)} WHERE rowid IN (SELECT rowid FROM ${sql.raw(table)} WHERE ${where} LIMIT ${limit})`,
@@ -52,11 +66,16 @@ export function createRetentionStore(db: Db): RetentionStore {
       deleteLimited('notifications', sql`read_at IS NOT NULL AND read_at < ${before}`, limit),
     // Same marker as privacy erase; the id suffix keeps the unique (share, email) index satisfied.
     anonymiseEndedViewers: async (endedBefore, limit) => {
+      const eligible = sql`email <> 'erased' AND email NOT LIKE 'erased:%' AND share_id IN (${shareEndedBefore(endedBefore)})`;
+      if (dryRun) {
+        const rows = await db.all<{ n: number }>(
+          sql`SELECT COUNT(*) AS n FROM (SELECT rowid FROM viewers WHERE ${eligible} LIMIT ${limit})`,
+        );
+        return counted(rows[0]?.n);
+      }
       const result = await db.run(
         sql`UPDATE viewers SET email = 'erased:' || id, domain = 'erased'
-            WHERE rowid IN (SELECT rowid FROM viewers
-                            WHERE email <> 'erased' AND email NOT LIKE 'erased:%'
-                              AND share_id IN (${shareEndedBefore(endedBefore)}) LIMIT ${limit})`,
+            WHERE rowid IN (SELECT rowid FROM viewers WHERE ${eligible} LIMIT ${limit})`,
       );
       return result.meta.changes;
     },
@@ -73,15 +92,23 @@ export function createRetentionStore(db: Db): RetentionStore {
         .limit(limit),
     deleteAbandonedUploads: async (ids) => {
       if (ids.length === 0) return 0;
+      if (dryRun) {
+        const rows = await db
+          .select({ id: uploads.id })
+          .from(uploads)
+          .where(and(inArray(uploads.id, [...ids]), isNull(uploads.completedAt)));
+        return rows.length;
+      }
       const deleted = await db
         .delete(uploads)
         .where(and(inArray(uploads.id, [...ids]), isNull(uploads.completedAt)))
         .returning({ id: uploads.id });
       return deleted.length;
     },
-    purgeBuyerConcern: (concern, before, limit) => purgeBuyerConcern(db, concern, before, limit),
+    purgeBuyerConcern: (concern, before, limit) =>
+      purgeBuyerConcern(db, concern, before, limit, dryRun),
     observeBuyerBacklog: (before) => observeBuyerBacklog(db, before),
-    purgeUnsavedClocks: (before, limit) => purgeUnsavedClocks(db, before, limit),
+    purgeUnsavedClocks: (before, limit) => purgeUnsavedClocks(db, before, limit, dryRun),
     recordRetentionRun: (audit) =>
       recordAudit(db, {
         actorType: 'system',
@@ -124,8 +151,19 @@ function unsavedClockWhere(before: number) {
   )`;
 }
 
-async function purgeUnsavedClocks(db: Db, before: number, limit: number): Promise<number> {
+async function purgeUnsavedClocks(
+  db: Db,
+  before: number,
+  limit: number,
+  dryRun = false,
+): Promise<number> {
   const where = unsavedClockWhere(before);
+  if (dryRun) {
+    const rows = await db.all<{ n: number }>(
+      sql`SELECT COUNT(*) AS n FROM (SELECT rowid FROM buyer_content_clock WHERE ${where} LIMIT ${limit})`,
+    );
+    return counted(rows[0]?.n);
+  }
   const result = await db.run(
     sql`DELETE FROM buyer_content_clock WHERE rowid IN (
       SELECT rowid FROM buyer_content_clock WHERE ${where} ORDER BY first_stored_at, kind, key LIMIT ${limit}
@@ -140,6 +178,7 @@ async function purgeBuyerConcern(
   concern: BuyerConcern,
   before: number,
   limit: number,
+  dryRun = false,
 ): Promise<BuyerPurgeCount> {
   const pair = {
     questions: [
@@ -166,6 +205,22 @@ async function purgeBuyerConcern(
     briefs: championBriefs,
   }[concern];
   const [clockWhere, rowWhere] = pair;
+  if (dryRun) {
+    const table = {
+      questions: 'share_questions',
+      entries: 'assumption_entries',
+      opens: 'calculator_opens',
+      briefs: 'champion_briefs',
+    }[concern];
+    const clocks = await db.all<{ n: number }>(
+      sql`SELECT COUNT(*) AS n FROM buyer_content_clock WHERE ${clockWhere}`,
+    );
+    const rows = await db.all<{ n: number }>(
+      // nosemgrep: vision-sql-raw-non-literal -- `table` is one of the four fixed names above.
+      sql`SELECT COUNT(*) AS n FROM ${sql.raw(table)} WHERE ${rowWhere}`,
+    );
+    return { clocks: counted(clocks[0]?.n), content: counted(rows[0]?.n) };
+  }
   const [clocks, rows] = await db.batch([
     db.delete(buyerContentClock).where(clockWhere),
     db.delete(content).where(rowWhere),

@@ -13,7 +13,7 @@ import {
   VectorizeSearchIndex,
   WorkersAi,
 } from '@vision/cf';
-import { RetentionAuditError } from '@vision/core';
+import { RetentionAuditError, retentionPurgeMode } from '@vision/core';
 import type {
   Ai,
   Clock,
@@ -148,22 +148,29 @@ export default {
   // waitUntil, so the event stays open until the audit row is written.
   scheduled: (_controller, env, ctx) => {
     const { db, clock, storage } = createPlatform(env);
+    const mode = retentionPurgeMode(env.RETENTION_PURGE);
     const run = (async () => {
-      try {
-        await runScheduled(
-          {
-            store: createRetentionStore(db),
-            storage,
-            log: (event, data) => console.log(event, JSON.stringify(data)),
-          },
-          clock,
-        );
-      } catch (err) {
-        if (err instanceof RetentionAuditError) {
-          await recomputeAll({ db, clock });
+      if (mode === 'off') {
+        console.log('retention.skipped', JSON.stringify({ reason: 'kill_switch' }));
+      } else {
+        const dryRun = mode === 'dry-run';
+        try {
+          await runScheduled(
+            {
+              store: createRetentionStore(db, { dryRun }),
+              storage: dryRun ? undefined : storage,
+              dryRun,
+              log: (event, data) => console.log(event, JSON.stringify(data)),
+            },
+            clock,
+          );
+        } catch (err) {
+          if (err instanceof RetentionAuditError) {
+            await recomputeAll({ db, clock });
+            throw err;
+          }
           throw err;
         }
-        throw err;
       }
       await recomputeAll({ db, clock });
     })();

@@ -5,6 +5,7 @@ import {
   RETENTION_BATCH,
   STATEMENT_HARD_STOP,
   purgeBuyerRoomRecords,
+  retentionPurgeMode,
   resolveRetentionMonths,
   retentionCutoff,
   runRetention,
@@ -93,6 +94,19 @@ function fakeStore(
   };
   return { store, calls };
 }
+
+describe('retentionPurgeMode', () => {
+  it('keeps the purge unless the var is off or dry-run', () => {
+    expect(retentionPurgeMode(undefined)).toBe('on');
+    expect(retentionPurgeMode('')).toBe('on');
+    expect(retentionPurgeMode('on')).toBe('on');
+    expect(retentionPurgeMode(' ON ')).toBe('on');
+    expect(retentionPurgeMode('off')).toBe('off');
+    expect(retentionPurgeMode('OFF')).toBe('off');
+    expect(retentionPurgeMode('dry-run')).toBe('dry-run');
+    expect(retentionPurgeMode('later')).toBe('on');
+  });
+});
 
 describe('resolveRetentionMonths', () => {
   it('uses a stored whole number from 1 to 60, else the default of 24', () => {

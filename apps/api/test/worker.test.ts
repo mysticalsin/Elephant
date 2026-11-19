@@ -183,7 +183,7 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
       const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
       expect(left.results.map((row) => row.id)).toEqual(['OLD']);
       const dry = log.mock.calls.find((call) => call[0] === 'retention.dry_run');
-      expect(JSON.stringify(dry?.[1] ?? '')).toContain('"otpChallenges":1');
+      expect(String(dry?.[1] ?? '')).toContain('"otpChallenges":1');
       const audits = await env.DB.prepare(
         `SELECT id FROM audit_log WHERE action = 'retention.run'`,
       ).all();

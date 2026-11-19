@@ -84,6 +84,20 @@ export function hasSection(sections: readonly string[], section: string): boolea
   return SECTION_SET.has(section) && sections.includes(section);
 }
 
+/**
+ * Sections held across every role, in the fixed section order.
+ * A name that is not a section is dropped.
+ */
+export function unionSections(lists: readonly (readonly string[])[]): Section[] {
+  const held = new Set<string>();
+  for (const list of lists) {
+    for (const section of list) {
+      if (SECTION_SET.has(section)) held.add(section);
+    }
+  }
+  return SECTIONS.filter((section) => held.has(section));
+}
+
 /** The legacy column still means Admin or Manager. Every other stored role stays a member. */
 export function legacyRoleFor(roleIds: readonly string[]): 'admin' | 'member' {
   return roleIds.includes(ROLE_IDS.admin) ? 'admin' : 'member';

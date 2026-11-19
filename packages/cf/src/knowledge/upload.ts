@@ -111,8 +111,11 @@ export async function readUpload(
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength > MAX_KNOWLEDGE_BYTES)
     throw new AppError('validation', 'That file is too large');
-  const text = await extractDocument(bytes, mediaType);
-  const contentSha256 = await sha256HexBytes(bytes);
+  // Hash a stable copy. Parsers may detach the buffer they receive.
+  const stored = new Uint8Array(bytes.byteLength);
+  stored.set(bytes);
+  const contentSha256 = await sha256HexBytes(stored);
+  const text = await extractDocument(stored.slice(), mediaType);
   const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
   const item = feedKnowledge(uploadKnowledgeSource(), {
     provenance: {

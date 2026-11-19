@@ -6,8 +6,7 @@
 
 import { AppError } from '@vision/core';
 import JSZip from 'jszip';
-import mammoth from 'mammoth';
-import { Buffer } from 'node:buffer';
+import mammoth from 'mammoth/mammoth.browser.js';
 import { extractText } from 'unpdf';
 
 export const MAX_KNOWLEDGE_BYTES = 25 * 1024 * 1024;
@@ -33,9 +32,17 @@ function textsMatching(xml: string, pattern: RegExp): string[] {
   return [...xml.matchAll(pattern)].map((match) => decodeXml(match[1] ?? ''));
 }
 
+function copyBytes(bytes: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy;
+}
+
 async function extractPdf(bytes: Uint8Array): Promise<string> {
+  // pdf.js detaches the buffer it is given. The caller still needs its own copy.
+  const copy = copyBytes(bytes);
   try {
-    const { text } = await extractText(bytes, { mergePages: true });
+    const { text } = await extractText(copy, { mergePages: true });
     return (Array.isArray(text) ? text.join('\n') : text).trim();
   } catch {
     unreadable();
@@ -43,8 +50,14 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
+  // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
+  const copy = copyBytes(bytes);
   try {
-    const result = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
+    const arrayBuffer = copy.buffer.slice(
+      copy.byteOffset,
+      copy.byteOffset + copy.byteLength,
+    ) as ArrayBuffer;
+    const result = await mammoth.extractRawText({ arrayBuffer });
     return result.value.trim();
   } catch {
     unreadable();

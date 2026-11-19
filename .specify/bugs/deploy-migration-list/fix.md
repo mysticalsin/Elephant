@@ -11,11 +11,11 @@ The migrations paragraph now names `0001_init` through `0008_synthetic_origin`. 
 
 ## Changes
 
-| File | Change | Notes |
-|------|--------|-------|
-| `docs/deploy-cloudflare.md` | modified | The parenthetical list matches the eight SQL stems. The extra apply sentence from the old PR was not kept. |
-| `e2e/viewer.spec.ts` | restored | The rebased hunk hid `Watching as` below 640px and skipped the side-by-side test below 1024px. Both are gone. The file matches `6dec8c98`. |
-| `.specify/bugs/deploy-migration-list/decision-log.md` | added | Untangle log for these two files. |
+| File                                                  | Change   | Notes                                                                                                                                      |
+| ----------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docs/deploy-cloudflare.md`                           | modified | The parenthetical list matches the eight SQL stems. The extra apply sentence from the old PR was not kept.                                 |
+| `e2e/viewer.spec.ts`                                  | restored | The rebased hunk hid `Watching as` below 640px and skipped the side-by-side test below 1024px. Both are gone. The file matches `6dec8c98`. |
+| `.specify/bugs/deploy-migration-list/decision-log.md` | added    | Untangle log for these two files.                                                                                                          |
 
 ## Diff Highlights (optional)
 

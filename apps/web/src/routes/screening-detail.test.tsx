@@ -143,6 +143,36 @@ describe('screening detail states', () => {
     ).toEqual(['—', '—', '—', '—']);
   });
 
+  it('labels a buyer who declined tracking instead of blank figures', async () => {
+    const declined: ShareDetail = {
+      ...emptyDetail,
+      viewers: [
+        {
+          email: 'viewer5@vision-test.test',
+          origin: 'invited',
+          opens: null,
+          plays: null,
+          watchedMs: null,
+          completionByVideo: null,
+          firstSeen: NOW,
+          lastSeen: NOW,
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input) ? json(noQuestions) : json(declined),
+      ),
+    );
+    renderDetail();
+    const row = within(await screen.findByRole('table', { name: 'Viewers' })).getByRole('row', {
+      name: /viewer5@vision-test.test/,
+    });
+    expect(within(row).getByText('Declined tracking')).toBeInTheDocument();
+    expect(within(row).queryByText('—')).toBeNull();
+  });
+
   it('shows the empty copy when nobody has viewed it', async () => {
     vi.stubGlobal(
       'fetch',

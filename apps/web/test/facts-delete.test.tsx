@@ -115,6 +115,35 @@ describe('company fact delete screen', () => {
     await waitFor(() => expect(document.activeElement).toBe(next));
   });
 
+  it('focuses the next row when its id would break a CSS selector', async () => {
+    const user = userEvent.setup();
+    const awkward = '01"FACT]ID';
+    const first = { ...fact, subject: 'TEST first' };
+    const second = { ...fact, id: awkward, subject: 'TEST second' };
+    let gone = false;
+    const fetchMock = stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts': () => json({ facts: gone ? [second] : [first, second] }),
+      '/api/bids/facts/overdue': () => json({ facts: [] }),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact: first, revisions: [] }),
+    });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        gone = true;
+        return new Response(null, { status: 204 });
+      }
+      const result = original ? await original(input) : undefined;
+      return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    renderRoutes(createRoutes, ['/bids/facts']);
+    await user.click(await screen.findByRole('link', { name: 'TEST first' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+    const next = await screen.findByRole('link', { name: 'TEST second' });
+    await waitFor(() => expect(document.activeElement).toBe(next));
+  });
+
   it('focuses the company facts heading when the deleted row was the last one', async () => {
     const user = userEvent.setup();
     let gone = false;

@@ -338,18 +338,29 @@ describe('company facts register', () => {
       .first<{ n: number }>();
 
     const notFound = JSON.stringify({ error: { code: 'not_found', message: 'Not found' } });
-    for (const method of ['GET', 'PATCH', 'PUT', 'DELETE'] as const) {
+    const probes = [
+      { name: 'GET', method: 'GET', path: (id: string) => `/api/bids/facts/${id}` },
+      {
+        name: 'PATCH',
+        method: 'PATCH',
+        path: (id: string) => `/api/bids/facts/${id}`,
+        json: { reviewDueAt: FUTURE },
+      },
+      { name: 'DELETE', method: 'DELETE', path: (id: string) => `/api/bids/facts/${id}` },
+      { name: 'verify', method: 'POST', path: (id: string) => `/api/bids/facts/${id}/verify` },
+    ];
+    for (const probe of probes) {
       const seen = [];
       for (const id of [hidden, foreign, missing]) {
-        const res = await call(app, method, `/api/bids/facts/${id}`, {
+        const res = await call(app, probe.method, probe.path(id), {
           cookie: reviewer.cookie,
-          json: method === 'GET' || method === 'DELETE' ? undefined : { reviewDueAt: FUTURE },
+          json: 'json' in probe ? probe.json : undefined,
         });
         seen.push({ status: res.status, body: await res.text() });
       }
-      expect(seen[0], method).toEqual(seen[1]);
-      expect(seen[1], method).toEqual(seen[2]);
-      expect(seen[0], method).toEqual({ status: 404, body: notFound });
+      expect(seen[0], probe.name).toEqual(seen[1]);
+      expect(seen[1], probe.name).toEqual(seen[2]);
+      expect(seen[0], probe.name).toEqual({ status: 404, body: notFound });
     }
 
     expect(

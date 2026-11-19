@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test } from './fixtures';
@@ -180,8 +179,16 @@ function tesseractRequests(page: Page): string[] {
   return paths;
 }
 
-test('sign-in and the library do not load recognition files', async ({ page, browser }) => {
-  const anon = await browser.newContext({ ignoreHTTPSErrors: true });
+test('sign-in and the library do not load recognition files', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const anon = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    storageState: { cookies: [], origins: [] },
+  });
   const signIn = await anon.newPage();
   const signInHits = tesseractRequests(signIn);
   await signIn.goto('/sign-in');
@@ -201,32 +208,24 @@ test('sign-in and the library do not load recognition files', async ({ page, bro
 });
 
 async function phraseImage(page: Page, phrase: string): Promise<Buffer> {
-  const font = readFileSync(
-    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
-  ).toString('base64');
-  const bytes = await page.evaluate(
-    async ({ phrase, font }) => {
-      const face = new FontFace('ScanFace', `url(data:font/ttf;base64,${font})`);
-      await face.load();
-      document.fonts.add(face);
-      const canvas = document.createElement('canvas');
-      canvas.width = 1400;
-      canvas.height = 360;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('canvas');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#000000';
-      ctx.font = '72px ScanFace';
-      for (let line = 0; line < 3; line += 1) ctx.fillText(phrase, 48, 100 + line * 90);
-      const url = canvas.toDataURL('image/png');
-      const binary = atob(url.slice(url.indexOf(',') + 1));
-      const out = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
-      return Array.from(out);
-    },
-    { phrase, font },
-  );
+  const bytes = await page.evaluate(async (phrase) => {
+    await document.fonts.load('72px "Liberation Sans"');
+    const canvas = document.createElement('canvas');
+    canvas.width = 1400;
+    canvas.height = 360;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000000';
+    ctx.font = '72px "Liberation Sans"';
+    for (let line = 0; line < 3; line += 1) ctx.fillText(phrase, 48, 100 + line * 90);
+    const url = canvas.toDataURL('image/png');
+    const binary = atob(url.slice(url.indexOf(',') + 1));
+    const out = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) out[index] = binary.charCodeAt(index);
+    return Array.from(out);
+  }, phrase);
   return Buffer.from(bytes);
 }
 

@@ -79,7 +79,11 @@ test('a manager sees the library and not the bid pipeline', async ({ browser }) 
   }
 });
 
-test('a bid manager sees only the bid pipeline', async ({ browser, playwright, baseURL }) => {
+test('a bid manager sees the bid pipeline and Knowledge', async ({
+  browser,
+  playwright,
+  baseURL,
+}) => {
   const email = uniqueEmail('bids');
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
@@ -110,8 +114,8 @@ test('a bid manager sees only the bid pipeline', async ({ browser, playwright, b
     const page = await context.newPage();
     await page.goto('/');
     await expect(nav(page).getByRole('link', { name: 'Bid Pipeline', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Knowledge', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Library' })).toHaveCount(0);
-    await expect(nav(page).getByRole('link', { name: 'Knowledge', exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Upload' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Access' })).toHaveCount(0);
   } finally {

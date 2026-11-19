@@ -5,6 +5,7 @@ import {
   waitOnExecutionContext,
 } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
+import { createDb, users } from '@vision/db';
 import worker, { VisionMedia } from '../src/worker.js';
 import { ORIGIN } from './helpers.js';
 
@@ -137,5 +138,61 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     const text = JSON.stringify(rows.results[0]?.metadata);
     expect(text).not.toContain('@');
     expect(text).not.toContain('buyer');
+  });
+
+  it('recomputes access after an audit-insert failure, then rejects without the message', async () => {
+    const db = createDb(env.DB);
+    const user = await users.create(db, {
+      email: 'audit-fail@example.test',
+      role: 'admin',
+      createdAt: Date.now(),
+    });
+    await env.DB.prepare('DELETE FROM access_scopes WHERE user_id = ?').bind(user.id).run();
+    await env.DB.prepare('DELETE FROM otp_challenges').run();
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO otp_challenges (id, purpose, email, code_hash, expires_at, created_at) VALUES ('OLD', 'staff', 'a@example.test', 'h', ?, ?)`,
+    )
+      .bind(now, now - 25 * 3_600_000)
+      .run();
+    const secret = 'buyer@example.test secret-audit';
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_retention_audit BEFORE INSERT ON audit_log
+       WHEN NEW.action = 'retention.run'
+       BEGIN SELECT RAISE(ABORT, '${secret}'); END`,
+    ).run();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const ctx = createExecutionContext();
+      const returned = worker.scheduled(
+        createScheduledController({ cron: '0 3 * * *', scheduledTime: now }),
+        env,
+        ctx,
+      );
+      const caught = await returned.then(
+        () => null,
+        (err: unknown) => err,
+      );
+      expect(caught).toMatchObject({ name: 'RetentionAuditError' });
+      expect(String(caught)).not.toContain(secret);
+      expect(String(caught)).not.toContain('buyer@example.test');
+      expect((caught as { cause?: unknown }).cause).toBeUndefined();
+      const auditLog = log.mock.calls.find((call) => call[0] === 'retention.audit_failed');
+      expect(auditLog?.[1]).toBe(JSON.stringify({ error: 'DrizzleQueryError' }));
+      expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('buyer@example.test');
+      const scope = await env.DB.prepare('SELECT user_id FROM access_scopes WHERE user_id = ?')
+        .bind(user.id)
+        .first<{ user_id: string }>();
+      expect(scope?.user_id).toBe(user.id);
+      const left = await env.DB.prepare('SELECT id FROM otp_challenges').all<{ id: string }>();
+      expect(left.results).toEqual([]);
+    } finally {
+      log.mockRestore();
+      await env.DB.prepare('DROP TRIGGER IF EXISTS fail_retention_audit').run();
+      await env.DB.prepare('DELETE FROM access_scopes WHERE user_id = ?').bind(user.id).run();
+      await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(user.id).run();
+      await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
+    }
   });
 });

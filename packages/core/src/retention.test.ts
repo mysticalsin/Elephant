@@ -252,6 +252,50 @@ describe('runRetention', () => {
     await runRetention({ store, log: (e, d) => logs.push([e, d]) }, NOW);
     expect(logs).toEqual([['retention.done', expect.objectContaining({ otpChallenges: 1 })]]);
   });
+
+  it('does not return until the audit insert has finished', async () => {
+    const { store } = fakeStore();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let inserted = false;
+    store.recordRetentionRun = () =>
+      gate.then(() => {
+        inserted = true;
+      });
+    let settled = false;
+    const pending = runRetention({ store }, NOW).then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(inserted).toBe(false);
+    release();
+    await pending;
+    expect(inserted).toBe(true);
+    expect(settled).toBe(true);
+  });
+
+  it('logs retention.audit_failed with the error class and rejects when the insert throws', async () => {
+    const { store, calls } = fakeStore({ deleteOtpChallenges: 4 });
+    const secret = 'buyer@example.test secret-audit';
+    store.recordRetentionRun = () => Promise.reject(new Error(secret));
+    const logs: [string, unknown][] = [];
+    await expect(
+      runRetention({ store, log: (event, data) => logs.push([event, data]) }, NOW),
+    ).rejects.toMatchObject({ name: 'RetentionAuditError' });
+    expect(calls.some((call) => call.method === 'deleteOtpChallenges')).toBe(true);
+    expect(logs).toEqual([['retention.audit_failed', { error: 'Error' }]]);
+    expect(JSON.stringify(logs)).not.toContain(secret);
+    expect(JSON.stringify(logs)).not.toContain('buyer@example.test');
+  });
 });
 
 describe('buyer room purge', () => {

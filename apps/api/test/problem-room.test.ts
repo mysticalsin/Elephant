@@ -206,6 +206,38 @@ describe('problem room', () => {
     expect(denied.status).toBe(404);
   });
 
+  it('refuses a template name or an assumption list past the limit', async () => {
+    const { staff, shareId } = await seedShare();
+    const longName = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: { ...templateBody, name: 'n'.repeat(201) },
+    });
+    expect(longName.status).toBe(400);
+    const many = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: {
+        ...templateBody,
+        assumptions: Array.from({ length: 21 }, (_, index) => ({
+          id: `a${index}`,
+          name: 'Days',
+          unit: 'days',
+          min: 0,
+          max: 90,
+        })),
+      },
+    });
+    expect(many.status).toBe(400);
+    const longStatement = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+      cookie: staff.cookie,
+      json: { ...templateBody, statement: 's'.repeat(2001) },
+    });
+    expect(longStatement.status).toBe(400);
+    const stored = await env.DB.prepare(`SELECT COUNT(*) AS n FROM problem_templates`).first<{
+      n: number;
+    }>();
+    expect(stored?.n).toBe(0);
+  });
+
   it('refuses a proof that is not live or is not in this screening', async () => {
     const { staff, shareId } = await seedShare();
     await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {

@@ -27,7 +27,7 @@ async function apply(sql: string): Promise<void> {
       await env.DB.prepare(statement).run();
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      throw new Error(`${statement.slice(0, 120)}\n${detail}`);
+      throw new Error(`${statement.slice(0, 120)}\n${detail}`, { cause: err });
     }
   }
 }

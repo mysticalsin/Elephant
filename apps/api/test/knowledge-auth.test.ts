@@ -3,9 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { csrfHeaders, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
 beforeEach(async () => {
-  await env.DB.batch(
-    ['sessions', 'users'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
-  );
+  await env.DB.batch(['sessions', 'users'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
 });
 
 function call(app: ReturnType<typeof testApp>, method: string, path: string, cookie?: string) {

@@ -39,7 +39,12 @@ describe('knowledge passages', () => {
           chunkId: string;
           start: number;
           end: number;
-          provenance: { adapter: string; tenantId: string; sourceId: string; contentSha256: string };
+          provenance: {
+            adapter: string;
+            tenantId: string;
+            sourceId: string;
+            contentSha256: string;
+          };
         };
       }[];
     };

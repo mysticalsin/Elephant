@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from '@vision/cf';
-import { docxFixture, mdFixture, pdfFixture, pptxFixture, txtFixture, xlsxFixture } from './fixtures.js';
+import {
+  docxFixture,
+  mdFixture,
+  pdfFixture,
+  pptxFixture,
+  txtFixture,
+  xlsxFixture,
+} from './fixtures.js';
 
 const PHRASE = 'Northwind keeps the regional proposal';
 

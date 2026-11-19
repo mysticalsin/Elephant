@@ -103,15 +103,33 @@ describe('company fact delete screen', () => {
     await user.click(await screen.findByRole('link', { name: 'TEST first' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const before = calls.length;
-    await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+    // Run a 0 ms timer immediately. The browser refetches while this page is still mounted;
+    // waiting until after navigation hides that request.
+    const realSetTimeout = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 0 && typeof handler === 'function') {
+        handler(...args);
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }
+      return realSetTimeout(handler, timeout, ...args);
+    }) as typeof window.setTimeout;
+    try {
+      await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+      await new Promise((resolve) => realSetTimeout(resolve, 20));
+    } finally {
+      window.setTimeout = realSetTimeout;
+    }
     const next = await screen.findByRole('link', { name: 'TEST second' });
     const after = calls.slice(before);
+    const deletedId = '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const deleteAt = after.findIndex(
+      (line) => line.startsWith('DELETE ') && line.includes(deletedId),
+    );
+    expect(deleteAt, after.join('\n')).toBeGreaterThanOrEqual(0);
     expect(
-      after.some(
-        (line) =>
-          line.startsWith('GET ') && line.includes('/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV'),
-      ),
-    ).toBe(false);
+      after.slice(deleteAt + 1).filter((line) => line.includes(deletedId)),
+      after.join('\n'),
+    ).toEqual([]);
     await waitFor(() => expect(document.activeElement).toBe(next));
   });
 

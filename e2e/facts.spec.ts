@@ -70,6 +70,47 @@ test('a fact can be added, listed when overdue, and edited without losing the pr
   }
 });
 
+test('delete does not request the removed fact', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  await page.goto('/bids/facts/new');
+  await page.getByLabel('Subject').fill('TEST delete quiet');
+  await page.getByLabel('Value').fill('TEST Mantu Group');
+  await page.getByLabel('Source').fill('The legal name is TEST Mantu Group.');
+  await page.getByLabel('Review due').fill('2026-06-01');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'TEST delete quiet' })).toBeVisible();
+  await expect(page).toHaveURL(/\/bids\/facts\/[^/]+$/);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  expect(id).not.toBe('');
+
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === `/api/bids/facts/${id}` || path.startsWith(`/api/bids/facts/${id}/`)) {
+      seen.push(`${request.method()} ${path}`);
+    }
+  });
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete this fact' }).click();
+  await expect(page.getByRole('heading', { name: 'Company facts', exact: true })).toBeVisible();
+  await page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === '/api/bids/facts',
+  );
+  await page.waitForTimeout(500);
+
+  const deleteAt = seen.findIndex((line) => line.startsWith('DELETE '));
+  expect(deleteAt, seen.join('\n')).toBeGreaterThanOrEqual(0);
+  expect(seen.slice(deleteAt + 1), seen.join('\n')).toEqual([]);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('delete asks, cancel keeps the fact, and confirm returns to an empty register', async ({
   page,
 }) => {

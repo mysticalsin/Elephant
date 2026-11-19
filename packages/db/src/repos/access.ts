@@ -395,11 +395,19 @@ export async function setUserRoles(
         SELECT 1 FROM role_sections rs
         WHERE rs.role_id IN (${roleList})
           AND rs.section IN ('platform.admin', 'access.admin')
-          AND rs.section NOT IN ${actorSectionsSql(input.userId)}
       )
       OR (
         ${actualAdminSql(input.grantedBy, input.bootstrapEmail)}
         AND ${input.userId} <> ${input.grantedBy}
+      )
+      OR (
+        ${input.userId} = ${input.grantedBy}
+        AND NOT EXISTS (
+          SELECT 1 FROM role_sections rs
+          WHERE rs.role_id IN (${roleList})
+            AND rs.section IN ('platform.admin', 'access.admin')
+            AND rs.section NOT IN ${actorSectionsSql(input.grantedBy)}
+        )
       )
     )
     AND (

@@ -52,6 +52,13 @@ Full suite: `CI=1 npm run e2e:ci`. Exit 0. 529 passed, 74 skipped, Chromium and 
 - Access: `bid` hides the route (404). The owner section or platform admin is required to write (403).
 - Audit actions `fact.create`, `fact.update`, `fact.verify`
 
+## Open decisions
+
+Until Tony decides:
+
+- Facts are kept until they are deleted. The daily retention job does not delete them. This matches the Knowledge rule and is not a final period.
+- A later share of a bid sends nothing. The link is internal to people who hold `bid`.
+
 ## Verdict
 
-Not graded by the author. A separate reviewer checks the head SHA.
+Not graded by the author. A separate reviewer checks the head SHA. The author does not treat that review as their own grade.

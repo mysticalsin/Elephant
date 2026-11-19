@@ -51,8 +51,11 @@ describe('knowledge item text', () => {
       [`/api/admin/knowledge/items/${item.id}`]: () => json({ item, preview: PAYLOAD }),
     });
     const view = renderRoutes(
-      [{ path: '/admin/knowledge/:id', element: <KnowledgeItemPage /> }],
-      [`/admin/knowledge/${item.id}`],
+      [
+        { path: '/knowledge/:id', element: <KnowledgeItemPage /> },
+        { path: '/knowledge', element: <p>Knowledge</p> },
+      ],
+      [`/knowledge/${item.id}`],
     );
     expect(await screen.findByText(PAYLOAD)).toBeInTheDocument();
     expect(view.container.querySelector('script')).toBeNull();
@@ -67,8 +70,11 @@ describe('knowledge item text', () => {
       [`/api/admin/knowledge/items/${item.id}`]: () => json({ item, preview: 'Harbour.' }),
     });
     renderRoutes(
-      [{ path: '/admin/knowledge/:id', element: <KnowledgeItemPage /> }],
-      [`/admin/knowledge/${item.id}`],
+      [
+        { path: '/knowledge/:id', element: <KnowledgeItemPage /> },
+        { path: '/knowledge', element: <p>Knowledge</p> },
+      ],
+      [`/knowledge/${item.id}`],
     );
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();

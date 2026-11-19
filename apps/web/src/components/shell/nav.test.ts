@@ -40,7 +40,6 @@ describe('navFor', () => {
     expect(admin.admin.map((item) => item.label)).toEqual([
       'Dashboard',
       'Upload',
-      'Knowledge',
       'Review queue',
       'Videos',
       'All screenings',

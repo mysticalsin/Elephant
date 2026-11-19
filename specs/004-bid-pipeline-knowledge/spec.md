@@ -15,13 +15,13 @@
 - **Q: Below what confidence is a page low?** → A: 80. A page under 80 out of 100 is flagged for review.
 - **Q: How long is an item kept?** → A: Keep until deleted. No auto-expiry.
 - **Q: Which languages does recognition read?** → A: Every language the documents come in. No fixed list. The script is detected, then the language is guessed from the text layer or a first recognition pass. Only that language's data is loaded.
-- **Q: Where does the section sit?** → A: Its own top-level section, labelled Knowledge, with knowledge.read and knowledge.write. It does not live under Bid Pipeline, and it is not /bids/knowledge. The code for that move waits until the access change is on main, and it lands in migration 0011, not 0010. Admin gets Knowledge by default.
+- **Q: Where does the section sit?** → A: Its own top-level section, labelled Knowledge, id `knowledge`. It does not live under Bid Pipeline, and it is not /bids/knowledge. Migration 0011 grants it to Admin only, after 0010. Other roles see it when an admin gives them the section. `knowledge.read` and `knowledge.admin` stay as migration 0010 defined them and do not open this store.
 
 ## User Scenarios & Testing
 
 ### User Story 1 - Add a file (Priority: P1)
 
-An administrator adds a proposal, an RFP, or a note to Bid Pipeline by dropping it, choosing it, or pasting text. The same bytes are not stored twice. The page says when the file is in, when it was already there, and when it failed.
+A person with the Knowledge section adds a proposal, an RFP, or a note by dropping it, choosing it, or pasting text. The same bytes are not stored twice. The page says when the file is in, when it was already there, and when it failed.
 
 **Why this priority**: Without a stored file there is nothing to search or quote.
 
@@ -88,7 +88,7 @@ An administrator can open one item, see where it came from, and delete it after 
 
 ### Functional Requirements
 
-- **FR-001**: The section an administrator sees is named Bid Pipeline.
+- **FR-001**: The section is named Knowledge. It is a top-level destination, not an item under Bid Pipeline.
 - **FR-002**: An administrator can add a file from one drop area that is also a file picker, or by pasting text. Each file shows its progress and its status.
 - **FR-003**: The same bytes do not add a second copy.
 - **FR-004**: A PDF with a usable text layer keeps that text.
@@ -98,7 +98,7 @@ An administrator can open one item, see where it came from, and delete it after 
 - **FR-008**: Delete asks first, then removes the item, its search entry, and its stored files.
 - **FR-009**: Parsing, deduplication, chunking, search, and field extraction do not call a model.
 - **FR-010**: An item is kept until an administrator deletes it. Nothing expires it.
-- **FR-011**: Knowledge is its own top-level section, labelled Knowledge, with knowledge.read and knowledge.write. It is not under Bid Pipeline and it is not /bids/knowledge. Admin holds it by default. The permission is added in the knowledge migration after the access change is on main.
+- **FR-011**: The section id is `knowledge`. Admin holds it from migration 0011. A person without it gets 403 and does not see the nav item. Holding `knowledge.read` is not enough.
 - **FR-012**: Recognition supports every language its engine has trained data for. The script and the language are detected. Only the data for that language is loaded.
 
 ### Key Entities
@@ -119,5 +119,5 @@ An administrator can open one item, see where it came from, and delete it after 
 ## Assumptions
 
 - The person using the store is an administrator. Members and anonymous callers are refused.
-- The section label on this branch stays Bid Pipeline until the access change is on main. The decided label is Knowledge.
+- The access engine from migration 0010 is the only permission check. This feature adds the section `knowledge` to that list. It does not add a second one.
 - No model is called in this feature. A later proposal draft, and a later check of a claim against a quoted span, are the judgments that would need one. They are not this feature.

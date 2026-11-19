@@ -56,7 +56,7 @@ async function plantRole(id: string, name: string, sections: readonly string[]) 
 
 async function sectionsOf(userId: string): Promise<string[]> {
   const rows = await env.DB.prepare(
-    `SELECT rs.section FROM role_sections rs
+    `SELECT DISTINCT rs.section FROM role_sections rs
      JOIN user_roles ur ON ur.role_id = rs.role_id
      WHERE ur.user_id = ?
      ORDER BY rs.section`,

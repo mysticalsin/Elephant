@@ -61,7 +61,7 @@ const EMPTY: KnowledgeUploadFields = {
   year: '',
 };
 
-/** Upload, list and search. The section is labelled Bid Pipeline. */
+/** Upload, list and search. The section is labelled Knowledge. */
 export default function KnowledgePage() {
   const items = useKnowledgeItems();
   const [fields, setFields] = useState(EMPTY);
@@ -91,7 +91,7 @@ export default function KnowledgePage() {
 
   return (
     <>
-      <PageHeader title="Bid Pipeline" />
+      <PageHeader title="Knowledge" />
       <div data-testid="knowledge-page" className="grid min-w-0 max-w-3xl gap-8">
         <KnowledgeUpload fields={fields} />
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -224,7 +224,7 @@ export default function KnowledgePage() {
                   className="rounded-3xl border border-border bg-card p-5"
                 >
                   <h2 className="min-w-0 break-all text-lg">
-                    <Link to={`/admin/knowledge/${hit.item.id}`} className="text-heading">
+                    <Link to={`/knowledge/${hit.item.id}`} className="text-heading">
                       {hit.item.title}
                     </Link>
                   </h2>
@@ -245,7 +245,7 @@ export default function KnowledgePage() {
           <ul className="grid gap-3">
             {items.data?.data.map((item) => (
               <li key={item.id} className="min-w-0">
-                <Link to={`/admin/knowledge/${item.id}`} className="break-all text-lg text-heading">
+                <Link to={`/knowledge/${item.id}`} className="break-all text-lg text-heading">
                   {item.title}
                 </Link>
               </li>

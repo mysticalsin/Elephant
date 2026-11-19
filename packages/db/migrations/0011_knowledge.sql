@@ -105,3 +105,33 @@ CREATE TRIGGER `knowledge_chunks_au` AFTER UPDATE ON `knowledge_chunks` BEGIN
 	INSERT INTO `knowledge_fts`(`knowledge_fts`, rowid, text, tenant_id) VALUES ('delete', old.rowid, old.text, old.tenant_id);
 	INSERT INTO `knowledge_fts`(rowid, text, tenant_id) VALUES (new.rowid, new.text, new.tenant_id);
 END;
+--> statement-breakpoint
+-- Knowledge is its own section. Admin holds it. Other seeded roles do not.
+-- 0010's check cannot be altered in place, so the table is rebuilt with the extra value.
+DROP TABLE IF EXISTS `role_sections__knowledge`;
+--> statement-breakpoint
+CREATE TABLE `role_sections__knowledge` (
+	`role_id` text NOT NULL,
+	`section` text NOT NULL,
+	PRIMARY KEY (`role_id`, `section`),
+	FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`) ON UPDATE no action ON DELETE cascade,
+	CHECK (`section` IN (
+		'videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing',
+		'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss',
+		'knowledge', 'knowledge.read', 'knowledge.admin', 'access.admin', 'platform.admin'
+	))
+);
+--> statement-breakpoint
+INSERT INTO `role_sections__knowledge` (`role_id`, `section`)
+SELECT `role_id`, `section` FROM `role_sections`;
+--> statement-breakpoint
+DROP TABLE `role_sections`;
+--> statement-breakpoint
+ALTER TABLE `role_sections__knowledge` RENAME TO `role_sections`;
+--> statement-breakpoint
+INSERT INTO `role_sections` (`role_id`, `section`)
+SELECT 'role_admin', 'knowledge'
+WHERE NOT EXISTS (
+	SELECT 1 FROM `role_sections`
+	WHERE `role_id` = 'role_admin' AND `section` = 'knowledge'
+);

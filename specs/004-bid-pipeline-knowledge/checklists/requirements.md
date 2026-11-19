@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The four questions are answered in Clarifications. The Knowledge section itself is not in this branch yet: it waits for the access change, then lands in migration 0011.
+- The four questions are answered in Clarifications. The section is `knowledge`, granted to Admin in migration 0011.
 - Routes, libraries, and the resource method names live in `plan.md` and `decisions.md`.

@@ -1,6 +1,6 @@
-# Bid Pipeline store
+# Knowledge
 
-The decided section is Knowledge, on its own, with knowledge.read and knowledge.write. It is not under Bid Pipeline and it is not /bids/knowledge. This branch still shows Bid Pipeline until the access change is on main. The permission and the nav move go into migration 0011, not 0010. Admin gets Knowledge by default. An item stays until an administrator deletes it. The daily retention job does not expire it.
+Knowledge is its own section, `knowledge`, labelled Knowledge. It is not under Bid Pipeline and it is not /bids/knowledge. The page is /knowledge. Migration 0011 grants it to Admin only. Other roles see it when an admin gives them that section. `knowledge.read` and `knowledge.admin` stay the grants from migration 0010 and do not open this store. An item stays until an administrator deletes it. The daily retention job does not expire it.
 
 ## What runs without a model
 

@@ -1,7 +1,6 @@
 import { readUpload } from '@vision/cf/knowledge/upload';
 import {
   AppError,
-  assertCan,
   DATA_SOURCES,
   ftsMatchQuery,
   KNOWLEDGE_KINDS,
@@ -87,7 +86,6 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/admin/knowledge/items', async (c) => {
     const user = currentUser(c);
-    assertCan(user.role, 'source.write');
     let form: FormData;
     try {
       form = await c.req.formData();
@@ -193,15 +191,13 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/admin/knowledge/items', async (c) => {
-    const user = currentUser(c);
-    assertCan(user.role, 'source.read');
+    currentUser(c);
     const items = await knowledge.listKnowledge(deps.db, UPLOAD_TENANT_ID);
     return c.json({ items: items.map(present) });
   });
 
   app.get('/api/admin/knowledge/search', async (c) => {
-    const user = currentUser(c);
-    assertCan(user.role, 'source.read');
+    currentUser(c);
     const q = c.req.query('q') ?? '';
     const regionQuery = c.req.query('region') ?? '';
     if (q.length > 200) throw new AppError('validation', 'That query is too long');
@@ -243,8 +239,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/admin/knowledge/items/:id', async (c) => {
-    const user = currentUser(c);
-    assertCan(user.role, 'source.read');
+    currentUser(c);
     const row = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, idParam(c, 'id'));
     if (!row) throw new AppError('not_found', 'Knowledge item not found');
     const preview = await knowledge.knowledgePreview(deps.db, row.id);
@@ -252,8 +247,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/api/admin/knowledge/items/:id', async (c) => {
-    const user = currentUser(c);
-    assertCan(user.role, 'source.write');
+    currentUser(c);
     const id = idParam(c, 'id');
     const at = deps.clock.now();
     const removed = await knowledge.deleteKnowledgeItem(

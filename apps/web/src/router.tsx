@@ -37,8 +37,6 @@ const adminPages = (): RouteObject[] => [
     lazy: () => loadDefault(() => import('@/routes/admin/dashboard')),
   },
   lazyPage('upload', () => import('@/routes/admin/upload')),
-  lazyPage('knowledge', () => import('@/routes/admin/knowledge')),
-  lazyPage('knowledge/:id', () => import('@/routes/admin/knowledge-item')),
   lazyPage('review', () => import('@/routes/admin/review-queue')),
   lazyPage('review/:videoId', () => import('@/routes/admin/review')),
   lazyPage('videos', () => import('@/routes/admin/videos')),
@@ -126,6 +124,21 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
               await assertSection(client, 'bid');
               return { Component: (await import('@/routes/bids')).default };
             },
+          },
+          {
+            path: 'knowledge',
+            element: <RequireSection section="knowledge" />,
+            errorElement: <RouteError />,
+            children: [
+              {
+                index: true,
+                lazy: () => loadDefault(() => import('@/routes/admin/knowledge')),
+              },
+              {
+                path: ':id',
+                lazy: () => loadDefault(() => import('@/routes/admin/knowledge-item')),
+              },
+            ],
           },
           {
             path: 'admin',

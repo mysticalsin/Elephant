@@ -8,12 +8,20 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Admin routes check a section. Access administration is separate from the rest of the admin area. */
+/** The section a path under /api/admin requires. Knowledge and Access are not platform admin. */
+function sectionForAdminPath(path: string): string {
+  if (path.startsWith('/api/admin/access')) return 'access.admin';
+  if (path.startsWith('/api/admin/knowledge')) return 'knowledge';
+  return 'platform.admin';
+}
+
+/** Admin routes check a section. Access and Knowledge are separate from the rest of the admin area. */
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.var.user;
   if (!user) throw new AppError('unauthenticated', 'Sign in required');
-  const section = c.req.path.startsWith('/api/admin/access') ? 'access.admin' : 'platform.admin';
-  if (!hasSection(user.sections, section)) throw new AppError('forbidden', 'Admin access required');
+  if (!hasSection(user.sections, sectionForAdminPath(c.req.path))) {
+    throw new AppError('forbidden', 'Admin access required');
+  }
   await next();
 };
 

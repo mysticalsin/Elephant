@@ -51,7 +51,7 @@ describe('knowledge page states', () => {
         }),
     });
     page();
-    expect(screen.getByRole('heading', { name: 'Bid Pipeline' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Knowledge' })).toBeInTheDocument();
     expect(await screen.findByText('Loading')).toBeInTheDocument();
     release(json({ items: [] }));
     expect(await screen.findByText('No items')).toBeInTheDocument();

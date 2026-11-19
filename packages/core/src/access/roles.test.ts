@@ -22,6 +22,7 @@ describe('seeded roles', () => {
       'bid.reviews',
       'bid.approve',
       'winloss',
+      'knowledge',
       'knowledge.read',
       'knowledge.admin',
       'access.admin',
@@ -88,5 +89,6 @@ describe('seeded roles', () => {
       expect(label, section).not.toMatch(/\./);
     }
     expect(sectionLabel('bid')).toBe('Bid Pipeline');
+    expect(sectionLabel('knowledge')).toBe('Knowledge');
   });
 });

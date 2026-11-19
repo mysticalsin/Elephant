@@ -157,14 +157,14 @@ describe('guard conjuncts', () => {
     expect(await audits('role.sections_update', 'role_plain')).toBe(1);
   });
 
-  it('refuses saving the Admin role with fewer than 15 sections', async () => {
+  it('refuses saving the Admin role with fewer than every section', async () => {
     const deps = testDeps();
     const app = testApp(deps);
     const admin = await signedIn(deps, 'admin');
     const before = await sectionsOfRole(ROLE_IDS.admin);
     const res = await call(app, 'PUT', `/api/admin/access/roles/${ROLE_IDS.admin}`, {
       cookie: admin.cookie,
-      json: { sections: SECTIONS.slice(0, 14), reason: 'Drop one' },
+      json: { sections: SECTIONS.slice(0, -1), reason: 'Drop one' },
     });
     expect(res.status).toBe(409);
     expect(await sectionsOfRole(ROLE_IDS.admin)).toEqual(before);

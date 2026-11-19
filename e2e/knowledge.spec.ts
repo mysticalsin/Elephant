@@ -61,9 +61,9 @@ function scannedPdf(mark: string): Buffer {
 
 test('picker, paste, drop and a rejected file', async ({ page }) => {
   const stamp = Date.now().toString(36);
-  await page.goto('/admin/knowledge');
-  await expect(page.getByRole('heading', { name: 'Bid Pipeline' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Bid Pipeline' })).toBeVisible();
+  await page.goto('/knowledge');
+  await expect(page.getByRole('heading', { name: 'Knowledge' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Knowledge', exact: true })).toBeVisible();
   const picker = page.locator('#knowledge-file');
   await picker.focus();
   await expect(picker).toBeFocused();
@@ -110,7 +110,7 @@ test('a scan is reviewed before it is saved', async ({ page }) => {
   test.setTimeout(180_000);
   const stamp = Date.now().toString(36);
   const title = `Scan ${stamp}`;
-  await page.goto('/admin/knowledge');
+  await page.goto('/knowledge');
   await page.getByLabel('Title').fill(title);
   await page.locator('#knowledge-file').setInputFiles({
     name: `scan-${stamp}.png`,
@@ -124,7 +124,7 @@ test('a scan is reviewed before it is saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Uploaded')).toBeVisible();
   await page.getByRole('link', { name: title }).click();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Bid Pipeline');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Knowledge');
   await expect(page.getByText('OCR', { exact: true })).toBeVisible();
   await expect(page.getByText(`Northwind keeps the regional proposal ${stamp} scan`)).toBeVisible();
 });
@@ -133,7 +133,7 @@ test('a textless pdf is reviewed before it is saved', async ({ page }) => {
   test.setTimeout(180_000);
   const stamp = Date.now().toString(36);
   const title = `Pages ${stamp}`;
-  await page.goto('/admin/knowledge');
+  await page.goto('/knowledge');
   await page.getByLabel('Title').fill(title);
   await page.locator('#knowledge-file').setInputFiles({
     name: `pages-${stamp}.pdf`,
@@ -150,7 +150,7 @@ test('the page fits at 375, 768 and 1440 in light and dark', async ({ page }) =>
   for (const theme of ['light', 'dark'] as const) {
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto('/admin/knowledge');
+      await page.goto('/knowledge');
       await page.evaluate((value) => localStorage.setItem('vision-theme', value), theme);
       await page.reload();
       await page.getByLabel('Paste').fill('Northwind keeps the regional proposal');

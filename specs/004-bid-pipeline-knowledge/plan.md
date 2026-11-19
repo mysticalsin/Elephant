@@ -6,7 +6,7 @@
 
 ## Summary
 
-One store an administrator can add to, search, and delete. The staff label is Bid Pipeline. A text layer is kept. A scan or an image is read in the browser, shown, and saved only after a correction. No model is called. The screens are one resource: list, create, show, delete. Access stays the existing `can(role, action)` on `source.read` and `source.write`.
+One store a person with the `knowledge` section can add to, search, and delete. The staff label is Knowledge, and the page is /knowledge. A text layer is kept. A scan or an image is read in the browser, shown, and saved only after a correction. No model is called. The screens are one resource: list, create, show, delete. Access is the section engine from migration 0010. Admin holds `knowledge` from migration 0011.
 
 ## Technical Context
 
@@ -22,7 +22,7 @@ One store an administrator can add to, search, and delete. The staff label is Bi
 
 **Performance Goals**: Recognition and pdf.js load only when a scan or a PDF needs them. The first script is not those libraries.
 
-**Constraints**: No new binding, no paid API, no remote migration, no deploy. The low cutoff is 80. Items stay until deleted. Every Tesseract language file is a static asset. The Knowledge section move waits for the access change and then goes into migration 0011.
+**Constraints**: No new binding, no paid API, no remote migration, no deploy. The low cutoff is 80. Items stay until deleted. Every Tesseract language file is a static asset. The section is `knowledge`, granted to Admin in migration 0011.
 
 **Scale/Scope**: One administrator section. Files up to 25 MB. At most 200 PDF pages and 100 text pieces.
 
@@ -41,7 +41,7 @@ One store an administrator can add to, search, and delete. The staff label is Bi
 
 ### Auth
 
-`can(role, 'source.read')` allows list, show, and search. `can(role, 'source.write')` allows create and delete. Today those actions are administrator-only. A member is refused. An anonymous caller is refused. Replacing these actions with the bid section is an open question in the spec. This plan does not add a second access check.
+`/api/admin/knowledge` requires the `knowledge` section, the same way `/api/admin/access` requires `access.admin`. A person without the section is refused. An anonymous caller is refused. `knowledge.read` does not satisfy it. The route does not also call `can(role, action)`.
 
 ### Data
 

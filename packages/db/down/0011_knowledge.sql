@@ -1,5 +1,28 @@
--- Down migration for 0011. Not applied by Wrangler. Drops only the knowledge tables, their indexes and triggers.
--- 0008 and everything before it stays, including any rows already stored there.
+-- Down migration for 0011. Not applied by Wrangler. Drops the knowledge tables and
+-- removes the knowledge section added for Admin. 0010's other sections stay.
+DELETE FROM `role_sections` WHERE `section` = 'knowledge';
+--> statement-breakpoint
+DROP TABLE IF EXISTS `role_sections__previous`;
+--> statement-breakpoint
+CREATE TABLE `role_sections__previous` (
+	`role_id` text NOT NULL,
+	`section` text NOT NULL,
+	PRIMARY KEY (`role_id`, `section`),
+	FOREIGN KEY (`role_id`) REFERENCES `roles`(`id`) ON UPDATE no action ON DELETE cascade,
+	CHECK (`section` IN (
+		'videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing',
+		'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss',
+		'knowledge.read', 'knowledge.admin', 'access.admin', 'platform.admin'
+	))
+);
+--> statement-breakpoint
+INSERT INTO `role_sections__previous` (`role_id`, `section`)
+SELECT `role_id`, `section` FROM `role_sections`;
+--> statement-breakpoint
+DROP TABLE `role_sections`;
+--> statement-breakpoint
+ALTER TABLE `role_sections__previous` RENAME TO `role_sections`;
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_au`;
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS `knowledge_chunks_ad`;

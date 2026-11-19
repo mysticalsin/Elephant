@@ -9,6 +9,7 @@ import { formatDateTimeWithZone } from '@/lib/format';
 import { useDeleteKnowledge, useKnowledgeItem } from '@/lib/knowledge';
 
 function Row({ label, value }: { label: string; value: string }) {
+  if (value.trim() === '') return null;
   return (
     <>
       <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -34,8 +35,8 @@ export default function KnowledgeItemPage() {
       <nav aria-label="Breadcrumb" className="mb-4">
         <ol className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           <li>
-            <Link to="/admin/knowledge" className="text-link">
-              Bid Pipeline
+            <Link to="/knowledge" className="text-link">
+              Knowledge
             </Link>
           </li>
           <li className="text-muted-foreground" aria-hidden="true">
@@ -45,7 +46,7 @@ export default function KnowledgeItemPage() {
         </ol>
       </nav>
       <PageHeader
-        title={item?.title ?? 'Bid Pipeline'}
+        title={item?.title ?? 'Knowledge'}
         actions={
           item ? (
             <Button variant="danger" onClick={() => setConfirm(true)}>
@@ -54,6 +55,7 @@ export default function KnowledgeItemPage() {
           ) : null
         }
       />
+      {query.isPending ? <p>Loading</p> : null}
       {query.isError ? <p className="text-danger">Not found</p> : null}
       {item ? (
         <div className="grid max-w-3xl gap-8">
@@ -86,7 +88,7 @@ export default function KnowledgeItemPage() {
             danger
             pending={remove.isPending}
             onConfirm={() => {
-              remove.mutate(item.id, { onSuccess: () => navigate('/admin/knowledge') });
+              remove.mutate(item.id, { onSuccess: () => navigate('/knowledge') });
             }}
           />
         </div>

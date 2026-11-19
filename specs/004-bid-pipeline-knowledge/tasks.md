@@ -20,7 +20,7 @@
 - [x] T007 [US3] Search hits return the passage. `apps/api/test/knowledge-passage.test.ts`
 - [x] T008 [US4] Show and delete with a confirmation. `apps/web/src/routes/admin/knowledge-item.tsx`
 - [x] T009 List, create, show, and delete go through `knowledgeResource`. `apps/web/src/lib/knowledge.ts`
-- [x] T010 The staff label is Bid Pipeline. `apps/web/src/components/shell/nav.ts`
+- [x] T010 The staff label is Knowledge, on its own. `apps/web/src/components/shell/nav.ts`
 
 ## Phase 3: Record
 
@@ -28,4 +28,4 @@
 - [x] T012 Decision log. `specs/004-bid-pipeline-knowledge/decisions.md`
 - [x] T013 Cut the chained kind line and the internal name on the load error.
 - [x] T014 Cutoff 80, keep-until-deleted, and language detection. `packages/core/src/knowledge/ocr.ts`, `packages/core/src/retention.ts`
-- [ ] T015 After the access change is on main, rebase and add the Knowledge section in migration 0011. `knowledge.read` and `knowledge.write`. Admin gets it. A user without it is 403 and the nav item is hidden. Not `/bids/knowledge`.
+- [x] T015 Rebased onto the access change. Migration 0011 grants Admin `knowledge` and no other seeded role. The routes return 403 without it and 200 with it. The nav item is /knowledge. Not /bids/knowledge.

@@ -7,8 +7,8 @@ The area is the knowledge store this PR adds. Comments that only restate code, a
 - Keep one resource client for list, create, show, delete, and search.
   - `apps/web/src/lib/knowledge.ts` had a separate upload hook that nothing called, beside the functions the pages used.
   - Create, list, show, and delete are the same item. Splitting the client would hide that one change touches all four.
-- Leave access on `can(role, action)` in `packages/core/src/authz.ts`. List and show use `source.read`. Create and delete use `source.write`. The route already calls `assertCan`. The client does not copy that check.
-  - A second `can(resource, action)` on this branch would be a second access system. The access change that introduces sections is not on this branch. Which action replaces `source.read` and `source.write` is an open question in the spec.
+- Leave access on the section engine. `/api/admin/knowledge` requires `knowledge`, the same middleware pattern as `/api/admin/access`. The route does not also call `assertCan(role, 'source.read')`.
+  - That older check was the stand-in while the access change was not on this branch. Keeping both would be a second access system.
 - Do not add `@refinedev/core`.
   - The data-provider shape is `getList`, `getOne`, `create`, `deleteOne`. Those are functions on `knowledgeResource`. React Query is already the cache. A second UI runtime would change for its own releases, and every screen would change with it.
 - Keep recognition facts on the upload locator. Do not add a table.
@@ -24,8 +24,8 @@ The area is the knowledge store this PR adds. Comments that only restate code, a
 - The low cutoff is `LOW_OCR_CONFIDENCE` (80) in `packages/core/src/knowledge/ocr.ts`. The page and the store both read that constant.
 - Knowledge retention is `KNOWLEDGE_RETENTION` (`keep-until-deleted`). The daily job has no knowledge delete.
 - Language files are not in git. `scripts/fetch-tessdata.mjs` downloads the pinned naptha/tessdata commit during `npm run build -w @vision/web`, checks each file against `scripts/tessdata.manifest.json`, and writes `apps/web/dist/assets/tesseract`. The browser then loads only the one language it chose.
-- The Knowledge section, `knowledge.read`, and `knowledge.write` wait until the access change is on main. They will be added in migration 0011. Admin gets the section by default. A user without it gets 403 and does not see the nav item.
+- The section id is `knowledge`, added in migration 0011 for Admin only. The route middleware checks that section. `knowledge.read` and `knowledge.admin` stay the 0010 grants and do not open the store. A person cannot grant themselves `knowledge` unless they already hold it, using the same grant rule as every other section.
 
 ## Not done
 
-A move of this section onto the bid permission and `/bids` needs the access change. Doing it here would copy that change. It waits.
+Nothing in this slice moves Knowledge under Bid Pipeline or onto `/bids`.

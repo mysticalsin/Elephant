@@ -480,6 +480,45 @@ describe('buyer room purge', () => {
     expect(JSON.stringify(done)).not.toContain(secret);
   });
 
+  it('stores an overdue backlog as Error', async () => {
+    const { store } = fakeStore();
+    store.observeBuyerBacklog = () =>
+      Promise.resolve([{ concern: 'briefs', leftover: 2, oldest: NOW - 90 * DAY - DAY - 1 }]);
+    let audit: RetentionRunAudit | undefined;
+    store.recordRetentionRun = (row) => {
+      audit = row;
+      return Promise.resolve();
+    };
+    await expect(runRetention({ store }, NOW)).rejects.toThrow(/buyerRoom/);
+    expect(audit?.outcome).toBe('Error');
+  });
+
+  it('keeps counts from concerns that committed when a later concern throws', async () => {
+    const { store } = fakeStore();
+    store.purgeBuyerConcern = (concern) => {
+      if (concern === 'entries') return Promise.reject(new Error('entries-down'));
+      return Promise.resolve({ content: concern === 'questions' ? 4 : 0, clocks: 1 });
+    };
+    let audit: RetentionRunAudit | undefined;
+    store.recordRetentionRun = (row) => {
+      audit = row;
+      return Promise.resolve();
+    };
+    await expect(runRetention({ store }, NOW)).rejects.toThrow(/buyerRoom/);
+    expect(audit?.counts.questions).toBe(4);
+    expect(audit?.counts.clocks).toBe(1);
+    expect(audit?.outcome).not.toBe('ok');
+    expect(JSON.stringify(audit)).not.toContain('entries-down');
+  });
+
+  it('names the buyer purge as global: the store has no tenant column', () => {
+    const source = readFileSync(
+      new URL('../../db/src/retention-store.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).not.toContain('tenant_id');
+  });
+
   it('fails the run when a leftover is older than 90 days plus one day', async () => {
     const { store } = fakeStore();
     store.observeBuyerBacklog = () =>

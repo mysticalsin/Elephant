@@ -9,7 +9,11 @@ import { epochToDay, loadFailure, useFacts, useOverdueFacts, type CompanyFact } 
 function FactLine({ fact }: { fact: CompanyFact }) {
   return (
     <li className="min-w-0">
-      <Link to={`/bids/facts/${fact.id}`} className="break-words text-lg text-heading">
+      <Link
+        to={`/bids/facts/${fact.id}`}
+        data-fact-id={fact.id}
+        className="break-words text-lg text-heading"
+      >
         {fact.subject}
       </Link>
       <p className="break-words text-sm">
@@ -35,7 +39,11 @@ export default function FactsPage() {
     placed.current = true;
     requestAnimationFrame(() => {
       const id = focus.focusFactId;
-      const link = id ? document.querySelector<HTMLElement>(`a[href="/bids/facts/${id}"]`) : null;
+      const link = id
+        ? [...document.querySelectorAll<HTMLElement>('a[data-fact-id]')].find(
+            (anchor) => anchor.getAttribute('data-fact-id') === id,
+          )
+        : null;
       (link ?? heading.current)?.focus();
     });
   }, [focus, list.isPending, overdue.isPending]);

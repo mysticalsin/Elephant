@@ -1,3 +1,7 @@
+/**
+ * These four route tests post the reviewed text themselves. They do not open
+ * /assets/tesseract and they do not download language files. CI stays offline.
+ */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pdfFixture } from '../../../packages/cf/src/knowledge/fixtures.js';
 import { call, clearKnowledge, count, knowledgeApp, knowledgeForm } from './knowledge-helpers.js';

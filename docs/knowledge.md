@@ -25,7 +25,11 @@ Storing a file, reading its text, and finding a passage do not need that judgmen
 
 ## OCR in the browser
 
-Tesseract.js (Apache-2.0) runs in a same-origin Web Worker. The worker script, the LSTM wasm glue, the script detector, and every language's trained data are files under `/assets/tesseract`. Nothing is loaded from another host. The script is detected first. The language is guessed from the text layer or from a first recognition pass. Only that language file is fetched.
+Tesseract.js (Apache-2.0) runs in a same-origin Web Worker. The worker script and the LSTM wasm glue come from the installed `tesseract.js` packages. Every language file, including the script detector, is downloaded at build time from naptha/tessdata commit `806cd9adc8c6e8abc11c782db1818c990576bebc`, path `4.0.0_best_int`, which is the set tesseract.js asks for. `scripts/tessdata.manifest.json` lists each name, size, and sha256. `node scripts/fetch-tessdata.mjs` checks the cache, downloads only a mismatch, and refuses a file that does not match. The files land in `apps/web/dist/assets/tesseract` and are served as `/assets/tesseract`. They are not in git. The cache is `node_modules/.cache/tessdata`.
+
+The script is detected first. The language is guessed from the text layer or from a first recognition pass. Only that language file is fetched by the browser.
+
+`npm run build -w @vision/web` runs the download after Vite. `npm run deploy` runs that build before `wrangler deploy`, so the deploy build does not need a second command.
 
 `script-src` includes `'wasm-unsafe-eval'` because that worker compiles its WebAssembly with `WebAssembly.instantiate`. The token does not allow JavaScript `eval`. The wasm and the language data never leave this origin, and the worker is not loaded until a scan or an image needs it.
 

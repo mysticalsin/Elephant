@@ -23,7 +23,7 @@ The area is the knowledge store this PR adds. Comments that only restate code, a
 - PDF document cleanup is attempted and ignored when this runtime throws. The text was already read. Failing the upload there would refuse a good file.
 - The low cutoff is `LOW_OCR_CONFIDENCE` (80) in `packages/core/src/knowledge/ocr.ts`. The page and the store both read that constant.
 - Knowledge retention is `KNOWLEDGE_RETENTION` (`keep-until-deleted`). The daily job has no knowledge delete.
-- Language files for every Tesseract language sit under `/assets/tesseract`. `chooseOcrLanguage` picks one. The browser loads that file, not the whole set.
+- Language files are not in git. `scripts/fetch-tessdata.mjs` downloads the pinned naptha/tessdata commit during `npm run build -w @vision/web`, checks each file against `scripts/tessdata.manifest.json`, and writes `apps/web/dist/assets/tesseract`. The browser then loads only the one language it chose.
 - The Knowledge section, `knowledge.read`, and `knowledge.write` wait until the access change is on main. They will be added in migration 0011. Admin gets the section by default. A user without it gets 403 and does not see the nav item.
 
 ## Not done

@@ -225,10 +225,7 @@ await page.screenshot({ path: uploadShot, fullPage: true });
 const player = await context.newPage();
 await player.goto(`http://127.0.0.1:${hlsPort}/player.html`);
 await player.waitForFunction(
-  () => {
-    const video = document.querySelector('video');
-    return video instanceof HTMLVideoElement && video.currentTime > 0.4;
-  },
+  "() => { const video = document.querySelector('video'); return video instanceof HTMLVideoElement && video.currentTime > 0.4; }",
   null,
   { timeout: 20_000 },
 );

@@ -42,10 +42,17 @@ export default function FactPage() {
 
   if (fact.isPending) return <p>Loading</p>;
   if (fact.isError || !row) {
+    const message = loadFailure(fact.error);
     return (
-      <p role="alert" className="text-sm text-danger">
-        {loadFailure(fact.error)}
-      </p>
+      <>
+        <PageHeader title={message} />
+        <p role="alert" className="text-sm text-danger">
+          {message}
+        </p>
+        <Button asChild variant="secondary">
+          <Link to="/bids/facts">Back to company facts</Link>
+        </Button>
+      </>
     );
   }
 

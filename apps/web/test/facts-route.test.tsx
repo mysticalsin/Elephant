@@ -153,7 +153,7 @@ describe('company facts screen', () => {
     });
     renderRoutes(createRoutes, ['/bids/facts/fact-1']);
     expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Company facts' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to company facts' })).toHaveAttribute(
       'href',
       '/bids/facts',
     );

@@ -27,7 +27,10 @@ export const FACT_SUBJECT_MAX = 200;
 /** Short enough to sit inside a 500-character citation window. */
 export const FACT_VALUE_MAX = 500;
 export const FACT_SOURCE_MAX = 8000;
-/** Inclusive. 1970-01-01 through 9999-12-31, the range a date field can hold. */
+/**
+ * 1970-01-01 00:00:00.000 UTC. That instant is 0, and the column check is
+ * `review_due_at > 0`, so the validator refuses it.
+ */
 export const FACT_REVIEW_MIN = Date.UTC(1970, 0, 1);
 export const FACT_REVIEW_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
@@ -70,7 +73,7 @@ function reviewDue(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) {
     throw new AppError('validation', 'A review date is required', { field: 'reviewDueAt' });
   }
-  if (value < FACT_REVIEW_MIN || value > FACT_REVIEW_MAX) {
+  if (value <= 0 || value > FACT_REVIEW_MAX) {
     throw new AppError('validation', 'A review date must be between 1970-01-01 and 9999-12-31', {
       field: 'reviewDueAt',
     });

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { BUYER_RETENTION_MS, refusalErasesStoredEvents } from '@vision/core';
+import { formatUtcDateTime } from '@/lib/format';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -170,6 +171,68 @@ describe('privacy and security page', () => {
     expect(await screen.findByRole('heading', { name: 'Email checks' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
     expect(screen.getByText(/254/)).toBeInTheDocument();
+  });
+
+  it('states the daily buyer purge and shows the last run or that none is recorded', async () => {
+    const api = readFileSync('../../apps/api/src/routes/admin-privacy-security.ts', 'utf8');
+    const page = readFileSync('src/routes/admin/privacy-security.tsx', 'utf8');
+    const notice =
+      'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).';
+    expect(api).toContain(notice);
+    expect(page).toContain('BUYER_ROOM_PURGE_NOTICE');
+    expect(api).not.toContain('Not automated yet');
+    expect(page).not.toContain('Not automated yet');
+
+    stubPrivacy();
+    const empty = renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText('No retention run recorded yet.')).toBeInTheDocument();
+    empty.unmount();
+
+    const at = Date.UTC(2026, 10, 19, 3, 0, 0);
+    const counts = {
+      otpChallenges: 0,
+      sessions: 0,
+      viewerSessions: 0,
+      rateLimits: 0,
+      devOutbox: 0,
+      viewEvents: 0,
+      auditLog: 0,
+      readNotifications: 0,
+      viewersAnonymised: 0,
+      shareRecipients: 0,
+      endedShareSessions: 0,
+      abandonedUploads: 0,
+      questions: 2,
+      entries: 0,
+      opens: 0,
+      briefs: 0,
+      clocks: 0,
+    };
+    stubApi({
+      ...signedInAs(ADMIN),
+      '/api/admin/privacy-security': () =>
+        json({
+          ...privacy,
+          retention: {
+            ...privacy.retention,
+            lastRun: { startedAt: at, endedAt: at + 4000, outcome: 'ok', counts },
+          },
+        }),
+      '/api/admin/privacy-security/consents': () => json({ items: [], nextCursor: null }),
+      '/api/admin/settings': () =>
+        json({ retentionMonths: 12, rightsGate: 'enforce', aiProvider: 'fake' }),
+      '/api/admin/allowed-domains': () => json({ items: [] }),
+      '/api/admin/users': () => json({ items: [], nextCursor: null }),
+    });
+    renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
+    expect(await screen.findByText('No retention run recorded yet.')).not.toBeInTheDocument();
+    const text = document.body.textContent ?? '';
+    expect(text).toContain(formatUtcDateTime(at));
+    expect(text).toContain(formatUtcDateTime(at + 4000));
+    expect(text).toContain('Outcome ok');
+    expect(text).toContain('Buyer questions 2');
+    expect(text).toContain('Other tables: 0.');
+    expect(text).not.toContain('buyer@');
   });
 
   it('states the 90-day buyer-data target and does not require the purge job', async () => {

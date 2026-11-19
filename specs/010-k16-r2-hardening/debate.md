@@ -14,7 +14,7 @@ Proponent argues the change as it is on this branch. Pessimist tries to break it
 
 ZIP64 sentinels are refused before inflate. An end-of-central-directory entry count of `0xFFFF`, or a central-directory size or offset of `0xFFFFFFFF`, throws `That file is too large` in `centralRecords`. A per-entry compressed or uncompressed size of `0xFFFFFFFF` throws in `capDocxCentralDirectory`. JSZip only replaces a size from the ZIP64 extra when the 32-bit field is that sentinel, so a file we refuse is a file mammoth would have treated as ZIP64. A non-sentinel 32-bit size is the size both readers use, and that size is still passed through `inflateCapped`.
 
-**Residual, not blocking.** The DOCX path does not read a ZIP64 extra when the 32-bit fields are not sentinels, and it does not reject data-descriptor bit 3. `readZip` rejects that bit for spreadsheets and presentations. On the DOCX path both this cap and JSZip take the central-directory sizes. A descriptor that disagrees with a small central-directory size is not inflated by either reader. No test builds a data-descriptor DOCX or a non-sentinel ZIP64 extra. That is a gap in the fixtures, not a path that inflates past the cap.
+**Covered.** A data-descriptor DOCX (bit 3 set, local sizes 0, real sizes in the descriptor and the central directory) and a ZIP64 extra whose 32-bit fields are not `0xFFFFFFFF` are both tested just under and just over the 32 MiB part cap, using the measured inflated length. Under is accepted. Over is rejected and stores nothing. A third fixture keeps the real size in the data descriptor and lies low in the central directory; the read stops mid-stream. The tests are `accepts a data-descriptor docx just under the part cap`, `rejects a data-descriptor docx just over the part cap`, `accepts a zip64-extra docx just under the part cap`, `rejects a zip64-extra docx just over the part cap`, and `rejects a data-descriptor docx whose central directory lies low, mid-stream` in `packages/cf/src/knowledge/parse-docx-cap.test.ts`, plus the four storage tests of the same names' upload half in `apps/api/test/knowledge-docx-cap.test.ts`.
 
 ## 2. Are 256 entries, 32 MiB per part, and 64 MiB total the right limits?
 
@@ -47,7 +47,7 @@ ZIP64 sentinels are refused before inflate. An end-of-central-directory entry co
 - Audit and logs. `deleteKnowledgeItem`, which is what writes the audit row, is only called after the null check. A hidden delete never reaches it. The handler does not call `console.error`. Nothing in that path records the hidden id differently from a missing id.
 - Who can delete. The scope treats only an actual Admin as admin: the seeded Admin role or the bootstrap account (`isActualAdmin`). A custom role with platform admin is not that. The test `does not treat platform admin on a custom role as an actual Admin` expects delete to return 404 and the row to remain. The owner of a visible external item still gets 204, and an actual Admin still deletes an internal item (`hides a restrictive item...`, owner 204 and admin 204). A caller who can see an item but does not own it still gets 403 (`deniedExternal`). They already learned it exists from get.
 
-**Residual, not blocking.** No test measures response time, and no test asserts the audit table or the Worker log for the hidden delete. The handler has one throw for both outcomes and does not write the audit row or a log line on that throw. A constant-time compare is not required for this agreement: the route does not do extra work when the row exists but is filtered out.
+**Covered.** `hidden delete matches a missing id in status, body, audit, and logs` and `delete of another tenant matches a missing id in status, body, audit, and logs` in `apps/api/test/knowledge-hidden-delete-parity.test.ts` compare status, JSON body, the audit count (nothing added), and a console spy (nothing logged). Response time is still not measured. The handler still does one scoped select and one throw for both outcomes.
 
 ## 5. Rollback
 
@@ -59,10 +59,8 @@ ZIP64 sentinels are refused before inflate. An end-of-central-directory entry co
 
 ## Residuals
 
-These do not require a code change for agreement.
-
-- No data-descriptor fixture and no non-sentinel ZIP64 extra on the DOCX path. The output cap still applies to the central-directory sizes both readers use.
-- No measured bid corpus against 256 entries, 32 MiB per part, and 64 MiB total. Over the cap, the file is refused and nothing is stored.
-- Hidden-delete timing, audit rows, and Worker logs are not asserted in a test. The handler writes neither an audit row nor a log line before it throws.
+- (a) Data-descriptor and non-sentinel ZIP64 fixtures, including a central directory that lies low, are covered by the tests named in section 1.
+- (b) Measuring real bid documents against 256 entries, 32 MiB per part, and 64 MiB total is tracked in Backlog. Over the cap, the file is refused and nothing is stored.
+- (c) Hidden-delete status, body, audit count, and logs are covered by the tests named in section 4. Response time is still not measured.
 
 CONSENSUS: AGREED

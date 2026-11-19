@@ -1,5 +1,11 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  DOCX_PART_CAP,
+  deflatePayload,
+  docxWithDataDescriptor,
+  docxWithZip64Extra,
+} from '../../../packages/cf/src/knowledge/docx-cap-fixtures.js';
 import { docxFixture } from '../../../packages/cf/src/knowledge/fixtures.js';
 import { call, clearKnowledge, count, knowledgeApp, knowledgeForm } from './knowledge-helpers.js';
 
@@ -73,4 +79,48 @@ describe('docx upload caps', () => {
     const stored = await env.BUCKET.list({ prefix: 'knowledge/' });
     expect(stored.objects).toEqual([]);
   });
+
+  it('stores nothing for a data-descriptor docx just over the part cap', async () => {
+    const { compressed, inflated, crc } = deflatePayload(DOCX_PART_CAP + 1);
+    expect(inflated).toBe(DOCX_PART_CAP + 1);
+    await expectStored(await docxWithDataDescriptor(compressed, inflated, crc), false);
+  }, 60_000);
+
+  it('stores a data-descriptor docx just under the part cap', async () => {
+    const { compressed, inflated, crc } = deflatePayload(DOCX_PART_CAP);
+    expect(inflated).toBe(DOCX_PART_CAP);
+    await expectStored(await docxWithDataDescriptor(compressed, inflated, crc), true);
+  }, 60_000);
+
+  it('stores nothing for a zip64-extra docx just over the part cap', async () => {
+    const { compressed, inflated } = deflatePayload(DOCX_PART_CAP + 1);
+    expect(inflated).toBe(DOCX_PART_CAP + 1);
+    await expectStored(await docxWithZip64Extra(compressed, inflated), false);
+  }, 60_000);
+
+  it('stores a zip64-extra docx just under the part cap', async () => {
+    const { compressed, inflated } = deflatePayload(DOCX_PART_CAP);
+    expect(inflated).toBe(DOCX_PART_CAP);
+    await expectStored(await docxWithZip64Extra(compressed, inflated), true);
+  }, 60_000);
 });
+
+async function expectStored(bytes: Uint8Array, accepted: boolean) {
+  const { app, admin } = await knowledgeApp();
+  const res = await call(app, 'POST', '/api/admin/knowledge/items', {
+    cookie: admin.cookie,
+    body: knowledgeForm(bytes, 'notes.docx', {}, DOCX),
+  });
+  if (!accepted) {
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: 'validation', message: 'That file is too large' },
+    });
+    expect(await count('SELECT count(*) AS n FROM source_items')).toBe(0);
+    const stored = await env.BUCKET.list({ prefix: 'knowledge/' });
+    expect(stored.objects).toEqual([]);
+    return;
+  }
+  expect(res.status).toBe(201);
+  expect(await count('SELECT count(*) AS n FROM source_items')).toBe(1);
+}

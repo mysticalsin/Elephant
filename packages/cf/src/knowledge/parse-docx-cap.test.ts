@@ -2,6 +2,12 @@ import { deflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from '@vision/cf';
+import {
+  DOCX_PART_CAP,
+  deflatePayload,
+  docxWithDataDescriptor,
+  docxWithZip64Extra,
+} from './docx-cap-fixtures.js';
 import { docxFixture } from './fixtures.js';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -279,4 +285,46 @@ describe('docx central directory caps', () => {
     expect(log).toContain('"event":"knowledge.docx_inflate_cap"');
     expect(log).toContain('"reason":"total"');
   }, 20_000);
+
+  it('accepts a data-descriptor docx just under the part cap', async () => {
+    const { compressed, inflated, crc } = deflatePayload(DOCX_PART_CAP);
+    expect(inflated).toBe(DOCX_PART_CAP);
+    const bytes = await docxWithDataDescriptor(compressed, inflated, crc);
+    expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
+  }, 60_000);
+
+  it('rejects a data-descriptor docx just over the part cap', async () => {
+    const { compressed, inflated, crc } = deflatePayload(DOCX_PART_CAP + 1);
+    expect(inflated).toBe(DOCX_PART_CAP + 1);
+    const bytes = await docxWithDataDescriptor(compressed, inflated, crc);
+    await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
+  }, 60_000);
+
+  it('accepts a zip64-extra docx just under the part cap', async () => {
+    const { compressed, inflated } = deflatePayload(DOCX_PART_CAP);
+    expect(inflated).toBe(DOCX_PART_CAP);
+    const bytes = await docxWithZip64Extra(compressed, inflated);
+    expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
+  }, 60_000);
+
+  it('rejects a zip64-extra docx just over the part cap', async () => {
+    const { compressed, inflated } = deflatePayload(DOCX_PART_CAP + 1);
+    expect(inflated).toBe(DOCX_PART_CAP + 1);
+    const bytes = await docxWithZip64Extra(compressed, inflated);
+    await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
+  }, 60_000);
+
+  it('rejects a data-descriptor docx whose central directory lies low, mid-stream', async () => {
+    const plain = DOCX_PART_CAP + 1024 * 1024;
+    const compressed = deflateZeros(plain);
+    const inflated = plain;
+    expect(plain / compressed.byteLength).toBeGreaterThan(100);
+    const bytes = await docxWithDataDescriptor(compressed, inflated, 0, 1024);
+    const seen = await inflatedBytesOf(async () => {
+      await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
+    });
+    expect(seen).toBeGreaterThan(DOCX_PART_CAP);
+    expect(seen).toBeLessThanOrEqual(DOCX_PART_CAP + ENTRY_SLACK);
+    expect(seen).toBeLessThan(plain);
+  }, 60_000);
 });

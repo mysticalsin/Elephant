@@ -49,8 +49,8 @@ function styleSrcDirective(csp: string): string | undefined {
 }
 
 describe('production style policy', () => {
-  it('fails the pin on a deliberately loosened copy', () => {
-    expect(styleSrcDirective(LOOSENED_STYLE_SRC)).toBe("style-src 'self'");
+  it('rejects a deliberately loosened style-src copy', () => {
+    expect(styleSrcDirective(LOOSENED_STYLE_SRC)).not.toBe("style-src 'self'");
   });
 
   it("pins style-src to 'self'", async () => {

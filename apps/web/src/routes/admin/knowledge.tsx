@@ -87,7 +87,7 @@ export default function KnowledgePage() {
     setSubmitted(params);
   };
 
-  const hits = search.data?.hits;
+  const hits = search.data?.data;
 
   return (
     <>
@@ -228,11 +228,6 @@ export default function KnowledgePage() {
                       {hit.item.title}
                     </Link>
                   </h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {words(hit.item.kind)} · {words(hit.item.label)}
-                    {hit.item.region ? ` · ${hit.item.region}` : ''}
-                    {hit.item.year ? ` · ${hit.item.year}` : ''}
-                  </p>
                   <div className="mt-3">
                     <KnowledgeText text={hit.text} />
                   </div>
@@ -243,21 +238,16 @@ export default function KnowledgePage() {
         ) : items.isPending ? (
           <p>Loading</p>
         ) : items.isError ? (
-          <p className="text-danger">Could not load knowledge</p>
-        ) : (items.data?.items?.length ?? 0) === 0 ? (
+          <p className="text-danger">Could not load</p>
+        ) : (items.data?.data.length ?? 0) === 0 ? (
           <p>No items</p>
         ) : (
           <ul className="grid gap-3">
-            {items.data?.items.map((item) => (
+            {items.data?.data.map((item) => (
               <li key={item.id} className="min-w-0">
                 <Link to={`/admin/knowledge/${item.id}`} className="break-all text-lg text-heading">
                   {item.title}
                 </Link>
-                <p className="text-sm text-muted-foreground">
-                  {words(item.kind)} · {words(item.label)}
-                  {item.region ? ` · ${item.region}` : ''}
-                  {item.year ? ` · ${item.year}` : ''}
-                </p>
               </li>
             ))}
           </ul>

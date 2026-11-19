@@ -77,75 +77,92 @@ export interface KnowledgeUploadFields {
   ocrCorrected?: string;
 }
 
-export async function postKnowledge(
-  file: File,
-  fields: KnowledgeUploadFields,
-): Promise<{ created: boolean; item: KnowledgeItem }> {
-  const body = new FormData();
-  body.set('file', file);
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== '') body.set(key, value);
-  }
-  const res = await fetch('/api/admin/knowledge/items', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'X-Vision-Request': '1', Accept: 'application/json' },
-    body,
-  });
-  const text = await res.text();
-  const payload = text ? (JSON.parse(text) as unknown) : undefined;
-  if (!res.ok) {
-    const error = (payload as { error?: { code?: string; message?: string } } | undefined)?.error;
-    throw new ApiError(
-      res.status,
-      error?.code ?? `http_${res.status}`,
-      error?.message || 'Something went wrong. Try again.',
+/**
+ * One resource. List and show need `source.read`. Create and delete need `source.write`.
+ * The server calls `can`. This client does not decide access.
+ * Shaped like a data provider: getList, getOne, create, deleteOne. No Refine package.
+ */
+export const knowledgeResource = {
+  name: 'knowledge',
+  async getList(): Promise<{ data: KnowledgeItem[]; total: number }> {
+    const body = await api<{ items: KnowledgeItem[] }>('/api/admin/knowledge/items');
+    const data = body.items;
+    return { data, total: data.length };
+  },
+  async getOne(id: string): Promise<{ data: KnowledgeItem; preview: string }> {
+    const body = await api<{ item: KnowledgeItem; preview: string }>(
+      `/api/admin/knowledge/items/${id}`,
     );
-  }
-  return payload as { created: boolean; item: KnowledgeItem };
-}
+    return { data: body.item, preview: body.preview };
+  },
+  async create(
+    file: File,
+    fields: KnowledgeUploadFields,
+  ): Promise<{ data: KnowledgeItem; created: boolean }> {
+    const body = new FormData();
+    body.set('file', file);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== '') body.set(key, value);
+    }
+    const res = await fetch('/api/admin/knowledge/items', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Vision-Request': '1', Accept: 'application/json' },
+      body,
+    });
+    const text = await res.text();
+    const payload = text ? (JSON.parse(text) as unknown) : undefined;
+    if (!res.ok) {
+      const error = (payload as { error?: { code?: string; message?: string } } | undefined)?.error;
+      throw new ApiError(
+        res.status,
+        error?.code ?? `http_${res.status}`,
+        error?.message || 'Something went wrong. Try again.',
+      );
+    }
+    const created = payload as { created: boolean; item: KnowledgeItem };
+    return { data: created.item, created: created.created };
+  },
+  async deleteOne(id: string): Promise<void> {
+    await api<void>(`/api/admin/knowledge/items/${id}`, { method: 'DELETE' });
+  },
+  async search(params: URLSearchParams): Promise<{ data: KnowledgeHit[] }> {
+    const body = await api<{ hits: KnowledgeHit[] }>(`/api/admin/knowledge/search?${params}`);
+    return { data: body.hits };
+  },
+};
 
-const ITEMS_KEY = ['knowledge', 'items'] as const;
+const RESOURCE_KEY = ['knowledge'] as const;
 
 export function useKnowledgeItems() {
   return useQuery({
-    queryKey: ITEMS_KEY,
+    queryKey: [...RESOURCE_KEY, 'list'],
     retry: false,
-    queryFn: () => api<{ items: KnowledgeItem[] }>('/api/admin/knowledge/items'),
+    queryFn: () => knowledgeResource.getList(),
   });
 }
 
 export function useKnowledgeItem(id: string) {
   return useQuery({
-    queryKey: ['knowledge', 'item', id],
-    queryFn: () =>
-      api<{ item: KnowledgeItem; preview: string }>(`/api/admin/knowledge/items/${id}`),
+    queryKey: [...RESOURCE_KEY, 'one', id],
+    queryFn: () => knowledgeResource.getOne(id),
   });
 }
 
 export function useKnowledgeSearch(params: URLSearchParams, enabled: boolean) {
   const query = params.toString();
   return useQuery({
-    queryKey: ['knowledge', 'search', query],
+    queryKey: [...RESOURCE_KEY, 'search', query],
     enabled,
     retry: false,
-    queryFn: () => api<{ hits: KnowledgeHit[] }>(`/api/admin/knowledge/search?${query}`),
-  });
-}
-
-export function useUploadKnowledge() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ file, fields }: { file: File; fields: KnowledgeUploadFields }) =>
-      postKnowledge(file, fields),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['knowledge'] }),
+    queryFn: () => knowledgeResource.search(params),
   });
 }
 
 export function useDeleteKnowledge() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api<void>(`/api/admin/knowledge/items/${id}`, { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['knowledge'] }),
+    mutationFn: (id: string) => knowledgeResource.deleteOne(id),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...RESOURCE_KEY] }),
   });
 }

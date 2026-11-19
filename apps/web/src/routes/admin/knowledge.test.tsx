@@ -63,7 +63,7 @@ describe('knowledge page states', () => {
         json({ error: { code: 'internal', message: 'Something went wrong. Try again.' } }, 500),
     });
     page();
-    expect(await screen.findByText('Could not load knowledge')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load')).toBeInTheDocument();
     expect(screen.queryByText('No items')).not.toBeInTheDocument();
   });
 

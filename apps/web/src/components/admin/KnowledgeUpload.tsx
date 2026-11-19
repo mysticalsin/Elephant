@@ -12,7 +12,7 @@ import {
   recogniseDocument,
   type ReviewedText,
 } from '@/lib/knowledge-ocr';
-import { postKnowledge, type KnowledgeUploadFields } from '@/lib/knowledge';
+import { knowledgeResource, type KnowledgeUploadFields } from '@/lib/knowledge';
 
 const areaClass =
   'min-h-28 w-full min-w-0 max-w-full rounded-xl border border-input bg-card px-4 py-3 text-base text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
@@ -73,7 +73,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
         }
       : {};
     try {
-      const result = await postKnowledge(job.file, { ...fieldsRef.current, ...extra });
+      const result = await knowledgeResource.create(job.file, { ...fieldsRef.current, ...extra });
       patch(job.id, {
         status: result.created ? 'Uploaded' : 'That file is already here',
         progress: 100,

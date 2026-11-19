@@ -24,7 +24,7 @@ export default function KnowledgeItemPage() {
   const query = useKnowledgeItem(id);
   const remove = useDeleteKnowledge();
   const [confirm, setConfirm] = useState(false);
-  const item = query.data?.item;
+  const item = query.data?.data;
 
   const ocr = item?.provenance.locator.ocr;
   const low = ocr?.pages.filter((page) => page.confidence < LOW_OCR_CONFIDENCE) ?? [];

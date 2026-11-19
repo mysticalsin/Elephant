@@ -8,10 +8,22 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/** The path without a query, so a `?` cannot extend a section prefix. */
+function adminPathname(path: string): string {
+  const query = path.indexOf('?');
+  return query === -1 ? path : path.slice(0, query);
+}
+
+/** True for the path itself or a child segment, never for a longer sibling name. */
+function isSegment(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
+}
+
 /** The section a path under /api/admin requires. Knowledge and Access are not platform admin. */
 function sectionForAdminPath(path: string): string {
+  const pathname = adminPathname(path);
   if (path.startsWith('/api/admin/access')) return 'access.admin';
-  if (path.startsWith('/api/admin/knowledge')) return 'knowledge';
+  if (isSegment(pathname, '/api/admin/knowledge')) return 'knowledge';
   return 'platform.admin';
 }
 

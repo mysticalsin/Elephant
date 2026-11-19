@@ -248,7 +248,10 @@ export async function searchKnowledge(
   });
 }
 
-/** Deletes the item, its versions and its chunks (the FTS triggers drop the index rows). */
+/**
+ * Deletes the item, its versions and its chunks (the FTS triggers drop the index rows).
+ * Stored objects are removed by the caller first, so a failed object delete can be retried.
+ */
 export async function deleteKnowledgeItem(
   db: Db,
   tenantId: string,

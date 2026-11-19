@@ -8,7 +8,6 @@
  */
 
 import { AppError } from '@vision/core';
-import JSZip from 'jszip';
 import mammoth from 'mammoth/mammoth.browser.js';
 import { extractText, getDocumentProxy } from 'unpdf';
 
@@ -38,16 +37,6 @@ function decodeXml(value: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&');
-}
-
-function textsMatching(xml: string, pattern: RegExp): string[] {
-  if (xml.length > MAX_XML_CHARS) throw new AppError('validation', 'That file is too large');
-  const out: string[] = [];
-  for (const match of xml.matchAll(pattern)) {
-    if (out.length >= MAX_XML_MATCHES) throw new AppError('validation', 'That file is too large');
-    out.push(decodeXml(match[1] ?? ''));
-  }
-  return out;
 }
 
 /** Reads zip local headers only. A data descriptor or an extreme ratio is refused before inflate. */
@@ -82,6 +71,112 @@ function assertZipSafe(bytes: Uint8Array): void {
     offset = next;
   }
   if (entries === 0) throw new AppError('validation', 'That file could not be read');
+}
+
+interface ZipEntry {
+  name: string;
+  method: number;
+  data: Uint8Array;
+}
+
+/** Local headers name the compressed bytes. Declared uncompressed sizes are not trusted. */
+function zipEntries(bytes: Uint8Array): ZipEntry[] {
+  if (bytes.byteLength < 30) unreadable();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries: ZipEntry[] = [];
+  let offset = 0;
+  while (offset + 30 <= bytes.byteLength) {
+    if (view.getUint32(offset, true) !== 0x04034b50) break;
+    const flags = view.getUint16(offset + 6, true);
+    const method = view.getUint16(offset + 8, true);
+    const compressed = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    if ((flags & 0x08) !== 0 || compressed === 0xffffffff) unreadable();
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    const dataEnd = dataStart + compressed;
+    if (dataEnd < dataStart || dataEnd > bytes.byteLength) unreadable();
+    const name = new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLen));
+    entries.push({ name, method, data: bytes.subarray(dataStart, dataEnd) });
+    if (entries.length > MAX_ZIP_ENTRIES)
+      throw new AppError('validation', 'That file is too large');
+    offset = dataEnd;
+  }
+  if (entries.length === 0) unreadable();
+  return entries;
+}
+
+/** Inflates one entry and stops once the output would pass `cap`. */
+async function inflateCapped(
+  method: number,
+  compressed: Uint8Array,
+  cap: number,
+): Promise<Uint8Array> {
+  if (compressed.byteLength > cap) throw new AppError('validation', 'That file is too large');
+  if (method === 0) return compressed;
+  if (method !== 8) unreadable();
+  const stream = new DecompressionStream('deflate-raw');
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let tooBig = false;
+  const writing = (async () => {
+    try {
+      await writer.write(compressed);
+      await writer.close();
+    } catch {
+      // The reader stopped early.
+    }
+  })();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > cap) {
+        tooBig = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    await writing.catch(() => undefined);
+    if (err instanceof AppError) throw err;
+    unreadable();
+  }
+  await writing.catch(() => undefined);
+  if (tooBig) throw new AppError('validation', 'That file is too large');
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
+/** Every entry's real inflated bytes, capped as a total. XML parts are also capped before parsing. */
+async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  assertZipSafe(bytes);
+  const files = new Map<string, Uint8Array>();
+  let total = 0;
+  for (const entry of zipEntries(bytes)) {
+    if (entry.name.endsWith('/')) continue;
+    const inflated = await inflateCapped(entry.method, entry.data, MAX_ZIP_UNCOMPRESSED - total);
+    total += inflated.byteLength;
+    if (total > MAX_ZIP_UNCOMPRESSED) throw new AppError('validation', 'That file is too large');
+    files.set(entry.name, inflated);
+  }
+  return files;
+}
+
+function xmlText(bytes: Uint8Array): string {
+  const xml = new TextDecoder().decode(bytes);
+  if (xml.length > MAX_XML_CHARS) throw new AppError('validation', 'That file is too large');
+  return xml;
 }
 
 function copyBytes(bytes: Uint8Array): Uint8Array {
@@ -125,7 +220,7 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  assertZipSafe(bytes);
+  await readZip(bytes);
   // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
   const copy = copyBytes(bytes);
   try {
@@ -140,66 +235,131 @@ async function extractDocx(bytes: Uint8Array): Promise<string> {
   }
 }
 
-async function sharedStrings(zip: JSZip): Promise<string[]> {
-  const file = zip.file('xl/sharedStrings.xml');
-  if (!file) return [];
-  const xml = await file.async('string');
-  const items = xml.match(/<si\b[^>]*>[\s\S]*?<\/si>/g) ?? [];
-  return items.map((item) => textsMatching(item, /<t[^>]*>([^<]*)<\/t>/g).join(''));
+function attr(attrs: string, name: string): string {
+  const key = `${name}="`;
+  const at = attrs.indexOf(key);
+  if (at === -1) return '';
+  const start = at + key.length;
+  const end = attrs.indexOf('"', start);
+  return end === -1 ? '' : attrs.slice(start, end);
 }
 
-function cellText(attrs: string, inner: string, shared: readonly string[]): string {
-  const type = /(?:^|\s)t="([^"]*)"/.exec(attrs)?.[1] ?? '';
-  if (type === 'inlineStr') return textsMatching(inner, /<t[^>]*>([^<]*)<\/t>/g).join('');
-  const raw = decodeXml(/<v[^>]*>([^<]*)<\/v>/.exec(inner)?.[1] ?? '');
+function collectText(inner: string, tag: string): string[] {
+  const parts: string[] = [];
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  let cursor = 0;
+  while (cursor < inner.length) {
+    const at = inner.indexOf(open, cursor);
+    if (at === -1) break;
+    const start = inner.indexOf('>', at);
+    if (start === -1) break;
+    const end = inner.indexOf(close, start);
+    if (end === -1) break;
+    parts.push(decodeXml(inner.slice(start + 1, end)));
+    if (parts.length > MAX_XML_MATCHES) throw new AppError('validation', 'That file is too large');
+    cursor = end + close.length;
+  }
+  return parts;
+}
+
+function sharedFromXml(xml: string): string[] {
+  if (xml.length > MAX_XML_CHARS) throw new AppError('validation', 'That file is too large');
+  const items: string[] = [];
+  let cursor = 0;
+  while (cursor < xml.length) {
+    const at = xml.indexOf('<si', cursor);
+    if (at === -1) break;
+    const start = xml.indexOf('>', at);
+    if (start === -1) break;
+    const end = xml.indexOf('</si>', start);
+    if (end === -1) break;
+    items.push(collectText(xml.slice(start + 1, end), 't').join(''));
+    if (items.length > MAX_XML_MATCHES) throw new AppError('validation', 'That file is too large');
+    cursor = end + 5;
+  }
+  return items;
+}
+
+function cellValue(attrs: string, inner: string, shared: readonly string[]): string {
+  const type = attr(attrs, 't');
+  if (type === 'inlineStr') return collectText(inner, 't').join('');
+  const raw = decodeXml(collectText(inner, 'v').join(''));
   if (type === 's') return shared[Number(raw)] ?? '';
   return raw;
 }
 
+/** One forward pass over rows and cells. An unclosed tag ends the scan. */
+function worksheetLines(xml: string, shared: readonly string[]): string[] {
+  if (xml.length > MAX_XML_CHARS) throw new AppError('validation', 'That file is too large');
+  const lines: string[] = [];
+  let cursor = 0;
+  while (cursor < xml.length) {
+    const rowAt = xml.indexOf('<row', cursor);
+    if (rowAt === -1) break;
+    const rowStart = xml.indexOf('>', rowAt);
+    if (rowStart === -1) break;
+    const rowEnd = xml.indexOf('</row>', rowStart);
+    if (rowEnd === -1) break;
+    const row = xml.slice(rowStart + 1, rowEnd);
+    const values: string[] = [];
+    let cellAt = 0;
+    while (cellAt < row.length) {
+      const at = row.indexOf('<c', cellAt);
+      if (at === -1) break;
+      const start = row.indexOf('>', at);
+      if (start === -1) break;
+      const end = row.indexOf('</c>', start);
+      if (end === -1) break;
+      const value = cellValue(row.slice(at + 2, start), row.slice(start + 1, end), shared);
+      if (value !== '') values.push(value);
+      if (values.length > MAX_XML_MATCHES)
+        throw new AppError('validation', 'That file is too large');
+      cellAt = end + 4;
+    }
+    if (values.length > 0) lines.push(values.join('\t'));
+    if (lines.length > MAX_XML_MATCHES) throw new AppError('validation', 'That file is too large');
+    cursor = rowEnd + 6;
+  }
+  return lines;
+}
+
 /** Worksheet text from the package XML: inline strings, shared strings and plain values. */
 async function extractXlsx(bytes: Uint8Array): Promise<string> {
-  assertZipSafe(bytes);
   try {
-    const zip = await JSZip.loadAsync(bytes);
-    const shared = await sharedStrings(zip);
-    const names = Object.keys(zip.files)
-      .filter((name) => /xl\/worksheets\/sheet\d+\.xml$/.test(name))
+    const files = await readZip(bytes);
+    const shared = sharedFromXml(xmlText(files.get('xl/sharedStrings.xml') ?? new Uint8Array()));
+    const names = [...files.keys()]
+      .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
       .sort();
     const lines: string[] = [];
     for (const name of names) {
-      const file = zip.files[name];
+      const file = files.get(name);
       if (!file) continue;
-      const xml = await file.async('string');
-      const rows = xml.match(/<row\b[^>]*>[\s\S]*?<\/row>/g) ?? [];
-      for (const row of rows) {
-        const values = [...row.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)]
-          .map((cell) => cellText(cell[1] ?? '', cell[2] ?? '', shared))
-          .filter((value) => value !== '');
-        if (values.length > 0) lines.push(values.join('\t'));
-      }
+      lines.push(...worksheetLines(xmlText(file), shared));
     }
     return lines.join('\n').trim();
-  } catch {
+  } catch (err) {
+    if (err instanceof AppError) throw err;
     unreadable();
   }
 }
 
 async function extractPptx(bytes: Uint8Array): Promise<string> {
-  assertZipSafe(bytes);
   try {
-    const zip = await JSZip.loadAsync(bytes);
-    const names = Object.keys(zip.files)
-      .filter((name) => /ppt\/slides\/slide\d+\.xml$/.test(name))
+    const files = await readZip(bytes);
+    const names = [...files.keys()]
+      .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
       .sort();
     const lines: string[] = [];
     for (const name of names) {
-      const file = zip.files[name];
+      const file = files.get(name);
       if (!file) continue;
-      const xml = await file.async('string');
-      lines.push(...textsMatching(xml, /<a:t[^>]*>([^<]*)<\/a:t>/g));
+      lines.push(...collectText(xmlText(file), 'a:t'));
     }
     return lines.join('\n').trim();
-  } catch {
+  } catch (err) {
+    if (err instanceof AppError) throw err;
     unreadable();
   }
 }

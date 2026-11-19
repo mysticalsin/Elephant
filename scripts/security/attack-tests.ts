@@ -173,6 +173,7 @@ async function headers(w: World): Promise<void> {
     /src="(\/assets\/[^"]+\.js)"/.exec((await anon.get('/')).text)?.[1] ?? '/assets/none.js';
   const paths: [string, string][] = [
     ['/', 'SPA shell'],
+    ['/knowledge', 'knowledge shell'],
     ['/sign-in', 'SPA route'],
     [asset, 'static asset'],
     ['/api/me', '401 JSON'],
@@ -187,10 +188,11 @@ async function headers(w: World): Promise<void> {
     const h = r.headers;
     const csp = String(h['content-security-policy'] ?? '');
     const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1] ?? '';
+    const knowledgeShell = p === '/knowledge' || p.startsWith('/knowledge/');
     const good =
       /default-src 'self'/.test(csp) &&
-      // wasm-unsafe-eval is only so the self-hosted Tesseract core can compile. JavaScript eval stays closed.
-      scriptSrc === "'self' 'wasm-unsafe-eval'" &&
+      // wasm compile is only on the knowledge shell. JavaScript eval stays closed everywhere.
+      scriptSrc === (knowledgeShell ? "'self' 'wasm-unsafe-eval'" : "'self'") &&
       /frame-ancestors 'none'/.test(csp) &&
       /object-src 'none'/.test(csp) &&
       /base-uri 'none'/.test(csp) &&

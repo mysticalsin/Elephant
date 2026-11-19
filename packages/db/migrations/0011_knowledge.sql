@@ -1,5 +1,5 @@
 -- Knowledge items, their versions and heading-aware chunks, plus the FTS5 index over chunk text.
--- Local only. Not applied remotely. Every table carries tenant_id. Uploads use tenant 'local'.
+-- Every table carries tenant_id. Uploads use tenant 'local'.
 -- knowledge_fts is an FTS5 external-content table, kept in sync by triggers, same shape as 0002_fts.
 -- Down migration: packages/db/down/0011_knowledge.sql
 CREATE TABLE `knowledge_sources` (

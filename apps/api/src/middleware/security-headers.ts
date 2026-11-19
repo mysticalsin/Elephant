@@ -1,12 +1,8 @@
 import type { MiddlewareHandler } from 'hono';
-import { isApiPath, isNoReferrerPath } from '../paths.js';
+import { isApiPath, isKnowledgeShell, isNoReferrerPath } from '../paths.js';
 import type { AppEnv } from '../types.js';
 
-const CSP = [
-  "default-src 'self'",
-  // Tesseract compiles its WebAssembly in the page. This allows that compile and does not
-  // allow JavaScript eval. The wasm, the worker and the English data are served from this origin.
-  "script-src 'self' 'wasm-unsafe-eval'",
+const CSP_TAIL = [
   "style-src 'self'",
   "style-src-attr 'unsafe-inline'",
   "img-src 'self' data: blob:",
@@ -20,8 +16,18 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/**
+ * The knowledge shell compiles recognition in the page. `wasm-unsafe-eval` allows that compile.
+ * It does not allow JavaScript eval. Public share pages and every other response leave it off.
+ */
+function contentSecurityPolicy(path: string): string {
+  const script = isKnowledgeShell(path)
+    ? "script-src 'self' 'wasm-unsafe-eval'"
+    : "script-src 'self'";
+  return `default-src 'self'; ${script}; ${CSP_TAIL}`;
+}
+
 const STATIC_HEADERS: Readonly<Record<string, string>> = {
-  'Content-Security-Policy': CSP,
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -37,6 +43,7 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   // The rebuild also makes headers mutable on fetcher (ASSETS) and Response.redirect() responses.
   c.res = new Response(c.res.body, c.res);
   const headers = c.res.headers;
+  headers.set('Content-Security-Policy', contentSecurityPolicy(c.req.path));
   for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
   // API answers carry personal data: unless a route chose its own policy (posters, segments), nothing is cached.
   if (isApiPath(c.req.path) && !headers.has('Cache-Control'))

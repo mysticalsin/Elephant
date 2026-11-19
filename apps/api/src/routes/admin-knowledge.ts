@@ -74,6 +74,36 @@ function filterLabel(value: string | undefined): DataSource | undefined {
   return value as DataSource;
 }
 
+/** A failed store must not hide the cleanup error. The log is the error name only. */
+function logRollback(step: 'row' | 'objects', err: unknown): void {
+  console.error(
+    JSON.stringify({
+      event: 'knowledge.storage_rollback',
+      step,
+      error: err instanceof Error ? err.name : 'unknown',
+    }),
+  );
+}
+
+async function rollbackAfterFailedStore(deps: AppDeps, id: string, at: number): Promise<void> {
+  try {
+    await knowledge.deleteKnowledgeItem(deps.db, UPLOAD_TENANT_ID, id, {
+      actorType: 'system',
+      action: 'knowledge.delete',
+      targetType: 'knowledge_item',
+      targetId: id,
+      at,
+    });
+  } catch (err) {
+    logRollback('row', err);
+  }
+  try {
+    await deps.storage.deletePrefix(knowledgeItemPrefix(id));
+  } catch (err) {
+    logRollback('objects', err);
+  }
+}
+
 function filterYear(value: string | undefined): number | undefined {
   if (value === undefined || value === '') return undefined;
   if (!/^\d{4}$/.test(value)) throw new AppError('validation', 'That year is not available');
@@ -171,16 +201,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
           contentType: 'text/plain; charset=utf-8',
         });
       } catch (err) {
-        await knowledge
-          .deleteKnowledgeItem(deps.db, UPLOAD_TENANT_ID, id, {
-            actorType: 'system',
-            action: 'knowledge.delete',
-            targetType: 'knowledge_item',
-            targetId: id,
-            at,
-          })
-          .catch(() => undefined);
-        await deps.storage.deletePrefix(knowledgeItemPrefix(id)).catch(() => undefined);
+        await rollbackAfterFailedStore(deps, id, at);
         throw err instanceof Error ? err : new Error('storage failed');
       }
     }
@@ -250,6 +271,10 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
     currentUser(c);
     const id = idParam(c, 'id');
     const at = deps.clock.now();
+    const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id);
+    if (!existing) throw new AppError('not_found', 'Knowledge item not found');
+    // Objects first. A failed delete leaves the row, so the same request can be retried.
+    await deps.storage.deletePrefix(knowledgeItemPrefix(id));
     const removed = await knowledge.deleteKnowledgeItem(
       deps.db,
       UPLOAD_TENANT_ID,
@@ -262,11 +287,6 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
       }),
     );
     if (!removed) throw new AppError('not_found', 'Knowledge item not found');
-    try {
-      await deps.storage.deletePrefix(knowledgeItemPrefix(id));
-    } catch (err) {
-      throw err instanceof Error ? err : new Error('storage failed');
-    }
     return c.body(null, 204);
   });
 

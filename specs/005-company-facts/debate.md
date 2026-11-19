@@ -2,11 +2,11 @@
 
 Risk: high. The slice adds migration 0015 and permission checks. Software Factory requires a debate. Three reviewers, at most three rounds.
 
-| Role | Model | Round 1 | Round 2 |
-| --- | --- | --- | --- |
-| Optimist | Claude Opus | OBJECT | AGREE |
-| Pessimist | GPT | OBJECT | AGREE |
-| Realist | Gemini | OBJECT | AGREE |
+| Role      | Model       | Round 1 | Round 2 |
+| --------- | ----------- | ------- | ------- |
+| Optimist  | Claude Opus | OBJECT  | AGREE   |
+| Pessimist | GPT         | OBJECT  | AGREE   |
+| Realist   | Gemini      | OBJECT  | AGREE   |
 
 CONSENSUS: AGREED
 

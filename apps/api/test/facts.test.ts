@@ -11,6 +11,15 @@ beforeEach(async () => {
     env.DB.prepare('DELETE FROM company_fact_revisions'),
     env.DB.prepare('DELETE FROM company_facts'),
     env.DB.prepare('DELETE FROM audit_log'),
+    env.DB.prepare(
+      `DELETE FROM user_roles WHERE role_id IN ('role_fact_pricing', 'role_fact_solution', 'role_fact_pricing_edit')`,
+    ),
+    env.DB.prepare(
+      `DELETE FROM role_sections WHERE role_id IN ('role_fact_pricing', 'role_fact_solution', 'role_fact_pricing_edit')`,
+    ),
+    env.DB.prepare(
+      `DELETE FROM roles WHERE id IN ('role_fact_pricing', 'role_fact_solution', 'role_fact_pricing_edit')`,
+    ),
   ]);
 });
 
@@ -21,15 +30,15 @@ async function plant(id: string, name: string, sections: readonly string[]) {
     .bind(id, name, NOW, NOW)
     .run();
   for (const section of sections) {
-    await env.DB.prepare(`INSERT INTO role_sections (role_id, section) VALUES (?, ?)`).bind(id, section).run();
+    await env.DB.prepare(`INSERT INTO role_sections (role_id, section) VALUES (?, ?)`)
+      .bind(id, section)
+      .run();
   }
 }
 
 async function hold(userId: string, roleId: string) {
   await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(userId).run();
-  await env.DB.prepare(
-    'INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)',
-  )
+  await env.DB.prepare('INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)')
     .bind(userId, roleId, NOW)
     .run();
   await env.DB.prepare(`UPDATE users SET role = 'member' WHERE id = ?`).bind(userId).run();
@@ -64,7 +73,9 @@ describe('company facts register', () => {
     const message = ((await bad.json()) as { error: { message: string } }).error.message;
     expect(message).toBe('The value is not in the source');
     expect(message).not.toContain('TEST Other');
-    const count = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{ n: number }>();
+    const count = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{
+      n: number;
+    }>();
     expect(count?.n).toBe(0);
   });
 
@@ -84,7 +95,8 @@ describe('company facts register', () => {
       json: factBody(),
     });
     expect(created.status).toBe(201);
-    const fact = ((await created.json()) as { fact: { id: string; verifiedAt: number | null } }).fact;
+    const fact = ((await created.json()) as { fact: { id: string; verifiedAt: number | null } })
+      .fact;
     expect(fact.verifiedAt).toBeNull();
 
     expect(
@@ -125,7 +137,9 @@ describe('company facts register', () => {
     });
     expect(refused.status).toBe(403);
 
-    const pricingOverdue = await call(app, 'GET', '/api/bids/facts/overdue', { cookie: pricing.cookie });
+    const pricingOverdue = await call(app, 'GET', '/api/bids/facts/overdue', {
+      cookie: pricing.cookie,
+    });
     expect(pricingOverdue.status).toBe(200);
     const pricingFacts = ((await pricingOverdue.json()) as { facts: { subject: string }[] }).facts;
     expect(pricingFacts.map((item) => item.subject)).toEqual(['TEST consultant day']);
@@ -135,10 +149,14 @@ describe('company facts register', () => {
     });
     expect(((await solutionOverdue.json()) as { facts: unknown[] }).facts).toEqual([]);
 
-    const adminOverdue = await call(app, 'GET', '/api/bids/facts/overdue', { cookie: admin.cookie });
-    expect(((await adminOverdue.json()) as { facts: { subject: string }[] }).facts.map((item) => item.subject)).toContain(
-      'TEST consultant day',
-    );
+    const adminOverdue = await call(app, 'GET', '/api/bids/facts/overdue', {
+      cookie: admin.cookie,
+    });
+    expect(
+      ((await adminOverdue.json()) as { facts: { subject: string }[] }).facts.map(
+        (item) => item.subject,
+      ),
+    ).toContain('TEST consultant day');
   });
 
   it('keeps the previous value and who changed it, and the audit row omits the value', async () => {
@@ -159,7 +177,9 @@ describe('company facts register', () => {
       },
     });
     expect(edited.status).toBe(200);
-    expect(((await edited.json()) as { fact: { verifiedAt: number | null } }).fact.verifiedAt).toBeNull();
+    expect(
+      ((await edited.json()) as { fact: { verifiedAt: number | null } }).fact.verifiedAt,
+    ).toBeNull();
 
     const detail = await call(app, 'GET', `/api/bids/facts/${id}`, { cookie: admin.cookie });
     expect(detail.status).toBe(200);
@@ -181,8 +201,12 @@ describe('company facts register', () => {
     await plant('role_fact_pricing_edit', 'Pricing edit', ['bid', 'bid.pricing']);
     await hold(pricing.user.id, 'role_fact_pricing_edit');
     expect(
-      (await call(app, 'PATCH', `/api/bids/facts/${id}`, { cookie: pricing.cookie, json: { reviewDueAt: PAST } }))
-        .status,
+      (
+        await call(app, 'PATCH', `/api/bids/facts/${id}`, {
+          cookie: pricing.cookie,
+          json: { reviewDueAt: PAST },
+        })
+      ).status,
     ).toBe(403);
   });
 });

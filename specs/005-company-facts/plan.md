@@ -132,6 +132,6 @@ apps/web/src/routes/fact.tsx
 
 ## Complexity Tracking
 
-| Violation | Why Needed                                            | Simpler Alternative Rejected Because         |
-| --------- | ----------------------------------------------------- | -------------------------------------------- |
+| Violation | Why Needed                                                 | Simpler Alternative Rejected Because         |
+| --------- | ---------------------------------------------------------- | -------------------------------------------- |
 | None      | The resource methods are functions on the existing client. | A Refine runtime would be a second UI stack. |

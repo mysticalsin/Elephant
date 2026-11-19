@@ -40,7 +40,8 @@ describe('0015_company_facts', () => {
   });
 
   it('creates only its tables, rejects a value outside the source, and leaves the rest on the way down', async () => {
-    expect(upSql).not.toMatch(/0012|0013|0014/);
+    const body = upSql.replace(/--[^\n]*/g, '');
+    expect(body).not.toMatch(/0012|0013|0014/);
     expect(await names(`SELECT name FROM sqlite_master WHERE name = 'knowledge_fts'`)).toEqual([
       'knowledge_fts',
     ]);
@@ -50,9 +51,11 @@ describe('0015_company_facts', () => {
 
     await apply(downSql);
     await apply(downSql);
-    expect(await names(`SELECT name FROM sqlite_master WHERE name IN ('company_facts', 'company_fact_revisions')`)).toEqual(
-      [],
-    );
+    expect(
+      await names(
+        `SELECT name FROM sqlite_master WHERE name IN ('company_facts', 'company_fact_revisions')`,
+      ),
+    ).toEqual([]);
 
     await apply(upSql);
     expect(
@@ -94,9 +97,11 @@ describe('0015_company_facts', () => {
     ).run();
 
     await apply(downSql);
-    expect(await names(`SELECT name FROM sqlite_master WHERE name IN ('company_facts', 'company_fact_revisions')`)).toEqual(
-      [],
-    );
+    expect(
+      await names(
+        `SELECT name FROM sqlite_master WHERE name IN ('company_facts', 'company_fact_revisions')`,
+      ),
+    ).toEqual([]);
     expect(await names(`SELECT name FROM sqlite_master WHERE name = 'knowledge_fts'`)).toEqual([
       'knowledge_fts',
     ]);

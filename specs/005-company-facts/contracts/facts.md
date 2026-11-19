@@ -7,7 +7,23 @@ All paths require a signed-in user who holds `bid`. Without `bid`, 404. Without 
 Facts the caller may manage. Platform admin receives every fact. Anyone else receives facts whose owner section they hold.
 
 ```json
-{ "facts": [ { "id": "…", "company": "mantu", "kind": "fact", "subject": "legal_name", "value": "…", "source": "…", "ownerSection": "bid.qualify", "verifiedAt": null, "reviewDueAt": 1700000000000, "overdue": true, "updatedAt": 1700000000000 } ] }
+{
+  "facts": [
+    {
+      "id": "…",
+      "company": "mantu",
+      "kind": "fact",
+      "subject": "legal_name",
+      "value": "…",
+      "source": "…",
+      "ownerSection": "bid.qualify",
+      "verifiedAt": null,
+      "reviewDueAt": 1700000000000,
+      "overdue": true,
+      "updatedAt": 1700000000000
+    }
+  ]
+}
 ```
 
 ## `GET /api/bids/facts/overdue`

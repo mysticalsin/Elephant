@@ -37,7 +37,7 @@ describe('company facts screen', () => {
     });
     renderRoutes(createRoutes, ['/bids/facts']);
     expect(await screen.findByRole('heading', { name: 'Company facts' })).toBeInTheDocument();
-    expect(screen.getByText('No company facts')).toBeInTheDocument();
+    expect(await screen.findByText('No company facts')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'New fact' })).toHaveLength(1);
     expect(screen.queryByRole('heading', { name: 'Overdue' })).not.toBeInTheDocument();
   });

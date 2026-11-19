@@ -132,14 +132,16 @@ async function withParts(sizes: readonly number[]): Promise<Uint8Array> {
   const cdOffset = view.getUint32(eocdAt + 16, true);
   const cdSize = view.getUint32(eocdAt + 12, true);
   const count = view.getUint16(eocdAt + 10, true);
-  const locals = [base.slice(0, cdOffset)];
-  const central = [base.slice(cdOffset, cdOffset + cdSize)];
+  const locals: Uint8Array[] = [new Uint8Array(base.slice(0, cdOffset))];
+  const central: Uint8Array[] = [new Uint8Array(base.slice(cdOffset, cdOffset + cdSize))];
   let offset = cdOffset;
   for (let i = 0; i < sizes.length; i++) {
     const { compressed, inflated } = deflatePayload(sizes[i]!);
     if (inflated !== sizes[i]) throw new Error(`part ${i} inflated to ${inflated}`);
     const header = localHeader(`word/media/p${i}.bin`, compressed.length, inflated);
-    locals.push(header, compressed);
+    const payload = new Uint8Array(compressed.byteLength);
+    payload.set(compressed);
+    locals.push(header, payload);
     central.push(centralHeader(`word/media/p${i}.bin`, compressed.length, inflated, offset));
     offset += header.length + compressed.length;
   }

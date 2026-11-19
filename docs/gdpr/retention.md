@@ -5,9 +5,10 @@ What Vision deletes, when, and how. Source of truth: `packages/core/src/retentio
 ## How it runs
 
 - A cron trigger runs the job daily at **03:00 UTC** (`"crons": ["0 3 * * *"]` in `apps/api/wrangler.jsonc`). It does not run in the `dev` and `e2e` environments.
-- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, plus at most 8 statements for abandoned uploads and one settings read: **889**. The buyer purge below reserves **10** more (two deletes for each of four concerns, one delete for a clock whose content was never saved, and one observation), so the worst case is **899**. Re-checked against main `8426aeb`: that merge added no retention statements. The cap is **900**, so one statement stays unused. A statement that would pass 899 is not started. Erasure is a separate request and is not under this cap. A bigger backlog drains over the following days.
+- Each job works in batches of **500 rows**, up to **80 batches per job per run** (40,000 rows). There are 11 jobs of that kind, plus at most 8 statements for abandoned uploads and one settings read: **889**. The buyer purge below reserves **10** more (two deletes for each of four concerns, one delete for a clock whose content was never saved, and one observation), so the purge worst case is **899**. Re-checked against main `d5af913`: that merge added no retention statements. One audit insert follows the purge. The cap is **900**, and that insert uses the statement that had been left unused, so the worst case is **900**. A purge statement that would pass 899 is not started. Erasure is a separate request and is not under this cap. A bigger backlog drains over the following days.
 - A failing table is logged by name (`retention.failed`, with the error class only) and skipped. The others still run. The run then fails so the cron history shows it. The next run retries.
 - Logs carry table names and counts, never row content (`retention.done`).
+- Each run also writes one `audit_log` row, action `retention.run`: start, end, outcome (`ok` or the error class), and purged counts per table. The row has no buyer body, address, or id.
 - Check it: `cd apps/api && npx wrangler tail vision --search retention`.
 
 ## The rules

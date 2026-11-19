@@ -1,5 +1,5 @@
 import { DEFAULT_RETENTION_MONTHS, MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from './audit.js';
-import type { Storage } from './ports.js';
+import type { Clock, Storage } from './ports.js';
 import { SESSION_IDLE_MS } from './sessions.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -23,7 +23,8 @@ export const MONTH_MS = 30.44 * DAY_MS;
  * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
  * is 889. The buyer purge then reserves 10 (two deletes for each of four concerns, one delete for a clock
  * whose content was never saved, plus one observation), worst case 899.
- * Re-checked against main 8426aeb: that merge added no retention statements. The cap is 900. One statement stays unused.
+ * Re-checked against main d5af913: that merge added no retention statements. One audit insert follows.
+ * The cap is 900, so the worst case including that insert is 900.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
  */
 export const RETENTION_BATCH = 500;
@@ -44,6 +45,74 @@ export const STATEMENT_HARD_STOP = 899;
 
 export const BUYER_CONCERNS = ['questions', 'entries', 'opens', 'briefs'] as const;
 export type BuyerConcern = (typeof BUYER_CONCERNS)[number];
+
+/** What Privacy and security says. The same clock as `BUYER_RETENTION_MS`, and the daily job at 03:00 UTC. */
+export const BUYER_ROOM_PURGE_NOTICE =
+  'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).';
+
+/** One audit row per retention run. Counts only: no row body, address, or id. */
+export const RETENTION_RUN_ACTION = 'retention.run';
+
+export const RETENTION_COUNT_KEYS = [
+  'otpChallenges',
+  'sessions',
+  'viewerSessions',
+  'rateLimits',
+  'devOutbox',
+  'viewEvents',
+  'auditLog',
+  'readNotifications',
+  'viewersAnonymised',
+  'shareRecipients',
+  'endedShareSessions',
+  'abandonedUploads',
+  'questions',
+  'entries',
+  'opens',
+  'briefs',
+  'clocks',
+] as const;
+
+export type RetentionCountKey = (typeof RETENTION_COUNT_KEYS)[number];
+export type RetentionRunCounts = Record<RetentionCountKey, number>;
+
+export interface RetentionRunAudit {
+  startedAt: number;
+  endedAt: number;
+  /** `ok`, or the error's class name. Never the message. */
+  outcome: string;
+  counts: RetentionRunCounts;
+}
+
+const RUN_OUTCOME = /^(ok|[A-Za-z_$][A-Za-z0-9_$]*)$/;
+
+/** The allowlisted run, or null when the stored document is not one. Extra keys are dropped. */
+export function retentionRunFromMetadata(metadata: unknown): RetentionRunAudit | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const body = metadata as Record<string, unknown>;
+  if (typeof body['startedAt'] !== 'number' || !Number.isFinite(body['startedAt'])) return null;
+  if (typeof body['endedAt'] !== 'number' || !Number.isFinite(body['endedAt'])) return null;
+  if (typeof body['outcome'] !== 'string' || !RUN_OUTCOME.test(body['outcome'])) return null;
+  if (!body['counts'] || typeof body['counts'] !== 'object') return null;
+  const raw = body['counts'] as Record<string, unknown>;
+  const counts = {} as RetentionRunCounts;
+  for (const key of RETENTION_COUNT_KEYS) {
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
+    counts[key] = value;
+  }
+  return {
+    startedAt: body['startedAt'],
+    endedAt: body['endedAt'],
+    outcome: body['outcome'],
+    counts,
+  };
+}
+
+export interface BuyerPurgeCount {
+  content: number;
+  clocks: number;
+}
 
 export interface BuyerBacklog {
   concern: BuyerConcern | 'clocks';
@@ -105,9 +174,9 @@ export interface RetentionStore {
   deleteAbandonedUploads(ids: readonly string[]): Promise<number>;
   /**
    * One concern: two deletes in one batch (the content-free clock rows for the due keys, then those content rows).
-   * Selection is inside each DELETE. Returns how many content rows went.
+   * Selection is inside each DELETE. Returns how many content rows and clock rows went.
    */
-  purgeBuyerConcern(concern: BuyerConcern, before: number, limit: number): Promise<number>;
+  purgeBuyerConcern(concern: BuyerConcern, before: number, limit: number): Promise<BuyerPurgeCount>;
   /** One statement. Counts and oldest `first_stored_at` per concern. No values, bodies, or answers. */
   observeBuyerBacklog(before: number): Promise<BuyerBacklog[]>;
   /**
@@ -115,6 +184,8 @@ export interface RetentionStore {
    * A clock that still has its content is left for that concern's delete.
    */
   purgeUnsavedClocks(before: number, limit: number): Promise<number>;
+  /** One statement. The run's times, outcome, and counts. No row body, address, or id. */
+  recordRetentionRun(audit: RetentionRunAudit): Promise<void>;
 }
 
 export interface RetentionDeps {
@@ -123,6 +194,8 @@ export interface RetentionDeps {
   storage?: Pick<Storage, 'abortMultipart'>;
   /** Receives table names and counts only, never row content. */
   log?: (event: string, data: Record<string, unknown>) => void;
+  /** Read again for the audit's end. When absent, the end is `now`. */
+  clock?: Clock;
 }
 
 export interface RetentionResult {
@@ -176,11 +249,41 @@ async function purgeAbandonedUploads(
   return total;
 }
 
+export interface BuyerPurgeCounts {
+  questions: number;
+  entries: number;
+  opens: number;
+  briefs: number;
+  clocks: number;
+}
+
 export interface BuyerPurgeOutcome {
   issued: number;
   skipped: boolean;
   overdue: boolean;
   backlog: BuyerBacklog[];
+  counts: BuyerPurgeCounts;
+  /** Set when a buyer statement threw. The message is not copied into the audit. */
+  error: unknown;
+}
+
+function emptyBuyerCounts(): BuyerPurgeCounts {
+  return { questions: 0, entries: 0, opens: 0, briefs: 0, clocks: 0 };
+}
+
+function buyerStop(
+  issued: number,
+  counts: BuyerPurgeCounts,
+  error: unknown = null,
+): BuyerPurgeOutcome {
+  return { issued, skipped: error === null, overdue: false, backlog: [], counts, error };
+}
+
+const ERROR_CLASS = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+function errorClassOf(err: unknown): string {
+  const name = err instanceof Error ? err.name : '';
+  return ERROR_CLASS.test(name) ? name : 'Error';
 }
 
 /**
@@ -193,32 +296,48 @@ export async function purgeBuyerRoomRecords(
   issued: number,
   log?: RetentionDeps['log'],
 ): Promise<BuyerPurgeOutcome> {
+  const counts = emptyBuyerCounts();
   if (issued > BUYER_PURGE_START_AFTER) {
     log?.('retention.buyer_purge_skipped', { issued });
-    return { issued, skipped: true, overdue: false, backlog: [] };
+    return buyerStop(issued, counts);
   }
   const before = now - BUYER_RETENTION_MS;
   let next = issued;
   for (const concern of BUYER_CONCERNS) {
     if (next + 2 > STATEMENT_HARD_STOP) {
       log?.('retention.buyer_purge_skipped', { issued: next });
-      return { issued: next, skipped: true, overdue: false, backlog: [] };
+      return buyerStop(next, counts);
     }
     next += 2;
-    await store.purgeBuyerConcern(concern, before, RETENTION_BATCH);
+    try {
+      const purged = await store.purgeBuyerConcern(concern, before, RETENTION_BATCH);
+      counts[concern] += purged.content;
+      counts.clocks += purged.clocks;
+    } catch (err) {
+      return buyerStop(next, counts, err);
+    }
   }
   if (next + 1 > STATEMENT_HARD_STOP) {
     log?.('retention.buyer_purge_skipped', { issued: next });
-    return { issued: next, skipped: true, overdue: false, backlog: [] };
+    return buyerStop(next, counts);
   }
   next += 1;
-  await store.purgeUnsavedClocks(before, RETENTION_BATCH);
+  try {
+    counts.clocks += await store.purgeUnsavedClocks(before, RETENTION_BATCH);
+  } catch (err) {
+    return buyerStop(next, counts, err);
+  }
   if (next + 1 > STATEMENT_HARD_STOP) {
     log?.('retention.buyer_purge_skipped', { issued: next });
-    return { issued: next, skipped: true, overdue: false, backlog: [] };
+    return buyerStop(next, counts);
   }
   next += 1;
-  const backlog = await store.observeBuyerBacklog(before);
+  let backlog: BuyerBacklog[];
+  try {
+    backlog = await store.observeBuyerBacklog(before);
+  } catch (err) {
+    return buyerStop(next, counts, err);
+  }
   const overdueAt = now - BUYER_RETENTION_MS - BUYER_OVERDUE_GRACE_MS;
   const overdue = backlog.filter((row) => row.oldest !== null && row.oldest < overdueAt);
   for (const row of overdue) {
@@ -228,7 +347,7 @@ export async function purgeBuyerRoomRecords(
       oldest: row.oldest,
     });
   }
-  return { issued: next, skipped: false, overdue: overdue.length > 0, backlog };
+  return { issued: next, skipped: false, overdue: overdue.length > 0, backlog, counts, error: null };
 }
 
 /**
@@ -275,13 +394,18 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     abandonedUploads: 0,
   };
   const failed: string[] = [];
+  let failureClass: string | null = null;
+  const noteFailure = (err: unknown) => {
+    if (failureClass === null) failureClass = errorClassOf(err);
+  };
   for (const [table, deleteBatch] of jobs) {
     try {
       result[table] = await drain(deleteBatch, issued);
     } catch (err) {
       failed.push(table);
+      noteFailure(err);
       // The class name only: messages from the database can quote row content.
-      log?.('retention.failed', { table, error: err instanceof Error ? err.name : typeof err });
+      log?.('retention.failed', { table, error: errorClassOf(err) });
     }
   }
   try {
@@ -292,24 +416,53 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     );
   } catch (err) {
     failed.push('abandonedUploads');
-    log?.('retention.failed', {
-      table: 'abandonedUploads',
-      error: err instanceof Error ? err.name : typeof err,
-    });
+    noteFailure(err);
+    log?.('retention.failed', { table: 'abandonedUploads', error: errorClassOf(err) });
   }
   let backlog: BuyerBacklog[] = [];
+  let buyerCounts = emptyBuyerCounts();
   try {
     const buyer = await purgeBuyerRoomRecords(store, now, issued.n, log);
     issued.n = buyer.issued;
     backlog = buyer.backlog;
-    if (buyer.skipped || buyer.overdue) failed.push('buyerRoom');
+    buyerCounts = buyer.counts;
+    if (buyer.error) {
+      failed.push('buyerRoom');
+      noteFailure(buyer.error);
+      log?.('retention.failed', { table: 'buyerRoom', error: errorClassOf(buyer.error) });
+    } else if (buyer.skipped || buyer.overdue) {
+      failed.push('buyerRoom');
+    }
   } catch (err) {
     failed.push('buyerRoom');
-    log?.('retention.failed', {
-      table: 'buyerRoom',
-      error: err instanceof Error ? err.name : typeof err,
-    });
+    noteFailure(err);
+    log?.('retention.failed', { table: 'buyerRoom', error: errorClassOf(err) });
   }
+  const outcome = failed.length > 0 ? (failureClass ?? 'Error') : 'ok';
+  await store.recordRetentionRun({
+    startedAt: now,
+    endedAt: deps.clock?.now() ?? now,
+    outcome,
+    counts: {
+      otpChallenges: result.otpChallenges,
+      sessions: result.sessions,
+      viewerSessions: result.viewerSessions,
+      rateLimits: result.rateLimits,
+      devOutbox: result.devOutbox,
+      viewEvents: result.viewEvents,
+      auditLog: result.auditLog,
+      readNotifications: result.readNotifications,
+      viewersAnonymised: result.viewersAnonymised,
+      shareRecipients: result.shareRecipients,
+      endedShareSessions: result.endedShareSessions,
+      abandonedUploads: result.abandonedUploads,
+      questions: buyerCounts.questions,
+      entries: buyerCounts.entries,
+      opens: buyerCounts.opens,
+      briefs: buyerCounts.briefs,
+      clocks: buyerCounts.clocks,
+    },
+  });
   if (failed.length > 0) throw new Error(`retention failed for: ${failed.join(', ')}`);
   log?.('retention.done', { ...result, buyerBacklog: backlog });
   return result;

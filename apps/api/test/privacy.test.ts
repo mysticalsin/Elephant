@@ -284,9 +284,13 @@ describe('retention job (D1)', () => {
     expect((await all<{ id: string }>('SELECT id FROM view_events')).map((r) => r.id)).toEqual([
       'NEW',
     ]);
-    expect((await all<{ id: string }>('SELECT id FROM audit_log')).map((r) => r.id)).toEqual([
+    const auditLeft = await all<{ id: string; action: string }>(
+      'SELECT id, action FROM audit_log',
+    );
+    expect(auditLeft.filter((row) => row.action !== 'retention.run').map((row) => row.id)).toEqual([
       'ANEW',
     ]);
+    expect(auditLeft.filter((row) => row.action === 'retention.run')).toHaveLength(1);
     expect(await all('SELECT opens, plays, watched_ms FROM view_stats')).toEqual([
       { opens: 7, plays: 3, watched_ms: 9000 },
     ]);
@@ -303,9 +307,13 @@ describe('retention job (D1)', () => {
     );
     await runRetention({ store: createRetentionStore(db) }, NOW);
     await run(`DELETE FROM settings WHERE key = 'retentionMonths'`);
-    expect((await all<{ id: string }>('SELECT id FROM audit_log')).map((r) => r.id)).toEqual([
+    const auditLeft = await all<{ id: string; action: string }>(
+      'SELECT id, action FROM audit_log',
+    );
+    expect(auditLeft.filter((row) => row.action !== 'retention.run').map((row) => row.id)).toEqual([
       'A5',
     ]);
+    expect(auditLeft.filter((row) => row.action === 'retention.run')).toHaveLength(1);
   });
 
   it('purges uploads never completed after 7 days, with their storage upload, and keeps the rest', async () => {

@@ -21,7 +21,11 @@ function fakeStore(
     Record<
       keyof Omit<
         RetentionStore,
-        'retentionSetting' | 'deleteAbandonedUploads' | 'purgeBuyerConcern' | 'observeBuyerBacklog'
+        | 'retentionSetting'
+        | 'deleteAbandonedUploads'
+        | 'purgeBuyerConcern'
+        | 'observeBuyerBacklog'
+        | 'recordRetentionRun'
       >,
       number
     >
@@ -70,7 +74,7 @@ function fakeStore(
     purgeBuyerConcern: (concern, before, limit) => {
       calls.push({ method: 'purgeBuyerConcern', args: [before, limit] });
       void concern;
-      return Promise.resolve(0);
+      return Promise.resolve({ content: 0, clocks: 0 });
     },
     purgeUnsavedClocks: (before, limit) => {
       calls.push({ method: 'purgeUnsavedClocks', args: [before, limit] });
@@ -79,6 +83,10 @@ function fakeStore(
     observeBuyerBacklog: (before) => {
       calls.push({ method: 'observeBuyerBacklog', args: [before] });
       return Promise.resolve([]);
+    },
+    recordRetentionRun: () => {
+      calls.push({ method: 'recordRetentionRun', args: [] });
+      return Promise.resolve();
     },
   };
   return { store, calls };
@@ -254,7 +262,7 @@ describe('buyer room purge', () => {
     store.purgeBuyerConcern = (concern, bound) => {
       order.push(`${concern}-clock`, concern);
       expect(bound).toBe(before);
-      return Promise.resolve(1);
+      return Promise.resolve({ content: 1, clocks: 0 });
     };
     store.purgeUnsavedClocks = (bound) => {
       order.push('clocks');
@@ -287,7 +295,7 @@ describe('buyer room purge', () => {
       if (concern === 'questions') {
         for (const at of [dueAt, keptAt]) if (at < bound) seen.push(at);
       }
-      return Promise.resolve(0);
+      return Promise.resolve({ content: 0, clocks: 0 });
     };
     store.observeBuyerBacklog = () => Promise.resolve([]);
     await purgeBuyerRoomRecords(store, NOW, 1);
@@ -314,7 +322,7 @@ describe('buyer room purge', () => {
     const calls: string[] = [];
     store.purgeBuyerConcern = (concern) => {
       calls.push(concern);
-      return Promise.resolve(concern === 'questions' ? 500 : 1);
+      return Promise.resolve({ content: concern === 'questions' ? 500 : 1, clocks: 0 });
     };
     store.observeBuyerBacklog = () => {
       calls.push('observe');
@@ -388,8 +396,9 @@ describe('buyer room purge', () => {
     expect(clocks).toEqual([NOW - 90 * DAY, RETENTION_BATCH]);
     const concerns = calls.filter((call) => call.method === 'purgeBuyerConcern');
     // `calls` omits the settings read. Each concern call is two statements.
+    // The audit insert is the last statement.
     const statements = 1 + calls.length + concerns.length;
-    expect(statements).toBe(899);
+    expect(statements).toBe(900);
     expect(statements).toBeLessThanOrEqual(900);
   });
 
@@ -416,7 +425,7 @@ describe('buyer room purge', () => {
     expect(calls.filter((call) => call.method === 'purgeUnsavedClocks')).toHaveLength(1);
     expect(observes).toHaveLength(1);
     const statements = 1 + calls.length + concerns.length;
-    expect(statements).toBe(899);
+    expect(statements).toBe(900);
     expect(statements).toBeLessThanOrEqual(900);
   });
 });

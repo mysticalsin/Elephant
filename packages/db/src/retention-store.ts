@@ -1,6 +1,12 @@
-import type { BuyerConcern, RetentionStore } from '@vision/core';
+import {
+  RETENTION_RUN_ACTION,
+  type BuyerConcern,
+  type BuyerPurgeCount,
+  type RetentionStore,
+} from '@vision/core';
 import { and, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from './client.js';
+import { recordAudit } from './repos/audit.js';
 import * as settingsRepo from './repos/settings.js';
 import {
   assumptionEntries,
@@ -76,7 +82,24 @@ export function createRetentionStore(db: Db): RetentionStore {
     purgeBuyerConcern: (concern, before, limit) => purgeBuyerConcern(db, concern, before, limit),
     observeBuyerBacklog: (before) => observeBuyerBacklog(db, before),
     purgeUnsavedClocks: (before, limit) => purgeUnsavedClocks(db, before, limit),
+    recordRetentionRun: (audit) =>
+      recordAudit(db, {
+        actorType: 'system',
+        action: RETENTION_RUN_ACTION,
+        metadata: {
+          startedAt: audit.startedAt,
+          endedAt: audit.endedAt,
+          outcome: audit.outcome,
+          counts: audit.counts,
+        },
+        at: audit.endedAt,
+      }),
   };
+}
+
+function changesOf(result: { meta?: { changes?: number } } | undefined): number {
+  const changes = result?.meta?.changes;
+  return typeof changes === 'number' && Number.isInteger(changes) && changes > 0 ? changes : 0;
 }
 
 /** A clock with no content row. The key shape matches the purge for that kind. */
@@ -117,7 +140,7 @@ async function purgeBuyerConcern(
   concern: BuyerConcern,
   before: number,
   limit: number,
-): Promise<number> {
+): Promise<BuyerPurgeCount> {
   const pair = {
     questions: [
       sql`kind = 'question' AND key IN (SELECT viewer_id || ':' || id FROM share_questions WHERE created_at < ${before} ORDER BY created_at, id LIMIT ${limit})`,
@@ -143,11 +166,11 @@ async function purgeBuyerConcern(
     briefs: championBriefs,
   }[concern];
   const [clockWhere, rowWhere] = pair;
-  await db.batch([
+  const [clocks, rows] = await db.batch([
     db.delete(buyerContentClock).where(clockWhere),
     db.delete(content).where(rowWhere),
   ]);
-  return 0;
+  return { clocks: changesOf(clocks), content: changesOf(rows) };
 }
 
 async function observeBuyerBacklog(db: Db, before: number) {

@@ -20,9 +20,9 @@ describe('navFor', () => {
     expect(nav.admin).toEqual([]);
   });
 
-  it('shows the bid pipeline only when bid is granted, and nothing else for a reviewer', () => {
+  it('shows Bid Pipeline and Company facts when bid is granted, and nothing else for a reviewer', () => {
     const nav = navFor(['bid', 'bid.reviews']);
-    expect(nav.primary.map((item) => item.label)).toEqual(['Bid Pipeline']);
+    expect(nav.primary.map((item) => item.label)).toEqual(['Bid Pipeline', 'Company facts']);
     expect(nav.admin).toEqual([]);
   });
 
@@ -60,7 +60,10 @@ describe('navFor', () => {
 
     expect(navFor(['platform.admin']).admin.map((item) => item.label)).not.toContain('Knowledge');
     expect(navFor(['platform.admin']).primary.map((item) => item.label)).not.toContain('Knowledge');
-    expect(navFor(['bid']).primary.map((item) => item.label)).toEqual(['Bid Pipeline']);
+    expect(navFor(['bid']).primary.map((item) => item.label)).toEqual([
+      'Bid Pipeline',
+      'Company facts',
+    ]);
     expect(navFor([...SECTIONS]).primary.map((item) => item.label)).toContain('Knowledge');
     expect(navFor([...SECTIONS]).admin.map((item) => item.label)).not.toContain('Knowledge');
   });

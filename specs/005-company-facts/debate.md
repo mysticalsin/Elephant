@@ -1,0 +1,40 @@
+# Plan debate: Company facts register
+
+Risk: high. The slice adds migration 0015 and permission checks. Software Factory requires a debate. Three reviewers, at most three rounds.
+
+| Role | Model | Round 1 | Round 2 |
+| --- | --- | --- | --- |
+| Optimist | Claude Opus | OBJECT | AGREE |
+| Pessimist | GPT | OBJECT | AGREE |
+| Realist | Gemini | OBJECT | AGREE |
+
+CONSENSUS: AGREED
+
+Round 2 closed the blocks. No third round.
+
+## Round 1 blocks, and the change that cleared each
+
+- Unverified or overdue facts must not count as ready. `registerFillBlock` returns unverified or overdue unless `verifiedAt` is set and `reviewDueAt` is not before now. A value edit clears `verifiedAt` in the same batch as the revision.
+- `/api/bids/facts` was an unknown path and would 404 even for a person with `bid`. `bidAccess` allows that prefix after the `bid` check. Section paths such as `/api/bids/pricing` stay exact.
+- A validate call needs a citation the server slices. This slice stores the source. The next slice slices it. The fact value is at most 500 characters so it fits a 500-character citation window.
+- Reads and writes of a fact require the owner section or platform admin, and the row's tenant is `local`. Another tenant id is not returned. Rate cards are not copied into a draft by this slice.
+- `subject`, `value`, `source` and `owner_section` are non-empty. `instr(source, value) > 0` is not enough on its own, because `instr` of an empty string is 1.
+- The migration creates and drops only its two tables. It does not touch `role_sections` or `knowledge_fts`. Numbers 0012, 0013 and 0014 are not files.
+- Audit metadata and validation messages do not contain the value or the source. These routes do not log the body.
+- A successful later validation sets the field status to filled, so a coverage meter can move. This slice does not render that meter.
+
+## Not adopted
+
+A second tenant system. The app already has one upload tenant, `local`. A negative test inserts another tenant id and expects it to be invisible. That is the check. It is not a new product.
+
+## Failing test, before the fix
+
+`packages/core/src/facts/register.test.ts`
+
+`apps/api/test/facts.test.ts`
+
+`apps/api/test/facts-migration.test.ts`
+
+`apps/web/test/facts-route.test.tsx`
+
+The nav expectation in `apps/web/src/components/shell/nav.test.ts` names Company facts before the item exists.

@@ -4,7 +4,7 @@ import {
   retentionRunFromMetadata,
   type RetentionRunAudit,
 } from '@vision/core';
-import { desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { auditLog } from '../schema.js';
 import type { ActorType } from '../types.js';
@@ -54,7 +54,13 @@ export async function latestRetentionRun(db: Db): Promise<RetentionRunAudit | nu
   const [row] = await db
     .select({ metadata: auditLog.metadata })
     .from(auditLog)
-    .where(eq(auditLog.action, RETENTION_RUN_ACTION))
+    .where(
+      and(
+        eq(auditLog.action, RETENTION_RUN_ACTION),
+        eq(auditLog.actorType, 'system'),
+        isNull(auditLog.actorId),
+      ),
+    )
     .orderBy(desc(auditLog.createdAt))
     .limit(1);
   return retentionRunFromMetadata(row?.metadata ?? null);

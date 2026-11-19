@@ -119,4 +119,23 @@ describe('worker wiring (test wrangler config: assets, run_worker_first)', () =>
     );
     log.mockRestore();
   });
+
+  it('keeps the scheduled event open until the retention audit row is written', async () => {
+    await env.DB.prepare(`DELETE FROM audit_log WHERE action = 'retention.run'`).run();
+    const ctx = createExecutionContext();
+    const returned = worker.scheduled(
+      createScheduledController({ cron: '0 3 * * *', scheduledTime: Date.now() }),
+      env,
+      ctx,
+    );
+    expect(returned).toBeInstanceOf(Promise);
+    await returned;
+    const rows = await env.DB.prepare(
+      `SELECT metadata FROM audit_log WHERE action = 'retention.run'`,
+    ).all<{ metadata: string }>();
+    expect(rows.results.length).toBeGreaterThan(0);
+    const text = JSON.stringify(rows.results[0]?.metadata);
+    expect(text).not.toContain('@');
+    expect(text).not.toContain('buyer');
+  });
 });

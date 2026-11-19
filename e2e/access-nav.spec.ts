@@ -22,7 +22,11 @@ function nav(page: Page) {
   return page.getByRole('navigation', { name: 'Primary' });
 }
 
-test('an admin sees library, the bid pipeline and Access', async ({ page, playwright, baseURL }) => {
+test('an admin sees library, the bid pipeline and Access', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
   const api = await adminApi(playwright, baseURL ?? '');
   try {
     const saved = await api.put('/api/admin/access/mapping', {

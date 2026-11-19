@@ -73,11 +73,31 @@ NOT RUN.
 
 An administrator can deploy a previous build. This plan does not. The extra audit rows are ordinary audit rows and age out with that log. There is no down migration because there is no migration.
 
+## Risk
+
+`risk: high`. Retention and deletion. The plan debate is required. Verdict: [debate.md](./debate.md). Done when: [done-when.md](./done-when.md).
+
+## Failing tests
+
+Each behaviour was red before the change that made it pass.
+
+| Commit | Test | Why it failed |
+| --- | --- | --- |
+| `412bf972471996f612ca8d8f96d2257e15cd8d44` | `apps/api/test/privacy.test.ts`: one row of counts for two buyers; an error class that does not store the message | `runRetention` wrote no audit row |
+| `d0994bdfe5aa5c0b3312fbbef2c785db79218b50` | `apps/api/test/admin-privacy-security.test.ts` and `apps/web/test/privacy-security.test.tsx`: the daily job sentence, the last run, and the empty state | The notice still said "Not automated yet" and returned no run |
+| `437c2cad6ce8c3b46af494e3a96fd732eb9ad963` | `apps/web/src/routes/screening-detail.test.tsx`: the row says "Declined tracking" | The figure cells were dashes |
+| The commit that follows this plan | `apps/api/test/worker.test.ts`: `scheduled` returns the promise `waitUntil` receives, and the audit row exists when it settles | The handler returned `undefined`, so a truncated `waitUntil` could drop the insert |
+
+## TEST COMMAND
+
+```bash
+npm test -w @vision/api -- test/privacy.test.ts test/admin-privacy-security.test.ts test/worker.test.ts && npm test -w @vision/web -- test/privacy-security.test.tsx src/routes/screening-detail.test.tsx && npm test -w @vision/core -- src/retention.test.ts
+```
+
 ## Test plan
 
-- Worker tests: a successful run's counts, a failing run's error class and the absence of the failed text, and one row for two buyers. Command: `npx vitest run test/privacy.test.ts` in `apps/api`.
-- API and page tests for the notice sentence, the empty state, and a synthetic last run.
-- Page test for the declined label. Playwright on the screening and the retention tab, including 375 px.
+- The TEST COMMAND above is the gate for this slice.
+- Playwright, Chromium and WebKit: the retention tab with no run and with a synthetic recorded run, and the declined row, at 1440 px and 375 px.
 
 ## Project Structure
 
@@ -85,6 +105,8 @@ An administrator can deploy a previous build. This plan does not. The extra audi
 specs/005-retention-audit/
 ├── spec.md
 ├── plan.md
+├── done-when.md
+├── debate.md
 ├── tasks.md
 ├── decisions.md
 ├── analyze.md

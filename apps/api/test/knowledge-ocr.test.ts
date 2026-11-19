@@ -101,6 +101,49 @@ describe('knowledge image and scanned pdf uploads', () => {
     expect(((await detail.json()) as { preview: string }).preview).toContain(PHRASE);
   });
 
+  it('flags 79 and keeps 80', async () => {
+    const { app, admin } = await knowledgeApp();
+    const low = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        PNG,
+        'low.png',
+        {
+          title: 'Low',
+          ocrText: PHRASE,
+          ocrConfidence: '79',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 79 }]),
+        },
+        'image/png',
+      ),
+    });
+    expect(low.status, await low.clone().text()).toBe(201);
+    const lowBody = (await low.json()) as {
+      item: { provenance: { locator: { ocr?: { low: boolean; confidence: number } } } };
+    };
+    expect(lowBody.item.provenance.locator.ocr).toMatchObject({ confidence: 79, low: true });
+
+    const line = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'line.jpg',
+        {
+          title: 'Line',
+          ocrText: `${PHRASE} line`,
+          ocrConfidence: '80',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 80 }]),
+        },
+        'image/jpeg',
+      ),
+    });
+    expect(line.status, await line.clone().text()).toBe(201);
+    const lineBody = (await line.json()) as {
+      item: { provenance: { locator: { ocr?: { low: boolean; confidence: number } } } };
+    };
+    expect(lineBody.item.provenance.locator.ocr).toMatchObject({ confidence: 80, low: false });
+  });
+
   it('stores a jpeg the same way when confidence is high', async () => {
     const { app, admin } = await knowledgeApp();
     const saved = await call(app, 'POST', '/api/admin/knowledge/items', {

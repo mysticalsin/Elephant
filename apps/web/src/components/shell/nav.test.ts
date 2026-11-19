@@ -53,6 +53,21 @@ describe('navFor', () => {
     ]);
   });
 
+  it('shows Knowledge on its own, and only for the knowledge section', () => {
+    const only = navFor(['knowledge']);
+    expect(only.primary.map((item) => item.to)).toEqual(['/knowledge']);
+    expect(only.primary.map((item) => item.label)).toEqual(['Knowledge']);
+    expect(only.admin).toEqual([]);
+
+    expect(navFor(['platform.admin']).admin.map((item) => item.label)).not.toContain('Knowledge');
+    expect(navFor(['platform.admin']).primary.map((item) => item.label)).not.toContain('Knowledge');
+    expect(navFor(['bid', 'knowledge.read']).primary.map((item) => item.label)).toEqual([
+      'Bid Pipeline',
+    ]);
+    expect(navFor([...SECTIONS]).primary.map((item) => item.label)).toContain('Knowledge');
+    expect(navFor([...SECTIONS]).admin.map((item) => item.label)).not.toContain('Knowledge');
+  });
+
   it('uses the Bid Pipeline label on the page and on each section in the role editor', () => {
     expect(navFor(['bid']).primary[0]?.label).toBe('Bid Pipeline');
     const page = readFileSync(join(webSrc, 'routes/bids.tsx'), 'utf8');

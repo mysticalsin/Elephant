@@ -107,4 +107,40 @@ describe('0011_knowledge', () => {
     await apply(upSql);
     expect(await tableNames()).toEqual([...TABLES].sort());
   });
+
+  it('gives Admin the knowledge section after 0010 and takes it back on the way down', async () => {
+    await apply(downSql);
+    await apply(upSql);
+
+    const admin = await env.DB.prepare(
+      `SELECT section FROM role_sections WHERE role_id = 'role_admin' AND section = 'knowledge'`,
+    ).first<{ section: string }>();
+    expect(admin?.section).toBe('knowledge');
+    const others = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge' AND role_id <> 'role_admin'`,
+    ).first<{ n: number }>();
+    expect(others?.n).toBe(0);
+    const seeded = await env.DB.prepare(
+      `SELECT section FROM role_sections WHERE role_id = 'role_bid_manager' AND section = 'knowledge.read'`,
+    ).first<{ section: string }>();
+    expect(seeded?.section).toBe('knowledge.read');
+    expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
+
+    await apply(downSql);
+    const gone = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge'`,
+    ).first<{ n: number }>();
+    expect(gone?.n).toBe(0);
+    await expect(
+      env.DB.prepare(
+        `INSERT INTO role_sections (role_id, section) VALUES ('role_admin', 'knowledge')`,
+      ).run(),
+    ).rejects.toThrow();
+    const roles = await env.DB.prepare(`SELECT COUNT(*) AS n FROM roles`).first<{ n: number }>();
+    expect(roles?.n).toBeGreaterThan(0);
+    expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
+
+    await apply(upSql);
+    expect(await tableNames()).toEqual([...TABLES].sort());
+  });
 });

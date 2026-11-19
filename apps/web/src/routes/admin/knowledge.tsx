@@ -1,20 +1,15 @@
 import { CONFIDENTIALITY, DATA_SOURCES, KNOWLEDGE_KINDS } from '@vision/core';
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { KnowledgeText } from '@/components/admin/KnowledgeText';
+import { KnowledgeUpload } from '@/components/admin/KnowledgeUpload';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
-import { ApiError } from '@/lib/api';
-import {
-  useKnowledgeItems,
-  useKnowledgeSearch,
-  useUploadKnowledge,
-  type KnowledgeUploadFields,
-} from '@/lib/knowledge';
+import { useKnowledgeItems, useKnowledgeSearch, type KnowledgeUploadFields } from '@/lib/knowledge';
 
 const fieldClass =
-  'h-12 w-full rounded-xl border border-input bg-card px-4 text-base text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
+  'h-12 w-full min-w-0 max-w-full rounded-xl border border-input bg-card px-4 text-base text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
 
 function words(value: string): string {
   return value.replaceAll('_', ' ');
@@ -36,7 +31,7 @@ function SelectField({
   blank?: boolean;
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <Label htmlFor={id}>{label}</Label>
       <select
         id={id}
@@ -66,10 +61,9 @@ const EMPTY: KnowledgeUploadFields = {
   year: '',
 };
 
-/** Upload, list and search the knowledge store. */
+/** Upload, list and search. The section is labelled Bid Pipeline. */
 export default function KnowledgePage() {
   const items = useKnowledgeItems();
-  const upload = useUploadKnowledge();
   const [fields, setFields] = useState(EMPTY);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
@@ -77,22 +71,10 @@ export default function KnowledgePage() {
   const [region, setRegion] = useState('');
   const [year, setYear] = useState('');
   const [submitted, setSubmitted] = useState<URLSearchParams | null>(null);
-  const [over, setOver] = useState(false);
   const search = useKnowledgeSearch(submitted ?? new URLSearchParams(), submitted !== null);
 
   const set = (key: keyof KnowledgeUploadFields) => (value: string) =>
     setFields((current) => ({ ...current, [key]: value }));
-
-  const send = (file: File) => {
-    upload.mutate({ file, fields });
-  };
-
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setOver(false);
-    const file = event.dataTransfer.files[0];
-    if (file) send(file);
-  };
 
   const onSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -109,109 +91,75 @@ export default function KnowledgePage() {
 
   return (
     <>
-      <PageHeader title="Knowledge" />
-      <div className="grid max-w-3xl gap-8">
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={onDrop}
-          className={
-            over
-              ? 'rounded-3xl border-2 border-dashed border-primary bg-accent px-6 py-8'
-              : 'rounded-3xl border-2 border-dashed border-input bg-card/60 px-6 py-8'
-          }
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <Label htmlFor="knowledge-file">Upload</Label>
-              <input
-                id="knowledge-file"
-                type="file"
-                className="block w-full text-base"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) send(file);
-                  event.target.value = '';
-                }}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <Label htmlFor="knowledge-title">Title</Label>
-              <Input
-                id="knowledge-title"
-                value={fields.title}
-                onChange={(event) => set('title')(event.target.value)}
-              />
-            </div>
-            <SelectField
-              id="knowledge-kind"
-              label="Kind"
-              value={fields.kind}
-              options={KNOWLEDGE_KINDS}
-              onChange={set('kind')}
+      <PageHeader title="Bid Pipeline" />
+      <div data-testid="knowledge-page" className="grid min-w-0 max-w-3xl gap-8">
+        <KnowledgeUpload fields={fields} />
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="min-w-0 sm:col-span-2">
+            <Label htmlFor="knowledge-title">Title</Label>
+            <Input
+              id="knowledge-title"
+              value={fields.title}
+              onChange={(event) => set('title')(event.target.value)}
             />
-            <SelectField
-              id="knowledge-label"
-              label="Label"
-              value={fields.label}
-              options={DATA_SOURCES}
-              onChange={set('label')}
-            />
-            <SelectField
-              id="knowledge-confidentiality"
-              label="Confidentiality"
-              value={fields.confidentiality}
-              options={CONFIDENTIALITY}
-              onChange={set('confidentiality')}
-            />
-            <div>
-              <Label htmlFor="knowledge-region">Region</Label>
-              <Input
-                id="knowledge-region"
-                value={fields.region}
-                onChange={(event) => set('region')(event.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="knowledge-client">Client</Label>
-              <Input
-                id="knowledge-client"
-                value={fields.client}
-                onChange={(event) => set('client')(event.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="knowledge-sector">Sector</Label>
-              <Input
-                id="knowledge-sector"
-                value={fields.sector}
-                onChange={(event) => set('sector')(event.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="knowledge-year">Year</Label>
-              <Input
-                id="knowledge-year"
-                inputMode="numeric"
-                value={fields.year}
-                onChange={(event) => set('year')(event.target.value)}
-              />
-            </div>
           </div>
-          {upload.isSuccess ? (
-            <p className="mt-4">{upload.data.created ? 'Uploaded' : 'That file is already here'}</p>
-          ) : null}
-          {upload.isError ? (
-            <p className="mt-4 text-danger">
-              {upload.error instanceof ApiError ? upload.error.message : 'Could not upload'}
-            </p>
-          ) : null}
+          <SelectField
+            id="knowledge-kind"
+            label="Kind"
+            value={fields.kind}
+            options={KNOWLEDGE_KINDS}
+            onChange={set('kind')}
+          />
+          <SelectField
+            id="knowledge-label"
+            label="Label"
+            value={fields.label}
+            options={DATA_SOURCES}
+            onChange={set('label')}
+          />
+          <SelectField
+            id="knowledge-confidentiality"
+            label="Confidentiality"
+            value={fields.confidentiality}
+            options={CONFIDENTIALITY}
+            onChange={set('confidentiality')}
+          />
+          <div className="min-w-0">
+            <Label htmlFor="knowledge-region">Region</Label>
+            <Input
+              id="knowledge-region"
+              value={fields.region}
+              onChange={(event) => set('region')(event.target.value)}
+            />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="knowledge-client">Client</Label>
+            <Input
+              id="knowledge-client"
+              value={fields.client}
+              onChange={(event) => set('client')(event.target.value)}
+            />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="knowledge-sector">Sector</Label>
+            <Input
+              id="knowledge-sector"
+              value={fields.sector}
+              onChange={(event) => set('sector')(event.target.value)}
+            />
+          </div>
+          <div className="min-w-0">
+            <Label htmlFor="knowledge-year">Year</Label>
+            <Input
+              id="knowledge-year"
+              inputMode="numeric"
+              value={fields.year}
+              onChange={(event) => set('year')(event.target.value)}
+            />
+          </div>
         </div>
 
-        <form onSubmit={onSearch} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={onSearch} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Label htmlFor="knowledge-q">Search</Label>
             <Input
@@ -275,7 +223,7 @@ export default function KnowledgePage() {
                   key={hit.location.chunkId}
                   className="rounded-3xl border border-border bg-card p-5"
                 >
-                  <h2 className="text-lg">
+                  <h2 className="min-w-0 break-all text-lg">
                     <Link to={`/admin/knowledge/${hit.item.id}`} className="text-heading">
                       {hit.item.title}
                     </Link>
@@ -301,8 +249,8 @@ export default function KnowledgePage() {
         ) : (
           <ul className="grid gap-3">
             {items.data?.items.map((item) => (
-              <li key={item.id}>
-                <Link to={`/admin/knowledge/${item.id}`} className="text-lg text-heading">
+              <li key={item.id} className="min-w-0">
+                <Link to={`/admin/knowledge/${item.id}`} className="break-all text-lg text-heading">
                   {item.title}
                 </Link>
                 <p className="text-sm text-muted-foreground">

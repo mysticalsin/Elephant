@@ -10,6 +10,13 @@ export interface KnowledgeProvenance {
     filename?: string;
     mediaType?: string;
     byteSize?: number;
+    ocr?: {
+      derived: true;
+      confidence: number;
+      corrected: boolean;
+      low: boolean;
+      pages: { page: number; confidence: number }[];
+    };
   };
   title: string;
   webUrl: string | null;
@@ -64,6 +71,38 @@ export interface KnowledgeUploadFields {
   client: string;
   sector: string;
   year: string;
+  ocrText?: string;
+  ocrConfidence?: string;
+  ocrPages?: string;
+  ocrCorrected?: string;
+}
+
+export async function postKnowledge(
+  file: File,
+  fields: KnowledgeUploadFields,
+): Promise<{ created: boolean; item: KnowledgeItem }> {
+  const body = new FormData();
+  body.set('file', file);
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== '') body.set(key, value);
+  }
+  const res = await fetch('/api/admin/knowledge/items', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Vision-Request': '1', Accept: 'application/json' },
+    body,
+  });
+  const text = await res.text();
+  const payload = text ? (JSON.parse(text) as unknown) : undefined;
+  if (!res.ok) {
+    const error = (payload as { error?: { code?: string; message?: string } } | undefined)?.error;
+    throw new ApiError(
+      res.status,
+      error?.code ?? `http_${res.status}`,
+      error?.message || 'Something went wrong. Try again.',
+    );
+  }
+  return payload as { created: boolean; item: KnowledgeItem };
 }
 
 const ITEMS_KEY = ['knowledge', 'items'] as const;
@@ -97,31 +136,8 @@ export function useKnowledgeSearch(params: URLSearchParams, enabled: boolean) {
 export function useUploadKnowledge() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ file, fields }: { file: File; fields: KnowledgeUploadFields }) => {
-      const body = new FormData();
-      body.set('file', file);
-      for (const [key, value] of Object.entries(fields)) {
-        if (value !== '') body.set(key, value);
-      }
-      const res = await fetch('/api/admin/knowledge/items', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Vision-Request': '1', Accept: 'application/json' },
-        body,
-      });
-      const text = await res.text();
-      const payload = text ? (JSON.parse(text) as unknown) : undefined;
-      if (!res.ok) {
-        const error = (payload as { error?: { code?: string; message?: string } } | undefined)
-          ?.error;
-        throw new ApiError(
-          res.status,
-          error?.code ?? `http_${res.status}`,
-          error?.message || 'Something went wrong. Try again.',
-        );
-      }
-      return payload as { created: boolean; item: KnowledgeItem };
-    },
+    mutationFn: ({ file, fields }: { file: File; fields: KnowledgeUploadFields }) =>
+      postKnowledge(file, fields),
     onSuccess: () => client.invalidateQueries({ queryKey: ['knowledge'] }),
   });
 }

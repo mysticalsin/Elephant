@@ -189,7 +189,8 @@ async function headers(w: World): Promise<void> {
     const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1] ?? '';
     const good =
       /default-src 'self'/.test(csp) &&
-      scriptSrc === "'self'" &&
+      // wasm-unsafe-eval is only so the self-hosted Tesseract core can compile. JavaScript eval stays closed.
+      scriptSrc === "'self' 'wasm-unsafe-eval'" &&
       /frame-ancestors 'none'/.test(csp) &&
       /object-src 'none'/.test(csp) &&
       /base-uri 'none'/.test(csp) &&

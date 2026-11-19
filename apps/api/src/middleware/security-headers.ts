@@ -4,7 +4,9 @@ import type { AppEnv } from '../types.js';
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // Tesseract compiles its WebAssembly in the page. This allows that compile and does not
+  // allow JavaScript eval. The wasm, the worker and the English data are served from this origin.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "style-src-attr 'unsafe-inline'",
   "img-src 'self' data: blob:",

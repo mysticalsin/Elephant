@@ -51,6 +51,7 @@ describe('knowledge page states', () => {
         }),
     });
     page();
+    expect(screen.getByRole('heading', { name: 'Bid Pipeline' })).toBeInTheDocument();
     expect(await screen.findByText('Loading')).toBeInTheDocument();
     release(json({ items: [] }));
     expect(await screen.findByText('No items')).toBeInTheDocument();
@@ -130,6 +131,18 @@ describe('knowledge page states', () => {
     page();
     await user.upload(screen.getByLabelText('Upload'), file);
     expect(await screen.findByText('Could not upload')).toBeInTheDocument();
+  });
+
+  it('adds pasted text', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      '/api/admin/knowledge/items': () => json({ created: true, item }),
+    });
+    page();
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(screen.getByText('pasted.txt')).toBeInTheDocument();
   });
 
   it('shows a network error when search cannot be reached', async () => {

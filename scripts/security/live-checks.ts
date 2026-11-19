@@ -57,7 +57,7 @@ export async function runLiveChecks(): Promise<void> {
     const csp = h.get('content-security-policy') ?? '';
     const ok =
       /default-src 'self'/.test(csp) &&
-      /script-src 'self'(;|$)/.test(csp) &&
+      /script-src 'self' 'wasm-unsafe-eval'(;|$)/.test(csp) &&
       /frame-ancestors 'none'/.test(csp) &&
       /max-age=\d{8,}/.test(h.get('strict-transport-security') ?? '') &&
       h.get('x-content-type-options') === 'nosniff' &&

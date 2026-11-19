@@ -1,3 +1,4 @@
+import { LOW_OCR_CONFIDENCE } from '@vision/core';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
@@ -25,10 +26,26 @@ export default function KnowledgeItemPage() {
   const [confirm, setConfirm] = useState(false);
   const item = query.data?.item;
 
+  const ocr = item?.provenance.locator.ocr;
+  const low = ocr?.pages.filter((page) => page.confidence < LOW_OCR_CONFIDENCE) ?? [];
+
   return (
     <>
+      <nav aria-label="Breadcrumb" className="mb-4">
+        <ol className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          <li>
+            <Link to="/admin/knowledge" className="text-link">
+              Bid Pipeline
+            </Link>
+          </li>
+          <li className="text-muted-foreground" aria-hidden="true">
+            /
+          </li>
+          <li className="min-w-0 truncate">{item?.title ?? ''}</li>
+        </ol>
+      </nav>
       <PageHeader
-        title={item?.title ?? 'Knowledge'}
+        title={item?.title ?? 'Bid Pipeline'}
         actions={
           item ? (
             <Button variant="danger" onClick={() => setConfirm(true)}>
@@ -53,13 +70,13 @@ export default function KnowledgeItemPage() {
             <Row label="Author" value={item.provenance.author ?? ''} />
             <Row label="Retrieved" value={formatDateTimeWithZone(item.provenance.retrievedAt)} />
             <Row label="Hash" value={item.provenance.contentSha256} />
+            {ocr ? <Row label="Text" value="OCR" /> : null}
+            {ocr ? <Row label="Confidence" value={String(ocr.confidence)} /> : null}
+            {ocr?.low ? (
+              <Row label="Low" value={low.map((page) => String(page.page)).join(' ') || 'Yes'} />
+            ) : null}
           </dl>
           <KnowledgeText text={query.data?.preview ?? ''} />
-          <p>
-            <Link to="/admin/knowledge" className="text-link">
-              Knowledge
-            </Link>
-          </p>
           <ConfirmDialog
             open={confirm}
             onOpenChange={setConfirm}

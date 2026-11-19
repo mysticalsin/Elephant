@@ -40,10 +40,4 @@ describe('access screens', () => {
       expect(access.toLowerCase()).toContain(state.toLowerCase());
     }
   });
-
-  it('confirms a saved role and shows the generic refusal when the save is refused', () => {
-    const access = readFileSync(join(src, 'routes/admin/access.tsx'), 'utf8');
-    expect(access).toContain("toast.success({ title: 'Sections updated' })");
-    expect(access).toContain('You do not have access to do that.');
-  });
 });

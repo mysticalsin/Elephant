@@ -88,7 +88,14 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/admin/knowledge/items', async (c) => {
     const user = currentUser(c);
     assertCan(user.role, 'source.write');
-    const form = await c.req.formData();
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch (err) {
+      const error = new AppError('validation', 'A file is required');
+      error.cause = err;
+      throw error;
+    }
     const file = form.get('file');
     if (!(file instanceof File)) throw new AppError('validation', 'A file is required');
     const at = deps.clock.now();

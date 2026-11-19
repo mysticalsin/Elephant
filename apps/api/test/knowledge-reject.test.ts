@@ -30,5 +30,13 @@ describe('knowledge upload rejection', () => {
     expect(unsupportedBody).not.toContain(MARKER);
     expect(unsupportedBody).not.toContain('<script>');
     expect(unsupportedBody).toContain('not supported');
+
+    const jsonBody = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: JSON.stringify({ file: MARKER }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(jsonBody.status).toBe(400);
+    expect(await jsonBody.text()).not.toContain(MARKER);
   });
 });

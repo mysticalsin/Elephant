@@ -30,16 +30,20 @@ for (const scheme of ['light', 'dark'] as const) {
       let reading: { dark: boolean; scheme: string; sheets: number } | undefined;
       const deadline = Date.now() + 4_000;
       while (Date.now() < deadline) {
-        const sample = await page.evaluate(() => {
-          const root = document.documentElement;
-          return {
-            body: document.body !== null,
-            dark: root.classList.contains('dark'),
-            scheme: getComputedStyle(root).colorScheme,
-            sheets: document.styleSheets.length,
-          };
-        });
-        if (sample.body && sample.sheets === 0) {
+        // commit can return before the document element exists. Skip that sample.
+        const sample = await page
+          .evaluate(() => {
+            const root = document.documentElement;
+            if (!root) return null;
+            return {
+              body: document.body !== null,
+              dark: root.classList.contains('dark'),
+              scheme: getComputedStyle(root).colorScheme,
+              sheets: document.styleSheets.length,
+            };
+          })
+          .catch(() => null);
+        if (sample?.body && sample.sheets === 0) {
           reading = sample;
           break;
         }

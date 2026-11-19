@@ -10,7 +10,7 @@ import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { isUniqueViolation } from '../errors.js';
 import { companyFactRevisions, companyFacts, users } from '../schema.js';
-import { auditInsert, type AuditEntry } from './audit.js';
+import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
 
 export type FactRow = typeof companyFacts.$inferSelect;
 
@@ -152,6 +152,21 @@ export async function updateFact(
         ]
       : []),
     auditInsert(db, audit),
+  ]);
+}
+
+/**
+ * Hard delete. The revisions, the fact and one `fact.deleted` audit row commit together.
+ * A fact in another tenant is left in place, and no audit row is written for it.
+ */
+export async function deleteFact(db: Db, existing: FactRow, audit: AuditEntry): Promise<void> {
+  const local = sql`exists (select 1 from company_facts where id = ${existing.id} and tenant_id = ${TENANT})`;
+  await db.batch([
+    auditInsertIf(db, audit, local),
+    db.delete(companyFactRevisions).where(and(eq(companyFactRevisions.factId, existing.id), local)),
+    db
+      .delete(companyFacts)
+      .where(and(eq(companyFacts.id, existing.id), eq(companyFacts.tenantId, TENANT))),
   ]);
 }
 

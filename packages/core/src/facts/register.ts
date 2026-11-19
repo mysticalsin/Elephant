@@ -27,6 +27,9 @@ export const FACT_SUBJECT_MAX = 200;
 /** Short enough to sit inside a 500-character citation window. */
 export const FACT_VALUE_MAX = 500;
 export const FACT_SOURCE_MAX = 8000;
+/** Inclusive. 1970-01-01 through 9999-12-31, the range a date field can hold. */
+export const FACT_REVIEW_MIN = Date.UTC(1970, 0, 1);
+export const FACT_REVIEW_MAX = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
 export interface FactDraft {
   company: FactCompany;
@@ -50,15 +53,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function trimmed(value: unknown, max: number): string | null {
-  if (typeof value !== 'string') return null;
+function readText(value: unknown, max: number, name: string): string {
+  if (typeof value !== 'string') throw new AppError('validation', `A ${name} is required`);
   const text = value.trim();
-  if (text.length === 0 || text.length > max) return null;
+  if (text.length === 0) throw new AppError('validation', `A ${name} is required`);
+  if (text.length > max) {
+    throw new AppError('validation', `A ${name} must be at most ${max} characters`, {
+      field: name,
+      max,
+    });
+  }
   return text;
 }
 
-function reviewDue(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return null;
+function reviewDue(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new AppError('validation', 'A review date is required', { field: 'reviewDueAt' });
+  }
+  if (value < FACT_REVIEW_MIN || value > FACT_REVIEW_MAX) {
+    throw new AppError('validation', 'A review date must be between 1970-01-01 and 9999-12-31', {
+      field: 'reviewDueAt',
+    });
+  }
   return value;
 }
 
@@ -74,19 +90,15 @@ export function parseFactDraft(input: unknown): FactDraft {
   if (input.kind !== 'fact' && input.kind !== 'rate_card' && input.kind !== 'skill') {
     throw new AppError('validation', 'That kind is not available');
   }
-  const subject = trimmed(input.subject, FACT_SUBJECT_MAX);
-  const value = trimmed(input.value, FACT_VALUE_MAX);
-  const source = trimmed(input.source, FACT_SOURCE_MAX);
-  if (subject === null) throw new AppError('validation', 'A subject is required');
-  if (value === null) throw new AppError('validation', 'A value is required');
-  if (source === null) throw new AppError('validation', 'A source is required');
+  const subject = readText(input.subject, FACT_SUBJECT_MAX, 'subject');
+  const value = readText(input.value, FACT_VALUE_MAX, 'value');
+  const source = readText(input.source, FACT_SOURCE_MAX, 'source');
   assertValueInSource(value, source);
   if (typeof input.ownerSection !== 'string' || !hasSection(SECTIONS, input.ownerSection)) {
     throw new AppError('validation', 'That section is not available');
   }
   const ownerSection = input.ownerSection as Section;
   const reviewDueAt = reviewDue(input.reviewDueAt);
-  if (reviewDueAt === null) throw new AppError('validation', 'A review date is required');
   return {
     company: input.company,
     kind: input.kind,
@@ -101,21 +113,9 @@ export function parseFactDraft(input: unknown): FactDraft {
 export function parseFactPatch(input: unknown): FactPatch {
   if (!isRecord(input)) throw new AppError('validation', 'Request body must be valid JSON');
   const patch: FactPatch = {};
-  if ('value' in input) {
-    const value = trimmed(input.value, FACT_VALUE_MAX);
-    if (value === null) throw new AppError('validation', 'A value is required');
-    patch.value = value;
-  }
-  if ('source' in input) {
-    const source = trimmed(input.source, FACT_SOURCE_MAX);
-    if (source === null) throw new AppError('validation', 'A source is required');
-    patch.source = source;
-  }
-  if ('reviewDueAt' in input) {
-    const reviewDueAt = reviewDue(input.reviewDueAt);
-    if (reviewDueAt === null) throw new AppError('validation', 'A review date is required');
-    patch.reviewDueAt = reviewDueAt;
-  }
+  if ('value' in input) patch.value = readText(input.value, FACT_VALUE_MAX, 'value');
+  if ('source' in input) patch.source = readText(input.source, FACT_SOURCE_MAX, 'source');
+  if ('reviewDueAt' in input) patch.reviewDueAt = reviewDue(input.reviewDueAt);
   if (patch.value === undefined && patch.source === undefined && patch.reviewDueAt === undefined) {
     throw new AppError('validation', 'Nothing to change');
   }

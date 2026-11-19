@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FactCompany, FactKind, Section } from '@vision/core';
-import { api } from './api';
+import { ApiError, api } from './api';
 
 export interface CompanyFact {
   id: string;
@@ -106,6 +106,7 @@ export function useFact(id: string) {
 export function useCreateFact() {
   const client = useQueryClient();
   return useMutation({
+    networkMode: 'always',
     mutationFn: (draft: FactDraftInput) => factsResource.create(draft),
     onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
   });
@@ -114,6 +115,7 @@ export function useCreateFact() {
 export function useUpdateFact(id: string) {
   const client = useQueryClient();
   return useMutation({
+    networkMode: 'always',
     mutationFn: (patch: FactPatchInput) => factsResource.update(id, patch),
     onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
   });
@@ -122,9 +124,52 @@ export function useUpdateFact(id: string) {
 export function useVerifyFact(id: string) {
   const client = useQueryClient();
   return useMutation({
+    networkMode: 'always',
     mutationFn: () => factsResource.verify(id),
     onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
   });
+}
+
+export function useDeleteFact(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: () => api<void>(`/api/bids/facts/${id}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+  });
+}
+
+/** A load failure the reader can act on. A 500 stays plain. */
+export function loadFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return 'Not found';
+    if (error.status === 403) return 'You do not have access to do that.';
+  }
+  return 'Could not load';
+}
+
+/** A save failure. Validation text is kept. A 500 or a dropped connection is plain. */
+export function saveFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status >= 500) return 'Could not save. Try again.';
+    if (error.status === 403) return 'You do not have access to do that.';
+    if (error.status === 404) return 'Not found';
+    return error.message;
+  }
+  return 'Could not save. Try again.';
+}
+
+/** A delete failure. A 500 stays plain. A dropped connection can be tried again. */
+export function deleteFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status >= 500) return 'Could not delete. Try again.';
+    if (error.status === 403) return 'You do not have access to do that.';
+    if (error.status === 404) return 'Not found';
+    return error.message;
+  }
+  return 'Could not delete. Try again.';
 }
 
 export function dayToEpoch(day: string): number | null {
@@ -145,6 +190,15 @@ export function dayToEpoch(day: string): number | null {
   return epoch;
 }
 
+/** A calendar day, or a stand-in when the instant cannot be formatted. Never throws. */
 export function epochToDay(epoch: number): string {
-  return new Date(epoch).toISOString().slice(0, 10);
+  if (typeof epoch !== 'number' || !Number.isFinite(epoch)) return 'Unknown date';
+  const date = new Date(epoch);
+  if (Number.isNaN(date.getTime())) return 'Unknown date';
+  try {
+    const day = date.toISOString().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : 'Unknown date';
+  } catch {
+    return 'Unknown date';
+  }
 }

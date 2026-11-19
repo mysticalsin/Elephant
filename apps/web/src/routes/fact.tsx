@@ -1,27 +1,53 @@
-import { FACT_COMPANY_LABEL, FACT_KIND_LABEL, sectionLabel } from '@vision/core';
+import {
+  FACT_COMPANY_LABEL,
+  FACT_KIND_LABEL,
+  FACT_SOURCE_MAX,
+  FACT_VALUE_MAX,
+  sectionLabel,
+} from '@vision/core';
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { TextArea } from '@/components/facts/FactFields';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/input';
-import { ApiError } from '@/lib/api';
-import { dayToEpoch, epochToDay, useFact, useUpdateFact, useVerifyFact } from '@/lib/facts';
+import {
+  dayToEpoch,
+  deleteFailure,
+  epochToDay,
+  loadFailure,
+  saveFailure,
+  useDeleteFact,
+  useFact,
+  useUpdateFact,
+  useVerifyFact,
+} from '@/lib/facts';
 
 /** One fact, its source, and the previous value when it has changed. */
 export default function FactPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const fact = useFact(id);
   const update = useUpdateFact(id);
   const verify = useVerifyFact(id);
+  const remove = useDeleteFact(id);
   const row = fact.data?.data;
   const [value, setValue] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   if (fact.isPending) return <p>Loading</p>;
-  if (fact.isError || !row) return <p className="text-danger">Could not load</p>;
+  if (fact.isError || !row) {
+    return (
+      <p role="alert" className="text-sm text-danger">
+        {loadFailure(fact.error)}
+      </p>
+    );
+  }
 
   const currentValue = value ?? row.value;
   const currentSource = source ?? row.source;
@@ -44,7 +70,7 @@ export default function FactPage() {
           setSource(null);
           setDay(null);
         },
-        onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not save'),
+        onError: (err) => setError(saveFailure(err)),
       },
     );
   };
@@ -54,9 +80,14 @@ export default function FactPage() {
       <PageHeader
         title={row.subject}
         actions={
-          <Button asChild variant="secondary">
-            <Link to="/bids/facts">Company facts</Link>
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="danger" onClick={() => setConfirm(true)}>
+              Delete
+            </Button>
+            <Button asChild variant="secondary">
+              <Link to="/bids/facts">Company facts</Link>
+            </Button>
+          </div>
         }
       />
       <div data-testid="fact-page" className="grid min-w-0 max-w-3xl gap-8">
@@ -65,8 +96,9 @@ export default function FactPage() {
           {sectionLabel(row.ownerSection)}
         </p>
         <p className="break-words">
-          {row.verifiedAt === null ? 'Not verified' : `${epochToDay(row.verifiedAt)} UTC`}
+          Verified {row.verifiedAt === null ? 'not yet' : `${epochToDay(row.verifiedAt)} UTC`}
         </p>
+        {row.overdue ? <p>Overdue</p> : null}
         {revisions.length > 0 ? (
           <section className="grid min-w-0 gap-3">
             <h2 className="text-lg">Previous</h2>
@@ -76,17 +108,29 @@ export default function FactPage() {
                   key={`${revision.changedAt}-${revision.changedBy.id}`}
                   className="min-w-0 break-words"
                 >
-                  <p>{revision.previousValue}</p>
-                  <p>{revision.changedBy.email ?? revision.changedBy.id}</p>
-                  <p>{epochToDay(revision.changedAt)} UTC</p>
+                  <p>Previous value {revision.previousValue}</p>
+                  <p>Changed by {revision.changedBy.email ?? revision.changedBy.id}</p>
+                  <p>Changed {epochToDay(revision.changedAt)} UTC</p>
                 </li>
               ))}
             </ul>
           </section>
         ) : null}
         <form className="grid min-w-0 gap-4" onSubmit={onSubmit}>
-          <TextArea id="fact-value" label="Value" value={currentValue} onChange={setValue} />
-          <TextArea id="fact-source" label="Source" value={currentSource} onChange={setSource} />
+          <TextArea
+            id="fact-value"
+            label="Value"
+            maxLength={FACT_VALUE_MAX}
+            value={currentValue}
+            onChange={setValue}
+          />
+          <TextArea
+            id="fact-source"
+            label="Source"
+            maxLength={FACT_SOURCE_MAX}
+            value={currentSource}
+            onChange={setSource}
+          />
           <div className="min-w-0">
             <Label htmlFor="fact-review">Review due</Label>
             <input
@@ -98,7 +142,11 @@ export default function FactPage() {
               className="h-12 w-full min-w-0 max-w-full rounded-xl border border-input bg-card px-4 text-base text-foreground"
             />
           </div>
-          {error ? <p className="text-danger">{error}</p> : null}
+          {error ? (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" loading={update.isPending}>
               Save
@@ -110,8 +158,7 @@ export default function FactPage() {
               onClick={() => {
                 setError('');
                 verify.mutate(undefined, {
-                  onError: (err) =>
-                    setError(err instanceof ApiError ? err.message : 'Could not save'),
+                  onError: (err) => setError(saveFailure(err)),
                 });
               }}
             >
@@ -119,6 +166,28 @@ export default function FactPage() {
             </Button>
           </div>
         </form>
+        <ConfirmDialog
+          open={confirm}
+          onOpenChange={(open) => {
+            setConfirm(open);
+            if (!open) setDeleteError('');
+          }}
+          title="Delete this fact?"
+          description="This can't be undone."
+          confirmLabel="Delete this fact"
+          danger
+          pending={remove.isPending}
+          error={deleteError || null}
+          onConfirm={() => {
+            setDeleteError('');
+            remove.mutate(undefined, {
+              onSuccess: () => {
+                void navigate('/bids/facts');
+              },
+              onError: (err) => setDeleteError(deleteFailure(err)),
+            });
+          }}
+        />
       </div>
     </>
   );

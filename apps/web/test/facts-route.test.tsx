@@ -176,12 +176,13 @@ describe('company facts screen', () => {
       '/api/bids/facts/fact-1': () => json({ fact, revisions: [] }),
     });
     const original = fetchMock.getMockImplementation();
-    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    fetchMock.mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'PATCH') {
         return json({ error: { code: 'internal', message: raw } }, 500);
       }
-      return original?.(input, init);
-    });
+      const result = original ? await original(input) : undefined;
+      return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    }) as (input: RequestInfo | URL) => Promise<Response>);
     renderRoutes(createRoutes, ['/bids/facts/fact-1']);
     expect(await screen.findByRole('heading', { name: 'TEST consultant day' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save' }));

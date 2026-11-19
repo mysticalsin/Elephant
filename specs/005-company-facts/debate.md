@@ -38,3 +38,27 @@ A second tenant system. The app already has one upload tenant, `local`. A negati
 `apps/web/test/facts-route.test.tsx`
 
 The nav expectation in `apps/web/src/components/shell/nav.test.ts` names Company facts before the item exists.
+
+## Delete
+
+Risk: high. A deletion path plus the permission check. Tony decided: "Add delete for company facts in this version".
+
+| Role      | Round |
+| --------- | ----- |
+| Optimist  | AGREE |
+| Pessimist | AGREE |
+| Realist   | AGREE |
+
+CONSENSUS: AGREED
+
+- Optimist: the same people who can edit a fact can delete it. The screen asks first, and cancel leaves the fact. One batch is enough. No new table.
+- Pessimist: a tombstone would keep the previous value after the fact is gone. That keeps the value the audit is not allowed to store. Hard delete removes the fact and every revision together. The audit row stores ids and time only. If that insert fails, the delete rolls back.
+- Realist: the foreign key already cascades revisions when the fact goes, and the batch deletes them explicitly as well. Another tenant id is not deleted. A missing id is 404. Someone with `bid` but not the owner section is 403. Without `bid`, the route stays 404.
+
+Not adopted: a revision tombstone. The previous value is the thing a later reader must not keep.
+
+## Sign-off
+
+Sentinel:
+
+Inspector:

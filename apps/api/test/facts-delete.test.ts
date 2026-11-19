@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:test';
 import { ROLE_IDS, registerFillBlock } from '@vision/core';
+import { createDb, facts, schema } from '@vision/db';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -167,6 +169,26 @@ describe('company fact delete', () => {
       .bind(OTHER)
       .first<{ tenant_id: string }>();
     expect(row?.tenant_id).toBe('other');
+    expect((await counts(OTHER)).revisions).toBe(1);
+
+    const db = createDb(env.DB);
+    const [foreign] = await db
+      .select()
+      .from(schema.companyFacts)
+      .where(eq(schema.companyFacts.id, OTHER));
+    await facts.deleteFact(db, foreign!, {
+      actorType: 'user',
+      actorId: admin.user.id,
+      action: 'fact.deleted',
+      targetType: 'company_fact',
+      targetId: OTHER,
+      metadata: { tenantId: 'local' },
+      at: NOW,
+    });
+    const kept = await env.DB.prepare('SELECT tenant_id FROM company_facts WHERE id = ?')
+      .bind(OTHER)
+      .first<{ tenant_id: string }>();
+    expect(kept?.tenant_id).toBe('other');
     expect((await counts(OTHER)).revisions).toBe(1);
   });
 

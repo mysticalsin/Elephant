@@ -33,15 +33,15 @@ test('a fact can be added, listed when overdue, and edited without losing the pr
   await page.getByRole('button', { name: 'Save' }).click();
 
   await expect(page.getByRole('heading', { name: 'TEST legal name' })).toBeVisible();
-  await expect(page.getByText('Not verified')).toBeVisible();
+  await expect(page.getByText('Verified not yet')).toBeVisible();
   await page.getByRole('button', { name: 'Verify' }).click();
-  await expect(page.getByText('Not verified')).toHaveCount(0);
+  await expect(page.getByText('Verified not yet')).toHaveCount(0);
 
   await page.getByLabel('Value').fill('TEST Mantu Group SAS');
   await page.getByLabel('Source').fill('The legal name is TEST Mantu Group SAS.');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'Previous' })).toBeVisible();
-  await expect(page.getByText('TEST Mantu Group', { exact: true })).toBeVisible();
+  await expect(page.getByText('Previous value TEST Mantu Group')).toBeVisible();
   await expect(page.getByText('admin@mantu.com')).toBeVisible();
   if (testInfo.project.name === 'chromium') {
     await page.screenshot({
@@ -68,6 +68,42 @@ test('a fact can be added, listed when overdue, and edited without losing the pr
       fullPage: true,
     });
   }
+});
+
+test('delete asks, cancel keeps the fact, and confirm returns to an empty register', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/bids/facts/new');
+  await page.getByLabel('Subject').fill('TEST delete me');
+  await page.getByLabel('Value').fill('TEST Mantu Group');
+  await page.getByLabel('Source').fill('The legal name is TEST Mantu Group.');
+  await page.getByLabel('Review due').fill('2020-01-01');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'TEST delete me' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Delete' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Delete this fact?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("This can't be undone.");
+  await expectNoSeriousViolations(page);
+  await page.screenshot({
+    path: '/opt/cursor/artifacts/facts-delete-confirm-390-light.png',
+    fullPage: true,
+  });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'TEST delete me' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete this fact' }).click();
+  await expect(page.getByRole('heading', { name: 'Company facts', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'TEST delete me' })).toHaveCount(0);
+  await page.screenshot({
+    path: '/opt/cursor/artifacts/facts-delete-after-390-light.png',
+    fullPage: true,
+  });
 });
 
 test('the register fits at 375, 768 and 1440', async ({ page }) => {

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { epochToDay, useFacts, useOverdueFacts, type CompanyFact } from '@/lib/facts';
+import { epochToDay, loadFailure, useFacts, useOverdueFacts, type CompanyFact } from '@/lib/facts';
 
 function FactLine({ fact }: { fact: CompanyFact }) {
   return (
@@ -25,7 +25,10 @@ export default function FactsPage() {
   const overdue = useOverdueFacts();
   const facts = list.data?.data ?? [];
   const due = overdue.data?.data ?? [];
+  const overdueIds = new Set(due.map((fact) => fact.id));
+  const current = facts.filter((fact) => !overdueIds.has(fact.id));
   const empty = !list.isPending && !list.isError && facts.length === 0;
+  const failure = list.isError ? list.error : overdue.isError ? overdue.error : null;
 
   return (
     <>
@@ -41,7 +44,11 @@ export default function FactsPage() {
       />
       <div data-testid="facts-page" className="grid min-w-0 max-w-3xl gap-8">
         {list.isPending || overdue.isPending ? <p>Loading</p> : null}
-        {list.isError || overdue.isError ? <p className="text-danger">Could not load</p> : null}
+        {failure ? (
+          <p role="alert" className="text-sm text-danger">
+            {loadFailure(failure)}
+          </p>
+        ) : null}
         {!list.isPending &&
         !overdue.isPending &&
         !list.isError &&
@@ -66,9 +73,9 @@ export default function FactsPage() {
             }
           />
         ) : null}
-        {!list.isPending && !list.isError && facts.length > 0 ? (
+        {!list.isPending && !list.isError && current.length > 0 ? (
           <ul className="grid min-w-0 gap-4">
-            {facts.map((fact) => (
+            {current.map((fact) => (
               <FactLine key={fact.id} fact={fact} />
             ))}
           </ul>

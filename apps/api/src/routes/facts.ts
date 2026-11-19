@@ -135,6 +135,24 @@ export function mountFactRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return c.json({ fact: present(row, at) });
   });
 
+  app.delete('/api/bids/facts/:id', async (c) => {
+    const user = currentUser(c);
+    const existing = await loadManaged(deps, idParam(c, 'id'), user.sections);
+    const at = deps.clock.now();
+    await facts.deleteFact(
+      deps.db,
+      existing,
+      auditFor(deps, c, {
+        action: 'fact.deleted',
+        targetType: 'company_fact',
+        targetId: existing.id,
+        metadata: { tenantId: existing.tenantId },
+        at,
+      }),
+    );
+    return c.body(null, 204);
+  });
+
   app.post('/api/bids/facts/:id/verify', async (c) => {
     const user = currentUser(c);
     const existing = await loadManaged(deps, idParam(c, 'id'), user.sections);

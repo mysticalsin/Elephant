@@ -69,6 +69,7 @@ export const AUDIT_ACTIONS = [
   'fact.create',
   'fact.update',
   'fact.verify',
+  'fact.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -39,11 +39,7 @@ describe('company fact delete screen', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'TEST legal name' })).toBeInTheDocument();
-    expect(
-      fetchMock.mock.calls.some(
-        (call) => (call[1] as RequestInit | undefined)?.method === 'DELETE',
-      ),
-    ).toBe(false);
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('DELETE');
   });
 
   it('hides delete when the caller cannot manage the fact', async () => {
@@ -82,7 +78,10 @@ describe('company fact delete screen', () => {
     const failed = await screen.findByRole('alert');
     expect(failed).toHaveTextContent('Could not delete. Try again.');
     expect(failed).not.toHaveTextContent('SQLITE_ERROR');
-    expect(screen.getByRole('heading', { name: 'TEST legal name' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Delete this fact?' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'TEST legal name', hidden: true }),
+    ).toBeInTheDocument();
 
     onlineManager.setOnline(false);
     fetchMock.mockImplementation(async () => {

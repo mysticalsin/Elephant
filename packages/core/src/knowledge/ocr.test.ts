@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { LOW_OCR_CONFIDENCE, chooseOcrLanguage, ocrFacts } from './ocr.js';
+
+describe('ocr cutoff', () => {
+  it('flags a page below 80 and accepts 80', () => {
+    expect(LOW_OCR_CONFIDENCE).toBe(80);
+    expect(ocrFacts(79, [{ page: 1, confidence: 79 }], false).low).toBe(true);
+    expect(ocrFacts(80, [{ page: 1, confidence: 80 }], false).low).toBe(false);
+  });
+});
+
+describe('ocr language', () => {
+  it('guesses English, French, Portuguese, and Japanese from the text', () => {
+    expect(
+      chooseOcrLanguage({
+        script: 'Latin',
+        text: 'The harbour proposal is ready for the regional review today.',
+      }),
+    ).toBe('eng');
+    expect(
+      chooseOcrLanguage({
+        script: 'Latin',
+        text: 'La proposition régionale du port est prête pour la revue de ce jour.',
+      }),
+    ).toBe('fra');
+    expect(
+      chooseOcrLanguage({
+        script: 'Latin',
+        text: 'A proposta regional do porto está pronta para a revisão de hoje.',
+      }),
+    ).toBe('por');
+    expect(
+      chooseOcrLanguage({
+        script: 'Japanese',
+        text: '港の提案は本日の地域レビューの準備ができています。',
+      }),
+    ).toBe('jpn');
+  });
+});

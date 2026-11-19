@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  KNOWLEDGE_RETENTION,
   RETENTION_BATCH,
+  knowledgeKeptUntilDeleted,
   purgeBuyerRoomRecords,
   resolveRetentionMonths,
   retentionCutoff,
@@ -89,6 +91,13 @@ describe('resolveRetentionMonths', () => {
     expect(resolveRetentionMonths(60)).toBe(60);
     for (const bad of [undefined, 0, 61, 2.5, '12', null])
       expect(resolveRetentionMonths(bad)).toBe(24);
+  });
+});
+
+describe('knowledge retention', () => {
+  it('keeps an item until an administrator deletes it', () => {
+    expect(KNOWLEDGE_RETENTION).toBe('keep-until-deleted');
+    expect(knowledgeKeptUntilDeleted(0, Number.MAX_SAFE_INTEGER)).toBe(true);
   });
 });
 

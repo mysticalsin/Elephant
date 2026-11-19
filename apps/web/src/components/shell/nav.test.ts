@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { SECTIONS } from '@vision/core';
+import { navFor } from './nav';
+
+describe('navFor', () => {
+  it('hides the bid pipeline, admin screens and Access from a manager', () => {
+    const nav = navFor(['videos', 'shares']);
+    expect(nav.primary.map((item) => item.label)).toEqual([
+      'Library',
+      'Customers',
+      'Anonymised',
+      'Search',
+      'My screenings',
+    ]);
+    expect(nav.admin).toEqual([]);
+  });
+
+  it('shows the bid pipeline only when bid is granted, and nothing else for a reviewer', () => {
+    const nav = navFor(['bid', 'bid.reviews']);
+    expect(nav.primary.map((item) => item.label)).toEqual(['Bid pipeline']);
+    expect(nav.admin).toEqual([]);
+  });
+
+  it('puts today\'s admin screens under platform.admin and Access under access.admin', () => {
+    const platform = navFor(['platform.admin', 'videos']);
+    expect(platform.admin.map((item) => item.label)).toContain('Upload');
+    expect(platform.admin.map((item) => item.label)).not.toContain('Access');
+
+    const access = navFor(['access.admin']);
+    expect(access.admin.map((item) => item.label)).toEqual(['Access']);
+    expect(access.primary).toEqual([]);
+
+    const admin = navFor([...SECTIONS]);
+    expect(admin.primary.map((item) => item.label)).toContain('Bid pipeline');
+    expect(admin.admin.map((item) => item.label)).toEqual([
+      'Dashboard',
+      'Upload',
+      'Review queue',
+      'Videos',
+      'All screenings',
+      'Analytics',
+      'Users',
+      'Settings',
+      'Audit log',
+      'Privacy',
+      'Access',
+    ]);
+  });
+});

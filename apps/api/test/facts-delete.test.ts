@@ -63,6 +63,38 @@ async function counts(id: string) {
 }
 
 describe('company fact delete', () => {
+  it('cascade removes revisions when the fact row goes and writes fact.deleted', async () => {
+    const fk = await env.DB.prepare('PRAGMA foreign_keys').first<{ foreign_keys: number }>();
+    expect(fk?.foreign_keys).toBe(1);
+
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const id = await createFact(app, admin.cookie);
+    expect(
+      (
+        await call(app, 'PATCH', `/api/bids/facts/${id}`, {
+          cookie: admin.cookie,
+          json: {
+            value: 'TEST Mantu Group SAS',
+            source: 'The legal name is TEST Mantu Group SAS.',
+          },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await counts(id)).revisions).toBe(1);
+
+    const removed = await call(app, 'DELETE', `/api/bids/facts/${id}`, { cookie: admin.cookie });
+    expect(removed.status).toBe(204);
+    expect(await counts(id)).toEqual({ fact: 0, revisions: 0 });
+    const audit = await env.DB.prepare(
+      `SELECT action, target_id FROM audit_log WHERE action = 'fact.deleted' AND target_id = ?`,
+    )
+      .bind(id)
+      .first<{ action: string; target_id: string }>();
+    expect(audit).toEqual({ action: 'fact.deleted', target_id: id });
+  });
+
   it('removes the fact and its revisions in one batch and writes fact.deleted', async () => {
     const deps = testDeps();
     const app = testApp(deps);

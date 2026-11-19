@@ -91,7 +91,17 @@ NOT RUN.
 
 ## Rollback
 
-An administrator can deploy a rollback. This plan does not. The down migration drops the two tables. Facts written by this feature go with them.
+Production target: Worker version `352143d3`, deployment `7c2f965b`, built from main `021fae89`. An administrator deploys that. This plan does not.
+
+Migration 0015 rolls back with `packages/db/down/0015_company_facts.sql`. The tables are new. The down migration drops `company_fact_revisions` and `company_facts`, so it removes only company-facts data.
+
+## Screens
+
+|               | Before                                                                                                                                                                 | After                                                                                                                                                                                          | Kept                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Fact page     | A missing fact said "Not found" twice, as a heading and again in an alert. After delete, focus jumped to the top of the page and the browser requested the deleted id. | The message is the heading once, with "Back to company facts". Focus moves to the next fact, otherwise the previous one, otherwise the Company facts heading. The deleted id is not requested. | Cancel leaves the fact. The register list still uses an alert for a failed load. |
+| ConfirmDialog | Closing the question left focus on the page body.                                                                                                                      | Focus returns to the button that opened it, including Cancel and Escape.                                                                                                                       | The question stays open while the request runs and when it fails.                |
+| PageHeader    | A 200-character subject with no spaces overflowed the title.                                                                                                           | The title wraps inside the page. The heading can take focus after the last fact is deleted.                                                                                                    | One h1 per page.                                                                 |
 
 ## Test plan
 

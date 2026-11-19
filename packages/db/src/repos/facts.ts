@@ -156,14 +156,14 @@ export async function updateFact(
 }
 
 /**
- * Hard delete. The revisions, the fact and one `fact.deleted` audit row commit together.
+ * Hard delete. One `fact.deleted` audit row and the fact commit together.
+ * `company_fact_revisions.fact_id` is ON DELETE CASCADE, so the revisions go with the fact.
  * A fact in another tenant is left in place, and no audit row is written for it.
  */
 export async function deleteFact(db: Db, existing: FactRow, audit: AuditEntry): Promise<void> {
   const local = sql`exists (select 1 from company_facts where id = ${existing.id} and tenant_id = ${TENANT})`;
   await db.batch([
     auditInsertIf(db, audit, local),
-    db.delete(companyFactRevisions).where(and(eq(companyFactRevisions.factId, existing.id), local)),
     db
       .delete(companyFacts)
       .where(and(eq(companyFacts.id, existing.id), eq(companyFacts.tenantId, TENANT))),

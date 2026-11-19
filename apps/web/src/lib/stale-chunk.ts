@@ -29,9 +29,20 @@ export function beginReload(): boolean {
   if (reloading) return true;
   const url = new URL(window.location.href);
   if (url.searchParams.get(MARKER) === '1') return false;
+  const path = window.location.pathname;
   reloading = true;
-  url.searchParams.set(MARKER, '1');
-  window.location.replace(`${url.pathname}${url.search}${url.hash}`);
+  // A navigation that cancels an in-flight module also reports a preload failure. Wait a turn
+  // and reload only if we are still on the page whose script failed.
+  window.setTimeout(() => {
+    if (window.location.pathname !== path) {
+      reloading = false;
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(MARKER) === '1') return;
+    url.searchParams.set(MARKER, '1');
+    window.location.replace(`${url.pathname}${url.search}${url.hash}`);
+  }, 100);
   return true;
 }
 

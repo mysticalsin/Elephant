@@ -10,7 +10,7 @@ const MEMBER_ALLOWED: readonly Action[] = [
 ];
 
 describe('ACTIONS', () => {
-  it('lists exactly the fifteen policy actions', () => {
+  it('lists every policy action', () => {
     expect([...ACTIONS].sort()).toEqual(
       [
         'video.read_published',
@@ -28,6 +28,17 @@ describe('ACTIONS', () => {
         'audit.read',
         'privacy.manage',
         'settings.write',
+        'proposal.create',
+        'proposal.read',
+        'proposal.export',
+        'proposal.share',
+        'proposal.approve_price',
+        'knowledge.read',
+        'knowledge.manage',
+        'facts.manage',
+        'outcomes.record',
+        'winloss.read',
+        'access.review',
       ].sort(),
     );
   });

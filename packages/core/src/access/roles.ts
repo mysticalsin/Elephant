@@ -1,0 +1,90 @@
+/** Sections are fixed in code. A role grants a section or it does not. */
+
+export const SECTIONS = [
+  'videos',
+  'shares',
+  'bid',
+  'bid.qualify',
+  'bid.solution',
+  'bid.pricing',
+  'bid.pricing.approve',
+  'bid.drafting',
+  'bid.reviews',
+  'bid.approve',
+  'winloss',
+  'knowledge.read',
+  'knowledge.admin',
+  'access.admin',
+  'platform.admin',
+] as const;
+
+export type Section = (typeof SECTIONS)[number];
+
+const SECTION_SET: ReadonlySet<string> = new Set(SECTIONS);
+
+/** Stable ids for the seeded roles. Renaming a role does not change its id. */
+export const ROLE_IDS = {
+  admin: 'role_admin',
+  manager: 'role_manager',
+  bidManager: 'role_bid_manager',
+  bidContributor: 'role_bid_contributor',
+  pricingApprover: 'role_pricing_approver',
+  reviewer: 'role_reviewer',
+  director: 'role_director',
+} as const;
+
+export interface SeededRole {
+  id: string;
+  name: string;
+  system: true;
+  sections: readonly Section[];
+}
+
+export const SEEDED_ROLES: readonly SeededRole[] = [
+  { id: ROLE_IDS.admin, name: 'Admin', system: true, sections: SECTIONS },
+  { id: ROLE_IDS.manager, name: 'Manager', system: true, sections: ['videos', 'shares'] },
+  {
+    id: ROLE_IDS.bidManager,
+    name: 'Bid manager',
+    system: true,
+    sections: [
+      'bid',
+      'bid.qualify',
+      'bid.solution',
+      'bid.pricing',
+      'bid.drafting',
+      'bid.reviews',
+      'winloss',
+      'knowledge.read',
+    ],
+  },
+  {
+    id: ROLE_IDS.bidContributor,
+    name: 'Bid contributor',
+    system: true,
+    sections: ['bid', 'bid.solution', 'bid.drafting', 'knowledge.read'],
+  },
+  {
+    id: ROLE_IDS.pricingApprover,
+    name: 'Pricing approver',
+    system: true,
+    sections: ['bid', 'bid.pricing', 'bid.pricing.approve'],
+  },
+  { id: ROLE_IDS.reviewer, name: 'Reviewer', system: true, sections: ['bid', 'bid.reviews'] },
+  {
+    id: ROLE_IDS.director,
+    name: 'Director',
+    system: true,
+    sections: ['bid', 'bid.qualify', 'bid.approve', 'winloss', 'knowledge.read'],
+  },
+];
+
+/** True only for a known section the holder actually has. Anything else is denied. */
+export function hasSection(sections: readonly string[], section: string): boolean {
+  return SECTION_SET.has(section) && sections.includes(section);
+}
+
+/** The legacy column still means Admin or Manager. Every other stored role stays a member. */
+export function legacyRoleFor(roleIds: readonly string[]): 'admin' | 'member' {
+  return roleIds.includes(ROLE_IDS.admin) ? 'admin' : 'member';
+}

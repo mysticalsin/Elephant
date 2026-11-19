@@ -47,8 +47,9 @@ async function readJson(c: { req: { json: () => Promise<unknown> } }): Promise<u
 
 async function loadManaged(deps: AppDeps, id: string, sections: readonly string[]) {
   const row = await facts.findFact(deps.db, id);
-  if (!row) throw new AppError('not_found', 'Not found');
-  if (!canActForSection(sections, row.ownerSection)) throw new AppError('forbidden', 'Forbidden');
+  if (!row || !canActForSection(sections, row.ownerSection)) {
+    throw new AppError('not_found', 'Not found');
+  }
   return row;
 }
 

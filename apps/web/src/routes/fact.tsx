@@ -5,6 +5,7 @@ import {
   FACT_VALUE_MAX,
   sectionLabel,
 } from '@vision/core';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
@@ -16,6 +17,7 @@ import {
   dayToEpoch,
   deleteFailure,
   epochToDay,
+  focusFactAfterDelete,
   loadFailure,
   saveFailure,
   useDeleteFact,
@@ -28,6 +30,7 @@ import {
 export default function FactPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const fact = useFact(id);
   const update = useUpdateFact(id);
   const verify = useVerifyFact(id);
@@ -42,13 +45,9 @@ export default function FactPage() {
 
   if (fact.isPending) return <p>Loading</p>;
   if (fact.isError || !row) {
-    const message = loadFailure(fact.error);
     return (
       <>
-        <PageHeader title={message} />
-        <p role="alert" className="text-sm text-danger">
-          {message}
-        </p>
+        <PageHeader title={loadFailure(fact.error)} />
         <Button asChild variant="secondary">
           <Link to="/bids/facts">Back to company facts</Link>
         </Button>
@@ -189,7 +188,11 @@ export default function FactPage() {
             setDeleteError('');
             remove.mutate(undefined, {
               onSuccess: () => {
-                void navigate('/bids/facts');
+                const focusFactId = focusFactAfterDelete(queryClient, id);
+                void navigate('/bids/facts', { state: { deletedFact: true, focusFactId } });
+                window.setTimeout(() => {
+                  queryClient.removeQueries({ queryKey: ['facts', 'one', id] });
+                }, 0);
               },
               onError: (err) => setDeleteError(deleteFailure(err)),
             });

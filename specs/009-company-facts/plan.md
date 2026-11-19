@@ -8,7 +8,7 @@
 
 - A person who holds `bid` and the owner section can store a Mantu fact, an Amaris rate card and a skill, and the value occurs in the source.
 - A value that does not occur in the source is refused and no row is written.
-- `GET /api/bids/facts` is 404 without `bid`, and a write is 403 without the owner section and without `platform.admin`.
+- `GET /api/bids/facts` is 404 without `bid`. Creating in a section the caller does not hold is 403. An id the caller cannot manage is 404, the same body as an unknown id.
 - Overdue facts (`reviewDueAt` before the server clock) are listed for that owner section, and for platform admin.
 - A value edit keeps the previous value and the person, clears `verifiedAt`, and the audit metadata does not contain the value or the source.
 - Migration 0015 applies. Its down drops only `company_facts` and `company_fact_revisions`. `role_sections` and `knowledge_fts` stay.
@@ -59,7 +59,7 @@ One register of Mantu and Amaris facts, rate cards and skills. Domain rules live
 
 ### Auth
 
-`/api/bids/facts` requires a signed-in person who holds `bid`. Without `bid` the answer is 404, the same as the rest of Bid Pipeline. Create, update and verify then require the fact's owner section or `platform.admin`. A miss is 403.
+`/api/bids/facts` requires a signed-in person who holds `bid`. Without `bid` the answer is 404, the same as the rest of Bid Pipeline. Create, update and verify then require the fact's owner section or `platform.admin`. Creating in a section the caller does not hold is 403. An id the caller cannot manage is 404, the same body as an unknown id.
 
 ### Data
 

@@ -49,7 +49,7 @@ export async function listOverdue(db: Db, scope: FactScope, now: number): Promis
     .orderBy(asc(companyFacts.reviewDueAt), asc(companyFacts.subject));
 }
 
-/** Any tenant-local fact, including one the caller may not manage. The route decides 403. */
+/** Any tenant-local fact. The route answers 404 when the caller cannot manage it. */
 export async function findFact(db: Db, id: string): Promise<FactRow | null> {
   const rows = await db
     .select()

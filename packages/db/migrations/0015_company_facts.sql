@@ -26,7 +26,7 @@ CREATE TABLE `company_facts` (
 	CHECK (`verified_at` IS NULL OR `verified_at` > 0)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `uq_company_facts_identity` ON `company_facts` (`tenant_id`, `company`, `kind`, `subject`);
+CREATE UNIQUE INDEX `uq_company_facts_identity` ON `company_facts` (`tenant_id`, `company`, `kind`, `subject`, `owner_section`);
 --> statement-breakpoint
 CREATE INDEX `idx_company_facts_owner_due` ON `company_facts` (`owner_section`, `review_due_at`);
 --> statement-breakpoint

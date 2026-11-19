@@ -178,9 +178,12 @@ describe('company facts screen', () => {
         json({ error: { code: 'forbidden', message: 'Forbidden' } }, 403),
     });
     renderRoutes(createRoutes, ['/bids/facts/fact-1']);
-    const refused = await screen.findByRole('alert');
-    expect(refused).toHaveTextContent('You do not have access to do that.');
-    expect(refused).not.toHaveTextContent('Forbidden');
+    const refused = await screen.findByRole('heading', {
+      name: 'You do not have access to do that.',
+    });
+    expect(refused).toBeInTheDocument();
+    expect(screen.getAllByText('You do not have access to do that.')).toHaveLength(1);
+    expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
   });
 
   it('hides a raw server failure', async () => {

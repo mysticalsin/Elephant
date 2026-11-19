@@ -58,7 +58,7 @@ An edit by the owner section, or by an administrator, stores the previous value 
 **Acceptance Scenarios**:
 
 1. **Given** a stored fact, **When** the owner changes the value, **Then** the previous value and that person are kept, and `verifiedAt` is cleared.
-2. **Given** a person without the owner section and without platform admin, **When** they edit, **Then** the answer is 403 and the value is unchanged.
+2. **Given** a person without the owner section and without platform admin, **When** they edit, **Then** the answer is 404, the same body as an unknown id, and the value is unchanged.
 3. **Given** the edit, **When** the audit log is read, **Then** it names the action and the fact, and it does not contain the value or the source.
 
 ### Edge Cases

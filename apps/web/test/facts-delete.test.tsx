@@ -106,9 +106,12 @@ describe('company fact delete screen', () => {
     await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
     const next = await screen.findByRole('link', { name: 'TEST second' });
     const after = calls.slice(before);
-    expect(after.some((line) => line.includes('/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV'))).toBe(
-      false,
-    );
+    expect(
+      after.some(
+        (line) =>
+          line.startsWith('GET ') && line.includes('/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV'),
+      ),
+    ).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(next));
   });
 
@@ -145,9 +148,9 @@ describe('company fact delete screen', () => {
         json({ error: { code: 'forbidden', message: 'Forbidden' } }, 403),
     });
     renderRoutes(createRoutes, ['/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV']);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'You do not have access to do that.',
-    );
+    expect(
+      await screen.findByRole('heading', { name: 'You do not have access to do that.' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 

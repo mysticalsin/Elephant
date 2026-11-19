@@ -74,9 +74,11 @@ function reviewDue(value: unknown): number {
     throw new AppError('validation', 'A review date is required', { field: 'reviewDueAt' });
   }
   if (value <= 0 || value > FACT_REVIEW_MAX) {
-    throw new AppError('validation', 'A review date must be between 1970-01-01 and 9999-12-31', {
-      field: 'reviewDueAt',
-    });
+    throw new AppError(
+      'validation',
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
+      { field: 'reviewDueAt' },
+    );
   }
   return value;
 }

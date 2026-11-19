@@ -1,5 +1,6 @@
 import { FACT_COMPANY_LABEL, FACT_KIND_LABEL, sectionLabel } from '@vision/core';
-import { Link } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -21,8 +22,23 @@ function FactLine({ fact }: { fact: CompanyFact }) {
 
 /** Company facts. Bid Pipeline, for an administrator or the owner section. */
 export default function FactsPage() {
+  const location = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const placed = useRef(false);
   const list = useFacts();
   const overdue = useOverdueFacts();
+  const focus = location.state as { deletedFact?: boolean; focusFactId?: string | null } | null;
+
+  useEffect(() => {
+    if (!focus?.deletedFact || placed.current) return;
+    if (list.isPending || overdue.isPending) return;
+    placed.current = true;
+    requestAnimationFrame(() => {
+      const id = focus.focusFactId;
+      const link = id ? document.querySelector<HTMLElement>(`a[href="/bids/facts/${id}"]`) : null;
+      (link ?? heading.current)?.focus();
+    });
+  }, [focus, list.isPending, overdue.isPending]);
   const facts = list.data?.data ?? [];
   const due = overdue.data?.data ?? [];
   const overdueIds = new Set(due.map((fact) => fact.id));
@@ -33,6 +49,7 @@ export default function FactsPage() {
   return (
     <>
       <PageHeader
+        titleRef={heading}
         title="Company facts"
         actions={
           empty ? null : (

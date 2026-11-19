@@ -54,10 +54,10 @@ describe('company fact rules', () => {
 
   it('rejects a review date of 9e15', () => {
     expect(() => parseFactDraft({ ...draft, reviewDueAt: 9e15 })).toThrow(
-      /between 1970-01-01 and 9999-12-31/,
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
     );
     expect(() => parseFactPatch({ reviewDueAt: 9e15 })).toThrow(
-      /between 1970-01-01 and 9999-12-31/,
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
     );
   });
 

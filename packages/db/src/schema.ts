@@ -1125,7 +1125,13 @@ export const companyFacts = sqliteTable(
       .references(() => users.id),
   },
   (t) => [
-    uniqueIndex('uq_company_facts_identity').on(t.tenantId, t.company, t.kind, t.subject),
+    uniqueIndex('uq_company_facts_identity').on(
+      t.tenantId,
+      t.company,
+      t.kind,
+      t.subject,
+      t.ownerSection,
+    ),
     index('idx_company_facts_owner_due').on(t.ownerSection, t.reviewDueAt),
     index('idx_company_facts_tenant').on(t.tenantId),
     check('company_facts_company_check', sql`${t.company} IN ('mantu', 'amaris')`),

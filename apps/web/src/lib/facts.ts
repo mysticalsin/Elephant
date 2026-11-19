@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { FactCompany, FactKind, Section } from '@vision/core';
 import { ApiError, api } from './api';
 
@@ -51,7 +51,7 @@ export const factsResource = {
   },
   async getOne(id: string): Promise<{ data: CompanyFact; revisions: FactRevision[] }> {
     const body = await api<{ fact: CompanyFact; revisions: FactRevision[] }>(
-      `/api/bids/facts/${id}`,
+      `/api/bids/facts/${encodeURIComponent(id)}`,
     );
     return { data: body.fact, revisions: body.revisions };
   },
@@ -63,21 +63,33 @@ export const factsResource = {
     return { data: body.fact };
   },
   async update(id: string, patch: FactPatchInput): Promise<{ data: CompanyFact }> {
-    const body = await api<{ fact: CompanyFact }>(`/api/bids/facts/${id}`, {
+    const body = await api<{ fact: CompanyFact }>(`/api/bids/facts/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: patch,
     });
     return { data: body.fact };
   },
   async verify(id: string): Promise<{ data: CompanyFact }> {
-    const body = await api<{ fact: CompanyFact }>(`/api/bids/facts/${id}/verify`, {
-      method: 'POST',
-    });
+    const body = await api<{ fact: CompanyFact }>(
+      `/api/bids/facts/${encodeURIComponent(id)}/verify`,
+      { method: 'POST' },
+    );
     return { data: body.fact };
   },
 };
 
 const KEY = ['facts'] as const;
+
+/** The row to focus after `id` leaves the register: the next one, else the previous, else none. */
+export function focusFactAfterDelete(client: QueryClient, id: string): string | null {
+  const list = client.getQueryData<{ data: CompanyFact[] }>([...KEY, 'list'])?.data ?? [];
+  const overdue = client.getQueryData<{ data: CompanyFact[] }>([...KEY, 'overdue'])?.data ?? [];
+  const overdueIds = new Set(overdue.map((fact) => fact.id));
+  const order = [...overdue, ...list.filter((fact) => !overdueIds.has(fact.id))];
+  const index = order.findIndex((fact) => fact.id === id);
+  if (index < 0) return null;
+  return order[index + 1]?.id ?? order[index - 1]?.id ?? null;
+}
 
 export function useFacts() {
   return useQuery({
@@ -134,8 +146,11 @@ export function useDeleteFact(id: string) {
   const client = useQueryClient();
   return useMutation({
     networkMode: 'always',
-    mutationFn: () => api<void>(`/api/bids/facts/${id}`, { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+    mutationFn: () => api<void>(`/api/bids/facts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [...KEY, 'list'] });
+      void client.invalidateQueries({ queryKey: [...KEY, 'overdue'] });
+    },
   });
 }
 

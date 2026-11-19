@@ -265,7 +265,7 @@ describe('batch guards keep the rows they claim to write', () => {
       cookie: actor.cookie,
       json: { roleIds: [ROLE_IDS.manager], reason: 'Step down' },
     });
-    expect(removed.status).toBe(409);
+    expect(removed.status).toBe(403);
     expect(await roleIdsOf(only.user.id)).toEqual([ROLE_IDS.admin]);
     expect(await legacyOf(only.user.id)).toEqual({ role: 'admin', disabledAt: null });
     expect(await audits('user.roles_change', only.user.id)).toBe(0);

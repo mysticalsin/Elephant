@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Staff access is a set of sections on a role. Admin holds every section. Manager holds videos and shares, which is what a member could do before. A person can hold more than one role. Bid Pipeline is visible only with that section. Access administration is its own section. Granting Access or Platform, including to yourself, takes an Admin.
+- Staff access is a set of sections on a role. Admin holds every section. Manager holds videos and shares, which is what a member could do before. A person can hold more than one role. Bid Pipeline is visible only with that section. Access administration is its own section. Granting Access or Platform, including to yourself, takes an Admin. Taking Admin, Access, or Platform off someone else also takes an Admin. A repeated section in a role is rejected.
 - A person's regions come from location, team and Power BI. The director group sees every region, and so does Admin. A missing, unmapped or conflicting signal leaves an empty scope and one open review. An exception lasts at most 30 days. An expired scope that cannot be recomputed is denied.
 - A tab left open across a release reloads once when its script is gone, then shows "This page could not load" if the next load fails too. The reload is marked on the address and removed after the page loads. A buyer page writes nothing in the browser for that reload. A missing script answers 404 and is not stored. An ordinary address still serves the page.
 - The privacy and security parts scroll inside their own strip, so a narrow window does not widen the page. The notice states how long questions, calculator numbers, and brief text are kept from the same clock as the purge. A screening that belongs to someone else shows the heading "Screening not found".

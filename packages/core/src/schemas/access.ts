@@ -5,7 +5,10 @@ import { SIGNAL_KINDS } from '../access/scope.js';
 import { IdSchema } from './common.js';
 
 const reason = z.string().trim().min(1).max(500);
-const sectionList = z.array(z.enum(SECTIONS)).max(SECTIONS.length);
+const sectionList = z
+  .array(z.enum(SECTIONS))
+  .max(SECTIONS.length)
+  .refine((list) => new Set(list).size === list.length, 'Duplicate section');
 
 export const PutMappingBody = z.object({
   directorGroup: z.string().trim().max(120),

@@ -290,6 +290,18 @@ export async function setRoleSections(
       )
       OR ${actualAdminSql(actorId, bootstrapEmail)}
     )
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM role_sections current
+        WHERE current.role_id = ${id}
+          AND current.section IN ('platform.admin', 'access.admin')
+          AND NOT EXISTS (
+            SELECT 1 FROM ${proposed} proposed
+            WHERE proposed.section = current.section
+          )
+      )
+      OR ${actualAdminSql(actorId, bootstrapEmail)}
+    )
   `;
   const token = newId(at);
   const held = guardHeldSql(token);
@@ -336,12 +348,32 @@ export async function setRoleSections(
   return 'forbidden';
 }
 
-export async function deleteRole(db: Db, id: string): Promise<'ok' | 'system' | 'missing'> {
+export async function deleteRole(
+  db: Db,
+  id: string,
+  actorId: string,
+  bootstrapEmail: string,
+): Promise<'ok' | 'system' | 'missing' | 'forbidden'> {
+  const removed = await db
+    .delete(roles)
+    .where(
+      sql`${roles.id} = ${id}
+        AND ${roles.system} = 0
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM role_sections rs
+            WHERE rs.role_id = ${id}
+              AND rs.section IN ('platform.admin', 'access.admin')
+          )
+          OR ${actualAdminSql(actorId, bootstrapEmail)}
+        )`,
+    )
+    .returning({ id: roles.id });
+  if (removed.length > 0) return 'ok';
   const [role] = await db.select().from(roles).where(eq(roles.id, id)).limit(1);
   if (!role) return 'missing';
   if (role.system) return 'system';
-  await db.delete(roles).where(eq(roles.id, id));
-  return 'ok';
+  return 'forbidden';
 }
 
 /**
@@ -422,6 +454,17 @@ export async function setUserRoles(
           SELECT 1 FROM user_roles
           WHERE user_id = ${input.grantedBy} AND role_id = ${ROLE_IDS.admin}
         )
+      )
+    )
+    AND (
+      ${input.userId} = ${input.grantedBy}
+      OR ${actualAdminSql(input.grantedBy, input.bootstrapEmail)}
+      OR NOT EXISTS (
+        SELECT 1 FROM user_roles ur
+        JOIN role_sections rs ON rs.role_id = ur.role_id
+        WHERE ur.user_id = ${input.userId}
+          AND rs.section IN ('platform.admin', 'access.admin')
+          AND ${unique.length === 0 ? sql`1 = 1` : sql`ur.role_id NOT IN (${roleList})`}
       )
     )
   `;

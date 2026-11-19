@@ -195,9 +195,16 @@ export function adminAccessRoutes(deps: AppDeps): Hono<AppEnv> {
   app.delete('/api/admin/access/roles/:id', async (c) => {
     const id = roleIdParam(c);
     const body = await parseJson(c, DeleteRoleBody);
-    const outcome = await access.deleteRole(db, id);
+    const outcome = await access.deleteRole(
+      db,
+      id,
+      currentUser(c).id,
+      deps.config.secrets.bootstrapAdminEmail,
+    );
     if (outcome === 'missing') throw new AppError('not_found', 'Role not found');
     if (outcome === 'system') throw new AppError('conflict', 'A seeded role cannot be deleted');
+    if (outcome === 'forbidden')
+      throw new AppError('forbidden', 'You do not have access to do that.');
     await recordAudit(
       db,
       auditFor(deps, c, {

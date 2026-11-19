@@ -123,8 +123,11 @@ function decodeUtf8(bytes: Uint8Array): string {
   }
 }
 
-/** Plain text for a supported media type. Unsupported types and unreadable files throw `validation`. */
-export async function extractDocument(bytes: Uint8Array, mediaType: string): Promise<string> {
+/**
+ * Plain text for a supported media type. Unsupported types and unreadable files throw `validation`.
+ * This is the parser later slices call; `extractDocument` is the same function.
+ */
+export async function parseDocument(bytes: Uint8Array, mediaType: string): Promise<string> {
   switch (mediaType) {
     case 'text/plain':
     case 'text/markdown':
@@ -142,3 +145,5 @@ export async function extractDocument(bytes: Uint8Array, mediaType: string): Pro
       throw new AppError('validation', 'That file type is not supported');
   }
 }
+
+export const extractDocument = parseDocument;

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { docxFixture, mdFixture, pdfFixture, pptxFixture, txtFixture, xlsxFixture } from './fixtures.js';
+import {
+  docxFixture,
+  mdFixture,
+  pdfFixture,
+  pptxFixture,
+  txtFixture,
+  xlsxFixture,
+} from './fixtures.js';
 import { extractDocument } from './parse.js';
 
 const PHRASE = 'Northwind keeps the regional proposal';

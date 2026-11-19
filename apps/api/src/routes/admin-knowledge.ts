@@ -1,0 +1,248 @@
+import { readUpload } from '@vision/cf';
+import {
+  AppError,
+  assertCan,
+  DATA_SOURCES,
+  ftsMatchQuery,
+  KNOWLEDGE_KINDS,
+  knowledgeItemPrefix,
+  knowledgeOriginalKey,
+  knowledgeTextKey,
+  newId,
+  passageSpan,
+  rrfMerge,
+  snippetAround,
+  tokenizeQuery,
+  UPLOAD_TENANT_ID,
+  type DataSource,
+  type KnowledgeKind,
+} from '@vision/core';
+import { knowledge, type KnowledgeRow } from '@vision/db';
+import { Hono } from 'hono';
+import { auditFor } from '../admin-audit.js';
+import type { AppDeps } from '../deps.js';
+import { currentUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+import { idParam } from '../validate.js';
+
+const KINDS: ReadonlySet<string> = new Set(KNOWLEDGE_KINDS);
+const LABELS: ReadonlySet<string> = new Set(DATA_SOURCES);
+
+function present(row: KnowledgeRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    kind: row.kind,
+    label: row.label,
+    confidentiality: row.confidentiality,
+    region: row.region,
+    client: row.client,
+    sector: row.sector,
+    year: row.year,
+    provenance: {
+      adapter: row.adapter,
+      tenantId: row.tenantId,
+      sourceId: row.sourceId,
+      locator: row.locator,
+      title: row.title,
+      webUrl: row.webUrl,
+      author: row.author,
+      sourceModifiedAt: row.sourceModifiedAt,
+      retrievedAt: row.retrievedAt,
+      retrievedBy: row.retrievedBy,
+      contentSha256: row.contentSha256,
+      rights: row.rights,
+      confidentiality: row.confidentiality,
+      region: row.region,
+    },
+  };
+}
+
+function textField(form: FormData, key: string): string | undefined {
+  const value = form.get(key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+function filterKind(value: string | undefined): KnowledgeKind | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (!KINDS.has(value)) throw new AppError('validation', 'That kind is not available');
+  return value as KnowledgeKind;
+}
+
+function filterLabel(value: string | undefined): DataSource | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (!LABELS.has(value)) throw new AppError('validation', 'That label is not available');
+  return value as DataSource;
+}
+
+function filterYear(value: string | undefined): number | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (!/^\d{4}$/.test(value)) throw new AppError('validation', 'That year is not available');
+  return Number(value);
+}
+
+/** Admin knowledge: upload, list, detail, delete and search. Writes are audited. */
+export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.post('/api/admin/knowledge/items', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.write');
+    const form = await c.req.formData();
+    const file = form.get('file');
+    if (!(file instanceof File)) throw new AppError('validation', 'A file is required');
+    const at = deps.clock.now();
+    const draft = await readUpload(
+      file,
+      {
+        title: textField(form, 'title'),
+        kind: textField(form, 'kind'),
+        label: textField(form, 'label'),
+        confidentiality: textField(form, 'confidentiality'),
+        region: textField(form, 'region'),
+        client: textField(form, 'client'),
+        sector: textField(form, 'sector'),
+        year: textField(form, 'year'),
+        author: textField(form, 'author'),
+        webUrl: textField(form, 'webUrl'),
+      },
+      user.id,
+      at,
+    );
+
+    const existing = await knowledge.findKnowledgeBySha(
+      deps.db,
+      draft.item.provenance.tenantId,
+      draft.item.provenance.contentSha256,
+    );
+    if (existing) return c.json({ created: false, item: present(existing) });
+
+    const id = newId(at);
+    const versionId = newId(at + 1);
+    const outcome = await knowledge.insertKnowledgeItem(
+      deps.db,
+      {
+        id,
+        versionId,
+        item: draft.item,
+        byteSize: draft.bytes.byteLength,
+        mediaType: draft.mediaType,
+        actorId: user.id,
+        at,
+      },
+      auditFor(deps, c, {
+        action: 'knowledge.create',
+        targetType: 'knowledge_item',
+        targetId: id,
+        metadata: {
+          kind: draft.item.kind,
+          label: draft.item.label,
+          bytes: draft.bytes.byteLength,
+          mediaType: draft.mediaType,
+          sha256: draft.item.provenance.contentSha256,
+        },
+        at,
+      }),
+    );
+    const row =
+      outcome === 'created'
+        ? await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id)
+        : await knowledge.findKnowledgeBySha(
+            deps.db,
+            UPLOAD_TENANT_ID,
+            draft.item.provenance.contentSha256,
+          );
+    if (!row) throw new AppError('not_found', 'Knowledge item not found');
+    if (outcome === 'created') {
+      await deps.storage.put(knowledgeOriginalKey(id), draft.bytes, {
+        contentType: draft.mediaType,
+      });
+      await deps.storage.put(knowledgeTextKey(id), draft.item.text, {
+        contentType: 'text/plain; charset=utf-8',
+      });
+    }
+    return c.json(
+      { created: outcome === 'created', item: present(row) },
+      outcome === 'created' ? 201 : 200,
+    );
+  });
+
+  app.get('/api/admin/knowledge/items', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.read');
+    const items = await knowledge.listKnowledge(deps.db, UPLOAD_TENANT_ID);
+    return c.json({ items: items.map(present) });
+  });
+
+  app.get('/api/admin/knowledge/search', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.read');
+    const q = c.req.query('q') ?? '';
+    const kind = filterKind(c.req.query('kind'));
+    const label = filterLabel(c.req.query('label'));
+    const region = c.req.query('region');
+    const year = filterYear(c.req.query('year'));
+    const hits = await knowledge.searchKnowledge(deps.db, UPLOAD_TENANT_ID, {
+      match: ftsMatchQuery(q),
+      ...(kind === undefined ? {} : { kind }),
+      ...(label === undefined ? {} : { label }),
+      ...(region ? { region } : {}),
+      ...(year === undefined ? {} : { year }),
+    });
+    const terms = tokenizeQuery(q);
+    const byChunk = new Map(hits.map((hit) => [hit.chunkId, hit]));
+    const ranked = rrfMerge([hits.map((hit) => hit.chunkId)]).flatMap(({ id }) => {
+      const hit = byChunk.get(id);
+      if (!hit) return [];
+      const span = passageSpan(hit.text, terms);
+      const item = present(hit.item);
+      return [
+        {
+          item,
+          snippet: snippetAround(hit.text, terms),
+          text: hit.text.slice(span.start, span.end),
+          location: {
+            itemId: hit.item.id,
+            chunkId: hit.chunkId,
+            start: span.start,
+            end: span.end,
+            provenance: item.provenance,
+          },
+        },
+      ];
+    });
+    return c.json({ hits: ranked });
+  });
+
+  app.get('/api/admin/knowledge/items/:id', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.read');
+    const row = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, idParam(c, 'id'));
+    if (!row) throw new AppError('not_found', 'Knowledge item not found');
+    const preview = await knowledge.knowledgePreview(deps.db, row.id);
+    return c.json({ item: present(row), preview });
+  });
+
+  app.delete('/api/admin/knowledge/items/:id', async (c) => {
+    const user = currentUser(c);
+    assertCan(user.role, 'source.write');
+    const id = idParam(c, 'id');
+    const at = deps.clock.now();
+    const removed = await knowledge.deleteKnowledgeItem(
+      deps.db,
+      UPLOAD_TENANT_ID,
+      id,
+      auditFor(deps, c, {
+        action: 'knowledge.delete',
+        targetType: 'knowledge_item',
+        targetId: id,
+        at,
+      }),
+    );
+    if (!removed) throw new AppError('not_found', 'Knowledge item not found');
+    await deps.storage.deletePrefix(knowledgeItemPrefix(id));
+    return c.body(null, 204);
+  });
+
+  return app;
+}

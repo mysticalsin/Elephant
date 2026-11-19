@@ -1,6 +1,9 @@
 import { env } from 'cloudflare:test';
 import { afterAll, describe, expect, it } from 'vitest';
+// Vite inlines the SQL. tsc has no loader for the query suffix.
+// @ts-expect-error Vite ?raw import
 import downSql from '../../../packages/db/down/0011_knowledge.sql?raw';
+// @ts-expect-error Vite ?raw import
 import upSql from '../../../packages/db/migrations/0011_knowledge.sql?raw';
 
 const TABLES = [

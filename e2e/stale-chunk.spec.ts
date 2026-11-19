@@ -13,3 +13,30 @@ test('a missing script is a 404, and an app address is still the page', async ({
   expect(page.headers()['content-type'] ?? '').toContain('text/html');
   expect(await page.text()).toContain('Vision');
 });
+
+test('a buyer page reloads once when its script is the page, then shows the error', async ({
+  page,
+}) => {
+  const seen = new Set<string>();
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js')) seen.add(url.pathname);
+  });
+  await page.goto('/sign-in');
+  await expect(page.getByLabel('Work email')).toBeVisible();
+
+  await page.route('**/assets/*.js', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (seen.has(path)) return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><title>Vision</title></html>',
+    });
+  });
+
+  await page.goto('/s/not-a-real-token');
+  await expect(page).toHaveURL(/[?&]r=1(?:&|#|$)/);
+  await expect(page.getByRole('heading', { name: 'This page could not load' })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]r=1(?:&|#|$)/);
+});

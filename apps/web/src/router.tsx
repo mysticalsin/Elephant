@@ -5,19 +5,20 @@ import { fetchMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
 import { RequireAdmin, RequireUser, Splash } from '@/components/guards';
 import { AppShell } from '@/components/shell/AppShell';
+import { installStaleChunkReload, loadDefault } from '@/lib/stale-chunk';
 import { NotFoundPage } from '@/routes/not-found';
 import RouteError from '@/routes/route-error';
 
 /** A page in its own lazily loaded module (default export). */
 const lazyPage = (path: string, load: () => Promise<{ default: ComponentType }>): RouteObject => ({
   path,
-  lazy: async () => ({ Component: (await load()).default }),
+  lazy: () => loadDefault(load),
 });
 
 const staffPages = (): RouteObject[] => [
   {
     index: true,
-    lazy: async () => ({ Component: (await import('@/routes/home')).default }),
+    lazy: () => loadDefault(() => import('@/routes/home')),
   },
   lazyPage('customers', () => import('@/routes/customers')),
   lazyPage('customers/:id', () => import('@/routes/customer')),
@@ -33,7 +34,7 @@ const staffPages = (): RouteObject[] => [
 const adminPages = (): RouteObject[] => [
   {
     index: true,
-    lazy: async () => ({ Component: (await import('@/routes/admin/dashboard')).default }),
+    lazy: () => loadDefault(() => import('@/routes/admin/dashboard')),
   },
   lazyPage('upload', () => import('@/routes/admin/upload')),
   lazyPage('review', () => import('@/routes/admin/review-queue')),
@@ -91,7 +92,7 @@ function gateLazy(route: RouteObject, client: QueryClient): RouteObject {
 export const createRoutes = (client: QueryClient): RouteObject[] => [
   {
     path: '/sign-in',
-    lazy: async () => ({ Component: (await import('@/routes/sign-in')).default }),
+    lazy: () => loadDefault(() => import('@/routes/sign-in')),
     HydrateFallback: Splash,
     errorElement: <RouteError />,
   },
@@ -99,14 +100,14 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     // Case-sensitive on purpose: share tokens are case-sensitive and `/S/...` must not open a screening.
     path: '/s/:token',
     caseSensitive: true,
-    lazy: async () => ({ Component: (await import('@/routes/viewer')).default }),
+    lazy: () => loadDefault(() => import('@/routes/viewer')),
     HydrateFallback: Splash,
     errorElement: <RouteError />,
   },
   {
     path: '/s/:token/privacy',
     caseSensitive: true,
-    lazy: async () => ({ Component: (await import('@/routes/viewer/ScreeningPrivacy')).default }),
+    lazy: () => loadDefault(() => import('@/routes/viewer/ScreeningPrivacy')),
     HydrateFallback: Splash,
     errorElement: <RouteError />,
   },
@@ -136,4 +137,7 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
   },
 ];
 
-export const createAppRouter = (client: QueryClient) => createBrowserRouter(createRoutes(client));
+export const createAppRouter = (client: QueryClient) => {
+  installStaleChunkReload();
+  return createBrowserRouter(createRoutes(client));
+};

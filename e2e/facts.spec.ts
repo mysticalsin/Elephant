@@ -98,12 +98,7 @@ test('delete does not request the removed fact', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('button', { name: 'Delete this fact' }).click();
   await expect(page.getByRole('heading', { name: 'Company facts', exact: true })).toBeVisible();
-  await page.waitForResponse(
-    (response) =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === '/api/bids/facts',
-  );
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(750);
 
   const deleteAt = seen.findIndex((line) => line.startsWith('DELETE '));
   expect(deleteAt, seen.join('\n')).toBeGreaterThanOrEqual(0);

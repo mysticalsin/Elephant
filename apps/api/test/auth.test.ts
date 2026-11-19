@@ -471,6 +471,7 @@ describe('POST /api/auth/otp/verify', () => {
         email: 'tony.walteur@mantu.com',
         name: 'Tony Walteur',
         role: 'member',
+        sections: ['videos', 'shares'],
       },
     });
     const row = await users.findByEmail(db, 'tony.walteur@mantu.com');

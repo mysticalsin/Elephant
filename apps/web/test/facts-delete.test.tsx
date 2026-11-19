@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRoutes } from '@/router';
@@ -69,6 +69,73 @@ describe('company fact delete screen', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
+  });
+
+  it('does not fetch the deleted fact again and focuses the next row', async () => {
+    const user = userEvent.setup();
+    const first = { ...fact, subject: 'TEST first' };
+    const second = {
+      ...fact,
+      id: '01ARZ3NDEKTSV4RRFFQ69G5FB1',
+      subject: 'TEST second',
+    };
+    let gone = false;
+    const calls: string[] = [];
+    const fetchMock = stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts': () => json({ facts: gone ? [second] : [first, second] }),
+      '/api/bids/facts/overdue': () => json({ facts: [] }),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact: first, revisions: [] }),
+    });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split('?')[0] ?? '';
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${path}`);
+      if (method === 'DELETE') {
+        gone = true;
+        return new Response(null, { status: 204 });
+      }
+      const result = original ? await original(input) : undefined;
+      return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    renderRoutes(createRoutes, ['/bids/facts']);
+    await user.click(await screen.findByRole('link', { name: 'TEST first' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const before = calls.length;
+    await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+    const next = await screen.findByRole('link', { name: 'TEST second' });
+    const after = calls.slice(before);
+    expect(after.some((line) => line.includes('/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV'))).toBe(
+      false,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(next));
+  });
+
+  it('focuses the company facts heading when the deleted row was the last one', async () => {
+    const user = userEvent.setup();
+    let gone = false;
+    const fetchMock = stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts': () => json({ facts: gone ? [] : [fact] }),
+      '/api/bids/facts/overdue': () => json({ facts: [] }),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact, revisions: [] }),
+    });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        gone = true;
+        return new Response(null, { status: 204 });
+      }
+      const result = original ? await original(input) : undefined;
+      return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    renderRoutes(createRoutes, ['/bids/facts']);
+    await user.click(await screen.findByRole('link', { name: 'TEST legal name' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+    const heading = await screen.findByRole('heading', { name: 'Company facts' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it('hides delete when the caller cannot manage the fact', async () => {

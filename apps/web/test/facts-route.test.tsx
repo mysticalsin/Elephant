@@ -157,7 +157,7 @@ describe('company facts screen', () => {
       'href',
       '/bids/facts',
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Not found');
+    expect(screen.getAllByText('Not found')).toHaveLength(1);
   });
 
   it('distinguishes not found from no access', async () => {

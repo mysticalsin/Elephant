@@ -111,7 +111,9 @@ describe('company facts register', () => {
     expect(epoch.status).toBe(400);
     const body = (await epoch.json()) as { error: { message: string; code: string } };
     expect(body.error.code).toBe('validation');
-    expect(body.error.message).toBe('A review date must be between 1970-01-01 and 9999-12-31');
+    expect(body.error.message).toBe(
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
+    );
     const stillEmpty = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{
       n: number;
     }>();

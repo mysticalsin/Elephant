@@ -8,6 +8,7 @@ import {
   resolveRetentionMonths,
   retentionCutoff,
   runRetention,
+  type RetentionRunAudit,
   type RetentionStore,
 } from './retention.js';
 import { SESSION_IDLE_MS } from './sessions.js';
@@ -187,6 +188,55 @@ describe('runRetention', () => {
     const rounds = calls.filter((c) => c.method === 'deleteRateLimits').length;
     expect(rounds).toBeLessThanOrEqual(80);
     expect(result.rateLimits).toBe(rounds * RETENTION_BATCH);
+  });
+
+  it('keeps the committed batch count when a later batch throws', async () => {
+    const { store } = fakeStore();
+    let calls = 0;
+    store.deleteViewEvents = () => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(RETENTION_BATCH);
+      return Promise.reject(new Error('batch-two-down'));
+    };
+    let audit: RetentionRunAudit | undefined;
+    store.recordRetentionRun = (row) => {
+      audit = row;
+      return Promise.resolve();
+    };
+    await expect(runRetention({ store }, NOW)).rejects.toThrow(/viewEvents/);
+    expect(audit?.counts.viewEvents).toBe(RETENTION_BATCH);
+    expect(audit?.outcome).not.toBe('ok');
+    expect(JSON.stringify(audit)).not.toContain('batch-two-down');
+  });
+
+  it('keeps upload rows deleted before a later batch throws', async () => {
+    const { store } = fakeStore();
+    let listed = 0;
+    store.listAbandonedUploads = () => {
+      listed += 1;
+      return Promise.resolve(
+        Array.from({ length: 25 }, (_, i) => ({
+          id: `U${listed}-${i}`,
+          key: `k${listed}-${i}`,
+          r2UploadId: null,
+        })),
+      );
+    };
+    let deleted = 0;
+    store.deleteAbandonedUploads = (ids) => {
+      deleted += 1;
+      if (deleted >= 2) return Promise.reject(new Error('upload-batch-two'));
+      return Promise.resolve(ids.length);
+    };
+    let audit: RetentionRunAudit | undefined;
+    store.recordRetentionRun = (row) => {
+      audit = row;
+      return Promise.resolve();
+    };
+    await expect(runRetention({ store }, NOW)).rejects.toThrow(/abandonedUploads/);
+    expect(audit?.counts.abandonedUploads).toBe(25);
+    expect(audit?.outcome).not.toBe('ok');
+    expect(JSON.stringify(audit)).not.toContain('upload-batch-two');
   });
 
   it('logs the table name only and carries on past a failing table, then fails the run', async () => {

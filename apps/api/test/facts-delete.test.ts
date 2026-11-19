@@ -222,9 +222,9 @@ describe('company fact delete', () => {
     expect((await call(app, 'DELETE', `/api/bids/facts/${qualify}`)).status).toBe(401);
 
     const cases: Array<{ role: string; id: string; status: number }> = [
-      { role: ROLE_IDS.reviewer, id: qualify, status: 403 },
-      { role: ROLE_IDS.bidContributor, id: qualify, status: 403 },
-      { role: ROLE_IDS.pricingApprover, id: qualify, status: 403 },
+      { role: ROLE_IDS.reviewer, id: qualify, status: 404 },
+      { role: ROLE_IDS.bidContributor, id: qualify, status: 404 },
+      { role: ROLE_IDS.pricingApprover, id: qualify, status: 404 },
     ];
     for (const item of cases) {
       const person = await signedIn(deps, 'member');

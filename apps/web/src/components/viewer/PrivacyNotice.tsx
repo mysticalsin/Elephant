@@ -1,6 +1,7 @@
 import {
   BROWSER_STORE_RULE,
   BROWSER_STORES,
+  BUYER_RETENTION_MS,
   cookieSentence,
   noticeCookies,
   type NoticeAuthProvider,
@@ -8,9 +9,17 @@ import {
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function keptFor(months: number | null): string {
   if (months === null) return 'the retention period';
   return `${months} ${months === 1 ? 'month' : 'months'}`;
+}
+
+/** Questions, calculator numbers, and brief text. The same clock the purge uses. */
+function buyerKeptFor(): string {
+  const days = Math.round(BUYER_RETENTION_MS / DAY_MS);
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
 /** The one-paragraph version shown where the viewer gives their email address (spec §11). */
@@ -144,11 +153,11 @@ export function PrivacyNoticeFull({
       <Section title="How long we keep it">
         <p className={body}>
           Viewing activity is deleted after {keptFor(retentionMonths)}. Questions you ask, numbers
-          you enter in the calculator, and champion-brief text are kept for 90 days and then deleted
-          fully. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps its own
-          sign-in log for as long as its own schedule says, which we do not control, and only when
-          that provider sends the code; ask us if you want it erased. Your session ends when the
-          screening does, or after 7 days.
+          you enter in the calculator, and champion-brief text are kept for {buyerKeptFor()} and
+          then deleted fully. Sign-in codes are deleted after 24 hours. Our sign-in provider keeps
+          its own sign-in log for as long as its own schedule says, which we do not control, and
+          only when that provider sends the code; ask us if you want it erased. Your session ends
+          when the screening does, or after 7 days.
         </p>
       </Section>
       <Section title="Cookies">

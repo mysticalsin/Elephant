@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
 import KnowledgeItemPage from './knowledge-item';
@@ -58,5 +59,24 @@ describe('knowledge item text', () => {
     expect(view.container.querySelector('img')).toBeNull();
     expect(view.container.innerHTML).not.toContain('<script>');
     expect(view.container.innerHTML).not.toContain('<img');
+  });
+
+  it('asks before deleting', async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubApi({
+      [`/api/admin/knowledge/items/${item.id}`]: () => json({ item, preview: 'Harbour.' }),
+    });
+    renderRoutes([{ path: '/admin/knowledge/:id', element: <KnowledgeItemPage /> }], [
+      `/admin/knowledge/${item.id}`,
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(
+      false,
+    );
+    await user.click(screen.getByRole('button', { name: 'Delete this item' }));
+    expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(
+      true,
+    );
   });
 });

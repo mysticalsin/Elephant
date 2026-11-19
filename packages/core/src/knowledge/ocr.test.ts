@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { LOW_OCR_CONFIDENCE, OCR_LANGUAGES, chooseOcrLanguage, ocrFacts } from './ocr.js';
+import {
+  LOW_OCR_CONFIDENCE,
+  OCR_LANGUAGES,
+  chooseOcrLanguage,
+  languageAfterDetection,
+  ocrFacts,
+} from './ocr.js';
 
 describe('ocr cutoff', () => {
   it('flags a page below 80 and accepts 80', () => {
@@ -13,6 +19,37 @@ describe('ocr cutoff', () => {
     expect(ocrFacts(70, [{ page: 1, confidence: 90 }], false).low).toBe(true);
     expect(ocrFacts(80, [], false).low).toBe(false);
     expect(ocrFacts(80, [{ page: 1, confidence: 90 }], false).low).toBe(false);
+    // The average of 60 and 100 is 80. Flagging follows the low page, not that average.
+    expect(
+      ocrFacts(80, [
+        { page: 1, confidence: 60 },
+        { page: 2, confidence: 100 },
+      ], false).low,
+    ).toBe(true);
+    expect(
+      ocrFacts(90, [
+        { page: 1, confidence: 80 },
+        { page: 2, confidence: 100 },
+      ], false).low,
+    ).toBe(false);
+  });
+
+  it('does not call a failed script detection English', () => {
+    expect(languageAfterDetection({ detected: false, text: 'Москва' })).toEqual({
+      language: null,
+      script: null,
+      undetected: true,
+    });
+    expect(
+      languageAfterDetection({ detected: true, script: 'Latin', text: 'The harbour proposal is ready for the regional review today.' }).language,
+    ).toBe('eng');
+    expect(
+      languageAfterDetection({
+        detected: true,
+        script: 'Latin',
+        text: 'La proposition régionale du port est prête pour la revue de ce jour.',
+      }).language,
+    ).toBe('fra');
   });
 });
 

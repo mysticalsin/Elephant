@@ -235,4 +235,98 @@ describe('knowledge image and scanned pdf uploads', () => {
     expect(preview).toContain(PHRASE);
     expect(preview).not.toContain('this must not replace');
   });
+
+  it('keeps a corrected reading when the same image is uploaded again', async () => {
+    const { app, admin } = await knowledgeApp();
+    const fields = {
+      title: 'Scan',
+      ocrText: PHRASE,
+      ocrConfidence: '90',
+      ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+      ocrCorrected: '0',
+    };
+    const first = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(PNG, 'scan.png', fields, 'image/png'),
+    });
+    expect(first.status).toBe(201);
+    const created = (await first.json()) as { item: { id: string } };
+    const corrected = `${PHRASE} corrected`;
+    const again = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        PNG,
+        'scan.png',
+        { ...fields, ocrText: corrected, ocrCorrected: '1' },
+        'image/png',
+      ),
+    });
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as { created: boolean; item: { id: string } };
+    expect(body.created).toBe(false);
+    expect(body.item.id).toBe(created.item.id);
+    const detail = await call(app, 'GET', `/api/admin/knowledge/items/${created.item.id}`, {
+      cookie: admin.cookie,
+    });
+    expect(((await detail.json()) as { preview: string }).preview).toContain('corrected');
+    expect(await count('SELECT COUNT(*) AS n FROM source_items')).toBe(1);
+    expect(await count('SELECT COUNT(*) AS n FROM item_versions')).toBe(1);
+  });
+
+  it('stores the detected language and flags a reading whose language was not detected', async () => {
+    const { app, admin } = await knowledgeApp();
+    const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        JPEG,
+        'scan.jpg',
+        {
+          title: 'Scan',
+          ocrText: PHRASE,
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90, script: 'Cyrillic', language: 'rus' }]),
+          ocrLanguage: 'rus',
+          ocrScript: 'Cyrillic',
+        },
+        'image/jpeg',
+      ),
+    });
+    expect(saved.status).toBe(201);
+    const body = (await saved.json()) as {
+      item: {
+        provenance: {
+          locator: {
+            ocr?: { language: string | null; script: string | null; low: boolean; pages: { language?: string | null }[] };
+          };
+        };
+      };
+    };
+    expect(body.item.provenance.locator.ocr?.language).toBe('rus');
+    expect(body.item.provenance.locator.ocr?.script).toBe('Cyrillic');
+    expect(body.item.provenance.locator.ocr?.pages[0]?.language).toBe('rus');
+    expect(body.item.provenance.locator.ocr?.low).toBe(false);
+
+    const missed = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        PNG,
+        'missed.png',
+        {
+          title: 'Missed',
+          ocrText: PHRASE,
+          ocrConfidence: '90',
+          ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
+          ocrLanguage: '',
+          ocrScript: '',
+        },
+        'image/png',
+      ),
+    });
+    expect(missed.status).toBe(201);
+    const missedBody = (await missed.json()) as {
+      item: { provenance: { locator: { ocr?: { language: string | null; low: boolean } } } };
+    };
+    expect(missedBody.item.provenance.locator.ocr?.language).toBeNull();
+    expect(missedBody.item.provenance.locator.ocr?.low).toBe(true);
+  });
 });

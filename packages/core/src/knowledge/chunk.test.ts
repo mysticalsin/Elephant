@@ -37,4 +37,12 @@ describe('knowledge chunks', () => {
     expect(packed[0]?.text).toContain('Beta.');
     expect(chunkDocument('version-1', '   ')).toEqual([]);
   });
+
+  it('accepts 100 chunks and the next chunk is past the cap', () => {
+    const piece = 'a'.repeat(4000);
+    const atCap = Array.from({ length: 100 }, () => piece).join('\n\n');
+    const over = Array.from({ length: 101 }, () => piece).join('\n\n');
+    expect(chunkDocument('version-1', atCap)).toHaveLength(100);
+    expect(chunkDocument('version-1', over)).toHaveLength(101);
+  });
 });

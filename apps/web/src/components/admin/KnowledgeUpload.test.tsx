@@ -49,8 +49,10 @@ describe('KnowledgeUpload low pages', () => {
     const input = document.querySelector('#knowledge-file');
     if (!(input instanceof HTMLInputElement)) throw new Error('missing file input');
     await user.upload(input, new File(['x'], 'scan.png', { type: 'image/png' }));
-    expect(await screen.findByText('Low 1')).toBeInTheDocument();
-    expect(screen.queryByText(/Low 1 2/)).not.toBeInTheDocument();
+    expect(
+      await screen.findByText('Page 1 may be misread. Check the text before using it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Page 2 may be misread/)).not.toBeInTheDocument();
   });
 
   it('does not mark a page at 80', async () => {

@@ -66,12 +66,12 @@ describe('0011_knowledge', () => {
     await env.DB.prepare(
       `INSERT INTO source_items (
          id, tenant_id, source_id, adapter, kind, label, confidentiality, region, client, sector, year,
-         locator, title, web_url, author, source_modified_at, retrieved_at, retrieved_by, content_sha256, rights,
+         locator, title, web_url, author, source_modified_at, retrieved_at, retrieved_by, owner_user_id, content_sha256, rights,
          created_at, updated_at
        ) VALUES (
          'item1', 'local', 'local:upload', 'upload', 'proposal', 'sales_knowledge', 'internal', 'EU', NULL, NULL, 2026,
          '{"adapter":"upload","filename":"northwind.txt","mediaType":"text/plain","byteSize":24}',
-         'Northwind proposal', NULL, NULL, NULL, 1700000000000, '01KNOWLEDGEUSER0000000000',
+         'Northwind proposal', NULL, NULL, NULL, 1700000000000, '01KNOWLEDGEUSER0000000000', '01KNOWLEDGEUSER0000000000',
          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
          '{"status":"unreviewed","audience":null,"channels":[],"expiresAt":null,"reviewDueAt":null}',
          1700000000000, 1700000000000
@@ -154,5 +154,65 @@ describe('0011_knowledge', () => {
 
     await apply(upSql);
     expect(await tableNames()).toEqual([...TABLES].sort());
+  });
+
+  it('remaps every old knowledge grant, including a custom role, and restores those rows on the way down', async () => {
+    await apply(downSql);
+    await env.DB.prepare(
+      `INSERT INTO roles (id, name, system, created_by, updated_by, created_at, updated_at)
+       VALUES ('role_custom_knowledge', 'Custom knowledge', 0, NULL, NULL, 1, 1)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO role_sections (role_id, section) VALUES ('role_custom_knowledge', 'knowledge.read')`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO role_sections (role_id, section) VALUES ('role_custom_knowledge', 'knowledge.admin')`,
+    ).run();
+
+    try {
+      await apply(upSql);
+      const held = await env.DB.prepare(
+        `SELECT role_id FROM role_sections WHERE section = 'knowledge' ORDER BY role_id`,
+      ).all<{ role_id: string }>();
+      expect(held.results.map((row) => row.role_id)).toEqual([
+        'role_admin',
+        'role_bid_contributor',
+        'role_bid_manager',
+        'role_custom_knowledge',
+        'role_director',
+      ]);
+      const retired = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM role_sections WHERE section IN ('knowledge.read', 'knowledge.admin')`,
+      ).first<{ n: number }>();
+      expect(retired?.n).toBe(0);
+      expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
+
+      await apply(downSql);
+      const restored = await env.DB.prepare(
+        `SELECT role_id, section FROM role_sections
+         WHERE section IN ('knowledge.read', 'knowledge.admin')
+         ORDER BY role_id, section`,
+      ).all<{ role_id: string; section: string }>();
+      expect(restored.results).toEqual([
+        { role_id: 'role_admin', section: 'knowledge.admin' },
+        { role_id: 'role_admin', section: 'knowledge.read' },
+        { role_id: 'role_bid_contributor', section: 'knowledge.read' },
+        { role_id: 'role_bid_manager', section: 'knowledge.read' },
+        { role_id: 'role_custom_knowledge', section: 'knowledge.admin' },
+        { role_id: 'role_custom_knowledge', section: 'knowledge.read' },
+        { role_id: 'role_director', section: 'knowledge.read' },
+      ]);
+      const gone = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM role_sections WHERE section = 'knowledge'`,
+      ).first<{ n: number }>();
+      expect(gone?.n).toBe(0);
+      expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
+    } finally {
+      await env.DB.prepare(
+        `DELETE FROM role_sections WHERE role_id = 'role_custom_knowledge'`,
+      ).run();
+      await env.DB.prepare(`DELETE FROM roles WHERE id = 'role_custom_knowledge'`).run();
+      await apply(upSql);
+    }
   });
 });

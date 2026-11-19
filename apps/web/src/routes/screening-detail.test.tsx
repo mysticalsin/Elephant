@@ -259,6 +259,21 @@ describe('screening detail states', () => {
     }
   });
 
+  it('shows a non-owner a not-found heading instead of an empty page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        isQuestions(input)
+          ? json(noQuestions)
+          : json({ error: { code: 'not_found', message: 'Screening not found' } }, 404),
+      ),
+    );
+    renderDetail();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Screening not found' }),
+    ).toBeVisible();
+  });
+
   it('sends a missing screening back to the list, without a retry alert', async () => {
     vi.stubGlobal(
       'fetch',

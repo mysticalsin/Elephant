@@ -14,6 +14,9 @@ import { extractText, getDocumentProxy } from 'unpdf';
 const MAX_ZIP_ENTRIES = 64;
 const MAX_ZIP_UNCOMPRESSED = 8 * 1024 * 1024;
 const MAX_ZIP_RATIO = 100;
+// A name is not inflated, so the byte cap above does not limit it. 1024 is enough for a
+// package path, and it is far under the 16-bit length a zip record can store.
+const MAX_ZIP_NAME_BYTES = 1024;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;
 const MAX_PDF_PAGES = 200;
@@ -61,7 +64,7 @@ function assertZipSafe(bytes: Uint8Array): void {
     if (compressed > 0 && rawSize / compressed > MAX_ZIP_RATIO) {
       throw new AppError('validation', 'That file is too large');
     }
-    uncompressed += rawSize;
+    uncompressed += rawSize + nameLen;
     if (uncompressed > MAX_ZIP_UNCOMPRESSED)
       throw new AppError('validation', 'That file is too large');
     const next = offset + 30 + nameLen + extraLen + compressed;
@@ -103,7 +106,7 @@ function zipEntries(bytes: Uint8Array): { entries: ZipEntry[]; localEnd: number 
     const dataStart = nameStart + nameLen + extraLen;
     const dataEnd = dataStart + compressed;
     if (dataEnd < dataStart || dataEnd > bytes.byteLength) unreadable();
-    const name = new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLen));
+    const name = zipName(bytes.subarray(nameStart, nameStart + nameLen));
     entries.push({
       name,
       method,
@@ -171,7 +174,7 @@ function assertCentralDirectory(
     const nameStart = at + 46;
     const next = nameStart + nameLen + extraLen + commentLen;
     if (next < nameStart || next > cdEnd) unreadable();
-    const name = new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLen));
+    const name = zipName(bytes.subarray(nameStart, nameStart + nameLen));
     const local = byOffset.get(offset);
     if (
       local === undefined ||
@@ -328,6 +331,8 @@ function rebuildStoredZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   for (const name of names) {
     const data = files.get(name) ?? new Uint8Array();
     const nameBytes = new TextEncoder().encode(name);
+    // A longer name does not fit in the uint16 length. The leftover bytes would be the next record.
+    if (nameBytes.length > 0xffff) unreadable();
     const local = new Uint8Array(30 + nameBytes.length + data.length);
     const localView = new DataView(local.buffer);
     const sum = crc32(data);
@@ -514,6 +519,23 @@ async function extractPptx(bytes: Uint8Array): Promise<string> {
       lines.push(...collectText(xmlText(file), 'a:t'));
     }
     return lines.join('\n').trim();
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    unreadable();
+  }
+}
+
+/**
+ * Invalid UTF-8 is refused. A replacement character would re-encode to three bytes and can
+ * wrap a 16-bit name length.
+ */
+function zipName(bytes: Uint8Array): string {
+  try {
+    const name = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    if (bytes.byteLength > MAX_ZIP_NAME_BYTES) {
+      throw new AppError('validation', 'That file is too large');
+    }
+    return name;
   } catch (err) {
     if (err instanceof AppError) throw err;
     unreadable();

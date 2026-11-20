@@ -1,6 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import mammoth from 'mammoth/mammoth.browser.js';
 import { parseDocument } from '@vision/cf';
 import {
   docxFixture,
@@ -300,14 +301,366 @@ describe('parseDocument', () => {
     return concat([safe, directory, end, concat(hiddenLocals)]);
   }
 
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+  async function expectUnread(bytes: Uint8Array): Promise<void> {
+    const extract = mammoth.extractRawText;
+    let calls = 0;
+    mammoth.extractRawText = async (input) => {
+      calls += 1;
+      return extract.call(mammoth, input);
+    };
+    try {
+      await parseDocument(bytes, DOCX);
+      throw new Error('parser accepted the file');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      expect(message).toBe('That file could not be read');
+      expect(calls).toBe(0);
+    } finally {
+      mammoth.extractRawText = extract;
+    }
+  }
+
   it('refuses a docx whose central directory points outside the capped local entries', async () => {
-    const bytes = docxWithCentralDirectoryPastTheCap('capped reader', 'outside the cap');
-    await expect(
-      parseDocument(
-        bytes,
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    await expectUnread(docxWithCentralDirectoryPastTheCap('capped reader', 'outside the cap'));
+  });
+
+  function u16(value: number): Uint8Array {
+    const out = new Uint8Array(2);
+    new DataView(out.buffer).setUint16(0, value, true);
+    return out;
+  }
+
+  function u32(value: number): Uint8Array {
+    const out = new Uint8Array(4);
+    new DataView(out.buffer).setUint32(0, value >>> 0, true);
+    return out;
+  }
+
+  function u64(value: number): Uint8Array {
+    const out = new Uint8Array(8);
+    new DataView(out.buffer).setUint32(0, value >>> 0, true);
+    return out;
+  }
+
+  function wordDocument(text: string): Uint8Array {
+    return new TextEncoder().encode(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+    );
+  }
+
+  function wordPackage(
+    text: string,
+    extra: { name: string; data: Uint8Array }[] = [],
+  ): {
+    name: string;
+    data: Uint8Array;
+  }[] {
+    return [
+      {
+        name: '[Content_Types].xml',
+        data: new TextEncoder().encode(
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        ),
+      },
+      {
+        name: '_rels/.rels',
+        data: new TextEncoder().encode(
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        ),
+      },
+      { name: 'word/document.xml', data: wordDocument(text) },
+      ...extra,
+    ];
+  }
+
+  interface LocalPart {
+    name: string;
+    data: Uint8Array;
+    method?: number;
+    flags?: number;
+  }
+
+  interface CentralPart extends LocalPart {
+    offset: number;
+    compressed?: number;
+    uncompressed?: number;
+  }
+
+  function partLocal(part: LocalPart): Uint8Array {
+    const nameBytes = new TextEncoder().encode(part.name);
+    const out = new Uint8Array(30 + nameBytes.length + part.data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, part.flags ?? 0, true);
+    view.setUint16(8, part.method ?? 0, true);
+    view.setUint32(14, crc32(part.data), true);
+    view.setUint32(18, part.data.length, true);
+    view.setUint32(22, part.data.length, true);
+    view.setUint16(26, nameBytes.length, true);
+    out.set(nameBytes, 30);
+    out.set(part.data, 30 + nameBytes.length);
+    return out;
+  }
+
+  function centralRecord(part: CentralPart): Uint8Array {
+    const nameBytes = new TextEncoder().encode(part.name);
+    const compressed = part.compressed ?? part.data.length;
+    const uncompressed = part.uncompressed ?? part.data.length;
+    const out = new Uint8Array(46 + nameBytes.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x02014b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, 20, true);
+    view.setUint16(8, part.flags ?? 0, true);
+    view.setUint16(10, part.method ?? 0, true);
+    view.setUint32(16, crc32(part.data), true);
+    view.setUint32(20, compressed, true);
+    view.setUint32(24, uncompressed, true);
+    view.setUint16(28, nameBytes.length, true);
+    view.setUint32(42, part.offset >>> 0, true);
+    out.set(nameBytes, 46);
+    return out;
+  }
+
+  function zipPackage(
+    locals: LocalPart[],
+    records: Uint8Array[],
+    options: {
+      gap?: number;
+      disk?: number;
+      startDisk?: number;
+      count?: number;
+      total?: number;
+      cdOffset?: number;
+      cdSize?: number;
+      trailing?: Uint8Array;
+      between?: Uint8Array;
+    } = {},
+  ): Uint8Array {
+    const localBlob = concat(locals.map((part) => partLocal(part)));
+    const gap = new Uint8Array(options.gap ?? 0);
+    const directory = concat(records);
+    const between = options.between ?? new Uint8Array();
+    const trailing = options.trailing ?? new Uint8Array();
+    const end = new Uint8Array(22);
+    const view = new DataView(end.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(4, options.disk ?? 0, true);
+    view.setUint16(6, options.startDisk ?? 0, true);
+    view.setUint16(8, options.count ?? records.length, true);
+    view.setUint16(10, options.total ?? records.length, true);
+    view.setUint32(12, options.cdSize ?? directory.length, true);
+    view.setUint32(16, (options.cdOffset ?? localBlob.length + gap.length) >>> 0, true);
+    return concat([localBlob, gap, directory, between, end, trailing]);
+  }
+
+  function placed(parts: LocalPart[]): { locals: LocalPart[]; rows: CentralPart[] } {
+    let offset = 0;
+    const rows: CentralPart[] = [];
+    for (const part of parts) {
+      rows.push({ ...part, offset });
+      offset += partLocal(part).length;
+    }
+    return { locals: parts, rows };
+  }
+
+  it('reads a word file whose directory sits on the end of the capped walk', async () => {
+    const { locals, rows } = placed(wordPackage('exact cap'));
+    const text = await parseDocument(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row)),
       ),
-    ).rejects.toThrow('That file could not be read');
+      DOCX,
+    );
+    expect(text).toBe('exact cap');
+  });
+
+  it('refuses a directory one byte past the capped walk', async () => {
+    const { locals, rows } = placed(wordPackage('one past'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row)),
+        { gap: 1 },
+      ),
+    );
+  });
+
+  it('refuses a directory that does not start where the capped walk stopped', async () => {
+    const { locals, rows } = placed(wordPackage('shifted directory'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row)),
+        { gap: 8 },
+      ),
+    );
+  });
+
+  it('refuses a central directory hidden in a skipped local payload', async () => {
+    const hidden = partLocal({
+      name: 'word/document.xml',
+      data: wordDocument('hidden past the walk'),
+    });
+    const padName = new TextEncoder().encode('pad.bin');
+    const { locals } = placed([{ name: 'pad.bin', data: hidden }]);
+    await expectUnread(
+      zipPackage(locals, [
+        centralRecord({
+          name: 'word/document.xml',
+          data: wordDocument('hidden past the walk'),
+          offset: 30 + padName.length,
+        }),
+      ]),
+    );
+  });
+
+  it('refuses a directory count that is not the walked entry count', async () => {
+    const data = wordDocument('total');
+    const { locals } = placed([{ name: 'word/document.xml', data }]);
+    const record = centralRecord({ name: 'word/document.xml', data, offset: 0 });
+    await expectUnread(zipPackage(locals, [record, record], { count: 2, total: 2 }));
+  });
+
+  it('refuses a zip64 end-of-directory marker', async () => {
+    const data = wordDocument('zip64');
+    const name = new TextEncoder().encode('word/document.xml');
+    const local = partLocal({ name: 'word/document.xml', data });
+    const extra = concat([u16(1), u16(8), u64(0)]);
+    const record = new Uint8Array(46 + name.length + extra.length);
+    const view = new DataView(record.buffer);
+    view.setUint32(0, 0x02014b50, true);
+    view.setUint16(4, 45, true);
+    view.setUint16(6, 45, true);
+    view.setUint32(16, crc32(data), true);
+    view.setUint32(20, data.length, true);
+    view.setUint32(24, data.length, true);
+    view.setUint16(28, name.length, true);
+    view.setUint16(30, extra.length, true);
+    view.setUint32(42, 0xffffffff, true);
+    record.set(name, 46);
+    record.set(extra, 46 + name.length);
+    const zip64 = concat([
+      u32(0x06064b50),
+      u64(44),
+      u16(45),
+      u16(45),
+      u32(0),
+      u32(0),
+      u64(1),
+      u64(1),
+      u64(record.length),
+      u64(local.length),
+    ]);
+    const locator = concat([u32(0x07064b50), u32(0), u64(local.length + record.length), u32(1)]);
+    await expectUnread(
+      zipPackage([{ name: 'word/document.xml', data }], [record], {
+        count: 1,
+        total: 1,
+        cdOffset: 0xffffffff,
+        between: concat([zip64, locator]),
+      }),
+    );
+  });
+
+  it('refuses a central-directory name that is not the local name', async () => {
+    const { locals, rows } = placed(wordPackage('cd name'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) =>
+          centralRecord(
+            row.name === 'word/document.xml' ? { ...row, name: 'word/other.xml' } : row,
+          ),
+        ),
+      ),
+    );
+  });
+
+  it('refuses a compression method that is not the local method', async () => {
+    const { locals, rows } = placed(
+      wordPackage('method', [{ name: 'pad.bin', data: Uint8Array.of(1, 2, 3, 4) }]),
+    );
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row.name === 'pad.bin' ? { ...row, method: 8 } : row)),
+      ),
+    );
+  });
+
+  it('refuses general-purpose flags that are not the local flags', async () => {
+    const { locals, rows } = placed(wordPackage('flags'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) =>
+          centralRecord(row.name === 'word/document.xml' ? { ...row, flags: 0x800 } : row),
+        ),
+      ),
+    );
+  });
+
+  it('refuses a compressed size that is not the local size', async () => {
+    const { locals, rows } = placed(
+      wordPackage('compressed', [{ name: 'pad.bin', data: Uint8Array.of(1, 2, 3, 4) }]),
+    );
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row.name === 'pad.bin' ? { ...row, compressed: 3 } : row)),
+      ),
+    );
+  });
+
+  it('refuses an uncompressed size that is not the local size', async () => {
+    const { locals, rows } = placed(
+      wordPackage('uncompressed', [{ name: 'pad.bin', data: Uint8Array.of(1, 2, 3, 4) }]),
+    );
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) =>
+          centralRecord(row.name === 'pad.bin' ? { ...row, uncompressed: 3 } : row),
+        ),
+      ),
+    );
+  });
+
+  it('refuses a zip split across disks', async () => {
+    const { locals, rows } = placed(wordPackage('disk'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row)),
+        { disk: 1, startDisk: 1 },
+      ),
+    );
+  });
+
+  it('refuses a directory that names the same local entry twice', async () => {
+    const data = wordDocument('seen');
+    const locals = [
+      { name: 'word/document.xml', data },
+      { name: 'pad.bin', data: Uint8Array.of(9) },
+    ];
+    const record = centralRecord({ name: 'word/document.xml', data, offset: 0 });
+    await expectUnread(zipPackage(locals, [record, record]));
+  });
+
+  it('refuses a zip whose end record does not finish the file', async () => {
+    const { locals, rows } = placed(wordPackage('trail'));
+    await expectUnread(
+      zipPackage(
+        locals,
+        rows.map((row) => centralRecord(row)),
+        { trailing: Uint8Array.of(0) },
+      ),
+    );
   });
 
   it('finishes a pathological sheet within two seconds', async () => {

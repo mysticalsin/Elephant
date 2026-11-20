@@ -212,11 +212,43 @@ function docxPrependedWithCentralSignatures(): Uint8Array {
   return concat([prefix, zip]);
 }
 
-/** AES-256-CTR keystream of zeros. IV is 16 zero bytes. Key is SHA-256 of the label. */
-function fx2Media(label: string, size: number): Uint8Array {
+const FX2_LARGE = 26_214_400;
+const FX2_SMALL = 5_242_880;
+/** Absolute hit in Devin's layout, whose media starts at byte 1558. */
+const FX2_HITS = {
+  'large-20': { at: 22_559_934 - 1558, kind: 0x06 },
+  'large-99': { at: 10_911_873 - 1558, kind: 0x06 },
+  'large-266': { at: 8_969_398 - 1558, kind: 0x07 },
+  'small-92': { at: 3_108_266 - 1558, kind: 0x06 },
+} as const;
+
+/**
+ * AES-256-CTR keystream of zeros. Key is SHA-256 of `fr-key:` + label.
+ * IV is the first 16 bytes of SHA-256 of `fr-iv:` + label.
+ */
+function fx2Media(label: keyof typeof FX2_HITS, size: number): Uint8Array {
   const key = createHash('sha256').update(`vision-pr27-83af3ecc-fr-key:${label}`).digest();
-  const stream = createCipheriv('aes-256-ctr', key, Buffer.alloc(16, 0)).update(Buffer.alloc(size));
+  const iv = createHash('sha256')
+    .update(`vision-pr27-83af3ecc-fr-iv:${label}`)
+    .digest()
+    .subarray(0, 16);
+  const stream = createCipheriv('aes-256-ctr', key, iv).update(Buffer.alloc(size));
   return new Uint8Array(stream.buffer, stream.byteOffset, stream.byteLength);
+}
+
+function mediaSpan(bytes: Uint8Array, name: string): { start: number; end: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i + 30 <= bytes.length; i++) {
+    if (view.getUint32(i, true) !== 0x04034b50) continue;
+    const nameLen = view.getUint16(i + 26, true);
+    const extraLen = view.getUint16(i + 28, true);
+    const found = new TextDecoder().decode(bytes.subarray(i + 30, i + 30 + nameLen));
+    if (found !== name) continue;
+    const size = view.getUint32(i + 18, true);
+    const start = i + 30 + nameLen + extraLen;
+    return { start, end: start + size };
+  }
+  throw new Error(`no local part ${name}`);
 }
 
 function zip64Marks(bytes: Uint8Array): number {
@@ -314,14 +346,27 @@ describe('docx entry count before load', () => {
   }, 60_000);
 
   it.each([
-    ['large-20', 25 * 1024 * 1024],
-    ['large-99', 25 * 1024 * 1024],
-    ['large-266', 25 * 1024 * 1024],
-    ['small-92', 5 * 1024 * 1024],
+    ['large-20', FX2_LARGE],
+    ['large-99', FX2_LARGE],
+    ['large-266', FX2_LARGE],
+    ['small-92', FX2_SMALL],
   ] as const)(
     'accepts stored AES-256-CTR media %s',
     async (label, size) => {
-      const bytes = docxWithStoredMedia(fx2Media(label, size));
+      const media = fx2Media(label, size);
+      const hit = FX2_HITS[label];
+      expect(Array.from(media.subarray(hit.at, hit.at + 4))).toEqual([0x50, 0x4b, 0x06, hit.kind]);
+      const bytes = docxWithStoredMedia(media);
+      const span = mediaSpan(bytes, 'word/media/blob.bin');
+      const absolute = span.start + hit.at;
+      expect(absolute).toBeGreaterThanOrEqual(span.start);
+      expect(absolute).toBeLessThan(span.end);
+      expect(Array.from(bytes.subarray(absolute, absolute + 4))).toEqual([
+        0x50,
+        0x4b,
+        0x06,
+        hit.kind,
+      ]);
       const before = docxZipEntryLoads();
       expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
       expect(docxZipEntryLoads()).toBe(before + 1);

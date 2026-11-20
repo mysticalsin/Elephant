@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from '@/router';
 import { MEMBER, json, renderRoutes, signedInAs, stubApi } from './helpers';
 
@@ -99,38 +99,49 @@ describe('company fact delete screen', () => {
       const result = original ? await original(input) : undefined;
       return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
     });
-    renderRoutes(createRoutes, ['/bids/facts']);
-    await user.click(await screen.findByRole('link', { name: 'TEST first' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    const before = calls.length;
-    // Run a 0 ms timer immediately. The browser refetches while this page is still mounted;
-    // waiting until after navigation hides that request.
-    const realSetTimeout = window.setTimeout.bind(window);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const scheduled = window.setTimeout.bind(window);
+    // A 0 ms timer runs before React commits the navigation, while the detail observer is still mounted.
     window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
       if (timeout === 0 && typeof handler === 'function') {
         handler(...args);
         return 0 as unknown as ReturnType<typeof setTimeout>;
       }
-      return realSetTimeout(handler, timeout, ...args);
+      return scheduled(handler, timeout, ...args);
     }) as typeof window.setTimeout;
+    const view = renderRoutes(createRoutes, ['/bids/facts']);
     try {
+      await user.click(await screen.findByRole('link', { name: 'TEST first' }));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      const before = calls.length;
       await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
-      await new Promise((resolve) => realSetTimeout(resolve, 20));
+      const next = await screen.findByRole('link', { name: 'TEST second' });
+      const deletedId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+      const detailKey = ['facts', 'one', deletedId] as const;
+      const held = () => {
+        const query = view.client.getQueryCache().find({ queryKey: detailKey, exact: true });
+        if (!query) return;
+        expect(query.state.fetchStatus).toBe('idle');
+        expect(query.isDisabled()).toBe(true);
+      };
+      held();
+      // Past the 30s stale time and the 30s retry cap, including a refetch scheduled at 2s.
+      await vi.advanceTimersByTimeAsync(120_000);
+      held();
+      const after = calls.slice(before);
+      const deleteAt = after.findIndex(
+        (line) => line.startsWith('DELETE ') && line.includes(deletedId),
+      );
+      expect(deleteAt, after.join('\n')).toBeGreaterThanOrEqual(0);
+      expect(
+        after.slice(deleteAt + 1).filter((line) => line.includes(deletedId)),
+        after.join('\n'),
+      ).toEqual([]);
+      await waitFor(() => expect(document.activeElement).toBe(next));
     } finally {
-      window.setTimeout = realSetTimeout;
+      window.setTimeout = scheduled;
+      vi.useRealTimers();
     }
-    const next = await screen.findByRole('link', { name: 'TEST second' });
-    const after = calls.slice(before);
-    const deletedId = '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV';
-    const deleteAt = after.findIndex(
-      (line) => line.startsWith('DELETE ') && line.includes(deletedId),
-    );
-    expect(deleteAt, after.join('\n')).toBeGreaterThanOrEqual(0);
-    expect(
-      after.slice(deleteAt + 1).filter((line) => line.includes(deletedId)),
-      after.join('\n'),
-    ).toEqual([]);
-    await waitFor(() => expect(document.activeElement).toBe(next));
   });
 
   it('focuses the next row when its id would break a CSS selector', async () => {

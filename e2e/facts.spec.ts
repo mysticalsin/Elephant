@@ -70,20 +70,22 @@ test('a fact can be added, listed when overdue, and edited without losing the pr
   }
 });
 
-test('delete does not request the removed fact', async ({ page }) => {
+test('delete does not request the removed fact', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
   page.on('pageerror', (error) => errors.push(error.message));
 
+  // Two workers share one database. A repeated run must not collide on the fact's identity.
+  const subject = `TEST delete quiet ${testInfo.parallelIndex}-${testInfo.repeatEachIndex}`;
   await page.goto('/bids/facts/new');
-  await page.getByLabel('Subject').fill('TEST delete quiet');
+  await page.getByLabel('Subject').fill(subject);
   await page.getByLabel('Value').fill('TEST Mantu Group');
   await page.getByLabel('Source').fill('The legal name is TEST Mantu Group.');
   await page.getByLabel('Review due').fill('2026-06-01');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('heading', { name: 'TEST delete quiet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: subject })).toBeVisible();
   await expect(page).toHaveURL(/\/bids\/facts\/[^/]+$/);
   const id = new URL(page.url()).pathname.split('/').pop() ?? '';
   expect(id).not.toBe('');
@@ -95,10 +97,12 @@ test('delete does not request the removed fact', async ({ page }) => {
       seen.push(`${request.method()} ${path}`);
     }
   });
+  await page.clock.install();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('button', { name: 'Delete this fact' }).click();
   await expect(page.getByRole('heading', { name: 'Company facts', exact: true })).toBeVisible();
-  await page.waitForTimeout(750);
+  // Past the 30s stale time, the retry cap, and a delayed refetch.
+  await page.clock.fastForward(120_000);
 
   const deleteAt = seen.findIndex((line) => line.startsWith('DELETE '));
   expect(deleteAt, seen.join('\n')).toBeGreaterThanOrEqual(0);

@@ -229,7 +229,6 @@ def run_job(
         ocr = run.phase(phase, lambda: run.ocr(keyframes))
         # media.json goes last: its presence means every phase finished.
         storage.put_bytes(run.key("analysis/media.json"), run.media_json(transcode, audio, ocr), "application/json")
-        status.finish()
     except SafeError as exc:
         log.warning("job %s failed in %s: %s", spec.job_id, phase, exc)
         status.fail(phase, str(exc))
@@ -239,7 +238,17 @@ def run_job(
     finally:
         if owned_storage:
             storage.close()
-        shutil.rmtree(workdir, ignore_errors=True)
+        # The worker is a daemon thread and is never joined, so a client can observe
+        # status the moment it changes. Remove the work directory before reporting done.
+        try:
+            shutil.rmtree(workdir)
+        except Exception:
+            log.exception("job %s cleanup failed", spec.job_id)
+            if status.snapshot()["state"] == "running":
+                status.fail("cleanup", "cleanup failed")
+        else:
+            if status.snapshot()["state"] == "running":
+                status.finish()
 
 
 class JobManager:

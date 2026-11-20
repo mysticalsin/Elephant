@@ -207,7 +207,10 @@ def run_job(
     work_root: Path | None = None,
     storage: StorageClient | None = None,
 ) -> None:
-    """Run every phase (skipping checkpointed ones) and record the outcome in `status`. Never raises."""
+    """Run every phase (skipping checkpointed ones) and record the outcome in `status`.
+
+    Exception is recorded and swallowed. BaseException is recorded and re-raised.
+    """
     phase = PHASES[0]
     root = work_root or (Path(os.environ["MEDIA_WORK_DIR"]) if os.environ.get("MEDIA_WORK_DIR") else None)
     if root is not None:
@@ -239,6 +242,10 @@ def run_job(
     except Exception:
         log.exception("job %s crashed in %s", spec.job_id, phase)
         status.fail(phase, f"{phase} failed")
+    except BaseException:
+        log.exception("job %s aborted in %s", spec.job_id, phase)
+        status.fail(phase, f"{phase} failed")
+        raise
     finally:
         # close() is its own try so a failure there still reaches rmtree. The nested
         # finally runs rmtree even when close() raises BaseException.
@@ -250,6 +257,11 @@ def run_job(
                     log.exception("job %s storage close failed", spec.job_id)
                     if status.snapshot()["state"] == "running":
                         status.fail("cleanup", "cleanup failed")
+                except BaseException:
+                    log.exception("job %s storage close aborted", spec.job_id)
+                    if status.snapshot()["state"] == "running":
+                        status.fail("cleanup", "cleanup failed")
+                    raise
         finally:
             # The worker is a daemon thread and is never joined, so a client can observe
             # status the moment it changes. onexc keeps walking after one entry fails.

@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from collections import OrderedDict
@@ -214,9 +215,12 @@ def run_job(
         root.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="job-", dir=root))
     owned_storage = storage is None
-    storage = storage or StorageClient(spec.storage_base_url, spec.token)
+    client = storage
+    completed = False
     try:
-        run = _JobRun(spec, status, storage, workdir)
+        if client is None:
+            client = StorageClient(spec.storage_base_url, spec.token)
+        run = _JobRun(spec, status, client, workdir)
         phase = "probe"
         run.info = ProbeResult.from_dict(run.phase(phase, run.probe))
         phase = "transcode"
@@ -228,7 +232,8 @@ def run_job(
         phase = "ocr"
         ocr = run.phase(phase, lambda: run.ocr(keyframes))
         # media.json goes last: its presence means every phase finished.
-        storage.put_bytes(run.key("analysis/media.json"), run.media_json(transcode, audio, ocr), "application/json")
+        client.put_bytes(run.key("analysis/media.json"), run.media_json(transcode, audio, ocr), "application/json")
+        completed = True
     except SafeError as exc:
         log.warning("job %s failed in %s: %s", spec.job_id, phase, exc)
         status.fail(phase, str(exc))
@@ -236,18 +241,32 @@ def run_job(
         log.exception("job %s crashed in %s", spec.job_id, phase)
         status.fail(phase, f"{phase} failed")
     finally:
-        if owned_storage:
-            storage.close()
-        # The worker is a daemon thread and is never joined, so a client can observe
-        # status the moment it changes. Remove the work directory before reporting done.
+        # close() is its own try so a failure there still reaches rmtree. The nested
+        # finally runs rmtree even when close() raises BaseException.
         try:
-            shutil.rmtree(workdir)
-        except Exception:
-            log.exception("job %s cleanup failed", spec.job_id)
-            if status.snapshot()["state"] == "running":
+            if owned_storage and client is not None:
+                try:
+                    client.close()
+                except Exception:
+                    log.exception("job %s storage close failed", spec.job_id)
+                    if status.snapshot()["state"] == "running":
+                        status.fail("cleanup", "cleanup failed")
+        finally:
+            # The worker is a daemon thread and is never joined, so a client can observe
+            # status the moment it changes. onexc keeps walking after one entry fails.
+            cleanup_errors: list[BaseException] = []
+
+            def _record_cleanup_error(_func, _path, exc: BaseException) -> None:
+                cleanup_errors.append(exc)
+
+            try:
+                shutil.rmtree(workdir, onexc=_record_cleanup_error)
+            except Exception:
+                cleanup_errors.append(Exception("cleanup failed"))
+            if cleanup_errors and status.snapshot()["state"] == "running":
+                log.error("job %s cleanup failed", spec.job_id)
                 status.fail("cleanup", "cleanup failed")
-        else:
-            if status.snapshot()["state"] == "running":
+            elif completed and status.snapshot()["state"] == "running" and sys.exception() is None:
                 status.finish()
 
 

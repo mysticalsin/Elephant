@@ -1,4 +1,4 @@
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import mammoth from 'mammoth/mammoth.browser.js';
@@ -567,6 +567,114 @@ describe('parseDocument', () => {
         between: concat([zip64, locator]),
       }),
     );
+  });
+
+  const ZIP64_LOCATOR_SIGNATURE = Uint8Array.of(0x50, 0x4b, 0x06, 0x07);
+
+  /** Final stored deflate block. The compressed bytes contain `payload` literally. */
+  function deflateStored(payload: Uint8Array): Uint8Array {
+    const out = new Uint8Array(5 + payload.length);
+    const view = new DataView(out.buffer);
+    out[0] = 0x01;
+    view.setUint16(1, payload.length, true);
+    view.setUint16(3, payload.length ^ 0xffff, true);
+    out.set(payload, 5);
+    return out;
+  }
+
+  function signatureHits(bytes: Uint8Array, signature: Uint8Array): number[] {
+    const hits: number[] = [];
+    for (let at = 0; at + signature.length <= bytes.length; at++) {
+      if (signature.every((byte, index) => bytes[at + index] === byte)) hits.push(at);
+    }
+    return hits;
+  }
+
+  /**
+   * APPNOTE 4.3.16: a ZIP64 locator is the 20 bytes immediately before the end
+   * record, so its signature starts at `eocd - 20`. `eocd - 21` is the last
+   * start offset that is not that slot.
+   */
+  function endRecordOffset(bytes: Uint8Array): number {
+    return bytes.length - 22;
+  }
+
+  it('reads a word file whose compressed entry contains the ZIP64 locator signature', async () => {
+    const compressed = deflateStored(ZIP64_LOCATOR_SIGNATURE);
+    expect(new Uint8Array(inflateRawSync(compressed))).toEqual(ZIP64_LOCATOR_SIGNATURE);
+    const parts: LocalPart[] = [
+      ...wordPackage('signed entry'),
+      {
+        name: 'word/media/blob.bin',
+        data: compressed,
+        method: 8,
+        declared: ZIP64_LOCATOR_SIGNATURE.length,
+      },
+    ];
+    const { locals, rows } = placed(parts);
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    const hits = signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE);
+    expect(hits).toEqual([localEnd - ZIP64_LOCATOR_SIGNATURE.length]);
+    expect(hits[0]).toBeLessThan(localEnd);
+    expect(await parseDocument(bytes, DOCX)).toBe('signed entry');
+  });
+
+  it('refuses a ZIP64 locator in the 20 bytes before the end record', async () => {
+    const { locals, rows } = placed(wordPackage('real locator'));
+    const records = rows.map((row) => centralRecord(row));
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    const cdSize = records.reduce((sum, record) => sum + record.length, 0);
+    const zip64Record = concat([
+      u32(0x06064b50),
+      u64(44),
+      u16(45),
+      u16(45),
+      u32(0),
+      u32(0),
+      u64(records.length),
+      u64(records.length),
+      u64(cdSize),
+      u64(localEnd),
+    ]);
+    const locator = concat([u32(0x07064b50), u32(0), u64(localEnd + cdSize), u32(1)]);
+    expect(locator.subarray(0, 4)).toEqual(ZIP64_LOCATOR_SIGNATURE);
+    expect(locator).toHaveLength(20);
+    const bytes = zipPackage(locals, records, { between: concat([zip64Record, locator]) });
+    const eocd = endRecordOffset(bytes);
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd - 20]);
+    await expectUnread(bytes);
+  });
+
+  it('reads a ZIP64 locator signature at the last offset before the locator slot', async () => {
+    const gap = new Uint8Array(21);
+    gap.set(ZIP64_LOCATOR_SIGNATURE, 0);
+    const { locals, rows } = placed(wordPackage('one before the slot'));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+      { between: gap },
+    );
+    const eocd = endRecordOffset(bytes);
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd - 21]);
+    expect(await parseDocument(bytes, DOCX)).toBe('one before the slot');
+  });
+
+  it('refuses a ZIP64 locator signature one byte later, in the locator slot', async () => {
+    const gap = new Uint8Array(21);
+    gap.set(ZIP64_LOCATOR_SIGNATURE, 1);
+    const { locals, rows } = placed(wordPackage('in the slot'));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+      { between: gap },
+    );
+    const eocd = endRecordOffset(bytes);
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd - 20]);
+    await expectUnread(bytes);
   });
 
   it('refuses a central-directory name that is not the local name', async () => {

@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import shutil
-import sys
 import tempfile
 import threading
 from collections import OrderedDict
@@ -266,7 +265,7 @@ def run_job(
             if cleanup_errors and status.snapshot()["state"] == "running":
                 log.error("job %s cleanup failed", spec.job_id)
                 status.fail("cleanup", "cleanup failed")
-            elif completed and status.snapshot()["state"] == "running" and sys.exception() is None:
+            elif completed and status.snapshot()["state"] == "running":
                 status.finish()
 
 

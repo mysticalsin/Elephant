@@ -656,7 +656,7 @@ describe('parseDocument', () => {
     count: number,
     cdSize: number,
     cdOffset: number,
-    comment = new Uint8Array(),
+    comment: Uint8Array<ArrayBufferLike> = new Uint8Array(),
   ): Uint8Array {
     const out = new Uint8Array(22 + comment.length);
     const view = new DataView(out.buffer);

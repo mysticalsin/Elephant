@@ -8,10 +8,10 @@ import {
   type FactCompany,
   type FilledField,
 } from '@vision/core';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { bidFields, bids, bidShares } from '../schema.js';
-import { auditInsert, type AuditEntry } from './audit.js';
+import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
 
 const TENANT = UPLOAD_TENANT_ID;
 
@@ -130,4 +130,17 @@ export async function insertShare(
 
 export function meter(fields: readonly { status: 'filled' | 'empty' }[]) {
   return coverage(fields);
+}
+
+/**
+ * Hard delete. One `bid.deleted` audit row and the bid commit together.
+ * Field and share rows go with the bid through ON DELETE CASCADE.
+ * A bid in another tenant is left in place, and no audit row is written for it.
+ */
+export async function deleteBid(db: Db, existing: BidRow, audit: AuditEntry): Promise<void> {
+  const local = sql`exists (select 1 from bids where id = ${existing.id} and tenant_id = ${TENANT})`;
+  await db.batch([
+    auditInsertIf(db, audit, local),
+    db.delete(bids).where(and(eq(bids.id, existing.id), eq(bids.tenantId, TENANT))),
+  ]);
 }

@@ -266,6 +266,24 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return c.json(presentBid(loaded.row, loaded.fields));
   });
 
+  app.delete('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}', async (c) => {
+    const existing = await bidsRepo.findBid(deps.db, idParam(c, 'id'));
+    if (!existing) throw new AppError('not_found', 'Not found');
+    const at = deps.clock.now();
+    await bidsRepo.deleteBid(
+      deps.db,
+      existing,
+      auditFor(deps, c, {
+        action: 'bid.deleted',
+        targetType: 'bid',
+        targetId: existing.id,
+        metadata: { tenantId: existing.tenantId },
+        at,
+      }),
+    );
+    return c.body(null, 204);
+  });
+
   app.post('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}/fields/:fieldId/validate', async (c) => {
     const user = currentUser(c);
     const loaded = await loadBid(deps, idParam(c, 'id'));

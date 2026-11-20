@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = [
   'bid.validate',
   'bid.export',
   'bid.share',
+  'bid.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -53,14 +53,14 @@ Full suite: `CI=1 npm run e2e:ci`. Exit 0. 531 passed, 74 skipped, Chromium and 
 - Bid Pipeline list, new bid, and the draft
 - RFP text through the existing Knowledge read path
 - Access: `bid` is required. The owner section is required to validate.
-- Audit actions `bid.create`, `bid.validate`, `bid.export`, `bid.share`
+- Audit actions `bid.create`, `bid.validate`, `bid.export`, `bid.share`, `bid.deleted`
 - Recognition script policy on `/bids`
 
 ## Retention
 
 Decided by Tony, 19 Nov 2026, 14:15 BRT: "Keep company facts and bids until deleted, same as Knowledge."
 
-Bids stay until someone deletes them. The daily retention job does not delete them. There is no new period and no new delete path in this slice.
+Bids stay until someone deletes them. The daily retention job does not delete them. There is no new period. Delete is explicit, permanent, and audited. It removes the bid, and the field and share rows go with it. A missing id or another tenant answers 404. The screen asks first.
 
 ## Share
 

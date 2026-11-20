@@ -1,13 +1,26 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { FACT_COMPANY_LABEL } from '@vision/core';
-import { Link } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useLocation } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { useBids } from '@/lib/bids';
+import { rebindDeletedBidCache, useBids } from '@/lib/bids';
 
 /** Bid Pipeline. A person without `bid` does not reach this page. */
 export default function BidsPage() {
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const list = useBids();
+  const focus = location.state as { deletedId?: string } | null;
+
+  useEffect(() => {
+    if (!focus?.deletedId) return;
+    void queryClient.cancelQueries({ queryKey: ['bids', 'one', focus.deletedId] });
+    queryClient.removeQueries({ queryKey: ['bids', 'one', focus.deletedId] });
+    rebindDeletedBidCache(queryClient, focus.deletedId);
+  }, [focus?.deletedId, queryClient]);
+
   const bids = list.data?.data ?? [];
   const empty = !list.isPending && !list.isError && bids.length === 0;
 

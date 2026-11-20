@@ -1,12 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { canActForSection, sectionLabel } from '@vision/core';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/auth';
-import { useBid, useValidateField, type BidField } from '@/lib/bids';
+import { useBid, useDeleteBid, useValidateField, type BidField } from '@/lib/bids';
 
 function FieldBlock({
   field,
@@ -92,9 +94,15 @@ function FieldBlock({
 /** The draft, with yellow fields and the span each filled field came from. */
 export default function BidPage() {
   const { id = '' } = useParams();
-  const bid = useBid(id);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [leaving, setLeaving] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const bid = useBid(id, { enabled: !leaving });
   const me = useMe();
   const validate = useValidateField(id);
+  const remove = useDeleteBid(id);
   const [error, setError] = useState('');
   const draft = bid.data;
 
@@ -106,9 +114,14 @@ export default function BidPage() {
       <PageHeader
         title={draft.bid.title}
         actions={
-          <Button asChild variant="secondary">
-            <Link to="/bids">Bid Pipeline</Link>
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="danger" onClick={() => setConfirm(true)}>
+              Delete
+            </Button>
+            <Button asChild variant="secondary">
+              <Link to="/bids">Bid Pipeline</Link>
+            </Button>
+          </div>
         }
       />
       <div data-testid="bid-page" className="grid min-w-0 max-w-3xl gap-6">
@@ -138,6 +151,30 @@ export default function BidPage() {
             }}
           />
         ))}
+        <ConfirmDialog
+          open={confirm}
+          onOpenChange={(open) => {
+            setConfirm(open);
+            if (!open) setDeleteError('');
+          }}
+          title="Delete this bid?"
+          description="This can't be undone."
+          confirmLabel="Delete this bid"
+          danger
+          pending={remove.isPending}
+          error={deleteError || null}
+          onConfirm={() => {
+            setDeleteError('');
+            remove.mutate(undefined, {
+              onSuccess: () => {
+                setLeaving(true);
+                void queryClient.cancelQueries({ queryKey: ['bids', 'one', id] });
+                void navigate('/bids', { state: { deletedBid: true, deletedId: id } });
+              },
+              onError: () => setDeleteError('Could not delete. Try again.'),
+            });
+          }}
+        />
       </div>
     </>
   );

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { FactCompany } from '@vision/core';
 import { ApiError, api } from './api';
 
@@ -96,10 +96,11 @@ export function useBids() {
   });
 }
 
-export function useBid(id: string) {
+export function useBid(id: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: [...KEY, 'one', id],
     retry: false,
+    enabled: (options?.enabled ?? true) && id !== '',
     queryFn: () => bidsResource.getOne(id),
   });
 }
@@ -109,6 +110,31 @@ export function useCreateBid() {
   return useMutation({
     mutationFn: (form: FormData) => bidsResource.create(form),
     onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+  });
+}
+
+export function useDeleteBid(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: () => api<void>(`/api/bids/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [...KEY, 'list'] });
+    },
+  });
+}
+
+/**
+ * Re-bind after a bid leaves. Cancel the list read, then drop `id` from that cache.
+ * A payload still in flight cannot put the row back.
+ */
+export function rebindDeletedBidCache(client: QueryClient, id: string): void {
+  void client.cancelQueries({ queryKey: [...KEY, 'list'] });
+  client.setQueryData<{ data: BidSummary[]; total: number }>([...KEY, 'list'], (current) => {
+    if (!current) return current;
+    const data = current.data.filter((bid) => bid.id !== id);
+    if (data.length === current.data.length) return current;
+    return { data, total: data.length };
   });
 }
 

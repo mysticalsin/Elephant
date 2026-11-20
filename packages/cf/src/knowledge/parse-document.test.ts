@@ -210,6 +210,106 @@ describe('parseDocument', () => {
     ).rejects.toThrow(/too large/);
   });
 
+  function crc32(data: Uint8Array): number {
+    let crc = ~0;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    return ~crc >>> 0;
+  }
+
+  function storedLocal(name: string, data: Uint8Array): Uint8Array {
+    const nameBytes = new TextEncoder().encode(name);
+    const out = new Uint8Array(30 + nameBytes.length + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint32(14, crc32(data), true);
+    view.setUint32(18, data.length, true);
+    view.setUint32(22, data.length, true);
+    view.setUint16(26, nameBytes.length, true);
+    out.set(nameBytes, 30);
+    out.set(data, 30 + nameBytes.length);
+    return out;
+  }
+
+  function centralEntry(name: string, data: Uint8Array, offset: number): Uint8Array {
+    const nameBytes = new TextEncoder().encode(name);
+    const out = new Uint8Array(46 + nameBytes.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x02014b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, 20, true);
+    view.setUint32(16, crc32(data), true);
+    view.setUint32(20, data.length, true);
+    view.setUint32(24, data.length, true);
+    view.setUint16(28, nameBytes.length, true);
+    view.setUint32(42, offset, true);
+    out.set(nameBytes, 46);
+    return out;
+  }
+
+  /** A small stored docx, then a central directory that points past it at a second copy. */
+  function docxWithCentralDirectoryPastTheCap(safeText: string, hiddenText: string): Uint8Array {
+    const part = (text: string): [string, Uint8Array][] => {
+      const enc = (value: string) => new TextEncoder().encode(value);
+      return [
+        [
+          '[Content_Types].xml',
+          enc(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+          ),
+        ],
+        [
+          '_rels/.rels',
+          enc(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+          ),
+        ],
+        [
+          'word/document.xml',
+          enc(
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+          ),
+        ],
+      ];
+    };
+    const safe = concat(part(safeText).map(([name, data]) => storedLocal(name, data)));
+    const hidden = part(hiddenText);
+    const hiddenLocals = hidden.map(([name, data]) => storedLocal(name, data));
+    const cdSize = hidden.reduce(
+      (sum, [name]) => sum + 46 + new TextEncoder().encode(name).length,
+      0,
+    );
+    let cursor = safe.length + cdSize + 22;
+    const directory = concat(
+      hidden.map(([name, data]) => {
+        const entry = centralEntry(name, data, cursor);
+        cursor += storedLocal(name, data).length;
+        return entry;
+      }),
+    );
+    const end = new Uint8Array(22);
+    const view = new DataView(end.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, hidden.length, true);
+    view.setUint16(10, hidden.length, true);
+    view.setUint32(12, directory.length, true);
+    view.setUint32(16, safe.length, true);
+    return concat([safe, directory, end, concat(hiddenLocals)]);
+  }
+
+  it('refuses a docx whose central directory points outside the capped local entries', async () => {
+    const bytes = docxWithCentralDirectoryPastTheCap('capped reader', 'outside the cap');
+    await expect(
+      parseDocument(
+        bytes,
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ),
+    ).rejects.toThrow('That file could not be read');
+  });
+
   it('finishes a pathological sheet within two seconds', async () => {
     const xml = `<?xml version="1.0"?><worksheet>${'<row>'.repeat(100_000)}</worksheet>`;
     const zip = new JSZip();

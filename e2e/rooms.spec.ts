@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test } from './fixtures';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test } from './fixtures';
 import { expectNoSeriousViolations } from './helpers/a11y';
 import { seedPublishedVideo } from './helpers/seed';
 
@@ -21,6 +21,7 @@ const ANSWER = 'Roughly six weeks; we will walk through the plan on Thursday.';
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+let owner: APIRequestContext;
 let baseURL = '';
 const room = {} as { id: string; token: string };
 
@@ -65,9 +66,11 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     const res = await admin.put(`/api/admin/videos/${ids[key]}/rights`, { data: rights(status) });
     expect(res.ok(), await res.text()).toBe(true);
   }
+  owner = (await signInNewMember(playwright, baseURL, 'rooms')).context;
 });
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 async function staffPage(browser: Browser, path: string) {
@@ -276,7 +279,7 @@ test.describe('the locked room', () => {
   test('the only viewer, having declined tracking, is labelled Declined tracking', async ({
     browser,
   }) => {
-    const created = await admin.post('/api/shares', {
+    const created = await owner.post('/api/shares', {
       data: {
         videoIds: [ids.illustration],
         recipients: [],

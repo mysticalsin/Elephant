@@ -7,7 +7,10 @@ import { SEEDED_ROLES, SECTIONS, sectionLabel } from './roles.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-/** Files that may still name the retired section ids: the old migration, its reversal, and the action name. */
+/**
+ * Files that may still name the retired section ids: the old migration, its reversal,
+ * the authz action name, and the access-policy action `knowledge.read` (not a section id).
+ */
 const RETIRED_ID_ALLOWED = new Set([
   'packages/db/migrations/0010_access.sql',
   'packages/db/migrations/0011_knowledge.sql',
@@ -15,6 +18,9 @@ const RETIRED_ID_ALLOWED = new Set([
   'packages/core/src/authz.ts',
   'packages/core/src/authz.test.ts',
   'packages/core/src/access/roles.test.ts',
+  'packages/core/src/access-policy.ts',
+  'packages/core/src/access-policy.test.ts',
+  'specs/011-access-policy/spec.md',
   'apps/api/test/knowledge-migration.test.ts',
   'apps/api/test/knowledge-section.test.ts',
 ]);

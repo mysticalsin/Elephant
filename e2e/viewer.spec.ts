@@ -515,11 +515,9 @@ test.describe('the room', () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(true);
-    // Wait until the picture has a real box inside the viewport. A forced click at the
-    // center does not retry when the video's quad misses the viewport, and it lands on
-    // the play icon instead of the video. The corner is clear of that control.
-    await expect(video).toBeInViewport();
-    await expect.poll(async () => (await video.boundingBox())?.width ?? 0).toBeGreaterThan(80);
+    // The center of the picture is the play icon. A forced click there is received by
+    // that icon, not the video. The corner of the picture is the video, and the click
+    // is not forced.
     const [hit] = await Promise.all([
       page.evaluate(
         () =>

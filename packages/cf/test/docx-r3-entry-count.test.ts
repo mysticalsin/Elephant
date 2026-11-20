@@ -119,6 +119,28 @@ function docxZip64Locator(): Uint8Array {
   return concat([body, one, eocd, new Uint8Array([0x50, 0x4b, 0x06, 0x07])]);
 }
 
+/** A real document plus stored media whose bytes contain ZIP64 signatures. */
+function docxStoredMediaWithZip64Marks(): Uint8Array {
+  const media = new Uint8Array(64);
+  media.set([0x50, 0x4b, 0x06, 0x06], 8);
+  media.set([0x50, 0x4b, 0x06, 0x07], 24);
+  const doc = local('word/document.xml', docXml);
+  const blob = local('word/media/blob.bin', media);
+  const locals = concat([doc, blob]);
+  const cd = concat([
+    central('word/document.xml', docXml.length, 0),
+    central('word/media/blob.bin', media.length, doc.length),
+  ]);
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, 2);
+  u16(view, 10, 2);
+  u32(view, 12, cd.length);
+  u32(view, 16, locals.length);
+  return concat([locals, cd, eocd]);
+}
+
 describe('docx entry count before load', () => {
   it('refuses a central directory that continues past the end record before ZipEntries.load', async () => {
     const before = docxZipEntryLoads();
@@ -137,5 +159,12 @@ describe('docx entry count before load', () => {
     const locator = docxZipEntryLoads();
     await expect(parseDocument(docxZip64Locator(), DOCX)).rejects.toThrow('That file is too large');
     expect(docxZipEntryLoads()).toBe(locator);
+  });
+
+  it('accepts stored media that contains ZIP64 signatures', async () => {
+    const before = docxZipEntryLoads();
+    const text = await parseDocument(docxStoredMediaWithZip64Marks(), DOCX);
+    expect(text).toContain(PHRASE);
+    expect(docxZipEntryLoads()).toBe(before + 1);
   });
 });

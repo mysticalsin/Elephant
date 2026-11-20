@@ -515,8 +515,11 @@ test.describe('the room', () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(true);
-    // force clicks the center. The play control sits there, so this records whichever element
-    // actually receives the right-click. It has to be the video.
+    // Wait until the picture has a real box inside the viewport. A forced click at the
+    // center does not retry when the video's quad misses the viewport, and it lands on
+    // the play icon instead of the video. The corner is clear of that control.
+    await expect(video).toBeInViewport();
+    await expect.poll(async () => (await video.boundingBox())?.width ?? 0).toBeGreaterThan(80);
     const [hit] = await Promise.all([
       page.evaluate(
         () =>
@@ -528,7 +531,7 @@ test.describe('the room', () => {
             );
           }),
       ),
-      video.click({ button: 'right', force: true }),
+      video.click({ button: 'right', position: { x: 8, y: 8 } }),
     ]);
     expect(hit).toBe('video');
     await expect(page.getByRole('menu')).toHaveCount(0);

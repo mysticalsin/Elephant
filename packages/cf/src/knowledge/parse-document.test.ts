@@ -652,6 +652,77 @@ describe('parseDocument', () => {
     await expectUnread(zipPackage(locals, [record, record]));
   });
 
+  function endRecord(
+    count: number,
+    cdSize: number,
+    cdOffset: number,
+    comment = new Uint8Array(),
+  ): Uint8Array {
+    const out = new Uint8Array(22 + comment.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, count, true);
+    view.setUint16(10, count, true);
+    view.setUint32(12, cdSize, true);
+    view.setUint32(16, cdOffset, true);
+    view.setUint16(20, comment.length, true);
+    if (comment.length > 0) out.set(comment, 22);
+    return out;
+  }
+
+  /** Same part sizes, two different documents. The second parser can be aimed at either copy. */
+  function twinArchives(
+    safeText: string,
+    hiddenText: string,
+  ): {
+    safeLocals: Uint8Array;
+    safeDirectory: Uint8Array;
+    hiddenLocals: Uint8Array;
+    localEnd: number;
+  } {
+    const safe = placed(wordPackage(safeText));
+    const hidden = placed(wordPackage(hiddenText));
+    return {
+      safeLocals: concat(safe.locals.map((part) => partLocal(part))),
+      safeDirectory: concat(safe.rows.map((row) => centralRecord(row))),
+      hiddenLocals: concat(hidden.locals.map((part) => partLocal(part))),
+      localEnd: safe.rows.reduce((end, row) => end + partLocal(row).length, 0),
+    };
+  }
+
+  function absoluteDirectory(text: string, base: number): Uint8Array {
+    const { rows } = placed(wordPackage(text));
+    return concat(rows.map((row) => centralRecord({ ...row, offset: base + row.offset })));
+  }
+
+  it('reads the capped document when a later end record sits in the comment', async () => {
+    const safeText = 'capped walk';
+    const hiddenText = 'hidden bomb';
+    const twin = twinArchives(safeText, hiddenText);
+    const prefix = concat([twin.safeLocals, twin.safeDirectory]);
+    const hiddenAt = prefix.length + 22;
+    const hiddenDirectory = absoluteDirectory(hiddenText, hiddenAt);
+    const fake = endRecord(3, hiddenDirectory.length, hiddenAt + twin.localEnd);
+    const comment = concat([twin.hiddenLocals, hiddenDirectory, fake, Uint8Array.of(0x11)]);
+    const bytes = concat([prefix, endRecord(3, twin.safeDirectory.length, twin.localEnd, comment)]);
+    expect(await parseDocument(bytes, DOCX)).toBe(safeText);
+  });
+
+  it('reads the capped document when bytes sit between the directory and the end record', async () => {
+    const safeText = 'capped walk';
+    const hiddenText = 'hidden bomb';
+    const twin = twinArchives(safeText, hiddenText);
+    const hiddenDirectory = absoluteDirectory(hiddenText, 0);
+    const bytes = concat([
+      twin.safeLocals,
+      twin.safeDirectory,
+      twin.hiddenLocals,
+      hiddenDirectory,
+      endRecord(3, twin.safeDirectory.length, twin.localEnd),
+    ]);
+    expect(await parseDocument(bytes, DOCX)).toBe(safeText);
+  });
+
   it('refuses a zip whose end record does not finish the file', async () => {
     const { locals, rows } = placed(wordPackage('trail'));
     await expectUnread(

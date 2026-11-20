@@ -2,9 +2,9 @@
 
 Share a customer story in a private room, keep the knowledge behind a bid beside it, and see who watched only after they allow it.
 
-Vision is an agentic sales platform. Signed-in staff work in one web app: a library of customer videos, secure screening rooms, a Knowledge store, a Bid Pipeline, analytics, and administration. A viewer opens one link, confirms their email, and watches. Nothing about how they watched is stored until they choose Allow.
+Vision is a video library with screening rooms, analytics, Knowledge, and admin. Signed-in staff use one web app. A viewer opens one link, confirms their email, and watches. Nothing about how they watched is stored until they choose Allow.
 
-The loops below are from a local run. The people and companies are fictional: Casey Lane, Avery Cole, and Northwind Freight. The development media stand-in draws the frame "ACME Logistics". No real customer, and no token, is in these pictures.
+The people and the customer companies in these loops are fictional: Casey Lane, Avery Cole, and Northwind Freight. Mantu, on the wordmark and in the analytics heading, is this app's own name. No token is in these pictures.
 
 ## Library
 
@@ -28,7 +28,7 @@ Knowledge is its own section. Staff who hold it upload a file or paste text, the
 
 Analytics counts published videos, screenings, viewers, opens, plays, and watch time for a window of 30, 90, or 365 days. Each figure says whether it is a snapshot at the request, a total inside the window, or a first verification.
 
-![Analytics for the last 30 days, then the videos played most in that window](docs/media/analytics.gif)
+![Analytics for the last 30 days. The heading says screenings are used across Mantu, the app's own name, then the videos played most in that window](docs/media/analytics.gif)
 
 ## Admin, access, and the bid pipeline
 
@@ -68,12 +68,12 @@ What the code does with a story:
 
 1. A staff member signs in. The web app, `apps/web`, calls the API, `apps/api`. The API is a Hono app (`apps/api/src/app.ts`) and also serves the built web app.
 2. An upload is stored through the storage port. The API then starts a prepare job. The media service (`services/media`, `vision_media/app.py`) probes the file, builds a stream, and reads on-screen text. It has no storage credentials of its own: it reads and writes `/internal/storage` with a token scoped to that job (`apps/api/src/routes/internal-storage.ts`).
-3. Domain rules in `packages/core` turn the result into a transcript, a summary, chapters, and organisation names. A name has to be confirmed or dismissed before the story can be published. Only the published version plays.
-4. A screening is one link, a list of videos, the recipients, and an expiry (`packages/core/src/schemas/share.ts`). The link's raw value is not what the database keeps.
+3. Domain rules in `packages/core` turn the result into a transcript, a summary, chapters, and organisation names. A name has to be confirmed or dismissed before the story can be published. The library and a screening play the published version. An admin can preview another processed version of a video that has not been deleted; that grant is honoured only while the admin account is active (`authorizeManifest` and `authorizeAdminPreview` in `apps/api/src/routes/playback.ts`).
+4. A screening is one link, a list of videos, the recipients, and an expiry (`packages/core/src/schemas/share.ts`). The database stores `token_hash`, a hash of the token, and `token_enc`. `token_enc` is the raw token sealed with AES-GCM, `base64url(iv).base64url(ciphertext)` with a fresh 12-byte IV, so the creator can copy the link again (`encryptShareToken` in `packages/core/src/shares.ts`). `token_enc` is null on older rows (`packages/db/src/schema.ts`).
 5. The viewer confirms their email with a six-digit code. Playback then uses a signed grant. The default grant lasts 300 seconds (`PLAYBACK_GRANT_TTL_SECONDS`). The player never receives a storage URL.
 6. Watch events are accepted only after the viewer has allowed analytics for the current wording (`analyticsAllowed` in `packages/core/src/rooms.ts`). The database row is written by `packages/db`.
 
-Local development does not start the media service. `npm run dev` uses the stand-in that copies a fixed ten-second fixture into storage (`FakeMediaJobs`) and a stand-in that writes a fixed transcript. The pictures on this page were made that way.
+Local development does not start the media service. `npm run dev` uses the stand-in that copies a fixed ten-second fixture into storage (`FakeMediaJobs`) and a stand-in that writes a fixed transcript. The featured story in these loops shows the poster stored for that story.
 
 ## Security and privacy
 
@@ -89,12 +89,15 @@ This is what the running code enforces.
 
 A daily job deletes buyer-room rows older than 90 days (`BUYER_RETENTION_MS`). The schedule in the API configuration is 03:00 UTC. The local dev configuration leaves that schedule empty. Knowledge stays until someone who may delete it deletes it.
 
-## Run it locally
+## Getting started
 
 You need Node 22 and npm. The media service is not required for this loop.
 
+`npm test` includes a root check that launches WebKit. `npm install` does not download that browser, so install it before `npm test`.
+
 ```bash
 npm install
+npx playwright install webkit
 cd apps/api
 {
   for n in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY MCP_CREDENTIAL_KEY; do
@@ -115,7 +118,7 @@ These commands were run on this branch, from a clean local database, and the ser
 
 ## Tests
 
-From the repository root:
+From the repository root, after the WebKit install in Getting started:
 
 ```bash
 npm run typecheck
@@ -129,7 +132,7 @@ npm test
 uv run pytest
 ```
 
-The commands in this section were run while preparing this page. The end-to-end browser suite is described in [CONTRIBUTING.md](CONTRIBUTING.md) and was not part of this change.
+On a clean clone, `npm install`, then `npx playwright install webkit`, then `npm test` exited 0. The root check was 31 passed. The workspace tests were api 923, web 407, cf 143, core 622, and db 111. `uv run pytest` in `services/media` passed 81. The end-to-end browser suite is described in [CONTRIBUTING.md](CONTRIBUTING.md) and was not part of this change.
 
 ## Layout
 

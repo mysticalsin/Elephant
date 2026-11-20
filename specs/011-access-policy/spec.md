@@ -2,6 +2,8 @@
 
 **Feature Branch**: `refactor/access-policy-plan`
 
+**Spec directory**: `specs/011-access-policy`
+
 **Created**: 2026-11-20
 
 **Status**: Draft
@@ -19,6 +21,17 @@ The code quoted here is the authority for behaviour that already shipped or that
 - **Q: What is still a 400 before the access check after those two heads?** → A: The rendition playlist. On `e091703e`, `GET /api/play/:grant/:rendition/index.m3u8` tests `/^\d{3,4}p$/` and throws 400 `Invalid rendition` before `authorizeManifest`. The segment route on that head does not. Moving the rendition test to after the access decision is the bug-class fix. A rendition name that fails the pattern, when access still holds, stays 400.
 - **Q: Does a malformed knowledge id change?** → A: No. `idParam` stays 404 `Not found` for a non-ULID. #39's delete test says an invalid id is a different 404 from an unknown ULID. That split stays.
 - **Q: Rust or Go?** → A: No. Workers stay TypeScript. The plan records why.
+- **Q: Which spec number?** → A: `011`. On main the numbered directories stop at `008`. Open PRs already use `009` (#20 `009-company-facts`, #41 `009-settings-delete-focus`) and `010` (#27 `010-k16-r2-hardening`, #30 `010-share-internal-audience`). `011` is the next number none of those heads use.
+
+### Session 2026-11-20, Sentinel plan debate on `1366c20c`
+
+Consensus AGREED at 0.80. These answers are the plan text. They do not change product behaviour in the slice-1 commit.
+
+- **Q: When may erase run?** → A: From `active` and from `segment-revoked`. Privacy erase updates the viewer by email with no share-state predicate (`packages/db/src/repos/privacy.ts:337`). Retention anonymises viewers of screenings that have already ended (`packages/db/src/retention-store.ts:73`). Erase from `disabled` stays rejected: that route returns 409 for a staff address. Erase from `erased` stays rejected: both writers skip an address that is already the marker.
+- **Q: What does a rejected input return?** → A: `forbidden` (403). The switch on action and lifecycle is exhaustive. An unknown action or an unknown lifecycle is `forbidden` as well. The 14 rejected-input cells are listed under the decision table and each one is named in the test.
+- **Q: Does a tenant miss outrank a disabled caller?** → A: No. `disabled` and `erased` are decided in step 1, with authentication, before tenant scope. A stale session must not learn that a row exists by receiving 404 instead of 403.
+- **Q: What is a published HLS prefix that does not match the grant?** → A: `not_found` (404), after the access steps allow. Main does this at `apps/api/src/routes/playback.ts:78`. #34 does it at `playback.ts:94` on `e091703e`. Slice 2 must not turn that 404 into the uniform 403. The admin-preview prefix check stays 403 (`denied()` at #34 `playback.ts:107-109`).
+- **Q: Do unexpired grants work again after re-enable?** → A: Yes. Clearing `disabledAt` makes the staff subject `active`, so a grant that has not reached `exp` plays again: 5 minutes for the browser default (`PLAYBACK_GRANT_TTL_SECONDS` 300), and up to 4 hours for a native grant. Shares that disable revoked stay revoked. Restoring those shares would be its own explicit, audited action, and it would need its own HIGH debate. This refactor does not restore them.
 
 ## User Scenarios & Testing
 
@@ -73,15 +86,15 @@ Active, disabled, segment-revoked, and erased are named. A property test walks t
 - An empty domain lock allows. An invited recipient allows when the lock is non-empty (`domainLockAllows`, `packages/core/src/rooms.ts:119-128`).
 - A missing segment object, when the decision is allow, stays 404. An unsatisfiable `Range` stays 416 with `no-store`. A successful segment keeps `Cache-Control: private, max-age=60`. A successful manifest keeps `private, no-store`.
 - Staff `allowed_domains` removal, a rights status of `revoked`, and a problem room that is unavailable do not by themselves stop a segment. #34 recorded those limits. This spec does not add them.
-- Re-enabling a staff user clears `disabledAt` and does not restore the shares `changeUser` revoked. That open question stays open (`docs/state-machines.md` row 21). This spec does not answer it.
-- An oversized anonymous `POST /api/admin/knowledge/items` is answered by the body-limit middleware before session (`apps/api/src/app.ts:74-80`). The status of that middleware is **OPEN (owner)** and is not changed here.
+- Re-enabling a staff user clears `disabledAt` and does not restore the shares `changeUser` revoked. The playback consequence is recorded above: an unexpired grant plays again. Share restore is out of this refactor.
+- An oversized anonymous `POST /api/admin/knowledge/items` is still 400, because `knowledgeBodyLimit` runs before session (`apps/api/src/app.ts:51-53`, `app.ts:76-77`). The recommendation, not a change in this refactor, is 401: authenticate before that limit, which is the order FR-002 already states. The same recommendation applies to the global JSON limit that returns 413 before session (`app.ts:46-49`, `app.ts:74-80`). Neither middleware moves in slice 1 or slice 2.
 
 ## Requirements
 
 ### Functional Requirements
 
-- **FR-001**: `decideAccess` is a pure function of `(caller, tenant, lifecycle, resource, action)` and returns `allow`, `not_found` (404), or `forbidden` (403). It throws nothing. It does not read the clock, the database, or the request.
-- **FR-002**: The function evaluates in this order: authenticate, tenant scope, visibility or role, and only then input validation. A failed earlier step returns immediately. Validation runs only after the three access steps have produced `allow`.
+- **FR-001**: `decideAccess` is a pure function of `(caller, tenant, lifecycle, resource, action)` and returns `allow`, `not_found` (404), or `forbidden` (403). `invalid` (400) is returned only after those access steps allow. It throws nothing. It does not read the clock, the database, or the request. The action switch and the lifecycle switch are exhaustive. The default of each switch is `forbidden`.
+- **FR-002**: The function evaluates in this order: authenticate, tenant scope, visibility or role, and only then input validation. Authenticate includes a missing credential, a grant that does not verify, and a caller whose lifecycle is `disabled` or `erased`. Those two lifecycles return `forbidden` before tenant scope runs. A failed earlier step returns immediately. Validation runs only after the access steps have produced `allow`. On that allow path, a published HLS prefix that does not match the grant returns `not_found` before a bad path shape returns 400.
 - **FR-003**: On the three byte routes, every `forbidden` result uses status 403, body `{"error":{"code":"forbidden","message":"Invalid or expired playback grant"}}`, and no `details`. That includes a bad signature, an expired grant, a disabled user, an erased viewer, a removed viewer, a share that is not `active`, a domain lock, an archived video for a non-preview caller, and a deleted video.
 - **FR-004**: Input validation on those routes returns 400 only after FR-003 would have allowed the request. The segment messages stay `Invalid segment path`. The rendition message stays `Invalid rendition`.
 - **FR-005**: Knowledge delete of a row outside the caller's visibility, including another tenant and another owner, returns the same 404 as an unknown ULID: `{"error":{"code":"not_found","message":"Knowledge item not found"}}`. The route obtains that miss from a query that already includes the tenant and the caller predicate #39 adds. The function is not given the hidden row.
@@ -167,7 +180,7 @@ flowchart TD
   LOAD[loader: scoped query or grantContext] --> POL
 ```
 
-Byte-route 403 from this diagram is the uniform grant body (FR-003). Knowledge 404 from a tenant or visibility miss is `Knowledge item not found` (FR-005). Issuance routes that return 410 stay on their current handlers (FR-008) and call the function only for the lifecycle facts those handlers do not already answer.
+Byte-route 403 from this diagram is the uniform grant body (FR-003). A `disabled` or `erased` caller takes the step-1 403 before a knowledge tenant miss can return 404. Knowledge 404 from a tenant or visibility miss, for an `active` or `segment-revoked` caller, is `Knowledge item not found` (FR-005). Issuance routes that return 410 stay on their current handlers (FR-008) and do not call this function. Slice 5 is dropped.
 
 ## Subject access lifecycle
 
@@ -213,6 +226,7 @@ Staff accounts do not enter `erased` through `POST /api/admin/privacy/erase` (`a
 | `active` | `disable` | target is staff and `changeUser` does not return `last_admin` | `disabled` | set `disabledAt`, delete sessions, revoke that user's live shares |
 | `disabled` | `enable` | `changeUser` applies `disabled: false` | `active` | `disabledAt` null. Revoked shares stay revoked |
 | `active` | `erase` | address is a viewer, not a staff user | `erased` | marker email, domain `erased`, delete sessions, events, consents, questions, recipients |
+| `segment-revoked` | `erase` | address is a viewer, not a staff user | `erased` | same write. Privacy erase has no share-state predicate (`privacy.ts:337`). Retention reaches this state because it only anonymises screenings that have ended (`retention-store.ts:73`) |
 | `active` | `withdraw` | one of the derivation-3 facts is true | `segment-revoked` | no write on the subject. Derived at the next read |
 | `segment-revoked` | `restore` | derivation order 1–3 are all false | `active` | no write. #34: an invite lets the same grant play |
 | `segment-revoked` | `disable` | target is staff and not `last_admin` | `disabled` | same side effects as `disable` from `active` |
@@ -231,30 +245,52 @@ stateDiagram-v2
   disabled --> active: enable
   active --> erased: erase
   active --> segmentRevoked: withdraw
+  segmentRevoked --> erased: erase
   segmentRevoked --> active: restore
   segmentRevoked --> disabled: disable
 ```
 
 ### Decision table
 
-`allow` means the access steps pass. The handler then validates input (FR-002) and does the work. `403g` means 403 with the uniform grant body (FR-003). `404k` means 404 `Knowledge item not found` (FR-005). `keep` means the issuance route's existing status, from the inventory, and the function must not replace it.
+`allow` means the access steps pass. The handler then validates input (FR-002) and does the work. `403g` means 403 with the uniform grant body (FR-003). `404k` means 404 `Knowledge item not found` (FR-005). `keep` means the issuance route's existing status when that route does not call this function. `forbidden` means the function, if called, returns 403.
 
-Tenant and visibility are steps 2 and 3. They apply before the lifecycle column is allowed to return `allow`. A knowledge tenant miss is `404k` for every lifecycle. A playback tenant miss (the loaded facts are for a different video than the grant) is `403g`.
+Step 1 runs before this table's tenant and visibility columns. A `disabled` or `erased` caller is `forbidden` there, even when the tenant would have been `404k`. A knowledge tenant miss is `404k` for `active` and for `segment-revoked`. A playback tenant miss is `403g`.
+
+After `allow`, a published version whose HLS prefix does not match the grant is `not_found` (main `playback.ts:78`, #34 `playback.ts:94`). That 404 is not the uniform 403. An admin-preview prefix mismatch stays `403g`.
 
 | Action | active | disabled | segment-revoked | erased | Visibility miss |
 | --- | --- | --- | --- | --- | --- |
-| `play.manifest` | allow when published for this grant, or admin preview of a non-deleted version | `403g` | `403g` | `403g` | `403g` |
-| `play.segment` | same allow as manifest, then shape check | `403g` | `403g` | `403g` | `403g` |
-| `play.issue.staff` | `keep`: 200 for a published video with a prefix | `keep`: no session, so 401 from `requireUser` | `keep`: 404 `Video not found` when unpublished | not a staff state; rejected input | `keep`: 403 from `requirePublished` |
-| `play.issue.preview` | `keep`: 200 for a non-deleted processed version when `user.role === 'admin'` | `keep`: session is gone, 401; a grant already issued is `403g` on the byte routes | `keep`: archived non-deleted still issues for that admin; deleted is 404 `Not found` | rejected input | `keep`: 403 from `requireAdmin` or `assertCan` |
-| `play.issue.viewer` | `keep`: 200 when `viewerContext` and `playableItem` pass | rejected input | `keep`: 410, 403 `access_limited`, or 404 `Video not available` | `keep`: erase deletes the session (`privacy.ts:326`), so the next issue is 401 from `viewerContext`. The grant handler does not grow a new erase check. The outstanding grant is refused on the byte routes | `keep` |
-| `knowledge.read` | allow when the scoped read returns a row | session is gone, so 401; if called, `forbidden` | rejected input | rejected input | `404k` |
-| `knowledge.list` | allow; the list is the scoped query's rows | same as read | rejected input | rejected input | the list omits the row; the response stays 200 |
-| `knowledge.search` | allow; then a bad filter is 400 | same as read | rejected input | rejected input | the hit is omitted; a bad filter is still 400 for an in-section caller |
-| `knowledge.create` | allow; file validation stays 400 for an in-section caller | same as read | rejected input | rejected input | a hidden internal duplicate is not returned, so the caller may insert their own copy, as `findVisibleKnowledgeBySha` does today |
-| `knowledge.delete` | allow when the scoped delete query returns a row | same as read | rejected input | rejected input | `404k`, including a row the caller can read and does not own |
+| `play.manifest` | allow when published for this grant, or admin preview of a non-deleted version. Prefix mismatch on the published path is `not_found` | `403g` at step 1 | `403g` | `403g` at step 1 | `403g` |
+| `play.segment` | same allow as manifest, then the prefix check, then the shape check | `403g` at step 1 | `403g` | `403g` at step 1 | `403g` |
+| `play.issue.staff` | `keep`: 200 for a published video with a prefix | `forbidden` at step 1 if called. No session stays 401 in `requireUser`, which does not call this function | `keep`: 404 `Video not found` when unpublished | `forbidden` at step 1. Not a staff state | `keep`: 403 from `requirePublished` |
+| `play.issue.preview` | `keep`: 200 for a non-deleted processed version when `user.role === 'admin'` | `forbidden` at step 1 if called. No session stays 401 | `keep`: archived non-deleted still issues for that admin; deleted is 404 `Not found` | `forbidden` at step 1 | `keep`: 403 from `requireAdmin` or `assertCan` |
+| `play.issue.viewer` | `keep`: 200 when `viewerContext` and `playableItem` pass | `forbidden` at step 1 | `keep`: 410, 403 `access_limited`, or 404 `Video not available` | `forbidden` at step 1 if called. No session stays 401 in `viewerContext` | `keep` |
+| `knowledge.read` | allow when the scoped read returns a row | `forbidden` at step 1 if called. No session stays 401 | `forbidden` | `forbidden` at step 1 | `404k` |
+| `knowledge.list` | allow; the list is the scoped query's rows | `forbidden` at step 1 if called | `forbidden` | `forbidden` at step 1 | the list omits the row; the response stays 200 |
+| `knowledge.search` | allow; then a bad filter is 400 | `forbidden` at step 1 if called | `forbidden` | `forbidden` at step 1 | the hit is omitted; a bad filter is still 400 for an in-section caller |
+| `knowledge.create` | allow; file validation stays 400 for an in-section caller | `forbidden` at step 1 if called | `forbidden` | `forbidden` at step 1 | a hidden internal duplicate is not returned, so the caller may insert their own copy, as `findVisibleKnowledgeBySha` does today |
+| `knowledge.delete` | allow when the scoped delete query returns a row | `forbidden` at step 1 if called | `forbidden` | `forbidden` at step 1 | `404k`, including a row the caller can read and does not own |
 
-`play.issue.*` rows exist so a caller of the function cannot treat issuance as a byte-route 403. The handlers keep their current responses (FR-008).
+The 14 rejected-input cells, each `forbidden` and each named in the test, are:
+
+1. `play.issue.staff` × `erased`
+2. `play.issue.preview` × `erased`
+3. `play.issue.viewer` × `disabled`
+4. `play.issue.viewer` × `erased`
+5. `knowledge.read` × `segment-revoked`
+6. `knowledge.read` × `erased`
+7. `knowledge.list` × `segment-revoked`
+8. `knowledge.list` × `erased`
+9. `knowledge.search` × `segment-revoked`
+10. `knowledge.search` × `erased`
+11. `knowledge.create` × `segment-revoked`
+12. `knowledge.create` × `erased`
+13. `knowledge.delete` × `segment-revoked`
+14. `knowledge.delete` × `erased`
+
+An action or a lifecycle outside this table is `forbidden`. That is the default arm of the switch.
+
+`play.issue.*` rows exist so a caller of the function cannot treat issuance as a byte-route 403 except where step 1 already forbids `disabled` or `erased`. The handlers keep their current responses (FR-008). Slice 5 does not call this function. See the plan.
 
 An actual Admin is `isActualAdmin`. Preview admin is `user.role === 'admin'`. Section admin is `hasSection`. The table uses the flag the inventory names for that action.
 
@@ -264,7 +300,7 @@ No new test dependency. The table in this spec is encoded as data in `packages/c
 
 Red-first cases, each failing before the production change that makes it pass:
 
-1. The module test fails on import until `decideAccess` and the transition function exist.
+1. Slice 1 commits an always-allow stub of `decideAccess`, then this table test. The test fails because the stub returns `allow` for rows the table forbids. A missing module is not the red. The next commit replaces the stub and the same test passes.
 2. Rendition playlist: synthetic viewer or staff grant, access withdrawn by erase, disable, or `revoked_at`, path `/api/play/{grant}/nope/index.m3u8`. Expect 403 and the uniform body. This fails on main and on `e091703e`, because both validate the rendition name first.
 3. The same grant, access still holding, path `/api/play/{grant}/nope/index.m3u8`, stays 400. `library.test.ts` already allows 400 or 404 for a bad rendition on a live grant (`library.test.ts:1202-1205`). The new test pins 400 once the request has passed routing.
 

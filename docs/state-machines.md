@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-11-11, round 3. The first inventory commit is `3ae37c94c40dce60db76415e51d985eb1e71f877`. Low and Medium rows are fixed. High rows are not: no High reducer is implemented.
 
-2026-11-20: row 27 is the subject access lifecycle specified in `specs/010-access-policy/`. It is not implemented. Rows 1–26 are unchanged in that commit, including row 23, because PR #34 (`e091703e`) edits row 23 and this note does not overwrite that edit.
+2026-11-20: row 27 is the subject access lifecycle specified in `specs/011-access-policy/`. It is not implemented. Rows 1–26 are unchanged in that commit, including row 23, because PR #34 (`e091703e`) edits row 23 and this note does not overwrite that edit.
 
 Standard: Implicit state machine standard v1 (2026-11-11). No new dependency. High rows are not changed in this pass: auth/OTP/session, consent and analytics gating, and anything that grants or refuses access (including the domain lock and the uniform-202 code-request answer) stay as they are until this inventory is reviewed.
 
@@ -38,7 +38,7 @@ Risk words: **High**, **Medium**, **Low**. A row is High when it decides who may
 | 24 | Privacy erase | `apps/api/src/routes/admin-privacy.ts:36` | NOT A MACHINE | Low | One atomic batch. No lifecycle to guard. |
 | 25 | MCP connection | `packages/core/src/connections/status.ts` | FIXED | Medium | Stored status. Create starts at Not connected, or Disabled when the connection is added inactive. Disable is allowed from every other state. Enable is allowed only from Disabled and returns to Not connected. Replacing the credential, or changing the server URL, returns a live connection to Not connected and leaves a disabled one disabled. Removing the URL's allowlist origin moves a live connection to Connection error and leaves a disabled one disabled. Both of those moves clear cached tools. A successful test moves Not connected, Connection error, Expired credentials, or Connected to Connected. An unauthenticated test (HTTP 401) moves those same states to Expired credentials. Any other test failure, including HTTP 403, moves them to Connection error, including a retest of a connection that is already Connected, and a failed retest leaves the last successful tools. A test while Disabled is rejected and the status stays Disabled. The test write matches the status, credential time, and URL it started from, so a disable or a credential change during the probe is not overwritten. An illegal move does not change the row. |
 | 26 | Champion brief | `packages/core/src/problem-room-state.ts` | FIXED | Low | Draft and released. Staff are the only writer of `released`, and only once. An unknown stored status loads as draft. Hiding the brief because rights later block the proof is a read-time check, not a second writer. |
-| 27 | Subject access lifecycle | Specified in `specs/010-access-policy/spec.md`. Not in source yet. Planned module `packages/core/src/access-policy.ts` | PLANNED | High | Who may fetch a segment or act on a knowledge item. States `active`, `disabled` (`disabledAt`), `segment-revoked` (derived at read), `erased` (email `erased` or `erased:<id>`). Depends on PR #34 (`e091703e`) and PR #39 (`7d62e043`) landing first. No new column. |
+| 27 | Subject access lifecycle | Specified in `specs/011-access-policy/spec.md`. Not in source yet. Planned module `packages/core/src/access-policy.ts` | PLANNED | High | Who may fetch a segment or act on a knowledge item. States `active`, `disabled` (`disabledAt`), `segment-revoked` (derived at read), `erased` (email `erased` or `erased:<id>`). Depends on PR #34 (`e091703e`) and PR #39 (`7d62e043`) landing first. No new column. |
 
 ## OTP challenge
 
@@ -878,7 +878,7 @@ Do not start these until this order is the one in use. Each item is still LATER.
 
 ## Subject access lifecycle
 
-Specified 2026-11-20. Not implemented. High. The full decision table, the two flow diagrams, and the slice plan are in `specs/010-access-policy/`. This section is the machine those docs name, in the same shape as the other machines in this file.
+Specified 2026-11-20. Not implemented. High. The full decision table, the two flow diagrams, and the slice plan are in `specs/011-access-policy/`. This section is the machine those docs name, in the same shape as the other machines in this file.
 
 - Purpose: one lifecycle for the subject a playback grant or a knowledge action is about, so erase, disable, and a withdrawn segment are different states with one decision function.
 - Code: not written. Planned: `packages/core/src/access-policy.ts`, using `rejectTransition` and `allowTransition` from `packages/core/src/state-machine.ts`. The HTTP adapters stay in `apps/api`. SQL stays in `packages/db`.
@@ -917,6 +917,7 @@ Staff erase is 409 `Staff accounts are managed in Users` (`apps/api/src/routes/a
 | `active` | `disable` | staff, and `changeUser` does not return `last_admin` | `disabled` | set `disabledAt`, delete sessions, revoke live shares |
 | `disabled` | `enable` | `changeUser` applies `disabled: false` | `active` | `disabledAt` null. Shares stay revoked |
 | `active` | `erase` | viewer address, not a staff user | `erased` | marker, domain `erased`, delete sessions and the rows erase already deletes |
+| `segment-revoked` | `erase` | viewer address, not a staff user | `erased` | same write. Privacy erase does not read share state (`privacy.ts:337`). Retention only anonymises ended screenings (`retention-store.ts:73`) |
 | `active` | `withdraw` | a derivation-step-3 fact | `segment-revoked` | no subject write |
 | `segment-revoked` | `restore` | derivation steps 1–3 are false | `active` | no subject write. An invite lets the same grant play, which is #34's rule |
 | `segment-revoked` | `disable` | staff, and not `last_admin` | `disabled` | same as `disable` from `active` |
@@ -924,9 +925,9 @@ Staff erase is 409 `Staff accounts are managed in Users` (`apps/api/src/routes/a
 | `disabled` | `erase` | erase route returns 409 for a staff address | rejected | logged, row unchanged |
 | any | any event not listed | absent from this table | rejected | logged, row unchanged |
 
-`enable` does not restore shares. A new verify with the original address inserts a new viewer row (`uq_viewers_share_email`, and the erased row no longer holds that email). The new row is `active`. The old grant still names the erased id.
+`enable` clears `disabledAt` and does not restore shares. A re-enabled user's grant plays again until `exp`: 5 minutes for the browser default, up to 4 hours for a native grant. Restoring the revoked shares would be a separate audited action with its own HIGH debate. A new verify with the original address inserts a new viewer row (`uq_viewers_share_email`, and the erased row no longer holds that email). The new row is `active`. The old grant still names the erased id.
 
-The decision per state and action, the check order (authenticate, tenant, visibility or role, then input validation), and the HTTP bodies are the table in `specs/010-access-policy/spec.md`. Byte-route refusals for `disabled`, `segment-revoked`, and `erased` are one 403 body after #34. Knowledge misses are one 404 body after #39. This machine does not merge those bodies.
+The decision per state and action is the table in `specs/011-access-policy/spec.md`. Check order: authenticate (including `disabled` and `erased`), then tenant, then visibility or role, then validation. A published HLS prefix mismatch after allow is 404, not 403. Byte-route refusals for `disabled`, `segment-revoked`, and `erased` are one 403 body after #34. Knowledge misses are one 404 body after #39, except a `disabled` or `erased` caller, who is forbidden before the tenant miss. This machine does not merge those bodies.
 
 ```mermaid
 stateDiagram-v2
@@ -935,6 +936,7 @@ stateDiagram-v2
   disabled --> active: enable
   active --> erased: erase
   active --> segmentRevoked: withdraw
+  segmentRevoked --> erased: erase
   segmentRevoked --> active: restore
   segmentRevoked --> disabled: disable
 ```

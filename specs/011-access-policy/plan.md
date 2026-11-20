@@ -2,7 +2,7 @@
 
 **Branch**: `refactor/access-policy-plan` | **Date**: 2026-11-20 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `/specs/010-access-policy/spec.md`
+**Input**: Feature specification from `/specs/011-access-policy/spec.md`
 
 This commit is the plan. It does not change production source. Implementation starts only after PR #34 (`e091703e`) and PR #39 (`7d62e043`) are on `main`.
 
@@ -74,7 +74,7 @@ Watch analytics and consent are unchanged. Erase still deletes sessions and writ
 
 ### Retention
 
-The retention job already writes `erased:<id>`. Derivation treats that the same as `erased`. No retention period is set or changed. **OPEN (owner)** remains the existing question of whether re-enable should restore shares. This plan does not restore them.
+The retention job already writes `erased:<id>`. Derivation treats that the same as `erased`. No retention period is set or changed. Re-enable clears `disabledAt` and leaves the revoked shares revoked. An unexpired playback grant for that user plays again: 300 seconds in the browser, up to 4 hours when the grant was native. Restoring the shares is not part of re-enable. It would be a separate audited action and a separate HIGH debate.
 
 ### Migration
 
@@ -120,7 +120,7 @@ Red-first for the one new HTTP behaviour: the rendition test is committed and se
 ### Documentation (this feature)
 
 ```text
-specs/010-access-policy/
+specs/011-access-policy/
 ├── inventory.md    # routes, order, statuses, quoted inconsistencies
 ├── spec.md         # this feature's behaviour, diagrams, lifecycle, decision table
 ├── plan.md         # this file
@@ -141,7 +141,7 @@ apps/api/test/rendition-access-order.test.ts  # the one new HTTP case
 docs/state-machines.md                      # row 27 and the machine, added by this plan
 ```
 
-Issuance files (`library.ts`, `public-share.ts`, `admin-review.ts`) are not edited in the first playback slice. FR-008 keeps their responses. A later slice may call `deriveLifecycle` only where the handler does not already return. It must not replace a 410 or an `access_limited` 403 with the uniform grant body.
+Issuance files (`library.ts`, `public-share.ts`, `admin-review.ts`) stay as they are. Slice 5 is dropped. Calling `decideAccess` there, while also requiring that no status change, is not a guard. FR-008 keeps the issuance responses. There is no new fact those handlers fail to check without changing a status.
 
 `packages/db/src/repos/knowledge.ts` is not given a second delete decision. `packages/db/src/repos/viewers.ts` `grantContext` stays the #34 select.
 
@@ -153,16 +153,22 @@ Each slice owns the files in its row. A slice does not edit another slice's file
 
 | Slice | Owns | Risk | Rollback | Regression net | Behaviour change |
 | --- | --- | --- | --- | --- | --- |
-| 0 | `specs/010-access-policy/*`, the added section of `docs/state-machines.md` | None. Docs only. | Revert the docs commit. | Not applicable. No production code. | None. This commit. |
-| 1 | `packages/core/src/access-policy.ts`, `packages/core/src/access-policy.test.ts`, the one export line in `packages/core/src/index.ts` | Low. Nothing calls it yet. A wrong table is invisible until slice 2. | Revert the commit. | #34 and #39 files are not imported by the core test. Run them once to show they still pass. | None at HTTP. |
-| 2 | `apps/api/src/routes/playback.ts`, `apps/api/test/rendition-access-order.test.ts` | High. This is the byte route. A wrong `allow` serves a segment. | Revert the commit. No migration. Operators can still rotate `PLAYBACK_SECRET`. | `segment-revoke.test.ts` and the HLS cases in `library.test.ts`, including #34's disabled-user segment 403 and archived-video segment 403. | Rendition playlist: withdrawn grant and illegal name become 403 uniform. Every other playback status stays as #34 left it, including 400 for a bad segment path when access holds, 404 for a missing object, 416 for a bad range, and admin preview of a non-deleted archived version. |
-| 3 | `apps/api/src/routes/admin-knowledge.ts` delete handler only | High. A miss that becomes a delete, or a 403 that returns, undoes #39. | Revert the commit. | `knowledge-delete.test.ts` and the delete cases in `knowledge-scope.test.ts`. | None. The handler calls `decideAccess` with the row or the miss from `findDeletableKnowledgeItem`. The SQL predicate stays. `idParam` stays first. |
-| 4 | The other handlers in `apps/api/src/routes/admin-knowledge.ts` (create, list, search, detail) | Medium. Search could omit `scopeSql` and return an internal item. | Revert the commit. | `knowledge-scope.test.ts`, `knowledge-auth.test.ts`, `knowledge-search.test.ts`. | None. Bad filters stay 400 for an in-section caller. The function is invoked before that 400 is thrown, so the order inside the function matches FR-002. List stays 200 with the scoped rows. |
-| 5 | `apps/api/src/routes/library.ts`, `apps/api/src/routes/public-share.ts`, `apps/api/src/routes/admin-review.ts`, and only the grant handlers | High if a status moves. The slice is refused and reverted if any existing grant test changes status. | Revert the commit. | `library.test.ts` grant cases, `public-share.test.ts` playback-grant cases, `admin-portal.test.ts` preview grant cases. | None. `deriveLifecycle` may be called. The HTTP status and message stay the ones in the inventory. The uniform grant body is not used here. |
+| 0 | `specs/011-access-policy/*`, the added section of `docs/state-machines.md` | None. Docs only. | Revert the docs commit. | Not applicable. No production code. | None. The directory was `010` and is now `011`, because `010` is already used by open PRs #27 and #30. |
+| 1 | `packages/core/src/access-policy.ts`, `packages/core/src/access-policy.test.ts`, the one export line in `packages/core/src/index.ts` | Low. Nothing calls it yet. | Revert the two commits (stub, then implementation). | The core table test. #34 and #39 files are not imported by it. | None at HTTP. The red commit is an always-allow stub. The test fails on the table, not on a missing file. |
+| 2 | `apps/api/src/routes/playback.ts`, `apps/api/test/rendition-access-order.test.ts`, and one erased-`<id>` HTTP test | High. This is the byte route. A wrong `allow` serves a segment. | Revert the commit. No migration. Operators can still rotate `PLAYBACK_SECRET`. | `segment-revoke.test.ts`, the HLS cases in `library.test.ts`, `admin-portal.test.ts` lines 159–172 (a grant is 403 once that user is no longer an admin), and a new test that an email `erased:<id>` is 403 on the segment and both manifests. Re-run #34's mutants: viewer id on the join, missing access row treated as allowed, `shareState`, expiry only, room close only, domain lock, published-version gate, deleted-video check, staff `disabledAt`. | Rendition playlist: withdrawn grant and illegal name become 403 uniform. Published HLS prefix mismatch stays 404. `authorizeSubject` and `authorizeAdminPreview` are removed; `decideAccess` is the only decision. Every other playback status stays as #34 left it. |
+| 3 | Recommendation only. The delete handler in `apps/api/src/routes/admin-knowledge.ts` | High if someone wires a second decision. | Do not start it as specified below. | `knowledge-delete.test.ts` and the delete cases in `knowledge-scope.test.ts`. | None while the recommendation stands. |
+| 4 | The other handlers in `apps/api/src/routes/admin-knowledge.ts` (create, list, search, detail), later than this PR | Medium. Search could omit `scopeSql` and return an internal item. | Revert the commit. | `knowledge-scope.test.ts`, `knowledge-auth.test.ts`, `knowledge-search.test.ts`. Mutant, because a new HTTP assertion would already be green: delete `scopeSql` and those tests must fail. | None. Bad filters stay 400 for an in-section caller. |
+| 5 | Dropped. No files. | None. | Not started. | The issuance tests stay the baseline. They are not a slice. | None. |
 
-Slice 2 is the only slice with a behaviour change, and the spec names it. Slices 3–5 are moves onto the function. If a move cannot keep the regression net green, the slice stops and the handler stays as #34 or #39 left it.
+Slice 1 and slice 2 merge together. The slice-1 pull request stays a draft until slice 2 is on it, or until the two are merged as one. A draft that contains only the unused function does not merge alone. T006 removes `authorizeSubject` and `authorizeAdminPreview`.
 
-The knowledge body-limit middleware (`app.ts:51-53` and `app.ts:74-80`) is not a slice. Its anonymous 400 is **OPEN (owner)**.
+Slice 2 is the only slice with a behaviour change, and the spec names it.
+
+Slice 3 is not a red-first wiring. The guard is already the SQL predicate #39 adds (`admin OR owner_user_id` in the `WHERE`, `admin-knowledge.ts:135` on `7d62e043`). Calling `decideAccess` after that query does not add a check. Recommendation: drop slice 3, or fold in #39's I-1 cleanup and nothing else. I-1 is the unused `scope` argument of `deleteKnowledgeItem`, which can still return `'forbidden'` (`packages/db/src/repos/knowledge.ts:308-311`) even though the route no longer passes a scope. Deleting that argument removes a second decision. It does not change the HTTP result. If that cleanup is done, the mutant is: restore the `'forbidden'` return and map it to HTTP 403, and `knowledge-delete.test.ts` must fail. This plan does not do the cleanup.
+
+Slice 5 is dropped. The earlier text said to call the policy for facts the route had not answered, and also said no status may change. A call that cannot change a status is not a guard. Issuance already returns 401, 403, 404, and 410 on its own.
+
+The knowledge body-limit middleware (`app.ts:51-53` and `app.ts:76-77`) is not a slice. Recommendation, with no code change: an anonymous oversized upload should be 401, by running session and `requireAdmin` before the limit, which is FR-002's order. The same question applies to the global JSON 413 (`app.ts:46-49`, registered at `app.ts:74-80`). Both stay where they are until an owner accepts the recommendation.
 
 ## Complexity Tracking
 
@@ -178,4 +184,4 @@ Phase 0 research is [inventory.md](inventory.md). It quotes main at `d9e049a9` a
 
 Phase 1 design is the decision table and the lifecycle in [spec.md](spec.md), and row 27 in `docs/state-machines.md`. No data-model file: the lifecycle adds no column. No contract directory: the table is the contract. No quickstart: there is no new command.
 
-Implementation order is the slice table. Slice 0 is done when this branch exists. Slices 1–5 are tasks, not this commit.
+Implementation order is the slice table. Slice 0 is the docs. Slice 1 is the unused function and is drafted together with the promise that slice 2 lands in the same merge. Slice 5 is not scheduled.

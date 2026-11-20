@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A published read requires the `video.read_published` gate, and an internal video is never shown externally. The constitution cites the lines that enforce both (`apps/api/src/routes/library.ts` line 28, `packages/core/src/rooms.ts` line 80). A test reads that section and fails if either limit drifts from the permission or audience constant, or from the line that enforces it. A new staff user is still a Manager, and an internal video is still visible to every signed-in member. Nothing in the product changed.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

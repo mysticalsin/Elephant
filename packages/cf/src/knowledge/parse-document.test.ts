@@ -988,7 +988,7 @@ describe('parseDocument', () => {
     });
 
     it('reads a word file whose declared ratio is exactly 100', async () => {
-      const parts = wordPackage('exact ratio').map((part) =>
+      const parts: LocalPart[] = wordPackage('exact ratio').map((part) =>
         part.name === 'word/document.xml' ? { ...part, declared: part.data.length * 100 } : part,
       );
       const document = parts.find((part) => part.name === 'word/document.xml');

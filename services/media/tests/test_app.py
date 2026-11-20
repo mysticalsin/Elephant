@@ -499,6 +499,38 @@ def test_system_exit_fails_the_job_and_a_later_post_is_accepted(fake_storage: Fa
     assert other.status_code == 202
 
 
+def test_storage_close_system_exit_fails_the_job_and_a_later_post_is_accepted(
+    fake_storage: FakeStorage, tmp_path, monkeypatch
+):
+    """SystemExit from close() fails the job. It is not published as done.
+
+    After the body completes, close() raising BaseException used to fall through
+    to finish(), so the job was done and a later post could still be blocked.
+    """
+    def boom(self):
+        raise SystemExit(2)
+
+    monkeypatch.setenv("MEDIA_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setattr("vision_media.job.StorageClient.close", boom)
+    _seed_completed_phases(fake_storage)
+    client = TestClient(create_app(secret=MEDIA_SECRET))
+    body = {**BODY, "storageBaseUrl": fake_storage.url}
+
+    assert client.post("/jobs", json=body, headers=AUTH).status_code == 202
+    deadline = time.monotonic() + 2
+    snap = {"state": "running"}
+    while time.monotonic() < deadline:
+        snap = client.get("/jobs/job1", headers=AUTH).json()
+        if snap["state"] != "running":
+            break
+        time.sleep(0.01)
+
+    assert snap == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
+    assert snap["state"] != "done"
+    other = client.post("/jobs", json={**body, "jobId": "job2"}, headers=AUTH)
+    assert other.status_code == 202
+
+
 def test_storage_constructor_failure_fails_the_job_and_removes_the_work_dir(
     fake_storage: FakeStorage, tmp_path, monkeypatch
 ):

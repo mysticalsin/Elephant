@@ -21,7 +21,9 @@ The block that changed the plan: a fact is eligible for a later draft only when 
 
 `npm run typecheck && npm run lint && npm run format:check && npm test`
 
-Result on the implementation commit: typecheck 0, lint 0, format 0, test 0.
+Result on the implementation commit: typecheck 0, lint 0, test 0.
+
+`npm run format:check` passes at this commit.
 
 Unit counts: api 896, web 399, cf 117, core 614, db 108, checks 25. Total 2159.
 
@@ -50,7 +52,19 @@ Full suite: `CI=1 npm run e2e:ci`. Exit 0. 529 passed, 74 skipped, Chromium and 
 - Company facts register (new)
 - Bid Pipeline navigation
 - Access: `bid` hides the route (404). The owner section or platform admin is required to write (403).
-- Audit actions `fact.create`, `fact.update`, `fact.verify`
+- Audit actions `fact.create`, `fact.update`, `fact.verify`, `fact.deleted`
+
+## Hard delete
+
+Tony decided: "Add delete for company facts in this version".
+
+- HARD delete. The fact row and its `company_fact_revisions` rows are removed atomically in one batch. There is no tombstone.
+- An audit record `fact.deleted` is written in that same batch. It holds the fact id, the actor id, the tenant id and the time only. No subject, value or source text.
+- Revisions are removed with the fact. A previous value explains a fact that still exists. After a hard delete that value would be personal data with nothing left to explain, so the rows go in the same batch. If the audit insert fails, the batch rolls back and the fact and its revisions stay.
+- A deleted fact cannot prefill a bid. `registerFillBlock` is `missing` when the fact is gone, and the register does not list it.
+- A fact is kept until someone who can manage it deletes it. Deletion is permanent.
+
+The delete debate is in `debate.md`. Sentinel and Inspector have not signed it.
 
 ## Retention
 

@@ -1,6 +1,6 @@
 # Tasks: Company facts register
 
-**Input**: Design documents from `/specs/005-company-facts/`
+**Input**: Design documents from `/specs/009-company-facts/`
 
 **Prerequisites**: plan.md, spec.md
 
@@ -27,6 +27,6 @@
 
 ## Phase 4: Record
 
-- [ ] T011 Spec, plan, tasks, clarify, analyze. `specs/005-company-facts/`
-- [ ] T012 Decision log. `specs/005-company-facts/decisions.md`
+- [ ] T011 Spec, plan, tasks, clarify, analyze. `specs/009-company-facts/`
+- [ ] T012 Decision log. `specs/009-company-facts/decisions.md`
 - [ ] T013 Changelog entry for the register.

@@ -1,4 +1,10 @@
-import { SECTIONS, type Section } from '@vision/core';
+import {
+  FACT_SOURCE_MAX,
+  FACT_SUBJECT_MAX,
+  FACT_VALUE_MAX,
+  SECTIONS,
+  type Section,
+} from '@vision/core';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
@@ -15,9 +21,8 @@ import {
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/input';
-import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/auth';
-import { dayToEpoch, useCreateFact } from '@/lib/facts';
+import { dayToEpoch, saveFailure, useCreateFact } from '@/lib/facts';
 
 function firstOwner(sections: readonly string[] | undefined): Section {
   const held = new Set(sections ?? []);
@@ -57,7 +62,7 @@ export default function FactNewPage() {
           void navigate(`/bids/facts/${result.data.id}`);
         },
         onError: (err) => {
-          setError(err instanceof ApiError ? err.message : 'Could not save');
+          setError(saveFailure(err));
         },
       },
     );
@@ -83,9 +88,27 @@ export default function FactNewPage() {
             onChange={setKind}
           />
         </div>
-        <TextField id="fact-subject" label="Subject" value={subject} onChange={setSubject} />
-        <TextArea id="fact-value" label="Value" value={value} onChange={setValue} />
-        <TextArea id="fact-source" label="Source" value={source} onChange={setSource} />
+        <TextField
+          id="fact-subject"
+          label="Subject"
+          maxLength={FACT_SUBJECT_MAX}
+          value={subject}
+          onChange={setSubject}
+        />
+        <TextArea
+          id="fact-value"
+          label="Value"
+          maxLength={FACT_VALUE_MAX}
+          value={value}
+          onChange={setValue}
+        />
+        <TextArea
+          id="fact-source"
+          label="Source"
+          maxLength={FACT_SOURCE_MAX}
+          value={source}
+          onChange={setSource}
+        />
         <SelectField
           id="fact-owner"
           label="Owner"
@@ -104,7 +127,11 @@ export default function FactNewPage() {
             className="h-12 w-full min-w-0 max-w-full rounded-xl border border-input bg-card px-4 text-base text-foreground"
           />
         </div>
-        {error ? <p className="text-danger">{error}</p> : null}
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" loading={create.isPending}>
             Save

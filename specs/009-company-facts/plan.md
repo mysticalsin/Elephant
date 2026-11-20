@@ -1,14 +1,14 @@
 # Implementation Plan: Company facts register
 
-**Branch**: `005-company-facts` | **Date**: 2026-11-19 | **Spec**: [spec.md](./spec.md)
+**Branch**: `009-company-facts` | **Date**: 2026-11-19 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/005-company-facts/spec.md`
+**Input**: Feature specification from `/specs/009-company-facts/spec.md`
 
 ## Done when
 
 - A person who holds `bid` and the owner section can store a Mantu fact, an Amaris rate card and a skill, and the value occurs in the source.
 - A value that does not occur in the source is refused and no row is written.
-- `GET /api/bids/facts` is 404 without `bid`, and a write is 403 without the owner section and without `platform.admin`.
+- `GET /api/bids/facts` is 404 without `bid`. Creating in a section the caller does not hold is 403. An id the caller cannot manage is 404, the same body as an unknown id.
 - Overdue facts (`reviewDueAt` before the server clock) are listed for that owner section, and for platform admin.
 - A value edit keeps the previous value and the person, clears `verifiedAt`, and the audit metadata does not contain the value or the source.
 - Migration 0015 applies. Its down drops only `company_facts` and `company_fact_revisions`. `role_sections` and `knowledge_fts` stay.
@@ -59,7 +59,7 @@ One register of Mantu and Amaris facts, rate cards and skills. Domain rules live
 
 ### Auth
 
-`/api/bids/facts` requires a signed-in person who holds `bid`. Without `bid` the answer is 404, the same as the rest of Bid Pipeline. Create, update and verify then require the fact's owner section or `platform.admin`. A miss is 403.
+`/api/bids/facts` requires a signed-in person who holds `bid`. Without `bid` the answer is 404, the same as the rest of Bid Pipeline. Create, update and verify then require the fact's owner section or `platform.admin`. Creating in a section the caller does not hold is 403. An id the caller cannot manage is 404, the same body as an unknown id.
 
 ### Data
 
@@ -91,7 +91,17 @@ NOT RUN.
 
 ## Rollback
 
-An administrator can deploy a rollback. This plan does not. The down migration drops the two tables. Facts written by this feature go with them.
+Production target: Worker version `352143d3`, deployment `7c2f965b`, built from main `021fae89`. An administrator deploys that. This plan does not.
+
+Migration 0015 rolls back with `packages/db/down/0015_company_facts.sql`. The tables are new. The down migration drops `company_fact_revisions` and `company_facts`, so it removes only company-facts data.
+
+## Screens
+
+|               | Before                                                                                                                                                                 | After                                                                                                                                                                                          | Kept                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Fact page     | A missing fact said "Not found" twice, as a heading and again in an alert. After delete, focus jumped to the top of the page and the browser requested the deleted id. | The message is the heading once, with "Back to company facts". Focus moves to the next fact, otherwise the previous one, otherwise the Company facts heading. The deleted id is not requested. | Cancel leaves the fact. The register list still uses an alert for a failed load. |
+| ConfirmDialog | Closing the question left focus on the page body.                                                                                                                      | Focus returns to the button that opened it, including Cancel and Escape.                                                                                                                       | The question stays open while the request runs and when it fails.                |
+| PageHeader    | A 200-character subject with no spaces overflowed the title.                                                                                                           | The title wraps inside the page. The heading can take focus after the last fact is deleted.                                                                                                    | One h1 per page.                                                                 |
 
 ## Test plan
 
@@ -104,7 +114,7 @@ An administrator can deploy a rollback. This plan does not. The down migration d
 ## Project Structure
 
 ```text
-specs/005-company-facts/
+specs/009-company-facts/
 ├── spec.md
 ├── plan.md
 ├── tasks.md

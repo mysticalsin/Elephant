@@ -74,11 +74,13 @@ export function TextArea({
   id,
   label,
   value,
+  maxLength,
   onChange,
 }: {
   id: string;
   label: string;
   value: string;
+  maxLength: number;
   onChange: (value: string) => void;
 }) {
   return (
@@ -87,6 +89,7 @@ export function TextArea({
       <textarea
         id={id}
         className={`${fieldClass} h-28 py-3`}
+        maxLength={maxLength}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -98,17 +101,24 @@ export function TextField({
   id,
   label,
   value,
+  maxLength,
   onChange,
 }: {
   id: string;
   label: string;
   value: string;
+  maxLength: number;
   onChange: (value: string) => void;
 }) {
   return (
     <div className="min-w-0">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} value={value} onChange={(event) => onChange(event.target.value)} />
+      <Input
+        id={id}
+        maxLength={maxLength}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </div>
   );
 }

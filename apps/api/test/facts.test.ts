@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:test';
+import { ROLE_IDS } from '@vision/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -77,6 +78,46 @@ describe('company facts register', () => {
       n: number;
     }>();
     expect(count?.n).toBe(0);
+  });
+
+  it('refuses reviewDueAt 9e15 with 400 and writes no row', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const distant = await call(app, 'POST', '/api/bids/facts', {
+      cookie: admin.cookie,
+      json: factBody({ reviewDueAt: 9e15 }),
+    });
+    expect(distant.status).toBe(400);
+    const distantBody = (await distant.json()) as { error: { message: string; code: string } };
+    expect(distantBody.error.code).toBe('validation');
+    expect(distantBody.error.message).toBe(
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
+    );
+    const stillEmpty = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{
+      n: number;
+    }>();
+    expect(stillEmpty?.n).toBe(0);
+  });
+
+  it('refuses reviewDueAt 0 with 400 and writes no row', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const epoch = await call(app, 'POST', '/api/bids/facts', {
+      cookie: admin.cookie,
+      json: factBody({ reviewDueAt: 0 }),
+    });
+    expect(epoch.status).toBe(400);
+    const body = (await epoch.json()) as { error: { message: string; code: string } };
+    expect(body.error.code).toBe('validation');
+    expect(body.error.message).toBe(
+      'A review date must be after 1970-01-01T00:00:00.000Z and no later than 9999-12-31',
+    );
+    const stillEmpty = await env.DB.prepare('SELECT count(*) AS n FROM company_facts').first<{
+      n: number;
+    }>();
+    expect(stillEmpty?.n).toBe(0);
   });
 
   it('stores a fact, a rate card and a skill, and lists an overdue fact only for its owner', async () => {
@@ -207,6 +248,139 @@ describe('company facts register', () => {
           json: { reviewDueAt: PAST },
         })
       ).status,
-    ).toBe(403);
+    ).toBe(404);
+  });
+
+  it('stores the same subject in another section and still refuses a duplicate in one section', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const qualify = await call(app, 'POST', '/api/bids/facts', {
+      cookie: admin.cookie,
+      json: factBody({ subject: 'TEST shared claim' }),
+    });
+    expect(qualify.status).toBe(201);
+    const hidden = ((await qualify.json()) as { fact: { id: string; value: string } }).fact;
+
+    const solution = await signedIn(deps, 'member');
+    await plant('role_fact_solution', 'Solution only', ['bid', 'bid.solution']);
+    await hold(solution.user.id, 'role_fact_solution');
+    const created = await call(app, 'POST', '/api/bids/facts', {
+      cookie: solution.cookie,
+      json: factBody({
+        subject: 'TEST shared claim',
+        value: 'TEST Solution Group',
+        source: 'The name is TEST Solution Group.',
+        ownerSection: 'bid.solution',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as {
+      fact: { id: string; ownerSection: string; value: string };
+    };
+    expect(body.fact.ownerSection).toBe('bid.solution');
+    expect(body.fact.value).toBe('TEST Solution Group');
+    expect(JSON.stringify(body)).not.toContain(hidden.id);
+    expect(JSON.stringify(body)).not.toContain(hidden.value);
+    const kept = await env.DB.prepare('SELECT value, owner_section FROM company_facts WHERE id = ?')
+      .bind(hidden.id)
+      .first<{ value: string; owner_section: string }>();
+    expect(kept).toEqual({ value: hidden.value, owner_section: 'bid.qualify' });
+
+    const duplicate = await call(app, 'POST', '/api/bids/facts', {
+      cookie: solution.cookie,
+      json: factBody({
+        subject: 'TEST shared claim',
+        value: 'TEST Solution Group',
+        source: 'The name is TEST Solution Group.',
+        ownerSection: 'bid.solution',
+      }),
+    });
+    expect(duplicate.status).toBe(409);
+    expect(((await duplicate.json()) as { error: { message: string } }).error.message).toBe(
+      'That fact already exists',
+    );
+  });
+
+  it('uses one 404 body for a hidden fact, another tenant, and a missing id', async () => {
+    const deps = testDeps();
+    const app = testApp(deps);
+    const admin = await signedIn(deps, 'admin');
+    const created = await call(app, 'POST', '/api/bids/facts', {
+      cookie: admin.cookie,
+      json: factBody({ subject: 'TEST hidden fact' }),
+    });
+    expect(created.status).toBe(201);
+    const hidden = ((await created.json()) as { fact: { id: string } }).fact.id;
+    const foreign = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+    const missing = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    await env.DB.prepare(
+      `INSERT INTO company_facts (
+        id, tenant_id, company, kind, subject, value, source, owner_section,
+        verified_at, review_due_at, created_at, created_by, updated_at, updated_by
+      ) VALUES (?, 'other', 'mantu', 'fact', 'TEST other tenant', 'TEST other', 'Source TEST other',
+        'bid.qualify', NULL, ?, ?, ?, ?, ?)`,
+    )
+      .bind(foreign, FUTURE, NOW, admin.user.id, NOW, admin.user.id)
+      .run();
+
+    const reviewer = await signedIn(deps, 'member');
+    await hold(reviewer.user.id, ROLE_IDS.reviewer);
+    const snapshot = await env.DB.prepare(
+      'SELECT value, owner_section FROM company_facts WHERE id = ?',
+    )
+      .bind(hidden)
+      .first<{ value: string; owner_section: string }>();
+    const auditsBefore = await env.DB.prepare(
+      'SELECT count(*) AS n FROM audit_log WHERE target_id IN (?, ?, ?)',
+    )
+      .bind(hidden, foreign, missing)
+      .first<{ n: number }>();
+
+    const notFound = JSON.stringify({ error: { code: 'not_found', message: 'Not found' } });
+    const probes = [
+      { name: 'GET', method: 'GET', path: (id: string) => `/api/bids/facts/${id}` },
+      {
+        name: 'PATCH',
+        method: 'PATCH',
+        path: (id: string) => `/api/bids/facts/${id}`,
+        json: { reviewDueAt: FUTURE },
+      },
+      { name: 'DELETE', method: 'DELETE', path: (id: string) => `/api/bids/facts/${id}` },
+      { name: 'verify', method: 'POST', path: (id: string) => `/api/bids/facts/${id}/verify` },
+    ];
+    for (const probe of probes) {
+      const seen = [];
+      for (const id of [hidden, foreign, missing]) {
+        const res = await call(app, probe.method, probe.path(id), {
+          cookie: reviewer.cookie,
+          json: 'json' in probe ? probe.json : undefined,
+        });
+        seen.push({ status: res.status, body: await res.text() });
+      }
+      expect(seen[0], probe.name).toEqual(seen[1]);
+      expect(seen[1], probe.name).toEqual(seen[2]);
+      expect(seen[0], probe.name).toEqual({ status: 404, body: notFound });
+    }
+
+    expect(
+      await env.DB.prepare('SELECT value, owner_section FROM company_facts WHERE id = ?')
+        .bind(hidden)
+        .first(),
+    ).toEqual(snapshot);
+    expect(
+      (
+        await env.DB.prepare('SELECT tenant_id FROM company_facts WHERE id = ?')
+          .bind(foreign)
+          .first<{ tenant_id: string }>()
+      )?.tenant_id,
+    ).toBe('other');
+    expect(
+      (
+        await env.DB.prepare('SELECT count(*) AS n FROM audit_log WHERE target_id IN (?, ?, ?)')
+          .bind(hidden, foreign, missing)
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe(auditsBefore?.n);
   });
 });

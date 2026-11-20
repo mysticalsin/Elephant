@@ -37,7 +37,7 @@ Body: `company`, `kind`, `subject`, `value`, `source`, `ownerSection`, `reviewDu
 - 201 and `{ "fact": { … } }` when stored.
 - 400 when the value is not in the source, or a field is not allowed.
 - 403 when the caller does not hold `ownerSection` and does not hold platform admin.
-- 409 when that company, kind and subject already exist.
+- 409 when that company, kind and subject already exist for that owner section.
 
 `verifiedAt` is null until verify.
 
@@ -45,14 +45,14 @@ Body: `company`, `kind`, `subject`, `value`, `source`, `ownerSection`, `reviewDu
 
 `{ "fact": { … }, "revisions": [ { "previousValue": "…", "changedBy": { "id": "…", "email": "…" }, "changedAt": 1700000000000 } ] }`
 
-404 when the id is unknown. 403 when the caller cannot manage it.
+404 when the id is unknown or the caller cannot manage it. The status and the body are the same in both cases.
 
 ## `PATCH /api/bids/facts/:id`
 
 Body may include `value`, `source`, `reviewDueAt`. At least one. The resulting value must occur in the resulting source.
 
-A value change appends a revision and clears `verifiedAt`. 403 and 404 as on the read.
+A value change appends a revision and clears `verifiedAt`. 404 as on the read.
 
 ## `POST /api/bids/facts/:id/verify`
 
-Sets `verifiedAt` to the server clock. Does not append a revision. 403 and 404 as on the read.
+Sets `verifiedAt` to the server clock. Does not append a revision. 404 as on the read.

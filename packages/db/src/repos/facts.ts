@@ -10,7 +10,7 @@ import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import { isUniqueViolation } from '../errors.js';
 import { companyFactRevisions, companyFacts, users } from '../schema.js';
-import { auditInsert, type AuditEntry } from './audit.js';
+import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
 
 export type FactRow = typeof companyFacts.$inferSelect;
 
@@ -49,7 +49,7 @@ export async function listOverdue(db: Db, scope: FactScope, now: number): Promis
     .orderBy(asc(companyFacts.reviewDueAt), asc(companyFacts.subject));
 }
 
-/** Any tenant-local fact, including one the caller may not manage. The route decides 403. */
+/** Any tenant-local fact. The route answers 404 when the caller cannot manage it. */
 export async function findFact(db: Db, id: string): Promise<FactRow | null> {
   const rows = await db
     .select()
@@ -152,6 +152,21 @@ export async function updateFact(
         ]
       : []),
     auditInsert(db, audit),
+  ]);
+}
+
+/**
+ * Hard delete. One `fact.deleted` audit row and the fact commit together.
+ * `company_fact_revisions.fact_id` is ON DELETE CASCADE, so the revisions go with the fact.
+ * A fact in another tenant is left in place, and no audit row is written for it.
+ */
+export async function deleteFact(db: Db, existing: FactRow, audit: AuditEntry): Promise<void> {
+  const local = sql`exists (select 1 from company_facts where id = ${existing.id} and tenant_id = ${TENANT})`;
+  await db.batch([
+    auditInsertIf(db, audit, local),
+    db
+      .delete(companyFacts)
+      .where(and(eq(companyFacts.id, existing.id), eq(companyFacts.tenantId, TENANT))),
   ]);
 }
 

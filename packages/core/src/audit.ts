@@ -69,6 +69,7 @@ export const AUDIT_ACTIONS = [
   'fact.create',
   'fact.update',
   'fact.verify',
+  'fact.deleted',
   'bid.create',
   'bid.validate',
   'bid.export',

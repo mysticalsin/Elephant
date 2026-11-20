@@ -47,8 +47,9 @@ async function readJson(c: { req: { json: () => Promise<unknown> } }): Promise<u
 
 async function loadManaged(deps: AppDeps, id: string, sections: readonly string[]) {
   const row = await facts.findFact(deps.db, id);
-  if (!row) throw new AppError('not_found', 'Not found');
-  if (!canActForSection(sections, row.ownerSection)) throw new AppError('forbidden', 'Forbidden');
+  if (!row || !canActForSection(sections, row.ownerSection)) {
+    throw new AppError('not_found', 'Not found');
+  }
   return row;
 }
 
@@ -133,6 +134,24 @@ export function mountFactRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const row = await facts.findFact(deps.db, existing.id);
     if (!row) throw new AppError('not_found', 'Not found');
     return c.json({ fact: present(row, at) });
+  });
+
+  app.delete('/api/bids/facts/:id', async (c) => {
+    const user = currentUser(c);
+    const existing = await loadManaged(deps, idParam(c, 'id'), user.sections);
+    const at = deps.clock.now();
+    await facts.deleteFact(
+      deps.db,
+      existing,
+      auditFor(deps, c, {
+        action: 'fact.deleted',
+        targetType: 'company_fact',
+        targetId: existing.id,
+        metadata: { tenantId: existing.tenantId },
+        at,
+      }),
+    );
+    return c.body(null, 204);
   });
 
   app.post('/api/bids/facts/:id/verify', async (c) => {

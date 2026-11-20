@@ -77,7 +77,7 @@ Local development does not start the media service. `npm run dev` uses the stand
 
 ## Security and privacy
 
-This is what the running code enforces. It is not a certification.
+This is what the running code enforces.
 
 **Sign-in.** Staff pages render only for a signed-in user (`RequireUser` in `apps/web`). The API rejects a staff call that has no session with "Sign in required". Sign-in is a six-digit code emailed to the address. The address named `BOOTSTRAP_ADMIN_EMAIL` becomes the admin on first sign-in. Any other address must be on an allowed domain. A viewer is not a staff user: they confirm the email for that one screening, and the session works only for that screening.
 

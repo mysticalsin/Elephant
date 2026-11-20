@@ -215,7 +215,7 @@ describe('docx heap', () => {
     console.log(
       `docx 25MiB heap n=${RUNS} min=${min} median=${median} max=${max} headroom=${headroom}`,
     );
-    expect(peaks).toHaveLength(RUNS);
+    expect(max).toBeLessThanOrEqual(HEAP_BOUND);
   }, 180_000);
 
   it('does not keep an image in the archive the text reader holds', async () => {

@@ -280,8 +280,25 @@ function isTextPart(name: string): boolean {
   return /^word\/header\d+\.xml$/i.test(bare) || /^word\/footer\d+\.xml$/i.test(bare);
 }
 
-/** Refuse a long central directory before ZipEntries allocates one object per record. */
+/**
+ * Refuse a long central directory before ZipEntries allocates one object per record.
+ * The count is every central-directory signature in the buffer, not the span that
+ * ends at the end record. A ZIP64 trigger is refused as well: JSZip follows it to
+ * a directory that span does not contain.
+ */
 function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
+  let signatures = 0;
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b) continue;
+    const mark = bytes[i + 2];
+    const kind = bytes[i + 3];
+    if (mark === 0x01 && kind === 0x02) {
+      signatures += 1;
+      if (signatures > DOCX_MAX_ENTRIES) docxTooLarge('entries', signatures, 0);
+    } else if (mark === 0x06 && (kind === 0x06 || kind === 0x07)) {
+      docxTooLarge('entries', signatures, 0);
+    }
+  }
   let eocd = -1;
   for (let i = bytes.byteLength - 22; i >= 0; i--) {
     if (
@@ -297,27 +314,18 @@ function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
   if (eocd < 0) unreadable();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint16(eocd + 10, true);
+  if (
+    view.getUint16(eocd + 4, true) === 0xffff ||
+    view.getUint16(eocd + 6, true) === 0xffff ||
+    view.getUint16(eocd + 8, true) === 0xffff ||
+    count === 0xffff
+  ) {
+    docxTooLarge('entries', count, 0);
+  }
   const cdSize = view.getUint32(eocd + 12, true);
   const cdOffset = view.getUint32(eocd + 16, true);
   if (count > DOCX_MAX_ENTRIES || cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE) {
     docxTooLarge('entries', count, 0);
-  }
-  let start = cdOffset;
-  const extra = eocd - (cdOffset + cdSize);
-  if (extra < 0) unreadable();
-  if (extra > 0 && view.getUint32(eocd, true) !== 0x02014b50) start += extra;
-  if (start > bytes.byteLength) unreadable();
-  let seen = 0;
-  let at = start;
-  while (at + 46 <= eocd && view.getUint32(at, true) === 0x02014b50) {
-    seen += 1;
-    if (seen > DOCX_MAX_ENTRIES) docxTooLarge('entries', seen, 0);
-    const nameLen = view.getUint16(at + 28, true);
-    const extraLen = view.getUint16(at + 30, true);
-    const commentLen = view.getUint16(at + 32, true);
-    const next = at + 46 + nameLen + extraLen + commentLen;
-    if (next <= at || next > bytes.byteLength) unreadable();
-    at = next;
   }
 }
 

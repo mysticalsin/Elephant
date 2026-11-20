@@ -85,7 +85,7 @@ function docxPastEndRecord(): Uint8Array {
   u16(eocd, 10, 1);
   u32(eocd, 12, 46);
   u32(eocd, 16, body.length);
-  const records = [first];
+  const records: Uint8Array[] = [first];
   for (let i = 0; i < 256; i++) records.push(tail);
   return concat([body, ...records, new Uint8Array(4)]);
 }

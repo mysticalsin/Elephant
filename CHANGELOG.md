@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A repeated end-to-end spec creates its screening as a new staff member, so it does not draw down the shared admin's hourly cap of 30. The cap stays per person in production, including when that person uses two addresses. The retention test holds a lock while it changes the one saved value, because every spec shares that setting.
+- A repeated end-to-end spec creates its screening as a new staff member, so it does not draw down the shared admin's hourly cap of 30. The cap stays per person in production, including when that person uses two addresses. The retention test holds a lock while it changes the one saved value, because every spec shares that setting. The problem-room quiet check counts notifications for that screening only.
 - A new staff user who is not the bootstrap admin gets the Manager role. Sign-in stores member, and that maps to Manager. A published video whose rights audience is internal stays in the Library for every signed-in member, including when that rights row is still unreviewed. A published video with no rights row stays listed too. The Library does not filter by audience. Both defaults were confirmed on 2026-11-19. Tests pin them. Nothing in the product changed.
 - The deploy page names every migration through 0011, and there is no 0009. Production `style-src` stays `'self'`. Vite's dev server injects inline styles, and that does not change the production policy.
 - A recognised page under 80 is flagged. Knowledge items stay until an administrator deletes them. Recognition hosts all 123 language files from the pinned tessdata set, guesses one from the text, and loads only that file. The files are downloaded when the web app is built, and checked against a manifest. They are not stored in git.

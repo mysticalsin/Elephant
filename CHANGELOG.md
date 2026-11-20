@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Deleting a bid requires every field owner section, the same check as a fact. Someone who holds Bid Pipeline but not those sections is refused and the bid stays. A second delete of a bid that is already gone answers 404. The uploaded file stays in Knowledge.
+- Deleting a bid requires every field owner section, the same check as a fact. Someone who holds Bid Pipeline but not those sections is refused and the bid stays. A second delete of a bid that is already gone answers 404. The uploaded file stays in Knowledge. After the delete, the pipeline list loads even when it had not been opened before.
 - Deleting a bid removes that bid and its fields, and one audit row records the bid id, the actor and the time. A missing bid or a bid in another tenant answers 404. The screen asks first. Migration 0016 is unchanged.
 - Bid Pipeline lists bids and starts one from a file, a paste, or both. Labeled lines in the file and the paste fill the draft and show the span they came from. Pricing, legal and contract terms, staffing, dates, client-specific claims, and a certification that is not a verified current fact stay empty until the owner section validates them. A line that names Mantu or Amaris is not taken from the file or the paste. Coverage is the count of filled fields over every field, computed each time the draft is read. Export and share answer 409 while a field is still open. Share does not send anything. It records `/bids/` for people who hold Bid Pipeline. Facts and bids stay until they are deleted. Migration 0016.
 - The re-created cache re-bind debate is pending re-review. It does not say Sentinel agreed.

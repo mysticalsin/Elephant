@@ -143,6 +143,51 @@ function docxStoredMediaWithZip64Marks(): Uint8Array {
   return concat([locals, cd, eocd]);
 }
 
+/** A stored zip of `count` one-byte files. Its central-directory signatures sit in the bytes. */
+function zipOfEntries(count: number): Uint8Array {
+  const payload = new Uint8Array([0x61]);
+  const locals: Uint8Array[] = [];
+  const records: Uint8Array[] = [];
+  let offset = 0;
+  for (let i = 0; i < count; i++) {
+    const name = `e${i}`;
+    const body = local(name, payload);
+    locals.push(body);
+    records.push(central(name, payload.length, offset));
+    offset += body.length;
+  }
+  const packed = concat(locals);
+  const cd = concat(records);
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, count);
+  u16(view, 10, count);
+  u32(view, 12, cd.length);
+  u32(view, 16, packed.length);
+  return concat([packed, cd, eocd]);
+}
+
+/** The outer directory has two records. The stored part is a zip of 300 entries. */
+function docxWithEmbeddedZip(): Uint8Array {
+  const inner = zipOfEntries(300);
+  const doc = local('word/document.xml', docXml);
+  const embedded = local('word/embeddings/pkg.zip', inner);
+  const locals = concat([doc, embedded]);
+  const cd = concat([
+    central('word/document.xml', docXml.length, 0),
+    central('word/embeddings/pkg.zip', inner.length, doc.length),
+  ]);
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, 2);
+  u16(view, 10, 2);
+  u32(view, 12, cd.length);
+  u32(view, 16, locals.length);
+  return concat([locals, cd, eocd]);
+}
+
 describe('docx entry count before load', () => {
   it('refuses a central directory that continues past the end record before ZipEntries.load', async () => {
     const before = docxZipEntryLoads();
@@ -161,6 +206,13 @@ describe('docx entry count before load', () => {
     const locator = docxZipEntryLoads();
     await expect(parseDocument(docxZip64Locator(), DOCX)).rejects.toThrow('That file is too large');
     expect(docxZipEntryLoads()).toBe(locator);
+  });
+
+  it('accepts a stored embedded zip of 300 entries', async () => {
+    const before = docxZipEntryLoads();
+    const text = await parseDocument(docxWithEmbeddedZip(), DOCX);
+    expect(text).toContain(PHRASE);
+    expect(docxZipEntryLoads()).toBe(before + 1);
   });
 
   it('accepts stored media that contains ZIP64 signatures', async () => {

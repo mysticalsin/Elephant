@@ -389,11 +389,18 @@ async function measureEntry(
   const chunks: Uint8Array[] = [];
   let total = 0;
   let tooBig = false;
-  const payload = new Uint8Array(compressed.byteLength);
-  payload.set(compressed);
+  // `compressed` is a view of the upload, or a fresh array when JSZip handed us a
+  // string. writer.write reads that view and does not detach it, so the next entry
+  // can still see the same buffer. Feeding 16 KiB at a time keeps the decompressor
+  // to about one chunk instead of the whole output.
   const writing = (async () => {
     try {
-      await writer.write(payload);
+      const step = 16 * 1024;
+      for (let offset = 0; offset < compressed.byteLength && !tooBig; offset += step) {
+        await writer.write(
+          compressed.subarray(offset, Math.min(offset + step, compressed.byteLength)),
+        );
+      }
       await writer.close();
     } catch {
       // The reader stopped early.

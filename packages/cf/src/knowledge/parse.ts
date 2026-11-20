@@ -397,9 +397,9 @@ async function measureEntry(
     try {
       const step = 16 * 1024;
       for (let offset = 0; offset < compressed.byteLength && !tooBig; offset += step) {
-        await writer.write(
-          compressed.subarray(offset, Math.min(offset + step, compressed.byteLength)),
-        );
+        const view = compressed.subarray(offset, Math.min(offset + step, compressed.byteLength));
+        // The view shares the upload buffer. write() reads it and does not detach it.
+        await writer.write(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
       }
       await writer.close();
     } catch {

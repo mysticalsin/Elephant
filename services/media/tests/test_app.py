@@ -469,22 +469,34 @@ def test_partial_cleanup_deletes_siblings_and_fails_the_job(fake_storage: FakeSt
     assert (planted[0] / "locked" / "child.txt").exists()
 
 
-def test_system_exit_is_not_reported_as_done(fake_storage: FakeStorage, tmp_path, monkeypatch):
-    """SystemExit inside the job must not be published as done.
+def test_system_exit_fails_the_job_and_a_later_post_is_accepted(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """SystemExit fails the job. A later post is accepted, not left behind a stuck running job.
 
-    finish() runs for any still-running job whose cleanup returned. A BaseException
-    skips the except clauses, so the job was marked done on the way out.
+    A BaseException skips both except clauses. completed stays false, so neither fail()
+    nor finish() runs, and every later POST /jobs answers 409.
     """
     def boom(_path):
         raise SystemExit(2)
 
+    monkeypatch.setenv("MEDIA_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setattr("vision_media.job.probe", boom)
     fake_storage.objects[BODY["sourceKey"]] = b"not-read"
-    status = JobStatus()
-    with pytest.raises(SystemExit):
-        run_job(_spec(fake_storage), status, work_root=tmp_path / "work")
+    client = TestClient(create_app(secret=MEDIA_SECRET))
+    body = {**BODY, "storageBaseUrl": fake_storage.url}
 
-    assert status.snapshot() == {"state": "running", "phase": "probe"}
+    assert client.post("/jobs", json=body, headers=AUTH).status_code == 202
+    deadline = time.monotonic() + 2
+    snap = {"state": "running", "phase": "probe"}
+    while time.monotonic() < deadline:
+        snap = client.get("/jobs/job1", headers=AUTH).json()
+        if snap["state"] != "running":
+            break
+        time.sleep(0.01)
+
+    assert snap == {"state": "failed", "phase": "probe", "error": "probe failed"}
+    assert snap["state"] not in ("running", "done")
+    other = client.post("/jobs", json={**body, "jobId": "job2"}, headers=AUTH)
+    assert other.status_code == 202
 
 
 def test_storage_constructor_failure_fails_the_job_and_removes_the_work_dir(

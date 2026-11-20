@@ -278,14 +278,16 @@ test.describe('settings', () => {
         };
         expect(settings.retentionMonths).toBe(25);
       }).toPass();
-      // The toast comes after the form has been refreshed with the saved value.
-    await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
-    await expect(months).toHaveValue('25');
-    // The save refreshes settings and remounts the form. Wait until that settles
-    // (the button disables when the field matches the saved value) before editing again.
-    await expect(save).toBeDisabled();
-    await months.fill('24');
-    await expect(save).toBeEnabled();
+      await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
+      // Saving stays busy, then the settings refresh remounts the form and wipes
+      // whatever was typed. Wait until the new form shows 25 and is idle.
+      await expect(async () => {
+        await expect(months).toHaveValue('25');
+        await expect(save).toBeDisabled();
+        await expect(save).not.toHaveAttribute('aria-busy', 'true');
+      }).toPass();
+      await months.fill('24');
+      await expect(save).toBeEnabled();
       const saved24 = page.waitForResponse(
         (response) =>
           response.url().includes('/api/admin/settings') &&
@@ -423,19 +425,31 @@ test.describe('screenings, analytics, notifications', () => {
   });
 
   test('the notifications panel lists a forward with a link, and marks it read', async ({
-    page,
+    browser,
+    baseURL,
   }) => {
-    await page.goto('/');
-    const bell = page.getByRole('button', { name: /^Notifications/ });
-    await bell.click();
-    const panel = page.getByRole('dialog', { name: 'Notifications' });
-    const item = panel.getByRole('listitem').filter({ hasText: ctx.forwarded });
-    await expect(item).toContainText('opened a forwarded link to your screening');
-    await item.getByRole('button', { name: /^Mark as read/ }).click();
-    await expect(item.getByRole('button', { name: /^Mark as read/ })).toHaveCount(0);
-    await item.getByRole('link').click();
-    await expect(page).toHaveURL(`/screenings/${ctx.screeningId}`);
-    await expect(page.getByRole('dialog', { name: 'Notifications' })).toHaveCount(0);
+    // The forward is mailed to the member who created the screening, not the shared admin.
+    const context = await browser.newContext({
+      storageState: await owner.storageState(),
+      ignoreHTTPSErrors: true,
+      baseURL,
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto('/');
+      const bell = page.getByRole('button', { name: /^Notifications/ });
+      await bell.click();
+      const panel = page.getByRole('dialog', { name: 'Notifications' });
+      const item = panel.getByRole('listitem').filter({ hasText: ctx.forwarded });
+      await expect(item).toContainText('opened a forwarded link to your screening');
+      await item.getByRole('button', { name: /^Mark as read/ }).click();
+      await expect(item.getByRole('button', { name: /^Mark as read/ })).toHaveCount(0);
+      await item.getByRole('link').click();
+      await expect(page).toHaveURL(`/screenings/${ctx.screeningId}`);
+      await expect(page.getByRole('dialog', { name: 'Notifications' })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });
 

@@ -199,6 +199,73 @@ describe('company fact delete screen', () => {
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
+  it('drops a deleted fact from the list and overdue caches while those reads are still in flight', async () => {
+    const user = userEvent.setup();
+    const deletedId = fact.id;
+    const second = {
+      ...fact,
+      id: '01ARZ3NDEKTSV4RRFFQ69G5FB1',
+      subject: 'TEST second',
+      overdue: false,
+    };
+    let deleted = false;
+    let releaseList: ((response: Response) => void) | undefined;
+    let releaseOverdue: ((response: Response) => void) | undefined;
+    const fetchMock = stubApi({
+      ...signedInAs(owner),
+      '/api/bids/facts': () => json({ facts: [fact, second] }),
+      '/api/bids/facts/overdue': () => json({ facts: [fact] }),
+      '/api/bids/facts/01ARZ3NDEKTSV4RRFFQ69G5FAV': () => json({ fact, revisions: [] }),
+    });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split('?')[0] ?? '';
+      const method = init?.method ?? 'GET';
+      if (method === 'DELETE') {
+        deleted = true;
+        return new Response(null, { status: 204 });
+      }
+      if (deleted && method === 'GET' && path === '/api/bids/facts') {
+        return new Promise((resolve) => {
+          releaseList = resolve;
+        });
+      }
+      if (deleted && method === 'GET' && path === '/api/bids/facts/overdue') {
+        return new Promise((resolve) => {
+          releaseOverdue = resolve;
+        });
+      }
+      const result = original ? await original(input) : undefined;
+      return result ?? json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    });
+    const view = renderRoutes(createRoutes, ['/bids/facts']);
+    const ids = (key: 'list' | 'overdue') =>
+      view.client
+        .getQueryData<{ data: { id: string }[] }>(['facts', key])
+        ?.data.map((row) => row.id);
+    try {
+      await user.click(await screen.findByRole('link', { name: 'TEST legal name' }));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await user.click(screen.getByRole('button', { name: 'Delete this fact' }));
+      await screen.findByRole('heading', { name: 'Company facts' });
+      await waitFor(() => {
+        expect(ids('list')).not.toContain(deletedId);
+        expect(ids('overdue')).not.toContain(deletedId);
+      });
+      expect(screen.queryByRole('link', { name: 'TEST legal name' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'TEST second' })).toBeInTheDocument();
+      releaseList?.(json({ facts: [fact, second] }));
+      releaseOverdue?.(json({ facts: [fact] }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(ids('list')).not.toContain(deletedId);
+      expect(ids('overdue')).not.toContain(deletedId);
+      expect(screen.queryByRole('link', { name: 'TEST legal name' })).not.toBeInTheDocument();
+    } finally {
+      releaseList?.(json({ facts: [second] }));
+      releaseOverdue?.(json({ facts: [] }));
+    }
+  });
+
   it('hides delete when the caller cannot manage the fact', async () => {
     stubApi({
       ...signedInAs({ ...MEMBER, sections: ['bid', 'bid.reviews'] }),

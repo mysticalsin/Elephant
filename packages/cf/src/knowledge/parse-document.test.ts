@@ -380,6 +380,8 @@ describe('parseDocument', () => {
     data: Uint8Array;
     method?: number;
     flags?: number;
+    /** Header uncompressed size, when it should disagree with the stored payload. */
+    declared?: number;
   }
 
   interface CentralPart extends LocalPart {
@@ -398,7 +400,7 @@ describe('parseDocument', () => {
     view.setUint16(8, part.method ?? 0, true);
     view.setUint32(14, crc32(part.data), true);
     view.setUint32(18, part.data.length, true);
-    view.setUint32(22, part.data.length, true);
+    view.setUint32(22, part.declared ?? part.data.length, true);
     view.setUint16(26, nameBytes.length, true);
     out.set(nameBytes, 30);
     out.set(part.data, 30 + nameBytes.length);
@@ -408,7 +410,7 @@ describe('parseDocument', () => {
   function centralRecord(part: CentralPart): Uint8Array {
     const nameBytes = new TextEncoder().encode(part.name);
     const compressed = part.compressed ?? part.data.length;
-    const uncompressed = part.uncompressed ?? part.data.length;
+    const uncompressed = part.uncompressed ?? part.declared ?? part.data.length;
     const out = new Uint8Array(46 + nameBytes.length);
     const view = new DataView(out.buffer);
     view.setUint32(0, 0x02014b50, true);
@@ -964,6 +966,46 @@ describe('parseDocument', () => {
     endView.setUint32(16, offset, true);
     return concat([...locals, directory, end]);
   }
+
+  describe('accepts the cap boundary', () => {
+    it('reads a word file with exactly 64 entries', async () => {
+      const pads = Array.from({ length: 61 }, (_, index) => ({
+        name: `pad-${index}.bin`,
+        data: Uint8Array.of(index & 0xff),
+      }));
+      const parts = wordPackage('sixty four', pads);
+      expect(parts).toHaveLength(64);
+      const { locals, rows } = placed(parts);
+      expect(
+        await parseDocument(
+          zipPackage(
+            locals,
+            rows.map((row) => centralRecord(row)),
+          ),
+          DOCX,
+        ),
+      ).toBe('sixty four');
+    });
+
+    it('reads a word file whose declared ratio is exactly 100', async () => {
+      const parts = wordPackage('exact ratio').map((part) =>
+        part.name === 'word/document.xml' ? { ...part, declared: part.data.length * 100 } : part,
+      );
+      const document = parts.find((part) => part.name === 'word/document.xml');
+      if (document?.declared === undefined) throw new Error('missing document');
+      expect(document.declared / document.data.length).toBe(100);
+      const { locals, rows } = placed(parts);
+      expect(
+        await parseDocument(
+          zipPackage(
+            locals,
+            rows.map((row) => centralRecord(row)),
+          ),
+          DOCX,
+        ),
+      ).toBe('exact ratio');
+    });
+  });
 
   describe('declared cap counts name bytes', () => {
     it('refuses a four-entry document whose names push the declared cap over by one byte', async () => {

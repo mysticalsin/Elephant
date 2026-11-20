@@ -331,3 +331,39 @@ def test_cleanup_ignore_errors_does_not_report_done(fake_storage: FakeStorage, t
     assert final == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
     assert all(item["state"] != "done" for item in seen)
     assert "disk full" not in client.get("/jobs/job1", headers=AUTH).text
+
+
+def test_phase_error_survives_a_later_cleanup_failure(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """Cleanup must not replace a phase that has already failed.
+
+    Without the running-state guard, a cleanup error calls fail('cleanup', ...)
+    after the phase error and the original phase and message are gone.
+    """
+    from vision_media.tools import SafeError
+
+    work = tmp_path / "work"
+
+    def boom(_path):
+        raise SafeError("probe broke")
+
+    def failing_rmtree(path, ignore_errors=False, *_args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("vision_media.job.probe", boom)
+    monkeypatch.setattr("vision_media.job.shutil.rmtree", failing_rmtree)
+    fake_storage.objects[BODY["sourceKey"]] = b"not-read"
+    spec = JobSpec(
+        job_id=BODY["jobId"],
+        version_id=BODY["versionId"],
+        source_key=BODY["sourceKey"],
+        output_prefix=BODY["outputPrefix"],
+        storage_base_url=fake_storage.url,
+        token=BODY["token"],
+    )
+    status = JobStatus()
+    run_job(spec, status, work_root=work)
+
+    snap = status.snapshot()
+    assert snap == {"state": "failed", "phase": "probe", "error": "probe broke"}
+    assert snap["phase"] != "cleanup"
+    assert "cleanup" not in snap["error"]

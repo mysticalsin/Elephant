@@ -282,22 +282,17 @@ function isTextPart(name: string): boolean {
 
 /**
  * Refuse a long central directory before ZipEntries allocates one object per record.
- * The count is every central-directory signature in the buffer, not the span that
- * ends at the end record. A ZIP64 trigger is refused as well: JSZip follows it to
- * a directory that span does not contain.
+ * The count is every central-directory signature in the buffer. A ZIP64 locator is
+ * refused only in the 20 bytes immediately before the end record. The end-record
+ * 0xFFFF and 0xFFFFFFFF sentinels are refused as well.
  */
 function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
   let signatures = 0;
   for (let i = 0; i + 3 < bytes.length; i++) {
     if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b) continue;
-    const mark = bytes[i + 2];
-    const kind = bytes[i + 3];
-    if (mark === 0x01 && kind === 0x02) {
-      signatures += 1;
-      if (signatures > DOCX_MAX_ENTRIES) docxTooLarge('entries', signatures, 0);
-    } else if (mark === 0x06 && (kind === 0x06 || kind === 0x07)) {
-      docxTooLarge('entries', signatures, 0);
-    }
+    if (bytes[i + 2] !== 0x01 || bytes[i + 3] !== 0x02) continue;
+    signatures += 1;
+    if (signatures > DOCX_MAX_ENTRIES) docxTooLarge('entries', signatures, 0);
   }
   let eocd = -1;
   for (let i = bytes.byteLength - 22; i >= 0; i--) {
@@ -312,6 +307,15 @@ function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
     }
   }
   if (eocd < 0) unreadable();
+  if (
+    eocd >= 20 &&
+    bytes[eocd - 20] === 0x50 &&
+    bytes[eocd - 19] === 0x4b &&
+    bytes[eocd - 18] === 0x06 &&
+    bytes[eocd - 17] === 0x07
+  ) {
+    docxTooLarge('entries', 0, 0);
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint16(eocd + 10, true);
   if (

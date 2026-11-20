@@ -105,10 +105,12 @@ function docxZip64DiskNumber(): Uint8Array {
   return concat([body, one, eocd]);
 }
 
-/** A normal one-record document with a ZIP64 locator after the end record. JSZip does not use it. */
+/** The ZIP64 locator occupies the 20 bytes immediately before the end record. */
 function docxZip64Locator(): Uint8Array {
   const body = local('word/document.xml', docXml);
   const one = central('word/document.xml', docXml.length, 0);
+  const locator = new Uint8Array(20);
+  locator.set([0x50, 0x4b, 0x06, 0x07], 0);
   const eocd = new Uint8Array(22);
   const view = new DataView(eocd.buffer);
   u32(view, 0, 0x06054b50);
@@ -116,7 +118,7 @@ function docxZip64Locator(): Uint8Array {
   u16(view, 10, 1);
   u32(view, 12, one.length);
   u32(view, 16, body.length);
-  return concat([body, one, eocd, new Uint8Array([0x50, 0x4b, 0x06, 0x07])]);
+  return concat([body, one, locator, eocd]);
 }
 
 /** A real document plus stored media whose bytes contain ZIP64 signatures. */

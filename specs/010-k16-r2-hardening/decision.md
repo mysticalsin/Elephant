@@ -24,8 +24,8 @@
 - The text kept for mammoth is 4 MiB. A 120-page proposal with headings, paragraphs, tables, styles and numbering is upload 25,485 bytes, inflated total 790,995, largest part 789,050, and it is accepted under that cap. 4 MiB is the smaller cap that still accepts it.
 - S27-2 memory is `process.memoryUsage().heapUsed + process.memoryUsage().external`, sampled every millisecond during `parseDocument` and again when it returns. `global.gc()` runs first when Node was started with `--expose-gc`. The earlier figure 59,834,368 was a sum of buffer lengths taken before mammoth ran. It is not the heap. At a 16 MiB text part that measured heap reached max 111,713,466 across 50 runs (min 94,314,522, median 111,653,546). Devin measured 130,429,546 at parse return, 3,788,182 under the 134,217,728 isolate limit. The bound for the measured peak is 100,663,296 (96 MiB), 25% under 128 MiB. `docxLivePeakBytes` is removed so that length sum is not reported as a peak.
 - S27-3 counts central-directory records before `ZipEntries.load`. The end-of-central-directory count is read, a ZIP64 sentinel is refused, and the central-directory signatures are walked, stopping at 257. A claimed count of 256 is accepted and calls `load` once. 257 and 4,096 are refused with `load` not called. `load` still checks `files.length` afterwards.
-- At the 4 MiB text cap, 50 parses with that method gave min 48,874,602, median 49,276,010, max 49,321,930. The max is 51,341,366 under 96 MiB and 84,895,798 under 128 MiB.
-- PR #16 R2-1: bypass closed; memory bound closed by S27-2 fix. The measured heap at the 4 MiB text cap is 49,321,930 at most, under 100,663,296.
+- At the 4 MiB text cap, Devin measured the heap. Method: `global.gc()` before each parse, then `heapUsed + external` sampled every 1 ms, 50 parses. min 51,555,576, median 51,979,160, max 52,007,160 bytes. Headroom is 48,656,136 bytes under 100,663,296. The in-test sampler reads about 49.4 MB and is not the reference.
+- PR #16 R2-1: bypass closed; memory bound closed by S27-2 fix. Devin's measured heap at the 4 MiB text cap is 52,007,160 at most, under 100,663,296.
 
 ## Analyze
 

@@ -30,7 +30,6 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
-import { userLimitSubject } from '../limit-subject.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
@@ -147,10 +146,7 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/shares', async (c) => {
     const user = currentUser(c);
     assertCan(user, 'share.create');
-    await enforceShareCreateLimit(
-      deps.rateLimiter,
-      userLimitSubject(deps.config.environment, user.id, c.req.header('CF-Connecting-IP')),
-    );
+    await enforceShareCreateLimit(deps.rateLimiter, user.id);
     const now = clock.now();
     const body = await parseJson(
       c,

@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, signInThroughUi, test, uniqueEmail } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
 
 /** A synthetic credential. The page, its responses, and a member's 404 must never show it. */
 const TOKEN = 'synthetic-token-never-shown-0123456789';
@@ -32,7 +31,7 @@ test.describe('administrator', () => {
       extraHTTPHeaders: {
         'X-Vision-Request': '1',
         Origin: baseURL ?? '',
-        'CF-Connecting-IP': isolatedClientIp(),
+        'CF-Connecting-IP': '10.246.246.1',
       },
     });
     const me = (await (await admin.get('/api/me')).json()) as { user: { id: string } };

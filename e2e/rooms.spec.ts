@@ -1,8 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test } from './fixtures';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test } from './fixtures';
 import { expectNoSeriousViolations } from './helpers/a11y';
-import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Screening rooms end to end, with synthetic people and stories only (`.example` domains): the rights check in
@@ -21,6 +20,7 @@ const ANSWER = 'Roughly six weeks; we will walk through the plan on Thursday.';
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+let owner: APIRequestContext;
 let baseURL = '';
 const room = {} as { id: string; token: string };
 
@@ -47,7 +47,7 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.252.252.1',
     },
   });
   ids.withdrawn = await seedPublishedVideo(admin, {
@@ -65,9 +65,11 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     const res = await admin.put(`/api/admin/videos/${ids[key]}/rights`, { data: rights(status) });
     expect(res.ok(), await res.text()).toBe(true);
   }
+  owner = (await signInNewMember(playwright, baseURL, 'rooms')).context;
 });
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 async function staffPage(browser: Browser, path: string) {
@@ -276,7 +278,7 @@ test.describe('the locked room', () => {
   test('the only viewer, having declined tracking, stays listed with a dash', async ({
     browser,
   }) => {
-    const created = await admin.post('/api/shares', {
+    const created = await owner.post('/api/shares', {
       data: {
         videoIds: [ids.illustration],
         recipients: [],

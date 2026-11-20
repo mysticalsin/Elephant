@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Review screenshots of the admin portal. Not part of the normal run:
@@ -49,7 +48,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.248.248.1',
     },
   });
   ids.published = await seedPublishedVideo(admin, {

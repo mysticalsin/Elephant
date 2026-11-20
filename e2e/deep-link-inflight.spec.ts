@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, test } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // packages/cf/fixtures/media/hls/480p/index.m3u8:
@@ -31,7 +30,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.252.252.1',
     },
   });
   videoId = await seedPublishedVideo(admin, {

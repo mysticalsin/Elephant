@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test, uniqueEmail } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Review screenshots of the screening room. Not part of the normal run:
@@ -40,6 +39,7 @@ const TITLES = [
   'Cloud migration playbook, explained',
 ];
 let admin: APIRequestContext;
+let owner: APIRequestContext;
 let token = '';
 const ids: string[] = [];
 
@@ -54,13 +54,14 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.249.248.1',
     },
   });
   for (const title of TITLES) {
     ids.push(await seedPublishedVideo(admin, { title, section: 'customers', language: 'en' }));
   }
-  const created = await admin.post('/api/shares', {
+  owner = (await signInNewMember(playwright, baseURL ?? '', 'shots-viewer')).context;
+  const created = await owner.post('/api/shares', {
     data: {
       videoIds: ids,
       recipients: [],
@@ -75,7 +76,8 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   token = ((await created.json()) as { url: string }).url.split('/s/')[1] ?? '';
 });
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 async function verify(page: Page, email: string) {
@@ -98,7 +100,7 @@ for (const [label, size] of [
       viewport: size,
       reducedMotion: 'reduce',
       ignoreHTTPSErrors: true,
-      extraHTTPHeaders: { 'CF-Connecting-IP': isolatedClientIp(label) },
+      extraHTTPHeaders: { 'CF-Connecting-IP': `10.${label === 'mobile' ? 31 : 30}.4.4` },
     });
     const page = await context.newPage();
     await page.goto(`/s/${token}`);
@@ -141,7 +143,7 @@ test('up next countdown, ended page and privacy notice', async ({ browser, baseU
     viewport: DESKTOP,
     reducedMotion: 'reduce',
     ignoreHTTPSErrors: true,
-    extraHTTPHeaders: { 'CF-Connecting-IP': isolatedClientIp('up-next') },
+    extraHTTPHeaders: { 'CF-Connecting-IP': '10.32.4.4' },
   });
   const page = await context.newPage();
   await page.goto(`/s/${token}`);

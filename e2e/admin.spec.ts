@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, test, toastText, uniqueEmail } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 import { expectNoSeriousViolations } from './helpers/a11y';
 
@@ -33,7 +32,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.252.252.1',
     },
   });
   ids.blocked = await seedPublishedVideo(admin, {
@@ -142,6 +141,7 @@ test.describe('upload, review, publish', () => {
 
     // A member finds it under that customer. The member signs in through an isolated request context that
     // carries no storage state (never the admin's), so the admin session is untouched.
+    const octet = () => 1 + Math.floor(Math.random() * 253);
     const member = await playwright.request.newContext({
       baseURL: baseURL ?? '',
       ignoreHTTPSErrors: true,
@@ -149,7 +149,7 @@ test.describe('upload, review, publish', () => {
       extraHTTPHeaders: {
         'X-Vision-Request': '1',
         Origin: baseURL ?? '',
-        'CF-Connecting-IP': isolatedClientIp('member'),
+        'CF-Connecting-IP': `10.${octet()}.${octet()}.${octet()}`,
       },
     });
     try {

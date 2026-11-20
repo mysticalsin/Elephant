@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, test, uniqueEmail } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
+import { ADMIN_STATE, expect, signInNewMember, test, uniqueEmail } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
 
@@ -45,6 +44,7 @@ const TITLES = [
 ];
 const ids: string[] = [];
 let admin: APIRequestContext;
+let owner: APIRequestContext;
 let shareId = '';
 
 test.describe.configure({ mode: 'serial' });
@@ -74,7 +74,7 @@ test.beforeAll(async ({ playwright, baseURL, browser }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.249.249.1',
     },
   });
   for (const title of TITLES) {
@@ -86,7 +86,8 @@ test.beforeAll(async ({ playwright, baseURL, browser }) => {
     uniqueEmail(n),
   );
   const forwarded = uniqueEmail('sofia.rossi');
-  const created = await admin.post('/api/shares', {
+  owner = (await signInNewMember(playwright, baseURL ?? '', 'shots-share')).context;
+  const created = await owner.post('/api/shares', {
     data: {
       videoIds: ids,
       recipients: invited,
@@ -120,7 +121,7 @@ test.beforeAll(async ({ playwright, baseURL, browser }) => {
     ['Supplier onboarding for the Retail team', { kind: 'days', days: 7 }],
     ['Cloud migration playbook', { kind: 'never' }],
   ] as const) {
-    const res = await admin.post('/api/shares', {
+    const res = await owner.post('/api/shares', {
       data: {
         videoIds: [ids[1]],
         recipients: [],
@@ -135,7 +136,8 @@ test.beforeAll(async ({ playwright, baseURL, browser }) => {
   void browser;
 });
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 test('reel tray expanded, builder, named-customer dialog and success', async ({

@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { ADMIN_STATE, expect, readCode, test } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
+import { ADMIN_STATE, expect, readCode, signInNewMember, test } from './fixtures';
 import { seedPublishedVideo } from './helpers/seed';
 
 // Staff mark a story synthetic, approve, and bind. The buyer starts a brief.
@@ -14,6 +13,8 @@ const BRIEF = 'Synthetic brief edited in the browser walk';
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+/** New member per run: share create is capped per user, and the admin is shared by the suite. */
+let owner: APIRequestContext;
 let baseURL = '';
 let videoId = '';
 
@@ -27,9 +28,10 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL,
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.251.251.1',
     },
   });
+  owner = (await signInNewMember(playwright, baseURL, 'room')).context;
   videoId = await seedPublishedVideo(admin, {
     title: TITLE,
     section: 'anonymised',
@@ -53,7 +55,8 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
 });
 
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 async function staffPage(browser: Browser, path: string) {
@@ -92,7 +95,7 @@ test('a playing video stays up, then staff release a draft and send nothing', as
   page,
   browser,
 }) => {
-  const created = await admin.post('/api/shares', {
+  const created = await owner.post('/api/shares', {
     data: {
       videoIds: [videoId],
       recipients: [],

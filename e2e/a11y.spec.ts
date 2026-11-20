@@ -11,7 +11,6 @@ import {
   uniqueEmail,
 } from './fixtures';
 import { expectNoSeriousViolations, expectTheme } from './helpers/a11y';
-import { isolatedClientIp } from './helpers/client-ip';
 import { seedPublishedVideo } from './helpers/seed';
 
 // axe (WCAG 2.0, 2.1 and 2.2, levels A and AA) on every route of the product, in the light and the dark theme:
@@ -51,7 +50,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': `10.${1 + Math.floor(Math.random() * 253)}.246.1`,
     },
   });
   ctx.customersVideo = await seedPublishedVideo(admin, {

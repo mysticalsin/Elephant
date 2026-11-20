@@ -5,12 +5,13 @@ import {
   ADMIN_EMAIL,
   ADMIN_STATE,
   expect,
+  signInNewMember,
   signInThroughUi,
   test,
   toastText,
   uniqueEmail,
 } from './fixtures';
-import { isolatedClientIp } from './helpers/client-ip';
+import { withRetentionLock } from './helpers/retention-lock';
 import { seedPublishedVideo } from './helpers/seed';
 import { viewing, watchThroughApi } from './helpers/viewer';
 import { expectNoSeriousViolations } from './helpers/a11y';
@@ -33,6 +34,8 @@ test.use({ storageState: ADMIN_STATE });
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
+/** Creates this spec's screening. A new member each run: the hourly cap is per user, and the admin is shared. */
+let owner: APIRequestContext;
 
 test.beforeAll(async ({ playwright, baseURL }) => {
   test.setTimeout(300_000);
@@ -43,13 +46,14 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     extraHTTPHeaders: {
       'X-Vision-Request': '1',
       Origin: baseURL ?? '',
-      'CF-Connecting-IP': isolatedClientIp(),
+      'CF-Connecting-IP': '10.247.247.1',
     },
   });
+  owner = (await signInNewMember(playwright, baseURL ?? '', 'portal')).context;
   ctx.videoId = await seedPublishedVideo(admin, { title: TITLES.video, section: 'customers' });
   ctx.invited = uniqueEmail('invited');
   ctx.forwarded = uniqueEmail('forwarded');
-  const created = await admin.post('/api/shares', {
+  const created = await owner.post('/api/shares', {
     data: {
       videoIds: [ctx.videoId],
       recipients: [ctx.invited],
@@ -77,13 +81,10 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     ctx.forwarded,
     viewing(ctx.videoId, 3000),
   );
-  // This file's retention test changes the one saved value and puts it back. A repeat must not
-  // inherit 25 when the previous save was still in flight.
-  const restored = await admin.put('/api/admin/settings', { data: { retentionMonths: 24 } });
-  expect(restored.ok(), await restored.text()).toBe(true);
 });
 test.afterAll(async () => {
-  await admin.dispose();
+  await owner?.dispose();
+  await admin?.dispose();
 });
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Primary' });
@@ -250,27 +251,38 @@ test.describe('settings', () => {
   });
 
   test('retention: months are validated, saved and explained', async ({ page }) => {
-    await page.goto('/admin/settings?tab=retention');
-    await expect(page.getByText('What is deleted')).toBeVisible();
-    const months = page.getByLabel('Months to keep');
-    const save = page.getByRole('button', { name: 'Save retention' });
-    await expect(months).toHaveValue('24');
-    await months.fill('61');
-    await expect(save).toBeDisabled();
-    await months.fill('25');
-    await save.click();
-    await expect(async () => {
-      const settings = (await (await admin.get('/api/admin/settings')).json()) as {
-        retentionMonths: number;
-      };
-      expect(settings.retentionMonths).toBe(25);
-    }).toPass();
-    // The toast comes after the form has been refreshed with the saved value.
-    await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
-    await expect(months).toHaveValue('25');
-    await months.fill('24');
-    await save.click();
-    await expect(toastText(page, 'Retention set to 24 months')).toBeVisible();
+    // One global retention value. The lock keeps a parallel repeat from writing it mid-test.
+    await withRetentionLock(async () => {
+      const restored = await admin.put('/api/admin/settings', { data: { retentionMonths: 24 } });
+      expect(restored.ok(), await restored.text()).toBe(true);
+      await page.goto('/admin/settings?tab=retention');
+      await expect(page.getByText('What is deleted')).toBeVisible();
+      const months = page.getByLabel('Months to keep');
+      const save = page.getByRole('button', { name: 'Save retention' });
+      await expect(months).toHaveValue('24');
+      await months.fill('61');
+      await expect(save).toBeDisabled();
+      await months.fill('25');
+      await save.click();
+      await expect(async () => {
+        const settings = (await (await admin.get('/api/admin/settings')).json()) as {
+          retentionMonths: number;
+        };
+        expect(settings.retentionMonths).toBe(25);
+      }).toPass();
+      // The toast comes after the form has been refreshed with the saved value.
+      await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
+      await expect(months).toHaveValue('25');
+      await months.fill('24');
+      await save.click();
+      await expect(toastText(page, 'Retention set to 24 months')).toBeVisible();
+      await expect(async () => {
+        const settings = (await (await admin.get('/api/admin/settings')).json()) as {
+          retentionMonths: number;
+        };
+        expect(settings.retentionMonths).toBe(24);
+      }).toPass();
+    });
   });
 
   test('upload, review, and the AI provider tab do not show a demo banner', async ({ page }) => {

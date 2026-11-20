@@ -6,7 +6,6 @@ import {
   type Page,
   type PlaywrightWorkerArgs,
 } from '@playwright/test';
-import { isolatedClientIp } from './helpers/client-ip';
 
 /** BOOTSTRAP_ADMIN_EMAIL of the e2e server (scripts/e2e-server.mjs): this address is created as an admin. */
 export const ADMIN_EMAIL = 'admin@mantu.com';
@@ -120,13 +119,14 @@ export async function signInThroughUi(page: Page, email: string, next?: string):
 /**
  * Every test comes from its own network as far as the rate limiter can tell: it buckets sign-in codes
  * by CF-Connecting-IP (/24), which Cloudflare sets in production and a local dev server leaves to the client.
- * The address is the worker, the spec file and the repeat, so a repeated beforeAll does not refill one bucket.
+ * Without this, all tests share one bucket and the suite runs into the 20-codes-per-15-minutes limit.
  */
 export const test = base.extend({
   // Playwright requires the destructuring pattern, even when no fixture is used.
   // eslint-disable-next-line no-empty-pattern
   extraHTTPHeaders: async ({}, use) => {
-    await use({ 'CF-Connecting-IP': isolatedClientIp() });
+    const octet = () => 1 + Math.floor(Math.random() * 253);
+    await use({ 'CF-Connecting-IP': `10.${octet()}.${octet()}.${octet()}` });
   },
 });
 

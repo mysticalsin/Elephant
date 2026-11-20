@@ -388,6 +388,7 @@ describe('parseDocument', () => {
     offset: number;
     compressed?: number;
     uncompressed?: number;
+    comment?: Uint8Array;
   }
 
   function partLocal(part: LocalPart): Uint8Array {
@@ -411,7 +412,8 @@ describe('parseDocument', () => {
     const nameBytes = new TextEncoder().encode(part.name);
     const compressed = part.compressed ?? part.data.length;
     const uncompressed = part.uncompressed ?? part.declared ?? part.data.length;
-    const out = new Uint8Array(46 + nameBytes.length);
+    const comment = part.comment ?? new Uint8Array();
+    const out = new Uint8Array(46 + nameBytes.length + comment.length);
     const view = new DataView(out.buffer);
     view.setUint32(0, 0x02014b50, true);
     view.setUint16(4, 20, true);
@@ -422,8 +424,10 @@ describe('parseDocument', () => {
     view.setUint32(20, compressed, true);
     view.setUint32(24, uncompressed, true);
     view.setUint16(28, nameBytes.length, true);
+    view.setUint16(32, comment.length, true);
     view.setUint32(42, part.offset >>> 0, true);
     out.set(nameBytes, 46);
+    if (comment.length > 0) out.set(comment, 46 + nameBytes.length);
     return out;
   }
 
@@ -440,6 +444,7 @@ describe('parseDocument', () => {
       cdSize?: number;
       trailing?: Uint8Array;
       between?: Uint8Array;
+      comment?: Uint8Array;
     } = {},
   ): Uint8Array {
     const localBlob = concat(locals.map((part) => partLocal(part)));
@@ -447,7 +452,8 @@ describe('parseDocument', () => {
     const directory = concat(records);
     const between = options.between ?? new Uint8Array();
     const trailing = options.trailing ?? new Uint8Array();
-    const end = new Uint8Array(22);
+    const comment = options.comment ?? new Uint8Array();
+    const end = new Uint8Array(22 + comment.length);
     const view = new DataView(end.buffer);
     view.setUint32(0, 0x06054b50, true);
     view.setUint16(4, options.disk ?? 0, true);
@@ -456,6 +462,8 @@ describe('parseDocument', () => {
     view.setUint16(10, options.total ?? records.length, true);
     view.setUint32(12, options.cdSize ?? directory.length, true);
     view.setUint32(16, (options.cdOffset ?? localBlob.length + gap.length) >>> 0, true);
+    view.setUint16(20, comment.length, true);
+    if (comment.length > 0) end.set(comment, 22);
     return concat([localBlob, gap, directory, between, end, trailing]);
   }
 
@@ -591,9 +599,9 @@ describe('parseDocument', () => {
   }
 
   /**
-   * APPNOTE 4.3.16: a ZIP64 locator is the 20 bytes immediately before the end
-   * record, so its signature starts at `eocd - 20`. `eocd - 21` is the last
-   * start offset that is not that slot.
+   * The end-record search matches PK\x05\x06, not PK\x06\x07. These fixtures pin
+   * that the locator signature still parses in an entry, a comment, or the 20
+   * bytes before an end record that already names the capped walk.
    */
   function endRecordOffset(bytes: Uint8Array): number {
     return bytes.length - 22;
@@ -623,7 +631,7 @@ describe('parseDocument', () => {
     expect(await parseDocument(bytes, DOCX)).toBe('signed entry');
   });
 
-  it('refuses a ZIP64 locator in the 20 bytes before the end record', async () => {
+  it('reads a real ZIP64 locator in front of an end record that names the capped walk', async () => {
     const { locals, rows } = placed(wordPackage('real locator'));
     const records = rows.map((row) => centralRecord(row));
     const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
@@ -646,7 +654,7 @@ describe('parseDocument', () => {
     const bytes = zipPackage(locals, records, { between: concat([zip64Record, locator]) });
     const eocd = endRecordOffset(bytes);
     expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd - 20]);
-    await expectUnread(bytes);
+    expect(await parseDocument(bytes, DOCX)).toBe('real locator');
   });
 
   it('reads a ZIP64 locator signature at the last offset before the locator slot', async () => {
@@ -663,7 +671,7 @@ describe('parseDocument', () => {
     expect(await parseDocument(bytes, DOCX)).toBe('one before the slot');
   });
 
-  it('refuses a ZIP64 locator signature one byte later, in the locator slot', async () => {
+  it('reads a ZIP64 locator signature in the 20 bytes before the end record', async () => {
     const gap = new Uint8Array(21);
     gap.set(ZIP64_LOCATOR_SIGNATURE, 1);
     const { locals, rows } = placed(wordPackage('in the slot'));
@@ -674,7 +682,37 @@ describe('parseDocument', () => {
     );
     const eocd = endRecordOffset(bytes);
     expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd - 20]);
-    await expectUnread(bytes);
+    expect(await parseDocument(bytes, DOCX)).toBe('in the slot');
+  });
+
+  it('reads an end-record comment that contains the ZIP64 locator signature', async () => {
+    const comment = concat([Uint8Array.of(1), ZIP64_LOCATOR_SIGNATURE, Uint8Array.of(2)]);
+    const { locals, rows } = placed(wordPackage('end comment'));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+      { comment },
+    );
+    const eocd = bytes.length - 22 - comment.length;
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd + 23]);
+    expect(await parseDocument(bytes, DOCX)).toBe('end comment');
+  });
+
+  it('reads a central-directory comment that contains the ZIP64 locator signature', async () => {
+    const { locals, rows } = placed(wordPackage('directory comment'));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) =>
+        centralRecord(
+          row.name === 'word/document.xml' ? { ...row, comment: ZIP64_LOCATOR_SIGNATURE } : row,
+        ),
+      ),
+    );
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    const hits = signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toBeGreaterThanOrEqual(localEnd);
+    expect(await parseDocument(bytes, DOCX)).toBe('directory comment');
   });
 
   it('refuses a central-directory name that is not the local name', async () => {

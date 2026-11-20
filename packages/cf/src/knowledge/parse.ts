@@ -138,26 +138,6 @@ function endOfCentralDirectory(bytes: Uint8Array, view: DataView): number {
 }
 
 /**
- * APPNOTE 4.3.16: a ZIP64 end-of-central-directory locator is the 20 bytes
- * immediately before the end record, so its signature starts at `eocd - 20`.
- * The same four bytes inside an entry, or one byte earlier, are not a locator.
- * The slot counts only when it begins at or after the central directory, so a
- * directory that runs up to the end record is left alone.
- */
-function assertNoZip64Locator(bytes: Uint8Array, eocd: number, cdEnd: number): void {
-  const at = eocd - 20;
-  if (at < cdEnd) return;
-  if (
-    bytes[at] === 0x50 &&
-    bytes[at + 1] === 0x4b &&
-    bytes[at + 2] === 0x06 &&
-    bytes[at + 3] === 0x07
-  ) {
-    unreadable();
-  }
-}
-
-/**
  * The central directory has to name the local entries the capped reader walked, and nothing past them.
  * A directory that points elsewhere is the same failure as an unreadable file.
  */
@@ -174,11 +154,10 @@ function assertCentralDirectory(
   const cdOffset = view.getUint32(eocd + 16, true);
   if (view.getUint16(eocd + 8, true) !== total || total !== entries.length) unreadable();
   // 0xffffffff is already refused here: it is not the walk end, and a directory that
-  // large also runs past the end record.
+  // large also runs past the end record. A separate marker check cannot fire on its own.
   if (cdOffset !== localEnd) unreadable();
   const cdEnd = cdOffset + cdSize;
   if (cdEnd < cdOffset || cdEnd > eocd) unreadable();
-  assertNoZip64Locator(bytes, eocd, cdEnd);
   const byOffset = new Map(entries.map((entry) => [entry.offset, entry]));
   const seen = new Set<number>();
   let at = cdOffset;

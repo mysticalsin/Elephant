@@ -234,6 +234,7 @@ describe('privacy and security page', () => {
     expect(text).toContain('Outcome ok');
     expect(text).toContain('Buyer questions 2');
     expect(text).not.toContain('Other tables: 0.');
+    expect(text).not.toContain('Nothing was purged.');
     expect(text).not.toContain('buyer@');
   });
 
@@ -335,6 +336,7 @@ describe('privacy and security page', () => {
     expect(alert.textContent).toMatch(/Staff sessions/);
     expect(alert.textContent).toMatch(/Buyer room/);
     expect(alert.textContent).toContain(formatUtcDateTime(at));
+    expect(screen.queryByText('Nothing was purged.')).not.toBeInTheDocument();
   });
 
   it('shows the configured mode and calls the recorded run a live run', async () => {
@@ -502,6 +504,7 @@ describe('privacy and security page', () => {
     expect(alert.className).toMatch(/text-danger/);
     expect(alert.textContent).toMatch(/Interrupted/);
     expect(screen.getByText(/Buyer questions 1/)).toBeInTheDocument();
+    expect(screen.queryByText('Nothing was purged.')).not.toBeInTheDocument();
   });
 
   it('does not say other tables are zero', async () => {
@@ -544,6 +547,23 @@ describe('privacy and security page', () => {
     renderRoutes(createRoutes, ['/admin/privacy-security?part=retention']);
     expect(await screen.findByText(/Buyer questions 2/)).toBeInTheDocument();
     expect(screen.queryByText('Other tables: 0.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing was purged.')).not.toBeInTheDocument();
+  });
+
+  it('does not say nothing was purged when any count is nonzero', async () => {
+    const at = Date.UTC(2026, 10, 19, 3, 0, 0);
+    for (const key of Object.keys(zeroCounts)) {
+      cleanup();
+      const counts = { ...zeroCounts, [key]: 1 };
+      await showRetentionRun({
+        startedAt: at,
+        endedAt: at + 4000,
+        outcome: 'ok',
+        counts,
+      });
+      expect(await screen.findByText(/Outcome ok/)).toBeInTheDocument();
+      expect(screen.queryByText('Nothing was purged.')).not.toBeInTheDocument();
+    }
   });
 
   it('states the daily buyer purge on the retention tab', async () => {

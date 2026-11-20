@@ -342,7 +342,10 @@ describe('runRetention', () => {
     await expect(runRetention({ store }, NOW)).rejects.toThrow();
     expect(calls.some((call) => call.method === 'deleteOtpChallenges')).toBe(true);
     expect(calls.some((call) => call.method === 'beginRetentionRun')).toBe(true);
-    expect(saved.some((row) => row.outcome === 'running')).toBe(true);
+    const running = saved.find((row) => row.outcome === 'running');
+    expect(running?.counts.otpChallenges).toBe(2);
+    expect(running?.counts.sessions).toBe(0);
+    expect(running?.counts.questions).toBe(0);
   });
 
   it('logs a dry run as its own event and not retention.done', async () => {

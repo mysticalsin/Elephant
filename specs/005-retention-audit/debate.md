@@ -2,9 +2,9 @@
 
 **Risk**: high. Retention and deletion.
 
-**Voices**: optimist, pessimist, realist, then Devin and Sentinel through Round 5.
+**Voices**: optimist, pessimist, realist, then Devin and Sentinel through Round 5. Round 7 accepts N2 and closes.
 
-**Head under debate**: Round 5 at `f4ada5fb8152a6a601e10073fc78cdb4509144b3`
+**Head under debate**: Round 7, parent `ac50d11cf95c7f0af26019dbe9e17a5cb55561ae`. Round 5 stays pinned to `f4ada5fb8152a6a601e10073fc78cdb4509144b3`.
 
 ## Round 1
 
@@ -323,7 +323,7 @@ The new tests keep an abandoned upload, and a screening, that sit exactly on the
 
 A dry-run store counts, and does not change, viewers it would anonymise, abandoned uploads, a due buyer concern, and an unsaved clock. Removing each of those four `dryRun` guards failed only that guard's test (exit 1). Restoring the guards passed (exit 0).
 
-VISION-RETENTION-KILLSWITCH is implemented here as the Worker var `RETENTION_PURGE`. It is not a follow-up. That is the close of D7. Rollback is Worker `352143d3` / main `62ff1290`.
+VISION-RETENTION-KILLSWITCH is implemented here as the Worker var `RETENTION_PURGE`. It is not a follow-up. That is the close of D7. Rollback is Worker version `352143d3`, production deployment `7c2f965b`, git main `021fae89`.
 
 CONSENSUS: OPEN
 
@@ -369,4 +369,39 @@ CONSENSUS: OPEN
 
 ## Residual
 
-N2 (Low), left open: a failed begin insert is visible only in the logs. The purge does not run, so there is no row for the panel to show.
+N2 (Low) is accepted in Round 7, with the reason written there. A failed begin insert is visible only in the logs. The purge does not run, so there is no row for the panel to show.
+
+## Round 7
+
+**Head reviewed**: `ac50d11cf95c7f0af26019dbe9e17a5cb55561ae`, tree `d160753fd614131135fbbfe524dd04814528233d`. This note is the following commit. `packages/core/src/retention.ts` is not changed. Its sha256 stays `8f2d2b5604aab4dabdb39e5043d57ce233a9ec4521cb4c2d923188cbed3c77d4`.
+
+**N2 (Low), accepted.** A failed begin insert is visible only in the logs. The purge does not run, so no buyer row is deleted. The panel stays on "No retention run recorded yet." because there is no row, which is the same honest empty state as a day when the job has not run. A second write would be the write that just failed. The case the audit exists for, deletes with no row, is already the `running` row inserted before any delete. Accepted for that reason. It is not left open.
+
+**m3.** An ok run does not say "Nothing was purged." when any count is nonzero. The assertion walks every count key in `apps/web/test/privacy-security.test.tsx`. The same sentence is absent on the recorded-run end-to-end fixture, which has buyer questions 2 and calculator entries 1. Mutant: `nothingPurged` reduced to `outcome === 'ok'`. Command: `npm test -w @vision/web -- test/privacy-security.test.tsx -t "does not say nothing was purged when any count is nonzero"`. Red exit 1. Restored, exit 0.
+
+**m6.** The running row keeps the counts it was given. The store fixture now begins with `otpChallenges` 3 and `questions` 2, and the test asserts those counts after the finish update aborts. The core checkpoint fixture deletes 2 sign-in codes, and the test asserts the `running` row still says 2. Forcing the running-row counts to 0:
+
+- Store: `npm test -w @vision/db -- test/retention-run.test.ts -t "keeps the running-row counts"`. Red exit 1. Restored, exit 0.
+- Checkpoint: `npm test -w @vision/core -- src/retention.test.ts -t "keeps a visible run"`. Red exit 1. Restored, exit 0.
+
+**Rollback.** The git rollback is main `021fae89`. Production deployment `7c2f965b` is Worker version `352143d3`. `021fae89` is PR #25, docs and tests only, on top of `62ff1290`. There is no migration. Rows already deleted cannot be restored. The safety is `RETENTION_PURGE=off`.
+
+### Unslop
+
+The changed screen is the retention panel.
+
+| Screen                    | Before                                                        | After                                                                             | Kept                                                                       |
+| ------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Retention, loading        | "No retention run recorded yet." while the query is in flight | "Loading the retention run."                                                      | "No retention run recorded yet." only after a successful query with no row |
+| Retention, server error   | The empty sentence, and no Retry                              | "The retention run could not be loaded." and Retry                                |                                                                            |
+| Retention, offline        | The empty sentence                                            | "You are offline. The retention run could not be loaded." and Retry               |                                                                            |
+| Retention, failed run     | "Outcome Error."                                              | "Failed." The table names, the start and the end, in danger styling               | "Outcome ok." when the run finished ok                                     |
+| Retention, unfinished run | "Running. Nothing was purged."                                | "Interrupted. Rows may have been deleted."                                        | "Nothing was purged." only when the run is ok and every count is 0         |
+| Retention, mode           | No mode on the panel                                          | "Purge mode: On." "Dry run." "Off." or "Off, because the value was unrecognised." | "Last recorded live run"                                                   |
+| Retention, zero counts    | "Other tables: 0."                                            | That sentence is gone                                                             | A count is named only when it is greater than zero                         |
+
+Round 4 left D6 for a non-author panel check. This round does not sign that check and does not reopen it. The residual that kept this file open was N2.
+
+CONSENSUS: AGREED
+
+N2 is accepted. m3 and m6 are killed by the assertions above. The rollback target is main `021fae89`.

@@ -1,6 +1,6 @@
 # Decision record: retention run audit
 
-**Debate**: Round 5 is the latest signed round. Round 6 is open. Full text: `specs/005-retention-audit/debate.md`.
+**Debate**: Round 7 is AGREED. N2 is accepted there. Full text: `specs/005-retention-audit/debate.md`.
 
 **Risk**: high. Retention and deletion.
 
@@ -26,7 +26,9 @@
 
 **Audit before delete**. A live run inserts a `running` row before any delete, checkpoints the counts, then sets the outcome. If the opening insert fails, nothing is deleted, and `retention.audit_failed` is logged at error level. If the later update fails, the `running` row remains, so the deletion is not invisible. A `running` row older than 15 minutes is shown as Interrupted. Dry-run still does not insert or update an audit row. The purge hard stop stays 899. The three audit statements make the worst case 902, still under D1's 1000 queries per invocation on Workers Paid (https://developers.cloudflare.com/d1/platform/limits/).
 
-**Rollback**. The rollback is Worker version `352143d3`. The `62ff1290` build is byte-identical to that live bundle: `worker.js` sha256 `de4646cbbeda487267c1e7dd1fe6e9692bdfd982d287d96f1f79113ba3dbd34b`, `index.html` `4f2dfe3e`, `index-kfXdf6dq.js` `72e630d6`. Evidence is the #6 deploy receipt, sha256 `14888e84b454d544521b8eb6e85f36bb89a1fd5a65639bd9dd99b504dbc51303`, dated 2026-11-19T16:12-03:00. Deleted rows cannot be restored. The safety is `RETENTION_PURGE=off`.
+**Rollback**. The git rollback is main `021fae89`. Production deployment `7c2f965b` is Worker version `352143d3`. `021fae89` is PR #25, docs and tests only, on top of `62ff1290`, so the Worker version stays `352143d3`. The receipt for that version is deploy receipt #6, sha256 `14888e84b454d544521b8eb6e85f36bb89a1fd5a65639bd9dd99b504dbc51303`, dated 2026-11-19T16:12-03:00: `worker.js` sha256 `de4646cbbeda487267c1e7dd1fe6e9692bdfd982d287d96f1f79113ba3dbd34b`, `index.html` `4f2dfe3e`, `index-kfXdf6dq.js` `72e630d6`. Deleted rows cannot be restored. The safety is `RETENTION_PURGE=off`.
+
+**Unslop**. The changed screen is the retention panel. The table is in `specs/005-retention-audit/debate.md`, Round 7. "Nothing was purged." stays only for an ok run whose counts are all zero. "Other tables: 0." is gone. Loading, a server error, and offline each have their own sentence.
 
 **TEST COMMAND**:
 
@@ -71,6 +73,8 @@ npm run format:check && npm run lint && npm run typecheck && npm test && cd serv
 | Abandoned-upload `lt(createdAt, before)` stays strict                | `apps/api/test/retention-boundary.test.ts` keeps an upload at the 7-day cutoff                                                              |
 | Ended-share `< endedBefore` stays strict                             | `apps/api/test/retention-boundary.test.ts` keeps a screening that ended exactly at the cutoff                                               |
 | Dry-run does not anonymise, delete uploads, purge buyers, or clocks  | `apps/api/test/retention-dry-run.test.ts`. Removing each guard fails only that test                                                         |
+| An ok run with any nonzero count does not say "Nothing was purged."  | `apps/web/test/privacy-security.test.tsx`. Setting `nothingPurged` from `outcome === 'ok'` alone exited 1                                   |
+| A running row keeps the counts it was given                          | `packages/db/test/retention-run.test.ts` and `packages/core/src/retention.test.ts`. Forcing those counts to 0 exited 1                      |
 
 **Features touched**.
 

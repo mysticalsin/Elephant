@@ -71,7 +71,7 @@ Challenged at head `3261efd7` (tree `6cdae133`). The challenge is `ecd699e3f7131
 
 ## Rollback
 
-Deploy the previous Worker version `352143d3`. The git rollback is main `62ff1290`. There is no migration and no down migration. Rows the purge already deleted cannot be put back. The safety is VISION-RETENTION-KILLSWITCH, implemented here as the Worker var `RETENTION_PURGE=off`. The scheduled purge is skipped and logged. `dry-run` reports counts and deletes nothing. This plan does not deploy.
+Deploy the previous Worker version `352143d3`. That version is production deployment `7c2f965b`. The git rollback is main `021fae89`. There is no migration and no down migration. Rows the purge already deleted cannot be put back. The safety is VISION-RETENTION-KILLSWITCH, implemented here as the Worker var `RETENTION_PURGE=off`. The scheduled purge is skipped and logged. `dry-run` reports counts and deletes nothing. This plan does not deploy.
 
 ## Risk
 

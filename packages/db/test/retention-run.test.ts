@@ -63,8 +63,9 @@ describe('latestRetentionRun', () => {
     expect(await latestRetentionRun(db)).toBeNull();
   });
 
-  it('keeps a running row with no counts when the finish update fails after a delete', async () => {
+  it('keeps the running-row counts when the finish update fails after a delete', async () => {
     const startedAt = 1_700_000_000_000;
+    const runningCounts: RetentionRunCounts = { ...counts(), otpChallenges: 3, questions: 2 };
     await env.DB.prepare(
       `INSERT INTO otp_challenges (id, purpose, email, share_id, code_hash, attempts, expires_at, consumed_at, created_at)
        VALUES ('old-otp', 'staff', 'old@example.test', NULL, ?, 0, ?, NULL, ?)`,
@@ -76,7 +77,7 @@ describe('latestRetentionRun', () => {
       startedAt,
       endedAt: startedAt,
       outcome: 'running',
-      counts: counts(),
+      counts: runningCounts,
     });
     expect(await store.deleteOtpChallenges(startedAt, 10)).toBe(1);
     await env.DB.prepare(
@@ -89,7 +90,7 @@ describe('latestRetentionRun', () => {
           startedAt,
           endedAt: startedAt + 4000,
           outcome: 'ok',
-          counts: { ...counts(), otpChallenges: 1 },
+          counts: { ...runningCounts, otpChallenges: 4 },
         }),
       ).rejects.toThrow();
     } finally {
@@ -103,7 +104,7 @@ describe('latestRetentionRun', () => {
     expect(run?.outcome).toBe('running');
     expect(run?.startedAt).toBe(startedAt);
     expect(run?.endedAt).toBe(startedAt);
-    expect(Object.values(run?.counts ?? {}).every((count) => count === 0)).toBe(true);
+    expect(run?.counts).toEqual(runningCounts);
     expect(panelReading(run)).toEqual({
       status: 'Interrupted',
       message: 'Rows may have been deleted',

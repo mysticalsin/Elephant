@@ -81,6 +81,8 @@ test('the retention tab shows a recorded run', async ({ page }) => {
   const run = page.getByText('Buyer questions 2');
   await expect(run).toBeVisible();
   await expect(page.getByText('Outcome ok')).toBeVisible();
+  await expect(page.getByText('Calculator entries 1')).toBeVisible();
+  await expect(page.getByText('Nothing was purged.')).toHaveCount(0);
   await expect(page.getByText('No retention run recorded yet.')).toHaveCount(0);
   await expect(page.getByRole('tabpanel', { name: 'Retention' })).not.toContainText(
     /\bautomated\b/i,

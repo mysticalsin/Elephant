@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The README describes Vision as the sales platform it is now: private screening rooms, Knowledge, the Bid Pipeline, analytics, and admin. It includes a diagram of the web app, API, storage, and media service, the sign-in, role, tenant, and consent rules the code enforces, and the local commands. Short loops of a local run with fictional data live in `docs/media`.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

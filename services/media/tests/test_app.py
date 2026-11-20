@@ -367,3 +367,42 @@ def test_phase_error_survives_a_later_cleanup_failure(fake_storage: FakeStorage,
     assert snap == {"state": "failed", "phase": "probe", "error": "probe broke"}
     assert snap["phase"] != "cleanup"
     assert "cleanup" not in snap["error"]
+
+
+def _spec(storage: FakeStorage) -> JobSpec:
+    return JobSpec(
+        job_id=BODY["jobId"],
+        version_id=BODY["versionId"],
+        source_key=BODY["sourceKey"],
+        output_prefix=BODY["outputPrefix"],
+        storage_base_url=storage.url,
+        token=BODY["token"],
+    )
+
+
+def test_storage_close_failure_fails_the_job_and_still_removes_the_work_dir(
+    fake_storage: FakeStorage, tmp_path, monkeypatch
+):
+    """A storage close error is a failed job, and the work directory is still removed.
+
+    close() used to run before rmtree. If it raised, the directory stayed and the
+    job remained running, so a resubmit would not retry it.
+    """
+    work = tmp_path / "work"
+
+    def boom(self):
+        raise OSError(13, "Permission denied", "/tmp/secret-close-path")
+
+    monkeypatch.setattr("vision_media.job.StorageClient.close", boom)
+    _seed_completed_phases(fake_storage)
+    status = JobStatus()
+    try:
+        run_job(_spec(fake_storage), status, work_root=work)
+    except OSError:
+        pass
+
+    snap = status.snapshot()
+    assert snap == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
+    assert "secret-close-path" not in str(snap)
+    assert "Permission denied" not in str(snap)
+    assert list(work.iterdir()) == []

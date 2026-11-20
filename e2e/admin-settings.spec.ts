@@ -77,6 +77,10 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     ctx.forwarded,
     viewing(ctx.videoId, 3000),
   );
+  // This file's retention test changes the one saved value and puts it back. A repeat must not
+  // inherit 25 when the previous save was still in flight.
+  const restored = await admin.put('/api/admin/settings', { data: { retentionMonths: 24 } });
+  expect(restored.ok(), await restored.text()).toBe(true);
 });
 test.afterAll(async () => {
   await admin.dispose();

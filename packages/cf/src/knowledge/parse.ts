@@ -282,18 +282,53 @@ function isTextPart(name: string): boolean {
 
 /**
  * Refuse a long central directory before ZipEntries allocates one object per record.
- * The count is every central-directory signature in the buffer. A ZIP64 locator is
- * refused only in the 20 bytes immediately before the end record. The end-record
- * 0xFFFF and 0xFFFFFFFF sentinels are refused as well.
+ * The records are the ones readCentralDir would push, including a run that continues
+ * past the end record. A ZIP64 locator is refused only in the 20 bytes immediately
+ * before the end record. The end-record 0xFFFF and 0xFFFFFFFF sentinels are refused
+ * as well.
  */
-function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
-  let signatures = 0;
-  for (let i = 0; i + 3 < bytes.length; i++) {
-    if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b) continue;
-    if (bytes[i + 2] !== 0x01 || bytes[i + 3] !== 0x02) continue;
-    signatures += 1;
-    if (signatures > DOCX_MAX_ENTRIES) docxTooLarge('entries', signatures, 0);
+function isCentralSignature(bytes: Uint8Array, at: number): boolean {
+  return (
+    at + 4 <= bytes.length &&
+    bytes[at] === 0x50 &&
+    bytes[at + 1] === 0x4b &&
+    bytes[at + 2] === 0x01 &&
+    bytes[at + 3] === 0x02
+  );
+}
+
+/**
+ * Records JSZip will push in readCentralDir. The start is centralDirOffset plus the
+ * same extra-bytes shift readEndOfCentral applies, and the walk does not stop at the
+ * end record. Signatures that merely sit inside a stored part are not records.
+ */
+function refuseLongCentralDirectory(
+  bytes: Uint8Array,
+  eocd: number,
+  cdOffset: number,
+  cdSize: number,
+): void {
+  const extra = eocd - (cdOffset + cdSize);
+  if (extra < 0) unreadable();
+  let at = cdOffset;
+  if (extra > 0 && !isCentralSignature(bytes, eocd)) at = cdOffset + extra;
+  if (at < 0 || at > bytes.length) unreadable();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let seen = 0;
+  while (isCentralSignature(bytes, at)) {
+    if (at + 46 > bytes.length) unreadable();
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const next = at + 46 + nameLen + extraLen + commentLen;
+    if (next < at || next > bytes.length) unreadable();
+    seen += 1;
+    if (seen > DOCX_MAX_ENTRIES) docxTooLarge('entries', seen, 0);
+    at = next;
   }
+}
+
+function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
   let eocd = -1;
   for (let i = bytes.byteLength - 22; i >= 0; i--) {
     if (
@@ -331,6 +366,7 @@ function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
   if (count > DOCX_MAX_ENTRIES || cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE) {
     docxTooLarge('entries', count, 0);
   }
+  refuseLongCentralDirectory(bytes, eocd, cdOffset, cdSize);
 }
 
 /**

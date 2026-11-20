@@ -188,6 +188,29 @@ function docxWithEmbeddedZip(): Uint8Array {
   return concat([locals, cd, eocd]);
 }
 
+/**
+ * Central-directory signatures sit in front of a normal document. JSZip shifts its
+ * read by that prefix. A walk that starts at the raw central-directory offset counts
+ * those signatures instead.
+ */
+function docxPrependedWithCentralSignatures(): Uint8Array {
+  const doc = local('word/document.xml', docXml);
+  const one = central('word/document.xml', docXml.length, 0);
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, 1);
+  u16(view, 10, 1);
+  u32(view, 12, one.length);
+  u32(view, 16, doc.length);
+  const zip = concat([doc, one, eocd]);
+  const fake = central('a', 1, 0);
+  const records: Uint8Array[] = [];
+  for (let i = 0; i < 300; i++) records.push(fake);
+  const prefix = concat([new Uint8Array(doc.length), ...records]);
+  return concat([prefix, zip]);
+}
+
 describe('docx entry count before load', () => {
   it('refuses a central directory that continues past the end record before ZipEntries.load', async () => {
     const before = docxZipEntryLoads();
@@ -206,6 +229,13 @@ describe('docx entry count before load', () => {
     const locator = docxZipEntryLoads();
     await expect(parseDocument(docxZip64Locator(), DOCX)).rejects.toThrow('That file is too large');
     expect(docxZipEntryLoads()).toBe(locator);
+  });
+
+  it('accepts a document prepended with central-directory signatures', async () => {
+    const before = docxZipEntryLoads();
+    const text = await parseDocument(docxPrependedWithCentralSignatures(), DOCX);
+    expect(text).toContain(PHRASE);
+    expect(docxZipEntryLoads()).toBe(before + 1);
   });
 
   it('accepts a stored embedded zip of 300 entries', async () => {

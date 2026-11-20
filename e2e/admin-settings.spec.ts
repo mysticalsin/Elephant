@@ -432,7 +432,7 @@ test.describe('screenings, analytics, notifications', () => {
     const context = await browser.newContext({
       storageState: await owner.storageState(),
       ignoreHTTPSErrors: true,
-      baseURL,
+      baseURL: baseURL ?? '',
     });
     const page = await context.newPage();
     try {

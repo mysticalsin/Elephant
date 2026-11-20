@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The first paint uses the chosen theme before the stylesheet arrives. The external theme script sets the page color scheme to dark or light at the same time as the dark class, so the used value is not normal while that CSS is still loading.
+- The first paint uses the chosen theme before the stylesheet arrives. The external theme script sets the page color scheme, the background, the text colour and the link colour at the same time as the dark class. The used color scheme is not normal, and a dark-scheme link is not the user-agent colour #9e9eff on white, while that CSS is still loading. style-src stays 'self'.
 - A new staff user who is not the bootstrap admin gets the Manager role. Sign-in stores member, and that maps to Manager. A published video whose rights audience is internal stays in the Library for every signed-in member, including when that rights row is still unreviewed. A published video with no rights row stays listed too. The Library does not filter by audience. Both defaults were confirmed on 2026-11-19. Tests pin them. Nothing in the product changed.
 - The deploy page names every migration through 0011, and there is no 0009. Production `style-src` stays `'self'`. Vite's dev server injects inline styles, and that does not change the production policy.
 - A recognised page under 80 is flagged. Knowledge items stay until an administrator deletes them. Recognition hosts all 123 language files from the pinned tessdata set, guesses one from the text, and loads only that file. The files are downloaded when the web app is built, and checked against a manifest. They are not stored in git.

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from conftest import FakeStorage
 from helpers import MEDIA_SECRET, STORAGE_TOKEN, make_clip
 from vision_media.app import create_app
-from vision_media.job import JobManager, JobSpec, JobStatus
+from vision_media.job import JobManager, JobSpec, JobStatus, run_job
 
 BODY = {
     "jobId": "job1",
@@ -251,6 +251,76 @@ def test_cleanup_failure_fails_the_job_and_never_reports_done(fake_storage: Fake
         raise OSError("disk full")
 
     monkeypatch.setattr("vision_media.job.shutil.rmtree", failing_rmtree)
+    _seed_completed_phases(fake_storage)
+    client = TestClient(create_app(secret=MEDIA_SECRET))
+    body = {**BODY, "storageBaseUrl": fake_storage.url}
+
+    assert client.post("/jobs", json=body, headers=AUTH).status_code == 202
+    final, seen = _poll_job(client)
+
+    assert final == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
+    assert all(item["state"] != "done" for item in seen)
+    assert "disk full" not in client.get("/jobs/job1", headers=AUTH).text
+
+
+def test_phase_error_removes_the_work_dir_and_keeps_the_phase_error(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """A phase that raises still leaves its own error, and the work directory is gone.
+
+    Cleanup, finish and fail must not be wrapped in a 'state is still running' guard.
+    That guard skips rmtree once the phase has already called fail().
+    """
+    import tempfile
+    from pathlib import Path
+
+    from vision_media.tools import SafeError
+
+    work = tmp_path / "work"
+    created: list[Path] = []
+    real_mkdtemp = tempfile.mkdtemp
+
+    def spy_mkdtemp(*args, **kwargs):
+        path = real_mkdtemp(*args, **kwargs)
+        created.append(Path(path))
+        return path
+
+    def boom(_path):
+        raise SafeError("probe broke")
+
+    monkeypatch.setattr("vision_media.job.tempfile.mkdtemp", spy_mkdtemp)
+    monkeypatch.setattr("vision_media.job.probe", boom)
+    fake_storage.objects[BODY["sourceKey"]] = b"not-read"
+    spec = JobSpec(
+        job_id=BODY["jobId"],
+        version_id=BODY["versionId"],
+        source_key=BODY["sourceKey"],
+        output_prefix=BODY["outputPrefix"],
+        storage_base_url=fake_storage.url,
+        token=BODY["token"],
+    )
+    status = JobStatus()
+    run_job(spec, status, work_root=work)
+
+    assert status.snapshot() == {"state": "failed", "phase": "probe", "error": "probe broke"}
+    assert created and created[0].is_relative_to(work)
+    assert not created[0].exists()
+    assert list(work.iterdir()) == []
+
+
+def test_cleanup_ignore_errors_does_not_report_done(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """ignore_errors=True must not turn a failed cleanup into done.
+
+    The double raises only when ignore_errors is false. A call that passes
+    ignore_errors=True returns without deleting, which is the swallow.
+    """
+    work = tmp_path / "work"
+    monkeypatch.setenv("MEDIA_WORK_DIR", str(work))
+
+    def honours_ignore_errors(path, ignore_errors=False, *_args, **kwargs):
+        if ignore_errors or kwargs.get("ignore_errors"):
+            return None
+        raise OSError("disk full")
+
+    monkeypatch.setattr("vision_media.job.shutil.rmtree", honours_ignore_errors)
     _seed_completed_phases(fake_storage)
     client = TestClient(create_app(secret=MEDIA_SECRET))
     body = {**BODY, "storageBaseUrl": fake_storage.url}

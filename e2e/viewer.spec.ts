@@ -515,7 +515,22 @@ test.describe('the room', () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(true);
-    await video.click({ button: 'right', force: true });
+    // force clicks the center. The play control sits there, so this records whichever element
+    // actually receives the right-click. It has to be the video.
+    const [hit] = await Promise.all([
+      page.evaluate(
+        () =>
+          new Promise<string>((resolve) => {
+            document.addEventListener(
+              'contextmenu',
+              (event) => resolve((event.target as Element).localName),
+              { capture: true, once: true },
+            );
+          }),
+      ),
+      video.click({ button: 'right', force: true }),
+    ]);
+    expect(hit).toBe('video');
     await expect(page.getByRole('menu')).toHaveCount(0);
     expect(await video.evaluate((el: HTMLVideoElement) => el.controls)).toBe(false);
     expect(await video.getAttribute('controlslist')).toContain('nodownload');

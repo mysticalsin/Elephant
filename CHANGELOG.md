@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A zip whose compressed entry data contains the ZIP64 locator signature (`PK\x06\x07`) is read. That signature is refused only when it is a ZIP64 end-of-central-directory locator: the 20 bytes immediately before the end record. The same four bytes one byte earlier are not a locator. An end record that uses 0xffffffff for the directory offset or size is still refused, because that offset is not the end of the capped walk and a directory of that size runs past the end record.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

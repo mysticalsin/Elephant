@@ -406,3 +406,64 @@ def test_storage_close_failure_fails_the_job_and_still_removes_the_work_dir(
     assert "secret-close-path" not in str(snap)
     assert "Permission denied" not in str(snap)
     assert list(work.iterdir()) == []
+
+
+def test_partial_cleanup_deletes_siblings_and_fails_the_job(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """A cleanup that hits one bad entry still deletes the others, then fails the job.
+
+    rmtree without onexc stops at the first error and leaves the rest of the tree.
+    """
+    import os
+    import tempfile
+    from pathlib import Path
+
+    work = tmp_path / "work"
+    planted: list[Path] = []
+    real_scandir = os.scandir
+    real_mkdtemp = tempfile.mkdtemp
+
+    class _LockedFirst:
+        def __init__(self, iterator):
+            self._iterator = iterator
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            self._iterator.close()
+            return False
+
+        def __iter__(self):
+            entries = list(self._iterator)
+            entries.sort(key=lambda entry: (entry.name != "locked", entry.name))
+            return iter(entries)
+
+    def ordered_scandir(path, *args, **kwargs):
+        return _LockedFirst(real_scandir(path, *args, **kwargs))
+
+    def plant(*args, **kwargs):
+        path = Path(real_mkdtemp(*args, **kwargs))
+        (path / "gone.txt").write_text("x")
+        locked = path / "locked"
+        locked.mkdir()
+        (locked / "child.txt").write_text("y")
+        locked.chmod(0o500)
+        planted.append(path)
+        return str(path)
+
+    monkeypatch.setattr(os, "scandir", ordered_scandir)
+    monkeypatch.setattr("vision_media.job.tempfile.mkdtemp", plant)
+    _seed_completed_phases(fake_storage)
+    status = JobStatus()
+    try:
+        run_job(_spec(fake_storage), status, work_root=work)
+    finally:
+        for job_dir in planted:
+            locked = job_dir / "locked"
+            if locked.exists():
+                locked.chmod(0o700)
+
+    assert status.snapshot() == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
+    assert planted
+    assert not (planted[0] / "gone.txt").exists()
+    assert (planted[0] / "locked" / "child.txt").exists()

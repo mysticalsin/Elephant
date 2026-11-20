@@ -23,6 +23,9 @@ const MAX_ZIP_RATIO = 100;
 const DOCX_MAX_ENTRIES = 256;
 const DOCX_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 const DOCX_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+// Text parts handed to mammoth. Media is counted under the caps above, then dropped.
+const DOCX_RETAINED_TEXT_BYTES = 16 * 1024 * 1024;
+const DOCX_INFLATE_CHUNK_BYTES = 64 * 1024;
 const ZIP64_SIZE = 0xffffffff;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;
@@ -262,10 +265,83 @@ function entryMethod(magic: string): number {
 }
 
 /**
+ * Upload plus the text we keep, the stored archive of that text, and one inflate chunk.
+ * Media is not in this sum: it is counted and dropped. Mammoth reads the archive after
+ * the retained parts have been released, so those two text copies do not stack.
+ */
+export function docxLivePeakBytes(): number {
+  return (
+    MAX_KNOWLEDGE_BYTES +
+    DOCX_RETAINED_TEXT_BYTES +
+    DOCX_RETAINED_TEXT_BYTES +
+    DOCX_INFLATE_CHUNK_BYTES
+  );
+}
+
+let measuredDocxPeak = 0;
+
+/** Bytes live together on the last DOCX parse: upload, retained text, archive, and chunk. */
+export function lastDocxMeasuredPeak(): number {
+  return measuredDocxPeak;
+}
+
+function isTextPart(name: string): boolean {
+  const bare = name.replace(/^\/+/, '');
+  const lower = bare.toLowerCase();
+  if (lower === '[content_types].xml' || lower.endsWith('.rels')) return true;
+  if (lower === 'word/document.xml' || lower === 'word/styles.xml') return true;
+  if (lower === 'word/numbering.xml' || lower === 'word/footnotes.xml') return true;
+  if (lower === 'word/endnotes.xml' || lower === 'word/comments.xml') return true;
+  return /^word\/header\d+\.xml$/i.test(bare) || /^word\/footer\d+\.xml$/i.test(bare);
+}
+
+/** Refuse a long central directory before ZipEntries allocates one object per record. */
+function assertEntryCountBeforeLoad(bytes: Uint8Array): void {
+  let eocd = -1;
+  for (let i = bytes.byteLength - 22; i >= 0; i--) {
+    if (
+      bytes[i] === 0x50 &&
+      bytes[i + 1] === 0x4b &&
+      bytes[i + 2] === 0x05 &&
+      bytes[i + 3] === 0x06
+    ) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) unreadable();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint16(eocd + 10, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (count > DOCX_MAX_ENTRIES || cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE) {
+    docxTooLarge('entries', count, 0);
+  }
+  let start = cdOffset;
+  const extra = eocd - (cdOffset + cdSize);
+  if (extra < 0) unreadable();
+  if (extra > 0 && view.getUint32(eocd, true) !== 0x02014b50) start += extra;
+  if (start > bytes.byteLength) unreadable();
+  let seen = 0;
+  let at = start;
+  while (at + 46 <= eocd && view.getUint32(at, true) === 0x02014b50) {
+    seen += 1;
+    if (seen > DOCX_MAX_ENTRIES) docxTooLarge('entries', seen, 0);
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const next = at + 46 + nameLen + extraLen + commentLen;
+    if (next <= at || next > bytes.byteLength) unreadable();
+    at = next;
+  }
+}
+
+/**
  * The entries JSZip 3.10.2 lists for this buffer. The count is checked before any
  * inflate. A declared size can only refuse a file. It never lets one through.
  */
 function jszipEntries(bytes: Uint8Array): ZipEntries['files'] {
+  assertEntryCountBeforeLoad(bytes);
   const zip = new ZipEntries({
     decodeFileName: (data) => new TextDecoder().decode(data),
   });
@@ -279,7 +355,7 @@ function jszipEntries(bytes: Uint8Array): ZipEntries['files'] {
   return zip.files;
 }
 
-/** A DOCX that contains only the entries already inflated under the cap, stored. */
+/** A DOCX that contains only the text parts already inflated under the cap, stored. */
 async function storeCheckedDocx(
   files: { name: string; dir: boolean; data: Uint8Array }[],
 ): Promise<Uint8Array> {
@@ -296,13 +372,76 @@ async function storeCheckedDocx(
 }
 
 /**
+ * Count an inflate. Text parts are kept for mammoth. Every other part is dropped
+ * after its output length is known, so a large image is not held beside the archive.
+ */
+async function measureEntry(
+  method: number,
+  compressed: Uint8Array,
+  cap: number,
+  keep: boolean,
+  chunkHighWater: { bytes: number },
+): Promise<{ size: number; bytes: Uint8Array }> {
+  if (compressed.byteLength > cap) throw new AppError('validation', 'That file is too large');
+  if (method === 0)
+    return { size: compressed.byteLength, bytes: keep ? compressed : new Uint8Array() };
+  if (method !== 8) unreadable();
+  const stream = new DecompressionStream('deflate-raw');
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let tooBig = false;
+  const payload = new Uint8Array(compressed.byteLength);
+  payload.set(compressed);
+  const writing = (async () => {
+    try {
+      await writer.write(payload);
+      await writer.close();
+    } catch {
+      // The reader stopped early.
+    }
+  })();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (value.byteLength > chunkHighWater.bytes) chunkHighWater.bytes = value.byteLength;
+      if (total > cap) {
+        tooBig = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      if (keep) chunks.push(value);
+    }
+  } catch (err) {
+    await writing.catch(() => undefined);
+    if (err instanceof AppError) throw err;
+    unreadable();
+  }
+  await writing.catch(() => undefined);
+  if (tooBig) throw new AppError('validation', 'That file is too large');
+  if (!keep) return { size: total, bytes: new Uint8Array() };
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { size: total, bytes: out };
+}
+
+/**
  * Inflate every entry JSZip lists, including directories and duplicate names.
- * Mammoth then receives a new buffer built from those inflated bytes.
+ * Mammoth receives a stored archive of the text parts only.
  */
 async function checkedDocx(bytes: Uint8Array): Promise<Uint8Array> {
   const entries = jszipEntries(bytes);
   const checked: { name: string; dir: boolean; data: Uint8Array }[] = [];
+  const chunkHighWater = { bytes: 0 };
   let total = 0;
+  let retained = 0;
   let index = 0;
   for (const entry of entries) {
     index += 1;
@@ -315,15 +454,24 @@ async function checkedDocx(bytes: Uint8Array): Promise<Uint8Array> {
     if (entry.compressedSize > 0 && entry.uncompressedSize / entry.compressedSize > MAX_ZIP_RATIO) {
       docxTooLarge('entry', index, total);
     }
-    const room = Math.min(DOCX_MAX_ENTRY_BYTES, totalRoom);
+    const keep = isTextPart(entry.fileNameStr) && !entry.dir && !entry.fileNameStr.endsWith('/');
+    const retainedRoom = DOCX_RETAINED_TEXT_BYTES - retained;
+    if (keep && entry.uncompressedSize > retainedRoom) docxTooLarge('total', index, total);
+    const room = Math.min(DOCX_MAX_ENTRY_BYTES, totalRoom, keep ? retainedRoom : totalRoom);
     try {
-      const inflated = await inflateCapped(
+      const measured = await measureEntry(
         entryMethod(entry.decompressed.compression.magic),
         entryBytes(entry.decompressed.compressedContent),
         room,
+        keep,
+        chunkHighWater,
       );
-      total += inflated.byteLength;
-      checked.push({ name: entry.fileNameStr, dir: entry.dir, data: inflated });
+      total += measured.size;
+      if (keep) {
+        retained += measured.size;
+        if (retained > DOCX_RETAINED_TEXT_BYTES) docxTooLarge('total', index, total);
+        checked.push({ name: entry.fileNameStr, dir: entry.dir, data: measured.bytes });
+      }
     } catch (err) {
       if (err instanceof AppError && err.message === 'That file is too large') {
         docxTooLarge(totalRoom < DOCX_MAX_ENTRY_BYTES ? 'total' : 'entry', index, total);
@@ -331,19 +479,20 @@ async function checkedDocx(bytes: Uint8Array): Promise<Uint8Array> {
       throw err;
     }
   }
-  return storeCheckedDocx(checked);
+  const archive = await storeCheckedDocx(checked);
+  measuredDocxPeak = Math.max(
+    measuredDocxPeak,
+    bytes.byteLength + retained + archive.byteLength + chunkHighWater.bytes,
+  );
+  return archive;
 }
 
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  const checked = await checkedDocx(bytes);
-  // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
-  const copy = copyBytes(checked);
+  const archive = await checkedDocx(bytes);
+  if (archive.byteOffset !== 0 || archive.buffer.byteLength !== archive.byteLength) unreadable();
+  // The browser build accepts arrayBuffer. This is the generated buffer itself.
   try {
-    const arrayBuffer = copy.buffer.slice(
-      copy.byteOffset,
-      copy.byteOffset + copy.byteLength,
-    ) as ArrayBuffer;
-    const result = await mammoth.extractRawText({ arrayBuffer });
+    const result = await mammoth.extractRawText({ arrayBuffer: archive.buffer as ArrayBuffer });
     return result.value.trim();
   } catch (err) {
     if (err instanceof AppError) throw err;

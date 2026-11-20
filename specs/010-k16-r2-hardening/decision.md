@@ -19,7 +19,22 @@
 - No new dependency, migration, table, or binding. `jszip` stays the copy already in the lockfile. It is now pinned to exactly `3.10.2` on `@vision/cf`. Mammoth's range still dedupes to that copy.
 - S27-1 uses choice (a). Mammoth's public API takes a buffer and calls `JSZip.loadAsync` itself, so the cap cannot hand mammoth an already-built JSZip object without using mammoth internals. The cap loads the upload with `ZipEntries` from `jszip/lib/zipEntries.js`. It checks the entry count before any inflate. It then inflates every entry on that list, including directories, duplicate names, and names that differ between the local header and the central directory. A declared uncompressed size or ratio can only refuse a file. Bytes are counted while `DecompressionStream` reads, and the reader is cancelled when the count passes the cap. `storeCheckedDocx` writes a new stored DOCX from those inflated bytes, and that buffer is what `extractDocx` passes to mammoth. Passing the original buffer would let mammoth parse an entry the cap skipped.
 - The public stream was the preferred way to drop the `ZipEntries` import. Reason (1), that `file.internalStream('uint8array')` inflates a whole part before `pause()` can stop it, is measured false. On a part of 34,603,008 bytes, `pause()` ran at 33,570,816 bytes (the cap plus 16 KiB) and the stream stopped at 34,308,096. The whole part did not inflate first. Reason (2) stands: `loadAsync` collapses duplicate names into `zip.files`, so 257 copies of one central-directory record become 1 file and the entry cap would miss them. The cap keeps `ZipEntries` for reason (2) alone. `@vision/cf` depends on `jszip` exactly `3.10.2`, the lockfile records that version, and `packages/cf/test/jszip-contract.test.ts` fails if the installed version differs or if `ZipEntries.files[]` loses `fileNameStr`, `dir`, `compressedSize`, `uncompressedSize`, or `decompressed.compressedContent` / `compression.magic`.
-- S27-1 is not closed by this record. Sentinel's round 2 has not reviewed the fix.
+- S27-1 is closed on the three routes. Sentinel round 2 left S27-2 and S27-3.
+- S27-2 keeps the 64 MiB counted inflate and the 32 MiB per-part cap. A total cap of 16 MiB would refuse an ordinary image file: 24 stored 1 MiB images, upload 25,171,465 bytes, inflated total 25,167,701, largest part 1,048,576, and the sentence still extracts. That file is accepted. The text we hand to mammoth is capped at 16 MiB instead. A 120-page proposal with headings, paragraphs, tables, styles and numbering is upload 25,485 bytes, inflated total 790,995, largest part 789,050, and it is accepted. Mammoth's `extractRawText` reads the Word XML, not `word/media`, so image bytes are counted and then dropped. The generated archive is passed to mammoth with no copy and no slice.
+- S27-2 live bytes, worst accepted file. The upload is held by the caller for the whole call. One discarded inflate chunk is live while a media part is counted. The retained text and the stored archive of that text are live together while the archive is built. Mammoth then reads the archive after the retained parts are released, so that read replaces the retained buffer rather than adding to it.
+
+  | Buffer                      |    Maximum |
+  | --------------------------- | ---------: |
+  | Upload                      | 26,214,400 |
+  | Retained text               | 16,777,216 |
+  | Stored archive of that text | 16,777,216 |
+  | One discarded inflate chunk |     65,536 |
+  | Total                       | 59,834,368 |
+
+  128 MiB is 134,217,728. The margin is 74,383,360 bytes. 64 MiB is 67,108,864. The margin under that is 7,274,496 bytes.
+
+- S27-3 counts central-directory records before `ZipEntries.load`. The end-of-central-directory count is read, a ZIP64 sentinel is refused, and the central-directory signatures are walked, stopping at 257. A directory that claims 4,096 records is refused before those records are allocated. `load` still checks `files.length` afterwards.
+- PR #16 R2-1: bypass closed; memory bound closed by S27-2 fix. The measured peak is 59,834,368 bytes.
 
 ## Analyze
 

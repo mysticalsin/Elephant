@@ -78,4 +78,12 @@ The six edge tests stay green on the unmutated fix. Moving 256, 32 MiB, or 64 Mi
 
 Reason (1) for keeping `ZipEntries` is measured false. On a part of 34,603,008 bytes, `file.internalStream('uint8array')` called `pause()` at 33,570,816 bytes (the cap plus 16 KiB) and stopped at 34,308,096. The whole part did not inflate first. Reason (2) stands: `loadAsync` collapses 257 duplicate names to 1, so the entry cap still needs `ZipEntries`. The cap keeps that list, the exact `3.10.2` pin, and the contract test for reason (2) alone. The route fixtures parse as a small document under the old walk, and a lied uncompressed size is still refused from the bytes that actually inflate.
 
+## 7. S27-2 and S27-3
+
+**Proponent.** The rebuild was holding the inflated bytes, the stored archive, a copy, and a slice at once. Drop the copy and the slice. Count every part, including images, and keep only the Word XML mammoth reads for text. Refuse a central directory of more than 256 records before `ZipEntries.load` allocates them.
+
+**Pessimist.** A 16 MiB total cap, which would make the peak small, also refuses a normal file of images. And a count read from the end record can be a lie, so the loader still walks every central-directory signature.
+
+**Resolution.** The counted caps stay 32 MiB per part and 64 MiB total. A file of 24 stored 1 MiB images is upload 25,171,465 bytes and inflates to 25,167,701, with a largest part of 1,048,576. It is accepted, and the sentence comes back. A 16 MiB total cap would refuse it, so the total cap is not lowered. The text kept for mammoth is capped at 16 MiB. A 120-page proposal is upload 25,485, inflated 790,995, largest part 789,050, and it is accepted. Live bytes are the 26,214,400 upload, 16,777,216 retained text, 16,777,216 archive, and a 65,536 chunk: 59,834,368 in total. That is 74,383,360 under 128 MiB and 7,274,496 under 64 MiB. The archive is the buffer mammoth receives. The entry count is the end-record count and a walk of central-directory signatures, and both happen before `load`. A directory that claims 4,096 records is refused. PR #16 R2-1: bypass closed; memory bound closed by S27-2 fix.
+
 CONSENSUS: AGREED, risk HIGH

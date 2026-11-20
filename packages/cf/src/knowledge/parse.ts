@@ -24,7 +24,7 @@ const DOCX_MAX_ENTRIES = 256;
 const DOCX_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 const DOCX_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 // Text parts handed to mammoth. Media is counted under the caps above, then dropped.
-export const DOCX_RETAINED_TEXT_BYTES = 16 * 1024 * 1024;
+export const DOCX_RETAINED_TEXT_BYTES = 4 * 1024 * 1024;
 const ZIP64_SIZE = 0xffffffff;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;

@@ -12,10 +12,10 @@ import mammoth from 'mammoth/mammoth.browser.js';
 import { extractText, getDocumentProxy } from 'unpdf';
 
 const MAX_ZIP_ENTRIES = 64;
+// Declared payload sizes and entry name bytes both count toward this cap.
 const MAX_ZIP_UNCOMPRESSED = 8 * 1024 * 1024;
 const MAX_ZIP_RATIO = 100;
-// A name is not inflated, so the byte cap above does not limit it. 1024 is enough for a
-// package path, and it is far under the 16-bit length a zip record can store.
+// A package path fits in 1024 bytes, far under the 16-bit length a zip record can store.
 const MAX_ZIP_NAME_BYTES = 1024;
 const MAX_XML_CHARS = 1_000_000;
 const MAX_XML_MATCHES = 5_000;

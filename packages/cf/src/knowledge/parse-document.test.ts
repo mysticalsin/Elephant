@@ -898,6 +898,85 @@ describe('parseDocument', () => {
     });
   });
 
+  /**
+   * Four stored parts. Three are a real word package. The fourth declares the rest of
+   * `declaredPlusNames` after the name bytes, and its payload stays inside the ratio cap.
+   */
+  function fourEntryMargin(declaredPlusNames: number): Uint8Array {
+    const files = wordPackage('margin probe');
+    const padName = 'pad.bin';
+    const nameLen = [...files.map((file) => file.name), padName].reduce(
+      (sum, name) => sum + new TextEncoder().encode(name).length,
+      0,
+    );
+    const realDeclared = files.reduce((sum, file) => sum + file.data.length, 0);
+    const padDeclared = declaredPlusNames - nameLen - realDeclared;
+    const padLength = Math.ceil(padDeclared / 100);
+    expect(padDeclared).toBeGreaterThan(0);
+    expect(padDeclared / padLength).toBeLessThanOrEqual(100);
+    const parts = [
+      ...files.map((file) => ({ name: file.name, data: file.data, declared: file.data.length })),
+      { name: padName, data: new Uint8Array(padLength), declared: padDeclared },
+    ];
+    const declared = parts.reduce((sum, part) => sum + part.declared, 0);
+    const names = parts.reduce((sum, part) => sum + new TextEncoder().encode(part.name).length, 0);
+    expect(parts).toHaveLength(4);
+    expect(declared).toBeLessThanOrEqual(8 * 1024 * 1024);
+    expect(declared + names).toBe(declaredPlusNames);
+    let offset = 0;
+    const locals: Uint8Array[] = [];
+    const records: Uint8Array[] = [];
+    for (const part of parts) {
+      const encoded = new TextEncoder().encode(part.name);
+      const local = new Uint8Array(30 + encoded.length + part.data.length);
+      const localView = new DataView(local.buffer);
+      const sum = crc32(part.data);
+      localView.setUint32(0, 0x04034b50, true);
+      localView.setUint16(4, 20, true);
+      localView.setUint32(14, sum, true);
+      localView.setUint32(18, part.data.length, true);
+      localView.setUint32(22, part.declared, true);
+      localView.setUint16(26, encoded.length, true);
+      local.set(encoded, 30);
+      local.set(part.data, 30 + encoded.length);
+      const record = new Uint8Array(46 + encoded.length);
+      const recordView = new DataView(record.buffer);
+      recordView.setUint32(0, 0x02014b50, true);
+      recordView.setUint16(4, 20, true);
+      recordView.setUint16(6, 20, true);
+      recordView.setUint32(16, sum, true);
+      recordView.setUint32(20, part.data.length, true);
+      recordView.setUint32(24, part.declared, true);
+      recordView.setUint16(28, encoded.length, true);
+      recordView.setUint32(42, offset, true);
+      record.set(encoded, 46);
+      locals.push(local);
+      records.push(record);
+      offset += local.length;
+    }
+    const directory = concat(records);
+    const end = new Uint8Array(22);
+    const endView = new DataView(end.buffer);
+    endView.setUint32(0, 0x06054b50, true);
+    endView.setUint16(8, parts.length, true);
+    endView.setUint16(10, parts.length, true);
+    endView.setUint32(12, directory.length, true);
+    endView.setUint32(16, offset, true);
+    return concat([...locals, directory, end]);
+  }
+
+  describe('declared cap counts name bytes', () => {
+    it('refuses a four-entry document whose names push the declared cap over by one byte', async () => {
+      await expect(parseDocument(fourEntryMargin(8 * 1024 * 1024 + 1), DOCX)).rejects.toThrow(
+        /^That file is too large$/,
+      );
+    });
+
+    it('reads a four-entry document whose names sit exactly on the declared cap', async () => {
+      expect(await parseDocument(fourEntryMargin(8 * 1024 * 1024), DOCX)).toBe('margin probe');
+    });
+  });
+
   it('finishes a pathological sheet within two seconds', async () => {
     const xml = `<?xml version="1.0"?><worksheet>${'<row>'.repeat(100_000)}</worksheet>`;
     const zip = new JSZip();

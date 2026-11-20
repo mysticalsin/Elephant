@@ -467,3 +467,21 @@ def test_partial_cleanup_deletes_siblings_and_fails_the_job(fake_storage: FakeSt
     assert planted
     assert not (planted[0] / "gone.txt").exists()
     assert (planted[0] / "locked" / "child.txt").exists()
+
+
+def test_system_exit_is_not_reported_as_done(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """SystemExit inside the job must not be published as done.
+
+    finish() runs for any still-running job whose cleanup returned. A BaseException
+    skips the except clauses, so the job was marked done on the way out.
+    """
+    def boom(_path):
+        raise SystemExit(2)
+
+    monkeypatch.setattr("vision_media.job.probe", boom)
+    fake_storage.objects[BODY["sourceKey"]] = b"not-read"
+    status = JobStatus()
+    with pytest.raises(SystemExit):
+        run_job(_spec(fake_storage), status, work_root=tmp_path / "work")
+
+    assert status.snapshot() == {"state": "running", "phase": "probe"}

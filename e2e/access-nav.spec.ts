@@ -54,7 +54,7 @@ test('an admin sees library, the bid pipeline and Access', async ({
       await page.goto('/admin/access');
       await expect(page.getByRole('heading', { name: 'Access' })).toBeVisible();
       await expect(page.getByText(`Version ${body.version}`, { exact: true })).toBeVisible();
-      await expect(page.getByDisplayValue(team)).toBeVisible();
+      await expect(page.locator(`input[value="${team}"]`)).toBeVisible();
       await page.screenshot({ path: '/tmp/vision-access-1440.png', fullPage: true });
     } finally {
       await api.dispose();

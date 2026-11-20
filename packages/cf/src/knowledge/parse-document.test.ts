@@ -600,11 +600,36 @@ describe('parseDocument', () => {
 
   /**
    * The end-record search matches PK\x05\x06, not PK\x06\x07. These fixtures pin
-   * that the locator signature still parses in an entry, a comment, or the 20
-   * bytes before an end record that already names the capped walk.
+   * that the locator signature still parses in stored bytes, a file name, a
+   * comment, or the 20 bytes before an end record that already names the capped walk.
    */
   function endRecordOffset(bytes: Uint8Array): number {
     return bytes.length - 22;
+  }
+
+  /** Offsets whose end-record comment length reaches the last byte of `bytes`. */
+  function finishingEndRecords(bytes: Uint8Array): number[] {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const start = Math.max(0, bytes.byteLength - 22 - 65535);
+    const hits: number[] = [];
+    for (let at = start; at <= bytes.byteLength - 22; at++) {
+      if (view.getUint32(at, true) !== 0x06054b50) continue;
+      const comment = view.getUint16(at + 20, true);
+      if (at + 22 + comment === bytes.byteLength) hits.push(at);
+    }
+    return hits;
+  }
+
+  function storedWord(text: string, name: string, data: Uint8Array): Uint8Array {
+    const parts: LocalPart[] = [
+      ...wordPackage(text),
+      { name, data, method: 0, declared: data.length },
+    ];
+    const { locals, rows } = placed(parts);
+    return zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
   }
 
   it('reads a word file whose compressed entry contains the ZIP64 locator signature', async () => {
@@ -629,6 +654,52 @@ describe('parseDocument', () => {
     expect(hits).toEqual([localEnd - ZIP64_LOCATOR_SIGNATURE.length]);
     expect(hits[0]).toBeLessThan(localEnd);
     expect(await parseDocument(bytes, DOCX)).toBe('signed entry');
+  });
+
+  it('reads a word file whose stored entry starts with the ZIP64 locator signature', async () => {
+    const data = new Uint8Array(8);
+    data.set(ZIP64_LOCATOR_SIGNATURE, 0);
+    const parts: LocalPart[] = [
+      ...wordPackage('stored head'),
+      { name: 'word/media/blob.bin', data, method: 0, declared: data.length },
+    ];
+    const { locals, rows } = placed(parts);
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([localEnd - data.length]);
+    expect(await parseDocument(bytes, DOCX)).toBe('stored head');
+  });
+
+  it('reads a word file whose stored entry ends with the ZIP64 locator signature', async () => {
+    const data = new Uint8Array(8);
+    data.set(ZIP64_LOCATOR_SIGNATURE, data.length - ZIP64_LOCATOR_SIGNATURE.length);
+    const parts: LocalPart[] = [
+      ...wordPackage('stored tail'),
+      { name: 'word/media/blob.bin', data, method: 0, declared: data.length },
+    ];
+    const { locals, rows } = placed(parts);
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([
+      localEnd - ZIP64_LOCATOR_SIGNATURE.length,
+    ]);
+    expect(bytes[localEnd - 1]).toBe(0x07);
+    expect(await parseDocument(bytes, DOCX)).toBe('stored tail');
+  });
+
+  it('reads a word file whose file name contains the ZIP64 locator signature', async () => {
+    const name = `word/media/${String.fromCharCode(0x50, 0x4b, 0x06, 0x07)}.bin`;
+    const nameBytes = new TextEncoder().encode(name);
+    expect(signatureHits(nameBytes, ZIP64_LOCATOR_SIGNATURE)).toEqual(['word/media/'.length]);
+    const bytes = storedWord('named mark', name, Uint8Array.of(1));
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE).length).toBeGreaterThan(0);
+    expect(await parseDocument(bytes, DOCX)).toBe('named mark');
   });
 
   it('reads a real ZIP64 locator in front of an end record that names the capped walk', async () => {
@@ -696,6 +767,51 @@ describe('parseDocument', () => {
     const eocd = bytes.length - 22 - comment.length;
     expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([eocd + 23]);
     expect(await parseDocument(bytes, DOCX)).toBe('end comment');
+  });
+
+  it('reads an end-record comment of 65535 bytes that starts and ends with the ZIP64 locator signature', async () => {
+    const comment = new Uint8Array(65535);
+    comment.set(ZIP64_LOCATOR_SIGNATURE, 0);
+    comment.set(ZIP64_LOCATOR_SIGNATURE, comment.length - ZIP64_LOCATOR_SIGNATURE.length);
+    const { locals, rows } = placed(wordPackage('full comment'));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+      { comment },
+    );
+    const eocd = bytes.length - 22 - comment.length;
+    expect(eocd).toBe(Math.max(0, bytes.length - 22 - 65535));
+    expect(signatureHits(bytes, ZIP64_LOCATOR_SIGNATURE)).toEqual([
+      eocd + 22,
+      eocd + 22 + comment.length - ZIP64_LOCATOR_SIGNATURE.length,
+    ]);
+    expect(await parseDocument(bytes, DOCX)).toBe('full comment');
+  });
+
+  it('reads the later end record when an earlier one also finishes the file', async () => {
+    const pad = new Uint8Array(32);
+    const { locals, rows } = placed(wordPackage('later record', [{ name: 'pad.bin', data: pad }]));
+    const bytes = zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
+    const localEnd = locals.reduce((sum, part) => sum + partLocal(part).length, 0);
+    const dataStart = localEnd - pad.length;
+    bytes[dataStart] = 0x50;
+    bytes[dataStart + 1] = 0x4b;
+    bytes[dataStart + 2] = 0x05;
+    bytes[dataStart + 3] = 0x06;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    view.setUint16(dataStart + 4, 1, true);
+    const span = bytes.length - 22 - dataStart;
+    expect(span).toBeGreaterThanOrEqual(22);
+    expect(span).toBeLessThanOrEqual(65535);
+    view.setUint16(dataStart + 20, span, true);
+    const real = bytes.length - 22;
+    expect(finishingEndRecords(bytes)).toEqual([dataStart, real]);
+    expect(view.getUint16(dataStart + 4, true)).not.toBe(0);
+    expect(view.getUint16(real + 4, true)).toBe(0);
+    expect(await parseDocument(bytes, DOCX)).toBe('later record');
   });
 
   it('reads a central-directory comment that contains the ZIP64 locator signature', async () => {

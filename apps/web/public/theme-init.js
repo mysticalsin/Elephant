@@ -25,21 +25,36 @@
   var sheet = new CSSStyleSheet();
   sheet.replaceSync('a{color:' + link + '}');
   document.adoptedStyleSheets = [sheet];
-  // Hand the page back to the module CSS once it has loaded. Leaving the
-  // stand-in in place would pin the first theme and beat later component colours.
+  // Hand the page back once a linked stylesheet has actually parsed. A tag
+  // with an href is not enough: the rules are not applied yet, and that gap is
+  // the user-agent link colour on white. Leaving the stand-in after the rules
+  // arrive would pin the first theme over component colours.
   var release = function () {
-    var linked = false;
+    var loaded = false;
     for (var i = 0; i < document.styleSheets.length; i++) {
-      if (document.styleSheets[i].href) linked = true;
+      var candidate = document.styleSheets[i];
+      if (!candidate.href) continue;
+      try {
+        if (candidate.cssRules && candidate.cssRules.length) loaded = true;
+      } catch {
+        /* still loading, or not readable */
+      }
     }
-    if (!linked) return;
+    if (!loaded) return false;
     root.style.backgroundColor = '';
     root.style.color = '';
     document.adoptedStyleSheets = [];
+    return true;
   };
-  release();
-  new MutationObserver(release).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-  });
+  if (!release()) {
+    var observer = new MutationObserver(function () {
+      if (release()) observer.disconnect();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    var timer = setInterval(function () {
+      if (!release()) return;
+      clearInterval(timer);
+      observer.disconnect();
+    }, 20);
+  }
 })();

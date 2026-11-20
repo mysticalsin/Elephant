@@ -263,7 +263,15 @@ test.describe('settings', () => {
       await months.fill('61');
       await expect(save).toBeDisabled();
       await months.fill('25');
+      await expect(save).toBeEnabled();
+      const saved25 = page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/admin/settings') &&
+          response.request().method() === 'PUT' &&
+          response.ok(),
+      );
       await save.click();
+      await saved25;
       await expect(async () => {
         const settings = (await (await admin.get('/api/admin/settings')).json()) as {
           retentionMonths: number;
@@ -271,10 +279,21 @@ test.describe('settings', () => {
         expect(settings.retentionMonths).toBe(25);
       }).toPass();
       // The toast comes after the form has been refreshed with the saved value.
-      await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
-      await expect(months).toHaveValue('25');
-      await months.fill('24');
+    await expect(toastText(page, 'Retention set to 25 months')).toBeVisible();
+    await expect(months).toHaveValue('25');
+    // The save refreshes settings and remounts the form. Wait until that settles
+    // (the button disables when the field matches the saved value) before editing again.
+    await expect(save).toBeDisabled();
+    await months.fill('24');
+    await expect(save).toBeEnabled();
+      const saved24 = page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/admin/settings') &&
+          response.request().method() === 'PUT' &&
+          response.ok(),
+      );
       await save.click();
+      await saved24;
       await expect(toastText(page, 'Retention set to 24 months')).toBeVisible();
       await expect(async () => {
         const settings = (await (await admin.get('/api/admin/settings')).json()) as {

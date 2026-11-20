@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.
 - A repeated end-to-end spec creates its screening as a new staff member, so it does not draw down the shared admin's hourly cap of 30. The cap stays per person in production, including when that person uses two addresses. The retention test holds a lock while it changes the one saved value, because every spec shares that setting. The problem-room quiet check counts notifications for that screening only. The access check publishes its own mapping entries and reads that version back while it holds the mapping, because every save shares one row.

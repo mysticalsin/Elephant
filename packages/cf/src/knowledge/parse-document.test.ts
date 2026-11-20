@@ -734,6 +734,170 @@ describe('parseDocument', () => {
     );
   });
 
+  /** A stored zip whose entry names are raw bytes, including names that are not valid UTF-8. */
+  function rawEntryZip(parts: { name: Uint8Array; data: Uint8Array }[]): Uint8Array {
+    let offset = 0;
+    const locals: Uint8Array[] = [];
+    const records: Uint8Array[] = [];
+    for (const part of parts) {
+      const local = new Uint8Array(30 + part.name.length + part.data.length);
+      const localView = new DataView(local.buffer);
+      const sum = crc32(part.data);
+      localView.setUint32(0, 0x04034b50, true);
+      localView.setUint16(4, 20, true);
+      localView.setUint32(14, sum, true);
+      localView.setUint32(18, part.data.length, true);
+      localView.setUint32(22, part.data.length, true);
+      localView.setUint16(26, part.name.length, true);
+      local.set(part.name, 30);
+      local.set(part.data, 30 + part.name.length);
+      const record = new Uint8Array(46 + part.name.length);
+      const recordView = new DataView(record.buffer);
+      recordView.setUint32(0, 0x02014b50, true);
+      recordView.setUint16(4, 20, true);
+      recordView.setUint16(6, 20, true);
+      recordView.setUint32(16, sum, true);
+      recordView.setUint32(20, part.data.length, true);
+      recordView.setUint32(24, part.data.length, true);
+      recordView.setUint16(28, part.name.length, true);
+      recordView.setUint32(42, offset, true);
+      record.set(part.name, 46);
+      locals.push(local);
+      records.push(record);
+      offset += local.length;
+    }
+    const directory = concat(records);
+    const end = new Uint8Array(22);
+    const endView = new DataView(end.buffer);
+    endView.setUint32(0, 0x06054b50, true);
+    endView.setUint16(8, parts.length, true);
+    endView.setUint16(10, parts.length, true);
+    endView.setUint32(12, directory.length, true);
+    endView.setUint32(16, offset, true);
+    return concat([...locals, directory, end]);
+  }
+
+  /**
+   * The carrier name is invalid UTF-8. Each rejected byte becomes U+FFFD and re-encodes to
+   * three bytes, so the rebuilt name is longer than 65535. The rebuilt archive writes that
+   * length with a 16-bit field, and the overflow is a central record. The record points
+   * Mammoth at the carrier payload as a deflated `word/document.xml`, which is inflated
+   * with no cap. The upload's own directory names only the carrier, inside the cap.
+   */
+  function documentHiddenInName(): Uint8Array {
+    const fileName = new TextEncoder().encode('word/document.xml');
+    const hidden =
+      '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>hidden bomb</w:t></w:r></w:p>' +
+      `<!--${' '.repeat(71)}--></w:body></w:document>`;
+    const document = new TextEncoder().encode(hidden);
+    const compressed = deflateRawSync(document);
+    // The smuggled record has to stay valid UTF-8, so these sizes are part of the fixture.
+    expect(document.length).toBe(0x100);
+    expect(compressed.length).toBeGreaterThanOrEqual(0x80);
+    expect(compressed.length).toBeLessThan(0xc0);
+    const declared = fileName.length;
+    const encoded = new Uint8Array(0x10000 + declared);
+    encoded.set(new TextEncoder().encode('a'.repeat(declared)));
+    const record = new Uint8Array(46 + fileName.length);
+    const recordView = new DataView(record.buffer);
+    recordView.setUint32(0, 0x02014b50, true);
+    recordView.setUint16(4, 20, true);
+    recordView.setUint16(6, 20, true);
+    recordView.setUint16(10, 8, true);
+    // 0xC2 and the compressed-size byte are one UTF-8 sequence. The CRC is not checked.
+    recordView.setUint32(16, 0xc2 << 24, true);
+    recordView.setUint32(20, compressed.length, true);
+    recordView.setUint32(24, document.length, true);
+    recordView.setUint16(28, fileName.length, true);
+    recordView.setUint32(42, 0x10000, true);
+    record.set(fileName, 46);
+    encoded.set(record, declared);
+    const headerAt = 0x10000 - 30;
+    const padAt = declared + record.length;
+    const asciiPad = (headerAt - padAt) % 3;
+    for (let i = 0; i < asciiPad; i++) encoded[padAt + i] = 0x78;
+    for (let at = padAt + asciiPad; at < headerAt; at += 3) {
+      encoded[at] = 0xef;
+      encoded[at + 1] = 0xbf;
+      encoded[at + 2] = 0xbd;
+    }
+    const header = new Uint8Array(30);
+    const headerView = new DataView(header.buffer);
+    headerView.setUint32(0, 0x04034b50, true);
+    headerView.setUint16(4, 20, true);
+    headerView.setUint16(26, fileName.length, true);
+    encoded.set(header, headerAt);
+    encoded.set(fileName, headerAt + 30);
+    const raw: number[] = [];
+    let cursor = 0;
+    while (cursor < encoded.length) {
+      const byte = encoded[cursor];
+      const next = encoded[cursor + 1];
+      const third = encoded[cursor + 2];
+      if (byte === 0xef && next === 0xbf && third === 0xbd) {
+        raw.push(0xff);
+        cursor += 3;
+      } else if (byte === undefined) {
+        break;
+      } else {
+        raw.push(byte);
+        cursor += 1;
+      }
+    }
+    const rawName = Uint8Array.from(raw);
+    const roundTrip = new TextEncoder().encode(new TextDecoder().decode(rawName));
+    expect(rawName.length).toBeLessThanOrEqual(0xffff);
+    expect(roundTrip.length).toBeGreaterThan(0xffff);
+    expect(roundTrip).toEqual(encoded);
+    return rawEntryZip([{ name: rawName, data: compressed }]);
+  }
+
+  function wordWithNamedPad(name: string, text: string): Uint8Array {
+    const { locals, rows } = placed(wordPackage(text, [{ name, data: Uint8Array.of(1) }]));
+    return zipPackage(
+      locals,
+      rows.map((row) => centralRecord(row)),
+    );
+  }
+
+  describe('zip entry names', () => {
+    it('rejects an invalid utf-8 name that smuggles a central record', async () => {
+      await expect(parseDocument(documentHiddenInName(), DOCX)).rejects.toThrow(
+        /^That file could not be read$/,
+      );
+    });
+
+    it('rejects a short invalid utf-8 zip name', async () => {
+      const parts = [
+        ...wordPackage('ordinary paragraph').map((part) => ({
+          name: new TextEncoder().encode(part.name),
+          data: part.data,
+        })),
+        { name: Uint8Array.of(0xff), data: Uint8Array.of(1) },
+      ];
+      await expect(parseDocument(rawEntryZip(parts), DOCX)).rejects.toThrow(
+        /^That file could not be read$/,
+      );
+    });
+
+    it('rejects a valid utf-8 zip name over the name cap', async () => {
+      await expect(
+        parseDocument(wordWithNamedPad('n'.repeat(1025), 'over the cap'), DOCX),
+      ).rejects.toThrow(/^That file is too large$/);
+    });
+
+    it('reads a valid utf-8 zip name at the name cap', async () => {
+      expect(await parseDocument(wordWithNamedPad('n'.repeat(1024), 'at the cap'), DOCX)).toBe(
+        'at the cap',
+      );
+    });
+
+    it('reads the ordinary word fixture', async () => {
+      expect(await parseDocument(docxFixture(), DOCX)).toContain(PHRASE);
+    });
+  });
+
   it('finishes a pathological sheet within two seconds', async () => {
     const xml = `<?xml version="1.0"?><worksheet>${'<row>'.repeat(100_000)}</worksheet>`;
     const zip = new JSZip();

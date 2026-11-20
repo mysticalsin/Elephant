@@ -23,8 +23,8 @@ export {
   extractDocument,
   parseDocument,
   MAX_KNOWLEDGE_BYTES,
-  docxLivePeakBytes,
-  lastDocxMeasuredPeak,
+  DOCX_RETAINED_TEXT_BYTES,
+  docxZipEntryLoads,
 } from './knowledge/parse.js';
 export { readUpload, type UploadDraft } from './knowledge/upload.js';
 export { FakeMcpTransport, FetchMcpTransport } from './connections/transport.js';

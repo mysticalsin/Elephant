@@ -1,11 +1,11 @@
 /**
- * S27-2 and S27-3. A text part past the bytes we keep for mammoth is refused,
- * and a central directory that claims thousands of records is refused before
- * those records are built.
+ * S27-2 and S27-3. Text kept for mammoth is capped. A central-directory count is
+ * refused before ZipEntries.load. Images stay inside the inflate caps and out of
+ * the archive.
  */
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { docxLivePeakBytes, lastDocxMeasuredPeak, parseDocument } from '@vision/cf';
+import { DOCX_RETAINED_TEXT_BYTES, docxZipEntryLoads, parseDocument } from '@vision/cf';
 import {
   docxLongProposal,
   docxManyImages,
@@ -14,88 +14,113 @@ import {
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PHRASE = 'Northwind keeps the regional proposal';
-const RETAINED = 16 * 1024 * 1024;
+const TEXT_CAP = 4 * 1024 * 1024;
+const ENTRY_LIMIT = 256;
 
-function findEocd(bytes: Uint8Array): number {
+const OPEN = new TextEncoder().encode(
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>',
+);
+const CLOSE = new TextEncoder().encode('</w:t></w:r></w:p></w:body></w:document>');
+
+function textDocument(size: number): Uint8Array {
+  const plain = new Uint8Array(size);
+  plain.set(OPEN, 0);
+  plain.set(new TextEncoder().encode(PHRASE), OPEN.length);
+  plain.fill(0x41, OPEN.length + PHRASE.length, plain.length - CLOSE.length);
+  plain.set(CLOSE, plain.length - CLOSE.length);
+  return plain;
+}
+
+async function docxWithText(size: number): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file('word/document.xml', textDocument(size));
+  return zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+}
+
+async function docxClaiming(count: number): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${PHRASE}</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
   for (let i = bytes.byteLength - 22; i >= 0; i--) {
     if (view.getUint32(i, true) !== 0x06054b50) continue;
     const comment = view.getUint16(i + 20, true);
-    if (i + 22 + comment === bytes.byteLength) return i;
+    if (i + 22 + comment === bytes.byteLength) {
+      eocd = i;
+      break;
+    }
   }
-  throw new Error('zip has no central directory');
+  if (eocd < 0) throw new Error('zip has no central directory');
+  view.setUint16(eocd + 8, count, true);
+  view.setUint16(eocd + 10, count, true);
+  return bytes;
+}
+
+async function docxWithImage(size: number): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${PHRASE}</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  const raw = new Uint8Array(size);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 17) & 0xff;
+  zip.file('word/media/big.jpeg', raw);
+  return zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
 }
 
 describe('docx memory bounds', () => {
-  it('rejects a text part one byte past the bytes kept for mammoth', async () => {
-    const plain = new Uint8Array(RETAINED + 1);
-    const open = new TextEncoder().encode(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>',
-    );
-    const close = new TextEncoder().encode('</w:t></w:r></w:p></w:body></w:document>');
-    plain.set(open, 0);
-    plain.fill(0x41, open.length, plain.length - close.length);
-    plain.set(close, plain.length - close.length);
-    const zip = new JSZip();
-    zip.file('word/document.xml', plain);
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+  it('rejects a text part one byte past 4 MiB', async () => {
+    const bytes = await docxWithText(TEXT_CAP + 1);
     await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
   }, 60_000);
 
-  it('rejects a central directory that claims thousands of records', async () => {
-    const zip = new JSZip();
-    zip.file(
-      'word/document.xml',
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${PHRASE}</w:t></w:r></w:p></w:body></w:document>`,
-    );
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const eocd = findEocd(bytes);
-    view.setUint16(eocd + 8, 4096, true);
-    view.setUint16(eocd + 10, 4096, true);
+  it('rejects a text part one byte past the retained cap', async () => {
+    const bytes = await docxWithText(DOCX_RETAINED_TEXT_BYTES + 1);
     await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
+  }, 60_000);
+
+  it('refuses a claimed entry count before ZipEntries.load', async () => {
+    const before = docxZipEntryLoads();
+    const bytes = await docxClaiming(4096);
+    await expect(parseDocument(bytes, DOCX)).rejects.toThrow('That file is too large');
+    expect(docxZipEntryLoads()).toBe(before);
   });
 
-  it('keeps the live-byte total under 64 MiB, and under 128 MiB', () => {
-    const peak = docxLivePeakBytes();
-    expect(peak).toBe(25 * 1024 * 1024 + 16 * 1024 * 1024 + 16 * 1024 * 1024 + 64 * 1024);
-    expect(peak).toBeLessThan(64 * 1024 * 1024);
-    expect(peak).toBeLessThan(128 * 1024 * 1024);
+  it('accepts a claimed count at the limit and refuses one past it', async () => {
+    const atLimit = await docxClaiming(ENTRY_LIMIT);
+    const before = docxZipEntryLoads();
+    expect(await parseDocument(atLimit, DOCX)).toContain(PHRASE);
+    expect(docxZipEntryLoads()).toBe(before + 1);
+
+    const past = await docxClaiming(ENTRY_LIMIT + 1);
+    const afterAccept = docxZipEntryLoads();
+    await expect(parseDocument(past, DOCX)).rejects.toThrow('That file is too large');
+    expect(docxZipEntryLoads()).toBe(afterAccept);
   });
+
+  it('counts an image that is larger than the text cap and leaves it out of the text', async () => {
+    const bytes = await docxWithImage(8 * 1024 * 1024);
+    expect(await parseDocument(bytes, DOCX)).toBe(PHRASE);
+  }, 60_000);
 
   it('accepts a long text proposal and a file of many images', async () => {
     const proposal = await docxLongProposal();
     const proposalParts = await inflatedParts(proposal);
     expect(proposal.byteLength).toBeLessThan(1024 * 1024);
-    expect(proposalParts.largest).toBeLessThan(16 * 1024 * 1024);
-    expect(proposalParts.total).toBeLessThan(16 * 1024 * 1024);
+    expect(proposalParts.largest).toBeLessThan(TEXT_CAP);
+    expect(proposalParts.total).toBeLessThan(TEXT_CAP);
     expect(await parseDocument(proposal, DOCX)).toContain('Section 120');
 
     const images = await docxManyImages();
     const imageParts = await inflatedParts(images);
     expect(images.byteLength).toBeLessThan(25 * 1024 * 1024);
     expect(images.byteLength).toBeGreaterThan(20 * 1024 * 1024);
-    expect(imageParts.total).toBeGreaterThan(16 * 1024 * 1024);
+    expect(imageParts.total).toBeGreaterThan(TEXT_CAP);
     expect(imageParts.largest).toBeLessThan(32 * 1024 * 1024);
     expect(await parseDocument(images, DOCX)).toContain(PHRASE);
-    expect(lastDocxMeasuredPeak()).toBeLessThan(64 * 1024 * 1024);
-  }, 60_000);
-
-  it('accepts a text part at the retained cap and stays under 64 MiB live', async () => {
-    const plain = new Uint8Array(RETAINED);
-    const open = new TextEncoder().encode(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>',
-    );
-    const close = new TextEncoder().encode('</w:t></w:r></w:p></w:body></w:document>');
-    plain.set(open, 0);
-    plain.set(new TextEncoder().encode(PHRASE), open.length);
-    plain.fill(0x41, open.length + PHRASE.length, plain.length - close.length);
-    plain.set(close, plain.length - close.length);
-    const zip = new JSZip();
-    zip.file('word/document.xml', plain);
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
-    expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
-    expect(lastDocxMeasuredPeak()).toBeLessThan(64 * 1024 * 1024);
-    expect(lastDocxMeasuredPeak()).toBeLessThan(docxLivePeakBytes());
   }, 60_000);
 });

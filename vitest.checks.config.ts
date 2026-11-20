@@ -7,7 +7,9 @@ export default defineConfig({
       'scripts/security/**/*.test.ts',
       'scripts/fetch-tessdata.test.ts',
       'scripts/deploy-migrations.test.ts',
+      'scripts/docx-heap.test.ts',
       'e2e/helpers/**/*.test.ts',
     ],
+    execArgv: ['--expose-gc'],
   },
 });

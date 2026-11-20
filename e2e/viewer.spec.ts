@@ -577,14 +577,13 @@ test.describe('the room', () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(true);
-    // The sampled point has to be this video node: elementFromPoint identity, and the
-    // contextmenu target of the right-click at that point. Success is the empty string,
-    // which toBeTruthy() rejects. The mark and proof.ran are written only on that path,
-    // so deleting the expect leaves both unset. The point below is deliberately off the
-    // picture (viewport 2,2) so this proof fails until the corner of the video is sampled.
+    // The corner of the picture is this video node. The center is the play icon.
+    // elementFromPoint and the contextmenu target both have to be that node. Success
+    // is the empty string, which toBeTruthy() rejects. The mark and proof.ran are
+    // written only on that path, so deleting the expect leaves both unset.
     const proof = { ran: false, name: 'unset' };
     expect(
-      await videoContextHit(page, video, { x: 2, y: 2, space: 'viewport' }, proof),
+      await videoContextHit(page, video, { x: 8, y: 8, space: 'video' }, proof),
       `hit <${proof.name}>`,
     ).toBe('');
     expect(proof.ran).toBe(true);

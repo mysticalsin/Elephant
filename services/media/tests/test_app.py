@@ -171,3 +171,93 @@ def test_end_to_end_over_http_with_the_real_job_runner(fake_storage: FakeStorage
     assert status == {"state": "done", "phase": "done"}
     assert BODY["outputPrefix"] + "analysis/media.json" in fake_storage.objects
     assert list((tmp_path / "work").iterdir()) == []
+
+
+def _seed_completed_phases(storage: FakeStorage) -> None:
+    """Markers for every phase, so the real runner reaches cleanup without encoding."""
+    import json
+
+    prefix = BODY["outputPrefix"]
+    results = {
+        "probe": {
+            "duration_ms": 1000,
+            "width": 640,
+            "height": 360,
+            "has_audio": False,
+            "video_index": 0,
+            "audio_channels": 0,
+            "audio_duration_ms": 0,
+        },
+        "transcode": {"renditions": [], "posterKey": "poster.jpg"},
+        "audio": {"chunks": []},
+        "keyframes": {"frames": []},
+        "ocr": {"frames": []},
+    }
+    for phase, result in results.items():
+        storage.objects[f"{prefix}analysis/.result-{phase}.json"] = json.dumps(result).encode()
+        storage.objects[f"{prefix}analysis/.done-{phase}"] = b""
+
+
+def _poll_job(client: TestClient) -> tuple[dict, list[dict]]:
+    seen: list[dict] = []
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        body = client.get("/jobs/job1", headers=AUTH).json()
+        seen.append(body)
+        if body["state"] != "running":
+            return body, seen
+        time.sleep(0.01)
+    raise AssertionError(f"job still running: {seen[-1] if seen else None}")
+
+
+def test_work_dir_is_gone_when_the_job_reports_done(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """Status flips to done only after the work directory is already gone.
+
+    finish() used to run before rmtree, on a daemon thread the request never joins.
+    A stall inside rmtree then lets a client observe done while job-* is still there.
+    """
+    import shutil
+    from pathlib import Path
+
+    work = tmp_path / "work"
+    monkeypatch.setenv("MEDIA_WORK_DIR", str(work))
+    real_rmtree = shutil.rmtree
+    removed: list[Path] = []
+
+    def slow_rmtree(path, *args, **kwargs):
+        removed.append(Path(path))
+        time.sleep(0.3)
+        real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr("vision_media.job.shutil.rmtree", slow_rmtree)
+    _seed_completed_phases(fake_storage)
+    client = TestClient(create_app(secret=MEDIA_SECRET))
+    body = {**BODY, "storageBaseUrl": fake_storage.url}
+
+    assert client.post("/jobs", json=body, headers=AUTH).status_code == 202
+    final, _seen = _poll_job(client)
+
+    assert final == {"state": "done", "phase": "done"}
+    assert removed and removed[0].is_relative_to(work)
+    assert list(work.iterdir()) == []
+
+
+def test_cleanup_failure_fails_the_job_and_never_reports_done(fake_storage: FakeStorage, tmp_path, monkeypatch):
+    """A cleanup error is a failed job. done is not reported, not even briefly."""
+    work = tmp_path / "work"
+    monkeypatch.setenv("MEDIA_WORK_DIR", str(work))
+
+    def failing_rmtree(path, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("vision_media.job.shutil.rmtree", failing_rmtree)
+    _seed_completed_phases(fake_storage)
+    client = TestClient(create_app(secret=MEDIA_SECRET))
+    body = {**BODY, "storageBaseUrl": fake_storage.url}
+
+    assert client.post("/jobs", json=body, headers=AUTH).status_code == 202
+    final, seen = _poll_job(client)
+
+    assert final == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
+    assert all(item["state"] != "done" for item in seen)
+    assert "disk full" not in client.get("/jobs/job1", headers=AUTH).text

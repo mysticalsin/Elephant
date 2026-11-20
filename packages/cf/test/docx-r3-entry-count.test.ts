@@ -4,6 +4,7 @@
  * sends JSZip to a ZIP64 directory. A ZIP64 locator does the same. Neither may
  * call ZipEntries.load.
  */
+import { createCipheriv, createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { docxZipEntryLoads, parseDocument } from '@vision/cf';
 
@@ -211,6 +212,59 @@ function docxPrependedWithCentralSignatures(): Uint8Array {
   return concat([prefix, zip]);
 }
 
+/** AES-256-CTR keystream of zeros. IV is 16 zero bytes. Key is SHA-256 of the label. */
+function fx2Media(label: string, size: number): Uint8Array {
+  const key = createHash('sha256').update(`vision-pr27-83af3ecc-fr-key:${label}`).digest();
+  const stream = createCipheriv('aes-256-ctr', key, Buffer.alloc(16, 0)).update(Buffer.alloc(size));
+  return new Uint8Array(stream.buffer, stream.byteOffset, stream.byteLength);
+}
+
+function zip64Marks(bytes: Uint8Array): number {
+  let count = 0;
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b || bytes[i + 2] !== 0x06) continue;
+    if (bytes[i + 3] === 0x06 || bytes[i + 3] === 0x07) count += 1;
+  }
+  return count;
+}
+
+/** Stored document plus `word/media/blob.bin`. */
+function docxWithStoredMedia(media: Uint8Array): Uint8Array {
+  const doc = local('word/document.xml', docXml);
+  const blob = local('word/media/blob.bin', media);
+  const locals = concat([doc, blob]);
+  const cd = concat([
+    central('word/document.xml', docXml.length, 0),
+    central('word/media/blob.bin', media.length, doc.length),
+  ]);
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, 2);
+  u16(view, 10, 2);
+  u32(view, 12, cd.length);
+  u32(view, 16, locals.length);
+  return concat([locals, cd, eocd]);
+}
+
+/** PK\x06\x07 sits in the end-record comment, after the locator slot. */
+function docxZip64MarkInComment(): Uint8Array {
+  const doc = local('word/document.xml', docXml);
+  const one = central('word/document.xml', docXml.length, 0);
+  const comment = new Uint8Array(32);
+  comment.set([0x50, 0x4b, 0x06, 0x07], 8);
+  const eocd = new Uint8Array(22 + comment.length);
+  const view = new DataView(eocd.buffer);
+  u32(view, 0, 0x06054b50);
+  u16(view, 8, 1);
+  u16(view, 10, 1);
+  u32(view, 12, one.length);
+  u32(view, 16, doc.length);
+  u16(view, 20, comment.length);
+  eocd.set(comment, 22);
+  return concat([doc, one, eocd]);
+}
+
 describe('docx entry count before load', () => {
   it('refuses a central directory that continues past the end record before ZipEntries.load', async () => {
     const before = docxZipEntryLoads();
@@ -244,6 +298,36 @@ describe('docx entry count before load', () => {
     expect(text).toContain(PHRASE);
     expect(docxZipEntryLoads()).toBe(before + 1);
   });
+
+  it('accepts a ZIP64 mark that sits only in the end-record comment', async () => {
+    const bytes = docxZip64MarkInComment();
+    expect(zip64Marks(bytes)).toBe(1);
+    const before = docxZipEntryLoads();
+    expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
+    expect(docxZipEntryLoads()).toBe(before + 1);
+  });
+
+  it('accepts a zero-filled 25 MiB stored part', async () => {
+    const bytes = docxWithStoredMedia(new Uint8Array(25 * 1024 * 1024));
+    expect(zip64Marks(bytes)).toBe(0);
+    expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
+  }, 60_000);
+
+  it.each([
+    ['large-20', 25 * 1024 * 1024],
+    ['large-99', 25 * 1024 * 1024],
+    ['large-266', 25 * 1024 * 1024],
+    ['small-92', 5 * 1024 * 1024],
+  ] as const)(
+    'accepts stored AES-256-CTR media %s',
+    async (label, size) => {
+      const bytes = docxWithStoredMedia(fx2Media(label, size));
+      const before = docxZipEntryLoads();
+      expect(await parseDocument(bytes, DOCX)).toContain(PHRASE);
+      expect(docxZipEntryLoads()).toBe(before + 1);
+    },
+    60_000,
+  );
 
   it('accepts stored media that contains ZIP64 signatures', async () => {
     const before = docxZipEntryLoads();

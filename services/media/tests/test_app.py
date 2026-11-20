@@ -485,3 +485,28 @@ def test_system_exit_is_not_reported_as_done(fake_storage: FakeStorage, tmp_path
         run_job(_spec(fake_storage), status, work_root=tmp_path / "work")
 
     assert status.snapshot() == {"state": "running", "phase": "probe"}
+
+
+def test_storage_constructor_failure_fails_the_job_and_removes_the_work_dir(
+    fake_storage: FakeStorage, tmp_path, monkeypatch
+):
+    """A failure while opening storage is a failed job, and the work directory is removed.
+
+    StorageClient() is built before the try. If it raises, the directory from
+    mkdtemp is leaked and the job stays running.
+    """
+    def boom(self, _base_url, _token):
+        raise RuntimeError("secret-ctor /tmp/token-file")
+
+    monkeypatch.setattr("vision_media.job.StorageClient.__init__", boom)
+    status = JobStatus()
+    try:
+        run_job(_spec(fake_storage), status, work_root=tmp_path / "work")
+    except RuntimeError:
+        pass
+
+    snap = status.snapshot()
+    assert snap == {"state": "failed", "phase": "probe", "error": "probe failed"}
+    assert "secret-ctor" not in str(snap)
+    assert "token-file" not in str(snap)
+    assert list((tmp_path / "work").iterdir()) == []

@@ -42,7 +42,16 @@ for (const scheme of ['light', 'dark'] as const) {
               sheets: document.styleSheets.length,
             };
           })
-          .catch(() => null);
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            // A commit can land before documentElement exists, and a navigation destroys the
+            // context. Any other failure has to surface.
+            const missingDocument =
+              message.includes('documentElement') || message.includes("reading 'classList'");
+            const destroyed = message.includes('Execution context was destroyed');
+            if (missingDocument || destroyed) return null;
+            throw error;
+          });
         if (sample?.body && sample.sheets === 0) {
           reading = sample;
           break;

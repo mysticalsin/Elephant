@@ -62,3 +62,15 @@ Not adopted: a revision tombstone. The previous value is the thing a later reade
 Sentinel:
 
 Inspector:
+
+## Cache re-bind
+
+The reviewed commits are not on any remote branch. After `git fetch origin '+refs/heads/*:refs/remotes/origin/*'`, `git branch -r --contains` found no ref for `9ef3e583`, `cf0cb139`, or `6daa600a`. GitHub returns 422 for each of those SHAs. This section re-creates that debate. It is not those commits, and Devin and Sentinel have not signed this copy.
+
+The decision those commits recorded, which this re-creation keeps:
+
+CONSENSUS: AGREED (Devin and Sentinel)
+
+The list page re-bind must drop the deleted id from the client facts-list cache and the overdue cache with `setQueryData`. It cancels those reads first, so a payload still in flight cannot put the row back. The detail query stays removed only once its page is gone. The test that pins this fails before the re-bind and passes after it, including 50 repeats.
+
+Not adopted: leaving the list and overdue caches to a refetch alone. That keeps the deleted row on screen until the read returns, and a late payload can restore it.

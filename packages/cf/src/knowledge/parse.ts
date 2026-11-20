@@ -150,7 +150,9 @@ function assertCentralDirectory(
   const cdSize = view.getUint32(eocd + 12, true);
   const cdOffset = view.getUint32(eocd + 16, true);
   if (view.getUint16(eocd + 8, true) !== total || total !== entries.length) unreadable();
-  if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset !== localEnd) unreadable();
+  // 0xffffffff is already refused here: it is not the walk end, and a directory that
+  // large also runs past the end record. A separate marker check cannot fire on its own.
+  if (cdOffset !== localEnd) unreadable();
   const cdEnd = cdOffset + cdSize;
   if (cdEnd < cdOffset || cdEnd > eocd) unreadable();
   const byOffset = new Map(entries.map((entry) => [entry.offset, entry]));
@@ -304,14 +306,83 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
   }
 }
 
+function crc32(bytes: Uint8Array): number {
+  let crc = ~0;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+/**
+ * A stored zip of the files the capped reader already accepted.
+ * The Word parser is given this archive, not the upload, so a second end record or a gap
+ * cannot point it at bytes the cap did not inflate.
+ */
+function rebuildStoredZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
+  const names = [...files.keys()].sort();
+  const locals: Uint8Array[] = [];
+  const records: Uint8Array[] = [];
+  let offset = 0;
+  for (const name of names) {
+    const data = files.get(name) ?? new Uint8Array();
+    const nameBytes = new TextEncoder().encode(name);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const localView = new DataView(local.buffer);
+    const sum = crc32(data);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(4, 20, true);
+    localView.setUint32(14, sum, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, data.length, true);
+    localView.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    locals.push(local);
+    const record = new Uint8Array(46 + nameBytes.length);
+    const recordView = new DataView(record.buffer);
+    recordView.setUint32(0, 0x02014b50, true);
+    recordView.setUint16(4, 20, true);
+    recordView.setUint16(6, 20, true);
+    recordView.setUint32(16, sum, true);
+    recordView.setUint32(20, data.length, true);
+    recordView.setUint32(24, data.length, true);
+    recordView.setUint16(28, nameBytes.length, true);
+    recordView.setUint32(42, offset, true);
+    record.set(nameBytes, 46);
+    records.push(record);
+    offset += local.length;
+  }
+  const localBytes = locals.reduce((sum, part) => sum + part.length, 0);
+  const recordBytes = records.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(localBytes + recordBytes + 22);
+  let at = 0;
+  for (const part of locals) {
+    out.set(part, at);
+    at += part.length;
+  }
+  for (const part of records) {
+    out.set(part, at);
+    at += part.length;
+  }
+  const end = new DataView(out.buffer);
+  end.setUint32(at, 0x06054b50, true);
+  end.setUint16(at + 8, names.length, true);
+  end.setUint16(at + 10, names.length, true);
+  end.setUint32(at + 12, recordBytes, true);
+  end.setUint32(at + 16, localBytes, true);
+  return out;
+}
+
 async function extractDocx(bytes: Uint8Array): Promise<string> {
-  await readZip(bytes);
+  const files = await readZip(bytes);
   // The browser build (what Workers resolve) accepts arrayBuffer and rejects buffer.
-  const copy = copyBytes(bytes);
+  const packed = rebuildStoredZip(files);
   try {
-    const arrayBuffer = copy.buffer.slice(
-      copy.byteOffset,
-      copy.byteOffset + copy.byteLength,
+    const arrayBuffer = packed.buffer.slice(
+      packed.byteOffset,
+      packed.byteOffset + packed.byteLength,
     ) as ArrayBuffer;
     const result = await mammoth.extractRawText({ arrayBuffer });
     return result.value.trim();

@@ -526,7 +526,7 @@ describe('parseDocument', () => {
     await expectUnread(zipPackage(locals, [record, record], { count: 2, total: 2 }));
   });
 
-  it('refuses a zip64 end-of-directory marker', async () => {
+  it('refuses a directory offset of 0xffffffff because it is not the walk end', async () => {
     const data = wordDocument('zip64');
     const name = new TextEncoder().encode('word/document.xml');
     const local = partLocal({ name: 'word/document.xml', data });

@@ -155,6 +155,27 @@ export function useDeleteFact(id: string) {
   });
 }
 
+/**
+ * Re-bind after a fact leaves. Cancel the list and overdue reads, then drop `id`
+ * from both caches. A payload still in flight cannot put the row back.
+ */
+export function rebindDeletedFactCaches(client: QueryClient, id: string): void {
+  void client.cancelQueries({ queryKey: [...KEY, 'list'] });
+  void client.cancelQueries({ queryKey: [...KEY, 'overdue'] });
+  client.setQueryData<{ data: CompanyFact[]; total: number }>([...KEY, 'list'], (current) => {
+    if (!current) return current;
+    const data = current.data.filter((fact) => fact.id !== id);
+    if (data.length === current.data.length) return current;
+    return { data, total: data.length };
+  });
+  client.setQueryData<{ data: CompanyFact[] }>([...KEY, 'overdue'], (current) => {
+    if (!current) return current;
+    const data = current.data.filter((fact) => fact.id !== id);
+    if (data.length === current.data.length) return current;
+    return { data };
+  });
+}
+
 /** A load failure the reader can act on. A 500 stays plain. */
 export function loadFailure(error: unknown): string {
   if (error instanceof ApiError) {

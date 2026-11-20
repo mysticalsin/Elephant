@@ -5,7 +5,14 @@ import { Link, useLocation } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { epochToDay, loadFailure, useFacts, useOverdueFacts, type CompanyFact } from '@/lib/facts';
+import {
+  epochToDay,
+  loadFailure,
+  rebindDeletedFactCaches,
+  useFacts,
+  useOverdueFacts,
+  type CompanyFact,
+} from '@/lib/facts';
 
 function FactLine({ fact }: { fact: CompanyFact }) {
   return (
@@ -43,6 +50,7 @@ export default function FactsPage() {
     if (!focus?.deletedId) return;
     void queryClient.cancelQueries({ queryKey: ['facts', 'one', focus.deletedId] });
     queryClient.removeQueries({ queryKey: ['facts', 'one', focus.deletedId] });
+    rebindDeletedFactCaches(queryClient, focus.deletedId);
   }, [focus?.deletedId, queryClient]);
 
   useEffect(() => {

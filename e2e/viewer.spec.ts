@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { APIRequestContext, Browser, Page, Request } from '@playwright/test';
+import type { APIRequestContext, Browser, Locator, Page, Request } from '@playwright/test';
 import { ADMIN_STATE, expect, readCode, signInNewMember, test, uniqueEmail } from './fixtures';
 import {
   elementFullscreenShimInstalled,
@@ -335,6 +335,68 @@ test.describe('landing and verification', () => {
   });
 });
 
+type HitPoint = { x: number; y: number; space: 'video' | 'viewport' };
+
+/**
+ * '' when `point` is the video element itself: `elementFromPoint` returns that node, and a
+ * right-click there (video space only) delivers `contextmenu` to it. Otherwise false.
+ * `data-context-hit="self"` and `proof.ran` are set only on the success path.
+ */
+async function videoContextHit(
+  page: Page,
+  video: Locator,
+  point: HitPoint,
+  proof: { ran: boolean; name: string },
+): Promise<'' | false> {
+  const handle = await video.elementHandle();
+  if (!handle) {
+    proof.name = 'missing';
+    return false;
+  }
+  const probed = await page.evaluate(
+    ({ node, point }) => {
+      const rect = node.getBoundingClientRect();
+      const x = point.space === 'video' ? rect.left + point.x : point.x;
+      const y = point.space === 'video' ? rect.top + point.y : point.y;
+      const top = document.elementFromPoint(x, y);
+      return { same: top === node, name: top instanceof Element ? top.localName : 'nothing' };
+    },
+    { node: handle, point },
+  );
+  proof.name = probed.name;
+  if (!probed.same) {
+    await handle.evaluate((node, name) => node.setAttribute('data-context-hit', name), probed.name);
+    return false;
+  }
+  if (point.space !== 'video') return false;
+  const clickName = page.evaluate(
+    (node) =>
+      new Promise<string>((resolve) => {
+        document.addEventListener(
+          'contextmenu',
+          (event) => {
+            const target = event.target;
+            if (target === node) resolve('');
+            else resolve(target instanceof Element ? target.localName : 'nothing');
+          },
+          { capture: true, once: true },
+        );
+      }),
+    handle,
+  );
+  await video.click({ button: 'right', position: { x: point.x, y: point.y } });
+  const landed = await clickName;
+  if (landed !== '') {
+    proof.name = landed;
+    await handle.evaluate((node, name) => node.setAttribute('data-context-hit', name), landed);
+    return false;
+  }
+  proof.name = 'self';
+  proof.ran = true;
+  await handle.evaluate((node) => node.setAttribute('data-context-hit', 'self'));
+  return '';
+}
+
 test.describe('the room', () => {
   test('follows the playlist: Up next counts down, can be cancelled, skips unavailable videos', async ({
     page,
@@ -515,23 +577,18 @@ test.describe('the room', () => {
       return event.defaultPrevented;
     });
     expect(prevented).toBe(true);
-    // The center of the picture is the play icon. A forced click there is received by
-    // that icon, not the video. The corner of the picture is the video, and the click
-    // is not forced.
-    const [hit] = await Promise.all([
-      page.evaluate(
-        () =>
-          new Promise<string>((resolve) => {
-            document.addEventListener(
-              'contextmenu',
-              (event) => resolve((event.target as Element).localName),
-              { capture: true, once: true },
-            );
-          }),
-      ),
-      video.click({ button: 'right', position: { x: 8, y: 8 } }),
-    ]);
-    expect(hit).toBe('video');
+    // The sampled point has to be this video node: elementFromPoint identity, and the
+    // contextmenu target of the right-click at that point. Success is the empty string,
+    // which toBeTruthy() rejects. The mark and proof.ran are written only on that path,
+    // so deleting the expect leaves both unset. The point below is deliberately off the
+    // picture (viewport 2,2) so this proof fails until the corner of the video is sampled.
+    const proof = { ran: false, name: 'unset' };
+    expect(
+      await videoContextHit(page, video, { x: 2, y: 2, space: 'viewport' }, proof),
+      `hit <${proof.name}>`,
+    ).toBe('');
+    expect(proof.ran).toBe(true);
+    await expect(video).toHaveAttribute('data-context-hit', 'self');
     await expect(page.getByRole('menu')).toHaveCount(0);
     expect(await video.evaluate((el: HTMLVideoElement) => el.controls)).toBe(false);
     expect(await video.getAttribute('controlslist')).toContain('nodownload');

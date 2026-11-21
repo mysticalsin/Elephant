@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatUtcDateTime } from '@/lib/format';
 import type { ShareTotals } from '@/lib/shares';
@@ -70,5 +70,39 @@ describe('ShareStats window', () => {
     expect(viewers).toHaveAttribute('aria-label', exact.format(11_000_000_000));
     expect(screen.getByTestId('kpi-Watch time')).toHaveTextContent('4 s');
     expect(screen.getByTestId('kpi-Avg completion')).toHaveTextContent('50%');
+  });
+
+  it('compacts from 10,000 and does not round up into the next bucket', () => {
+    const exact = new Intl.NumberFormat('en-GB');
+    const cases: [number, RegExp][] = [
+      [9_999, /^9,999$/],
+      [10_000, /^10k$/i],
+      [10_001, /^10k$/i],
+      [99_999, /^99\.9k$/i],
+      [100_000, /^100k$/i],
+      [999_999, /^999\.9k$/i],
+      [1_000_000, /^1m$/i],
+    ];
+    for (const [n, shown] of cases) {
+      render(
+        <ShareStats
+          totals={{
+            opens: n,
+            plays: 1,
+            watchedMs: 4_000,
+            viewers: 1,
+            forwards: 0,
+            averageCompletion: null,
+          }}
+          completion={null}
+        />,
+      );
+      const dd = screen.getByTestId('kpi-Opens').querySelector('dd');
+      expect(dd, String(n)).not.toBeNull();
+      expect(dd?.textContent?.trim(), String(n)).toMatch(shown);
+      expect(dd, String(n)).toHaveAttribute('aria-label', exact.format(n));
+      expect(dd, String(n)).toHaveAttribute('title', exact.format(n));
+      cleanup();
+    }
   });
 });

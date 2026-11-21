@@ -37,4 +37,38 @@ describe('ShareStats window', () => {
     expect(formatUtcDateTime(AS_OF)).toContain('UTC');
     expect(line.querySelector('time')).toHaveAttribute('dateTime', new Date(AS_OF).toISOString());
   });
+
+  it('compacts a large count, keeps its exact value on the label, and leaves units alone', () => {
+    const compact = new Intl.NumberFormat('en-GB', {
+      notation: 'compact',
+      compactDisplay: 'short',
+      maximumFractionDigits: 1,
+    });
+    const exact = new Intl.NumberFormat('en-GB');
+    render(
+      <ShareStats
+        totals={{
+          opens: 1_323_579,
+          plays: 456_799,
+          watchedMs: 4_000,
+          viewers: 11_000_000_000,
+          forwards: 11_000_000_000,
+          averageCompletion: 0.5,
+        }}
+        completion={0.5}
+      />,
+    );
+
+    const opens = screen.getByTestId('kpi-Opens').querySelector('dd');
+    const plays = screen.getByTestId('kpi-Plays').querySelector('dd');
+    const viewers = screen.getByTestId('kpi-Viewers').querySelector('dd');
+    expect(opens).toHaveTextContent(compact.format(1_323_579));
+    expect(opens).toHaveAttribute('aria-label', exact.format(1_323_579));
+    expect(opens).toHaveAttribute('title', exact.format(1_323_579));
+    expect(plays).toHaveAttribute('aria-label', exact.format(456_799));
+    expect(viewers).toHaveTextContent(compact.format(11_000_000_000));
+    expect(viewers).toHaveAttribute('aria-label', exact.format(11_000_000_000));
+    expect(screen.getByTestId('kpi-Watch time')).toHaveTextContent('4 s');
+    expect(screen.getByTestId('kpi-Avg completion')).toHaveTextContent('50%');
+  });
 });

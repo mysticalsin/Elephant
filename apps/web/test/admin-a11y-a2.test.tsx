@@ -24,7 +24,26 @@ const self = {
   disabledAt: null,
 };
 
-function staffApi() {
+const otherActive = {
+  ...self,
+  id: '01C',
+  email: 'bea@example.invalid',
+  name: 'Bea',
+  disabledAt: null,
+};
+
+const otherDisabled = {
+  ...self,
+  id: '01D',
+  email: 'cam@example.invalid',
+  name: 'Cam',
+  disabledAt: 1,
+};
+
+const FORMAT_HINT = 'Enter a domain such as example.com';
+const REASON = 'You cannot disable your own account';
+
+function staffApi(items = [self]) {
   return stubApi({
     ...signedInAs({
       id: self.id,
@@ -32,12 +51,20 @@ function staffApi() {
       name: self.name,
       role: 'admin',
     }),
-    '/api/admin/users': () => json({ items: [self], nextCursor: null }),
+    '/api/admin/users': () => json({ items, nextCursor: null }),
     '/api/admin/access/roles': () =>
       json({
         items: [{ id: 'role_admin', name: 'Admin', system: true, sections: ['videos'] }],
       }),
   });
+}
+
+/** The reason is on screen: visible classes, not a screen-reader-only clip. */
+function expectVisibleReason(note: HTMLElement) {
+  expect(note).toHaveTextContent(REASON);
+  expect(note.className).toContain('text-sm');
+  expect(note.className).toContain('text-muted-foreground');
+  expect(note.className).not.toContain('sr-only');
 }
 
 describe('admin dashboard activity (A2-2)', () => {
@@ -67,27 +94,46 @@ describe('admin users (A2-6)', () => {
     await waitFor(() => expect(roles).toHaveFocus());
   });
 
-  it('explains a disabled self-disable control outside the title', async () => {
-    staffApi();
+  it('disables only your own active account and describes that control', async () => {
+    staffApi([self, otherActive, otherDisabled]);
     renderRoutes([{ path: '/admin/users', element: <UsersPage /> }], ['/admin/users']);
 
-    const buttons = await screen.findAllByRole('button', { name: 'Disable account: Ada' });
-    expect(buttons.length).toBeGreaterThan(0);
+    const own = await screen.findAllByRole('button', { name: 'Disable account: Ada' });
+    expect(own.length).toBeGreaterThan(0);
     await waitFor(() => {
-      for (const button of buttons) expect(button).toBeDisabled();
+      for (const button of own) expect(button).toBeDisabled();
     });
-    for (const button of buttons) {
+    for (const button of own) {
       const id = button.getAttribute('aria-describedby');
-      expect(id, 'reason is exposed with aria-describedby').toBeTruthy();
+      expect(id, 'the disabled control points at the reason').toBeTruthy();
       const note = document.getElementById(id ?? '');
-      expect(note).toHaveTextContent('You cannot disable your own account');
-      expect(note).toBeVisible();
+      expect(note).toBeTruthy();
+      expectVisibleReason(note as HTMLElement);
+    }
+
+    const activeOther = screen.getAllByRole('button', { name: 'Disable account: Bea' });
+    expect(activeOther.length).toBeGreaterThan(0);
+    for (const button of activeOther) {
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute('aria-describedby');
+    }
+
+    const disabledOther = screen.getAllByRole('button', { name: 'Enable account: Cam' });
+    expect(disabledOther.length).toBeGreaterThan(0);
+    for (const button of disabledOther) {
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute('aria-describedby');
     }
   });
 });
 
 describe('sign-in domains (A2-7)', () => {
-  it('maps an invalid domain to a usable hint', async () => {
+  async function addDomain(error: {
+    code: string;
+    message: string;
+    details?: unknown;
+    status?: number;
+  }) {
     const user = userEvent.setup();
     vi.stubGlobal(
       'fetch',
@@ -96,14 +142,8 @@ describe('sign-in domains (A2-7)', () => {
         const method = init?.method ?? 'GET';
         if (path === '/api/admin/allowed-domains' && method === 'POST') {
           return json(
-            {
-              error: {
-                code: 'validation',
-                message: 'Invalid request body',
-                details: { issues: [{ path: 'domain', message: 'Invalid domain' }] },
-              },
-            },
-            400,
+            { error: { code: error.code, message: error.message, details: error.details } },
+            error.status ?? 400,
           );
         }
         if (path === '/api/admin/allowed-domains') return json({ items: [] });
@@ -112,13 +152,50 @@ describe('sign-in domains (A2-7)', () => {
       }),
     );
     renderWithProviders(<DomainsTab />);
-
     await user.type(screen.getByLabelText('New domain'), 'not a domain');
     await user.click(screen.getByRole('button', { name: 'Add domain' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Enter a domain such as example.com',
-    );
-    expect(screen.queryByText('Invalid request body')).not.toBeInTheDocument();
+    return screen.findByRole('alert');
+  }
+
+  it('maps an invalid domain format to the hint', async () => {
+    const alert = await addDomain({
+      code: 'validation',
+      message: 'Invalid request body',
+      details: { issues: [{ path: 'domain', message: 'Invalid domain' }] },
+    });
+    expect(alert).toHaveTextContent(FORMAT_HINT);
+    expect(alert).not.toHaveTextContent('Invalid request body');
+  });
+
+  it('shows a conflict message and not the format hint', async () => {
+    const alert = await addDomain({
+      code: 'conflict',
+      message: 'This domain is already allowed',
+      status: 409,
+    });
+    expect(alert).toHaveTextContent('This domain is already allowed');
+    expect(alert).not.toHaveTextContent(FORMAT_HINT);
+  });
+
+  it('shows a non-format validation message and not the hint', async () => {
+    const alert = await addDomain({
+      code: 'validation',
+      message: 'Invalid request body',
+      details: { issues: [{ path: 'domain', message: 'Domain is too long' }] },
+    });
+    expect(alert).toHaveTextContent('Domain is too long');
+    expect(alert).not.toHaveTextContent(FORMAT_HINT);
+    expect(alert).not.toHaveTextContent('Invalid request body');
+  });
+
+  it('shows a server failure as errorMessage and not the hint', async () => {
+    const alert = await addDomain({
+      code: 'unavailable',
+      message: 'Could not save the domain',
+      status: 503,
+    });
+    expect(alert).toHaveTextContent('Could not save the domain');
+    expect(alert).not.toHaveTextContent(FORMAT_HINT);
   });
 });
 

@@ -40,6 +40,14 @@ test('the audit log does not widen the page at 320 or 640', async ({
     // The table stays wider than the viewport; only its scroller may scroll.
     const inner = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(inner, `scroller at ${width}`).toBeGreaterThan(1);
+    await scroller.focus();
+    const before = await scroller.evaluate((el) => el.scrollLeft);
+    await page.keyboard.press('ArrowRight');
+    const afterRight = await scroller.evaluate((el) => el.scrollLeft);
+    expect(afterRight, `ArrowRight at ${width}`).toBeGreaterThan(before);
+    await page.keyboard.press('ArrowLeft');
+    const afterLeft = await scroller.evaluate((el) => el.scrollLeft);
+    expect(afterLeft, `ArrowLeft at ${width}`).toBeLessThan(afterRight);
     const overflow = await pageOverflow(page);
     expect(overflow, `document at ${width}`).toBeLessThanOrEqual(1);
   }

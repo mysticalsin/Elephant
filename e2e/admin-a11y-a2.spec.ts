@@ -45,14 +45,14 @@ test('the audit log does not widen the page at 320 or 640', async ({
   }
 });
 
-// The 320px analytics overflow is handled in PR #72 (fix/ux-polish-sweep11).
-// This assertion is a real test so a run on main can show the failure; mark it
-// test.fixme only after that failure is confirmed. analytics.tsx is not edited here.
+// analytics.tsx is not edited. On main the loaded page did not overflow at 320px
+// (Chromium and WebKit), so this is not test.fixme. PR #72 (fix/ux-polish-sweep11)
+// still owns further analytics layout work.
 test('admin analytics does not widen the page at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/admin/analytics');
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
-  await expect(page.getByText('Published videos')).toBeVisible();
+  await expect(page.getByTestId('analytics-range')).toBeVisible();
   const overflow = await pageOverflow(page);
   expect(overflow).toBeLessThanOrEqual(1);
 });

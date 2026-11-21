@@ -6,8 +6,17 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
+import { ApiError } from '@/lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
 import { errorMessage, useDomainActions, useDomains, useStaff, type StaffRow } from '@/lib/portal';
+
+/** A domain the server rejects as invalid is a format hint; other failures keep the server's reason. */
+export function domainCreateError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'validation') {
+    return 'Enter a domain such as example.com';
+  }
+  return errorMessage(error);
+}
 
 /** Accounts whose address ends in `@domain`. */
 export const accountsOn = (domain: string, staff: readonly Pick<StaffRow, 'email'>[]) =>
@@ -32,7 +41,7 @@ export function DomainsTab() {
         toast.success({ title: `${domain.trim().toLowerCase()} can now sign in` });
         setDomain('');
       },
-      onError: (err) => setError(errorMessage(err)),
+      onError: (err) => setError(domainCreateError(err)),
     });
   };
 

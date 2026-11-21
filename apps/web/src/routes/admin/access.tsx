@@ -318,7 +318,12 @@ function DecisionsTab() {
           Show
         </Button>
       </form>
-      <div className="overflow-x-auto rounded-3xl border border-border bg-card">
+      <div
+        role="region"
+        aria-label="Scope decisions"
+        tabIndex={0}
+        className="overflow-x-auto rounded-3xl border border-border bg-card"
+      >
         <table className="w-full min-w-[40rem] border-collapse text-sm">
           <caption className="sr-only">Scope decisions</caption>
           <thead>

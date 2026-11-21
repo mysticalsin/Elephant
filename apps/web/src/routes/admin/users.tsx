@@ -7,7 +7,7 @@ import {
   Users as UsersIcon,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useId, useRef, useState, type RefObject } from 'react';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
 import { When } from '@/components/share/When';
 import { PageHeader } from '@/components/shell/PageHeader';
@@ -36,15 +36,24 @@ function UserActions({
   user,
   self,
   disabled,
+  triggerKey,
+  returnKey,
+  returnRef,
   onOpen,
   onAssign,
 }: {
   user: StaffRow;
   self: boolean;
   disabled: boolean;
+  /** Stable id of this row's Roles button, so Escape can return to the one that opened the dialog. */
+  triggerKey: string;
+  returnKey: string | null;
+  returnRef: RefObject<HTMLButtonElement | null>;
   onOpen: (user: StaffRow, change: Change) => void;
-  onAssign: (user: StaffRow) => void;
+  onAssign: (user: StaffRow, triggerKey: string) => void;
 }) {
+  const selfDisableId = useId();
+  const blocked = self && !disabled;
   return (
     <div className="flex flex-wrap gap-2 lg:justify-end">
       <Button
@@ -65,22 +74,28 @@ function UserActions({
       <Button
         variant="secondary"
         size="sm"
+        ref={returnKey === triggerKey ? returnRef : undefined}
         aria-label={`Assign roles: ${user.name || user.email}`}
-        onClick={() => onAssign(user)}
+        onClick={() => onAssign(user, triggerKey)}
       >
         Roles
       </Button>
       <Button
         variant="secondary"
         size="sm"
-        disabled={self && !disabled}
-        title={self && !disabled ? 'You cannot disable your own account' : undefined}
+        disabled={blocked}
+        aria-describedby={blocked ? selfDisableId : undefined}
         aria-label={`${disabled ? 'Enable' : 'Disable'} account: ${user.name || user.email}`}
         onClick={() => onOpen(user, { kind: 'disabled', to: !disabled })}
       >
         {disabled ? <UserCheck aria-hidden="true" /> : <UserRoundX aria-hidden="true" />}
         {disabled ? 'Enable' : 'Disable'}
       </Button>
+      {blocked ? (
+        <p id={selfDisableId} className="basis-full text-sm text-muted-foreground lg:text-right">
+          You cannot disable your own account
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -143,6 +158,8 @@ export default function UsersPage() {
   const query = useDeferredValue(search);
   const [pending, setPending] = useState<Pending | null>(null);
   const [assign, setAssign] = useState<StaffRow | null>(null);
+  const assignReturnKey = useRef<string | null>(null);
+  const assignReturnRef = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rows = staff.items.filter((u) => matchesUser(u, query));
   const copy = pending ? copyFor(pending) : null;
@@ -154,6 +171,10 @@ export default function UsersPage() {
   const open = (user: StaffRow, change: Change) => {
     setError(null);
     setPending({ user, change });
+  };
+  const openAssign = (user: StaffRow, triggerKey: string) => {
+    assignReturnKey.current = triggerKey;
+    setAssign(user);
   };
 
   return (
@@ -259,8 +280,11 @@ export default function UsersPage() {
                           user={u}
                           self={self}
                           disabled={disabled}
+                          triggerKey={`table:${u.id}`}
+                          returnKey={assignReturnKey.current}
+                          returnRef={assignReturnRef}
                           onOpen={open}
-                          onAssign={setAssign}
+                          onAssign={openAssign}
                         />
                       </td>
                     </tr>
@@ -297,8 +321,11 @@ export default function UsersPage() {
                     user={u}
                     self={u.id === me?.id}
                     disabled={disabled}
+                    triggerKey={`card:${u.id}`}
+                    returnKey={assignReturnKey.current}
+                    returnRef={assignReturnRef}
                     onOpen={open}
-                    onAssign={setAssign}
+                    onAssign={openAssign}
                   />
                 </li>
               );
@@ -344,12 +371,24 @@ export default function UsersPage() {
           );
         }}
       />
-      <AssignRolesDialog user={assign} onClose={() => setAssign(null)} />
+      <AssignRolesDialog
+        user={assign}
+        returnRef={assignReturnRef}
+        onClose={() => setAssign(null)}
+      />
     </>
   );
 }
 
-function AssignRolesDialog({ user, onClose }: { user: StaffRow | null; onClose: () => void }) {
+function AssignRolesDialog({
+  user,
+  onClose,
+  returnRef,
+}: {
+  user: StaffRow | null;
+  onClose: () => void;
+  returnRef: RefObject<HTMLButtonElement | null>;
+}) {
   const catalog = useAccessRoles();
   const save = useSetUserRoles();
   const [selected, setSelected] = useState<string[] | null>(null);
@@ -369,7 +408,15 @@ function AssignRolesDialog({ user, onClose }: { user: StaffRow | null; onClose: 
         }
       }}
     >
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          // Controlled, with no trigger: closing otherwise leaves focus on the body.
+          const trigger = returnRef.current;
+          if (trigger === null) return;
+          event.preventDefault();
+          trigger.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Roles for {user?.name || user?.email}</DialogTitle>
         </DialogHeader>

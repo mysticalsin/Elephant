@@ -214,7 +214,7 @@ export default function AuditPage() {
             role="region"
             aria-label="Audit entries"
             tabIndex={0}
-            className="overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
+            className="relative min-w-0 max-w-full overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
           >
             <table className="w-full min-w-[56rem] border-collapse text-sm">
               <caption className="sr-only">Audit log, newest first</caption>

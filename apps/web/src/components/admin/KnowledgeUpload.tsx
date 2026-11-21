@@ -1,4 +1,4 @@
-import { applyTransition, type TransitionLog } from '@vision/core';
+import { applyTransition, locatorName, type TransitionLog } from '@vision/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
@@ -79,7 +79,7 @@ function textRequired(review: KnowledgeReview): boolean {
 function filenameFromTitle(title: string): string | null {
   const stem = title.trim().replace(/[\\/]/g, ' ').replace(/\s+/g, ' ').trim();
   if (stem === '') return null;
-  const clipped = stem.slice(0, 180);
+  const clipped = locatorName(stem).slice(0, 180);
   return clipped.toLowerCase().endsWith('.txt') ? clipped : `${clipped}.txt`;
 }
 
@@ -200,7 +200,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
 
   const nameOf = (file: File): string | null => {
     const named = file.name.trim();
-    if (named !== '') return named;
+    if (named !== '') return locatorName(named);
     return filenameFromTitle(fieldsRef.current.title);
   };
 

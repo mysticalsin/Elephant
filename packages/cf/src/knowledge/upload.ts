@@ -7,6 +7,7 @@ import {
   AppError,
   CONFIDENTIALITY,
   feedKnowledge,
+  locatorName,
   ocrFacts,
   sha256HexBytes,
   textLayerUsable,
@@ -18,6 +19,8 @@ import {
   type RightsFacts,
 } from '@vision/core';
 import { extractDocument, MAX_KNOWLEDGE_BYTES } from './parse.js';
+
+export { locatorName };
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -56,15 +59,6 @@ function extensionOf(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? '';
   const dot = base.lastIndexOf('.');
   return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
-}
-
-export function locatorName(name: string): string {
-  const base = name.split(/[/\\]/).pop() ?? '';
-  let cleaned = '';
-  for (const char of base.trim()) {
-    if (char.charCodeAt(0) >= 32) cleaned += char;
-  }
-  return cleaned === '' ? 'file' : cleaned.slice(0, 200);
 }
 
 /** Extension decides the type. An empty or generic browser type is accepted; a conflicting type is not. */

@@ -216,6 +216,22 @@ describe('KnowledgeUpload', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('does not split an emoji at the end of a long paste name', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    const title = `${'a'.repeat(179)}\u{1F600}`;
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const name = await screen.findByRole('progressbar');
+    expect(name).toHaveAccessibleName(`${'a'.repeat(179)}.txt`);
+    const shown = name.getAttribute('aria-label') ?? '';
+    for (const char of shown) {
+      const code = char.codePointAt(0) ?? 0;
+      expect(code < 0xd800 || code > 0xdfff).toBe(true);
+    }
+  });
+
   it('names a paste from the title', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });

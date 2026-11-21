@@ -95,8 +95,17 @@ describe('locatorName', () => {
     ['.\u200B.', 'file'],
     ['..\u202E', 'file'],
     ['n'.repeat(250), 'n'.repeat(200)],
+    [`${'n'.repeat(198)}\u{1F600}`, `${'n'.repeat(198)}\u{1F600}`],
   ])('names %j as %j', (input, expected) => {
     expect(locatorName(input)).toBe(expected);
+  });
+
+  it('does not leave a lone surrogate when an emoji crosses 200 code units', () => {
+    const filename = locatorName(`${'n'.repeat(199)}\u{1F600}tail`);
+    const codes = [...filename].map((char) => char.codePointAt(0) ?? 0);
+    expect(codes.filter((code) => code >= 0xd800 && code <= 0xdfff)).toEqual([]);
+    expect(filename.length).toBeLessThanOrEqual(200);
+    expect(codes.filter((code) => code === 0x6e)).toHaveLength(199);
   });
 
   it('keeps every filename free of control, bidi and format characters', () => {

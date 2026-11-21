@@ -1,7 +1,7 @@
 /**
  * Prints a single-use sign-in URL for an existing admin and stores its hash in D1.
  * The URL is valid for 15 minutes and works once. Run from apps/api:
- *   npm run admin:signin-link -w @vision/api -- tony@mantu.com --origin https://vision.example
+ *   npm run admin:signin-link -w @vision/api -- sam.staff@mantu.com --origin https://vision.example
  * Needs `wrangler login` for production. Nothing secret is written to the database or the SQL shown.
  */
 import { spawnSync } from 'node:child_process';

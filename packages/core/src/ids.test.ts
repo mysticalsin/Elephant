@@ -54,7 +54,7 @@ describe('displayNameFromEmail', () => {
     ['owner.person@vision.invalid', 'Owner Person'],
     ['OWNER_PERSON@vision.invalid', 'Owner Person'],
     ['jean-luc.picard@amaris.com', 'Jean Luc Picard'],
-    ['tony+demo@mantu.com', 'Tony'],
+    ['sam.staff+demo@example.invalid', 'Sam Staff'],
     ['admin@mantu.com', 'Admin'],
     ['a.b.c@mantu.com', 'A B C'],
     ['+@mantu.com', '+'],

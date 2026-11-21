@@ -1266,7 +1266,7 @@ describe('verify limit buckets', () => {
     ctx.app.request(`${ORIGIN}/api/auth/otp/verify`, {
       method: 'POST',
       headers: { ...csrfHeaders, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
-      body: JSON.stringify({ email: 'tony@mantu.com', code: '000000' }),
+      body: JSON.stringify({ email: 'sam.staff@mantu.com', code: '000000' }),
     });
   const viewerVerify = (ctx: Ctx, token: string, ip: string) =>
     req(ctx, 'POST', token, '/otp/verify', {

@@ -48,7 +48,7 @@ function challenge(overrides: Partial<OtpChallenge> = {}): OtpChallenge {
   return {
     id: `01TESTCHALLENGE${String(seq).padStart(11, '0')}`,
     purpose: 'staff',
-    email: 'tony@mantu.com',
+    email: 'sam.staff@example.invalid',
     shareId: null,
     codeHash: 'a'.repeat(64),
     attempts: 0,
@@ -59,7 +59,7 @@ function challenge(overrides: Partial<OtpChallenge> = {}): OtpChallenge {
   };
 }
 
-const staffScope = { purpose: 'staff', email: 'tony@mantu.com', shareId: null } as const;
+const staffScope = { purpose: 'staff', email: 'sam.staff@example.invalid', shareId: null } as const;
 
 describe('createOtpStore', () => {
   it('round-trips a challenge', async () => {
@@ -81,13 +81,13 @@ describe('createOtpStore', () => {
     await store.create(challenge({ id: '01TESTCHALLENGE00000000000C', email: 'other@mantu.com' }));
     expect((await store.findLatestActive(staffScope))?.id).toBe('01TESTCHALLENGE00000000000A');
     expect(
-      (await store.findLatestActive({ purpose: 'viewer', email: 'tony@mantu.com', shareId }))?.id,
+      (await store.findLatestActive({ purpose: 'viewer', email: 'sam.staff@example.invalid', shareId }))?.id,
     ).toBe('01TESTCHALLENGE00000000000B');
     expect(
-      await store.findLatestActive({ purpose: 'viewer', email: 'tony@mantu.com', shareId: null }),
+      await store.findLatestActive({ purpose: 'viewer', email: 'sam.staff@example.invalid', shareId: null }),
     ).toBeNull();
     expect(
-      await store.findLatestActive({ purpose: 'staff', email: 'tony@mantu.com', shareId }),
+      await store.findLatestActive({ purpose: 'staff', email: 'sam.staff@example.invalid', shareId }),
     ).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe('createOtpStore', () => {
     await store.invalidateActive(staffScope, time.now + 5);
     expect(await store.findLatestActive(staffScope)).toBeNull();
     expect(
-      await store.findLatestActive({ purpose: 'viewer', email: 'tony@mantu.com', shareId }),
+      await store.findLatestActive({ purpose: 'viewer', email: 'sam.staff@example.invalid', shareId }),
     ).not.toBeNull();
     const row = await env.DB.prepare('SELECT consumed_at FROM otp_challenges WHERE id = ?')
       .bind('01TESTCHALLENGE00000000000A')

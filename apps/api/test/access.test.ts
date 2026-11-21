@@ -113,18 +113,18 @@ describe('access routes', () => {
     const deps = testDeps();
     const app = testApp(deps);
     const other = await signedIn(deps, 'admin');
-    const tony = await signedIn(deps, 'admin');
+    const bootstrapAdmin = await signedIn(deps, 'admin');
     await env.DB.prepare('UPDATE users SET email = ? WHERE id = ?')
-      .bind('admin@mantu.com', tony.user.id)
+      .bind('admin@mantu.com', bootstrapAdmin.user.id)
       .run();
 
-    const demote = await call(app, 'PATCH', `/api/admin/users/${tony.user.id}`, {
+    const demote = await call(app, 'PATCH', `/api/admin/users/${bootstrapAdmin.user.id}`, {
       cookie: other.cookie,
       json: { role: 'member' },
     });
     expect(demote.status).toBe(409);
 
-    const unassign = await call(app, 'PUT', `/api/admin/access/users/${tony.user.id}/roles`, {
+    const unassign = await call(app, 'PUT', `/api/admin/access/users/${bootstrapAdmin.user.id}/roles`, {
       cookie: other.cookie,
       json: { roleIds: [ROLE_IDS.manager], reason: 'Hand the account over' },
     });
@@ -133,8 +133,8 @@ describe('access routes', () => {
     await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?')
       .bind(START, other.user.id)
       .run();
-    const last = await call(app, 'PATCH', `/api/admin/users/${tony.user.id}`, {
-      cookie: tony.cookie,
+    const last = await call(app, 'PATCH', `/api/admin/users/${bootstrapAdmin.user.id}`, {
+      cookie: bootstrapAdmin.cookie,
       json: { role: 'member' },
     });
     expect(last.status).toBe(409);

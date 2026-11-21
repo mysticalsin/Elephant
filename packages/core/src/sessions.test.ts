@@ -49,8 +49,8 @@ function setup() {
   const store = new MemorySessionStore();
   const user: SessionUser = {
     id: 'u1',
-    email: 'tony@mantu.com',
-    name: 'Tony',
+    email: 'sam.staff@example.invalid',
+    name: 'Sam Staff',
     role: 'member',
     disabledAt: null,
   };
@@ -112,7 +112,7 @@ describe('resolveSession', () => {
     const { deps, user } = setup();
     const { cookieValue } = await createSession(deps, 'u1', meta);
     expect(await resolveSession(deps, cookieValue)).toEqual({
-      user: { id: 'u1', email: 'tony@mantu.com', name: 'Tony', role: 'member' },
+      user: { id: 'u1', email: 'sam.staff@example.invalid', name: 'Sam Staff', role: 'member' },
     });
     user.role = 'admin';
     expect((await resolveSession(deps, cookieValue))?.user.role).toBe('admin');

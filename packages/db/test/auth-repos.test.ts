@@ -38,15 +38,15 @@ describe('session store', () => {
 
   it('joins the session to its live user row', async () => {
     const u = await users.create(db, {
-      email: 'Tony@Mantu.com',
-      name: 'Tony',
+      email: 'Sam.Staff@Example.invalid',
+      name: 'Sam Staff',
       role: 'admin',
       createdAt: NOW,
     });
     await store.create(record(u.id));
     expect(await store.findWithUser('hash-1')).toEqual({
       session: record(u.id),
-      user: { id: u.id, email: 'tony@mantu.com', name: 'Tony', role: 'admin', disabledAt: null },
+      user: { id: u.id, email: 'sam.staff@example.invalid', name: 'Sam Staff', role: 'admin', disabledAt: null },
     });
 
     await env.DB.prepare('UPDATE users SET role = ?, disabled_at = ? WHERE id = ?')
@@ -136,7 +136,7 @@ describe('devOutbox.listLatest', () => {
 describe('adminLinks', () => {
   const link = (over: Partial<Parameters<typeof adminLinks.create>[1]> = {}) => ({
     id: 'link-1',
-    email: 'tony@mantu.com',
+    email: 'sam.staff@example.invalid',
     codeHash: 'h'.repeat(64),
     createdAt: NOW,
     expiresAt: NOW + 15 * 60 * 1000,
@@ -145,7 +145,7 @@ describe('adminLinks', () => {
 
   it('consume returns the admin email once, then null', async () => {
     await adminLinks.create(db, link());
-    expect(await adminLinks.consume(db, 'h'.repeat(64), NOW + 1)).toBe('tony@mantu.com');
+    expect(await adminLinks.consume(db, 'h'.repeat(64), NOW + 1)).toBe('sam.staff@example.invalid');
     expect(await adminLinks.consume(db, 'h'.repeat(64), NOW + 2)).toBeNull();
   });
 
@@ -155,7 +155,7 @@ describe('adminLinks', () => {
       adminLinks.consume(db, 'h'.repeat(64), NOW + 1),
       adminLinks.consume(db, 'h'.repeat(64), NOW + 1),
     ]);
-    expect(results.filter((r) => r !== null)).toEqual(['tony@mantu.com']);
+    expect(results.filter((r) => r !== null)).toEqual(['sam.staff@example.invalid']);
   });
 
   it('rejects an expired link and leaves it unconsumed', async () => {
@@ -170,7 +170,7 @@ describe('adminLinks', () => {
   it('never consumes a challenge of another purpose even with the same hash', async () => {
     await env.DB.prepare(
       `INSERT INTO otp_challenges (id, purpose, email, share_id, code_hash, attempts, expires_at, consumed_at, created_at)
-       VALUES ('c1', 'staff', 'tony@mantu.com', NULL, ?, 0, ?, NULL, ?)`,
+       VALUES ('c1', 'staff', 'sam.staff@example.invalid', NULL, ?, 0, ?, NULL, ?)`,
     )
       .bind('h'.repeat(64), NOW + 1000, NOW)
       .run();

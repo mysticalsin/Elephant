@@ -35,7 +35,7 @@ describe('buildAdminSigninLink', () => {
 
   it('builds the URL and an INSERT that stores only the token hash, expiring in 15 minutes', async () => {
     const link = await buildAdminSigninLink({
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       origin: 'https://vision.example',
       now: START,
       token: TOKEN,
@@ -45,14 +45,14 @@ describe('buildAdminSigninLink', () => {
     expect(link.token).toBe(TOKEN);
     expect(link.sql).toBe(
       'INSERT INTO otp_challenges (id, purpose, email, share_id, code_hash, attempts, expires_at, consumed_at, created_at) ' +
-        `VALUES ('${ID}', 'admin_link', 'tony@mantu.com', NULL, '${await sha256Hex(TOKEN)}', 0, ${START + 15 * MIN}, NULL, ${START});`,
+        `VALUES ('${ID}', 'admin_link', 'sam.staff@example.invalid', NULL, '${await sha256Hex(TOKEN)}', 0, ${START + 15 * MIN}, NULL, ${START});`,
     );
     expect(link.sql).not.toContain(TOKEN);
   });
 
   it('generates a fresh 256-bit token and ULID by default', async () => {
-    const a = await buildAdminSigninLink({ email: 'tony@mantu.com', origin: ORIGIN, now: START });
-    const b = await buildAdminSigninLink({ email: 'tony@mantu.com', origin: ORIGIN, now: START });
+    const a = await buildAdminSigninLink({ email: 'sam.staff@example.invalid', origin: ORIGIN, now: START });
+    const b = await buildAdminSigninLink({ email: 'sam.staff@example.invalid', origin: ORIGIN, now: START });
     expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a.token).not.toBe(b.token);
     expect(a.sql).toMatch(/VALUES \('[0-9A-HJKMNP-TV-Z]{26}', 'admin_link'/);
@@ -60,23 +60,23 @@ describe('buildAdminSigninLink', () => {
 
   it('normalizes the email and the origin', async () => {
     const link = await buildAdminSigninLink({
-      email: '  Tony.W@Mantu.COM ',
+      email: '  Sam.S@Example.INVALID ',
       origin: 'https://vision.example/some/path/?x=1',
       now: START,
       token: TOKEN,
     });
-    expect(link.sql).toContain("'tony.w@mantu.com'");
+    expect(link.sql).toContain("'sam.s@example.invalid'");
     expect(link.url).toBe(`https://vision.example/api/auth/link/${TOKEN}`);
   });
 
   it.each([
-    "tony@mantu.com'; DROP TABLE users; --",
+    "sam.staff@example.invalid'; DROP TABLE users; --",
     "o'brien@mantu.com",
-    'tony@mantu.com; select 1',
-    'tony mantu@mantu.com',
-    'tony@mantu',
+    'sam.staff@example.invalid; select 1',
+    'sam staff@example.invalid',
+    'sam.staff@example',
     '@mantu.com',
-    'tony@',
+    'sam.staff@',
     'to\nny@mantu.com',
     'a@b@mantu.com',
     '"quoted"@mantu.com',
@@ -91,15 +91,15 @@ describe('buildAdminSigninLink', () => {
     'rejects the invalid origin %j',
     async (origin) => {
       await expect(
-        buildAdminSigninLink({ email: 'tony@mantu.com', origin, now: START }),
+        buildAdminSigninLink({ email: 'sam.staff@example.invalid', origin, now: START }),
       ).rejects.toThrow(/origin/i);
     },
   );
 
   it('produces SQL that D1 accepts and the app redeems once', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
     const link = await buildAdminSigninLink({
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       origin: ORIGIN,
       now: START,
     });
@@ -112,9 +112,9 @@ describe('buildAdminSigninLink', () => {
 
 describe('parseCliArgs', () => {
   it('takes the email and defaults to production, which needs an explicit origin', () => {
-    expect(() => parseCliArgs(['tony@mantu.com'])).toThrow(/--origin/);
-    expect(parseCliArgs(['tony@mantu.com', '--origin', 'https://vision.example'])).toEqual({
-      email: 'tony@mantu.com',
+    expect(() => parseCliArgs(['sam.staff@example.invalid'])).toThrow(/--origin/);
+    expect(parseCliArgs(['sam.staff@example.invalid', '--origin', 'https://vision.example'])).toEqual({
+      email: 'sam.staff@example.invalid',
       env: 'production',
       origin: 'https://vision.example',
       dryRun: false,
@@ -122,11 +122,11 @@ describe('parseCliArgs', () => {
   });
 
   it('defaults the origin for the local environments', () => {
-    expect(parseCliArgs(['--env', 'dev', 'tony@mantu.com'])).toMatchObject({
+    expect(parseCliArgs(['--env', 'dev', 'sam.staff@example.invalid'])).toMatchObject({
       env: 'dev',
       origin: 'http://localhost:8787',
     });
-    expect(parseCliArgs(['tony@mantu.com', '--env=e2e', '--dry-run'])).toMatchObject({
+    expect(parseCliArgs(['sam.staff@example.invalid', '--env=e2e', '--dry-run'])).toMatchObject({
       env: 'e2e',
       origin: 'http://localhost:8788',
       dryRun: true,
@@ -197,12 +197,12 @@ describe('GET /api/auth/link/:token', () => {
 
   it('signs an admin in once: cookie + redirect to /, then the same link is rejected', async () => {
     await users.create(db, {
-      email: 'tony@mantu.com',
-      name: 'Tony',
+      email: 'sam.staff@example.invalid',
+      name: 'Sam Staff',
       role: 'admin',
       createdAt: START,
     });
-    const link = await plant('tony@mantu.com');
+    const link = await plant('sam.staff@example.invalid');
     const app = testApp({ clock });
 
     const first = await app.request(link.url);
@@ -220,13 +220,13 @@ describe('GET /api/auth/link/:token', () => {
     expect(await me.json()).toEqual({
       user: {
         id: expect.any(String),
-        email: 'tony@mantu.com',
-        name: 'Tony',
+        email: 'sam.staff@example.invalid',
+        name: 'Sam Staff',
         role: 'admin',
         sections: expect.any(Array),
       },
     });
-    expect((await users.findByEmail(db, 'tony@mantu.com'))?.lastLoginAt).toBe(START);
+    expect((await users.findByEmail(db, 'sam.staff@example.invalid'))?.lastLoginAt).toBe(START);
 
     const second = await app.request(link.url);
     expect(second.status).toBe(302);
@@ -237,11 +237,11 @@ describe('GET /api/auth/link/:token', () => {
 
   it('audits the sign-in as staff.signin with method link, by ids only', async () => {
     const admin = await users.create(db, {
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       role: 'admin',
       createdAt: START,
     });
-    const link = await plant('tony@mantu.com');
+    const link = await plant('sam.staff@example.invalid');
     expect((await open(link.url)).status).toBe(302);
     const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
     expect(rows.results).toHaveLength(1);
@@ -253,19 +253,19 @@ describe('GET /api/auth/link/:token', () => {
       target_id: admin.id,
       metadata: JSON.stringify({ method: 'link' }),
     });
-    expect(JSON.stringify(rows.results)).not.toContain('tony@mantu.com');
+    expect(JSON.stringify(rows.results)).not.toContain('sam.staff@example.invalid');
   });
 
   it('writes no sign-in audit row for a refused link', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'member', createdAt: START });
-    const link = await plant('tony@mantu.com');
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'member', createdAt: START });
+    const link = await plant('sam.staff@example.invalid');
     expect((await open(link.url)).headers.get('location')).toBe(EXPIRED);
     expect(await count('audit_log')).toBe(0);
   });
 
   it('a failed audit write fails the sign-in and leaves no session and no cookie', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
-    const link = await plant('tony@mantu.com');
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
+    const link = await plant('sam.staff@example.invalid');
     await env.DB.exec(
       `CREATE TRIGGER fail_link_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'staff.signin' BEGIN SELECT RAISE(ABORT, 'audit down'); END`,
     );
@@ -281,8 +281,8 @@ describe('GET /api/auth/link/:token', () => {
   });
 
   it('rejects an expired link (15 minutes) without a cookie', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
-    const link = await plant('tony@mantu.com');
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
+    const link = await plant('sam.staff@example.invalid');
     time.now = START + 15 * MIN;
     const res = await open(link.url);
     expect(res.status).toBe(302);
@@ -291,8 +291,8 @@ describe('GET /api/auth/link/:token', () => {
   });
 
   it('accepts a link one millisecond before it expires', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
-    const link = await plant('tony@mantu.com');
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
+    const link = await plant('sam.staff@example.invalid');
     time.now = START + 15 * MIN - 1;
     expect((await open(link.url)).headers.get('location')).toBe('/');
   });
@@ -302,13 +302,13 @@ describe('GET /api/auth/link/:token', () => {
     ['a disabled admin', 'disabled'],
   ])('rejects a link for %s and burns it', async (_name, kind) => {
     const u = await users.create(db, {
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       role: kind === 'member' ? 'member' : 'admin',
       createdAt: START,
     });
     if (kind === 'disabled')
       await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').bind(START, u.id).run();
-    const link = await plant('tony@mantu.com');
+    const link = await plant('sam.staff@example.invalid');
     const res = await open(link.url);
     expect(res.headers.get('location')).toBe(EXPIRED);
     expect(res.headers.get('set-cookie')).toBeNull();
@@ -356,11 +356,11 @@ describe('GET /api/auth/link/:token', () => {
   );
 
   it('rotates: a session presented with the link is deleted', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
     const app = testApp({ clock });
-    const first = await app.request((await plant('tony@mantu.com')).url);
+    const first = await app.request((await plant('sam.staff@example.invalid')).url);
     const oldCookie = first.headers.get('set-cookie')?.split(';')[0] ?? '';
-    const second = await app.request((await plant('tony@mantu.com')).url, {
+    const second = await app.request((await plant('sam.staff@example.invalid')).url, {
       headers: { Cookie: oldCookie },
     });
     const newCookie = second.headers.get('set-cookie')?.split(';')[0] ?? '';
@@ -372,12 +372,12 @@ describe('GET /api/auth/link/:token', () => {
   });
 
   it('is not an OTP: the staff verify endpoint does not accept the token', async () => {
-    await users.create(db, { email: 'tony@mantu.com', role: 'admin', createdAt: START });
-    await plant('tony@mantu.com');
+    await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: START });
+    await plant('sam.staff@example.invalid');
     const res = await testApp({ clock }).request(`${ORIGIN}/api/auth/otp/verify`, {
       method: 'POST',
       headers: { ...csrfHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'tony@mantu.com', code: '000000' }),
+      body: JSON.stringify({ email: 'sam.staff@example.invalid', code: '000000' }),
     });
     expect(res.status).toBe(400);
   });

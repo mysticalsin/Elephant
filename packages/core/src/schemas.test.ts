@@ -146,6 +146,11 @@ describe('PatchVideoBody', () => {
     expect(r.serviceLineId).toBeNull();
   });
 
+  it('asks for the updatedAt the client read when the patch replaces use cases', () => {
+    expect(PatchVideoBody.safeParse({ useCaseIds: [ID] }).success).toBe(false);
+    expect(PatchVideoBody.safeParse({ title: 'T' }).success).toBe(true);
+  });
+
   it('enforces length limits', () => {
     expect(PatchVideoBody.safeParse({ title: 'x'.repeat(201) }).success).toBe(false);
     expect(PatchVideoBody.safeParse({ description: 'x'.repeat(5001) }).success).toBe(false);

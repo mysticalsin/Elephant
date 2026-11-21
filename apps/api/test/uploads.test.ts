@@ -516,6 +516,23 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     expect(ctx.workflow.started).toHaveLength(1);
   });
 
+  it('returns the same videoId and versionId when the owner completes again', async () => {
+    const ctx = await setup();
+    const { uploadId } = await create(ctx);
+    await putPart(ctx, uploadId, 1, 'hello world');
+    const first = await complete(ctx, uploadId);
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as { videoId: string; versionId: string };
+
+    const again = await complete(ctx, uploadId);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ videoId: body.videoId, versionId: body.versionId });
+    expect(await count('videos')).toBe(1);
+    expect(await count('video_versions')).toBe(1);
+    expect(ctx.workflow.started).toEqual([body.versionId]);
+    expect(await audits('upload.complete')).toHaveLength(1);
+  });
+
   it('adds version 2 to an existing video and leaves a published video published', async () => {
     const ctx = await setup();
     const { videoId, versionId: v1 } = await seedVideo(ctx, 'published');

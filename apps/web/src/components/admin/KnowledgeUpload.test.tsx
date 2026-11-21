@@ -142,6 +142,15 @@ describe('KnowledgeUpload', () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
+  it('keeps Add disabled when the title is only slashes', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: '///' }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('does not store an empty title as pasted.txt', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });

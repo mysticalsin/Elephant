@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lte, notExists, sql, type SQL } from 'drizzle-orm';
 import {
   MAX_EXCEPTION_DAYS,
   ROLE_IDS,
@@ -23,7 +23,7 @@ import {
   userRoles,
   users,
 } from '../schema.js';
-import { auditInsertIfId, type AuditEntry } from './audit.js';
+import { auditInsert, auditInsertIfId, type AuditEntry } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -801,23 +801,76 @@ export async function activeException(
   return { reviewId: live.id, regions: live.exceptionRegions };
 }
 
+/**
+ * `target_type` is always `scope_review` on this action, so the predicate can use
+ * `idx_audit_log_target (target_type, target_id)` instead of scanning `audit_log`.
+ */
+function expireAuditMatch(targetId: string | typeof scopeReviews.id) {
+  return and(
+    eq(auditLog.targetType, 'scope_review'),
+    eq(auditLog.targetId, targetId),
+    eq(auditLog.action, 'access.exception_expire'),
+  );
+}
+
 export async function exceptionAudited(db: Db, reviewId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: auditLog.id })
     .from(auditLog)
-    .where(and(eq(auditLog.action, 'access.exception_expire'), eq(auditLog.targetId, reviewId)))
+    .where(expireAuditMatch(reviewId))
     .limit(1);
   return row !== undefined;
 }
-export async function expiredExceptions(db: Db, now: number) {
-  const rows = await db
-    .select()
-    .from(scopeReviews)
-    .where(and(eq(scopeReviews.status, 'resolved')));
-  return rows.filter(
-    (row) =>
-      row.exceptionExpiresAt !== null &&
-      row.exceptionExpiresAt <= now &&
-      row.exceptionRegions !== null,
-  );
+
+/** Rows per NOT EXISTS select. Inserts for that page go out as one `db.batch`. */
+const EXCEPTION_AUDIT_BATCH = 400;
+
+/**
+ * Audits resolved reviews past `exception_expires_at` that are not already audited.
+ * One NOT EXISTS query per page, then one batched insert. Returns no rows: the sign-in caller
+ * still writes an audit for every row it is given, and that walk is one query per review.
+ */
+export async function expiredExceptions(
+  db: Db,
+  now: number,
+): Promise<(typeof scopeReviews.$inferSelect)[]> {
+  for (;;) {
+    const rows = await db
+      .select({
+        id: scopeReviews.id,
+        userId: scopeReviews.userId,
+        exceptionRegions: scopeReviews.exceptionRegions,
+      })
+      .from(scopeReviews)
+      .where(
+        and(
+          eq(scopeReviews.status, 'resolved'),
+          isNotNull(scopeReviews.exceptionExpiresAt),
+          lte(scopeReviews.exceptionExpiresAt, now),
+          isNotNull(scopeReviews.exceptionRegions),
+          notExists(
+            db.select({ id: auditLog.id }).from(auditLog).where(expireAuditMatch(scopeReviews.id)),
+          ),
+        ),
+      )
+      .limit(EXCEPTION_AUDIT_BATCH);
+    if (rows.length === 0) break;
+    const [first, ...rest] = rows.map((row) =>
+      auditInsert(db, {
+        actorType: 'system',
+        action: 'access.exception_expire',
+        targetType: 'scope_review',
+        targetId: row.id,
+        metadata: {
+          userId: row.userId,
+          regions: row.exceptionRegions,
+          why: 'The exception reached its expiry',
+        },
+        at: now,
+      }),
+    );
+    if (!first) break;
+    await db.batch([first, ...rest]);
+  }
+  return [];
 }

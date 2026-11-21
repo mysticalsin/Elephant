@@ -133,17 +133,31 @@ describe('KnowledgeUpload', () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
-  it('adds pasted text as pasted.txt', async () => {
+  it('does not store an empty title as pasted.txt', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
     create.mockResolvedValue({ created: true, data: {} });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.queryByText('pasted.txt')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('names a paste from the title', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: 'Harbour note' }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
     await user.click(screen.getByRole('button', { name: 'Add' }));
-    expect(await screen.findByText('pasted.txt')).toBeInTheDocument();
+    expect(await screen.findByText('Harbour note.txt')).toBeInTheDocument();
+    expect(screen.queryByText('pasted.txt')).not.toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(create.mock.calls[0]?.[0]).toBeInstanceOf(File);
+    expect((create.mock.calls[0]?.[0] as File).name).toBe('Harbour note.txt');
     expect(screen.getByLabelText('Paste')).toHaveValue('');
   });
 

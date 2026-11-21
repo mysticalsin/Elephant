@@ -380,8 +380,10 @@ export function transitionKnowledgeUpload(
       if (event.confidentiality.trim() === '') {
         return refuse(from, knownEvent(event), 'confidentiality has not been chosen');
       }
-      const textRequired = state.review.source === 'reading' || state.review.editable;
-      if (textRequired && state.review.text.trim() === '') {
+      if (
+        (state.review.source === 'reading' || state.review.editable) &&
+        state.review.text.trim() === ''
+      ) {
         return allowTransition({ ...state, error: 'That file needs text' });
       }
       return allowTransition(

@@ -75,6 +75,14 @@ function textRequired(review: KnowledgeReview): boolean {
   return review.source === 'reading' || review.editable;
 }
 
+/** The paste is stored under the title. An empty title has no name, so it is not stored. */
+function filenameFromTitle(title: string): string | null {
+  const stem = title.trim().replace(/[\\/]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (stem === '') return null;
+  const clipped = stem.slice(0, 180);
+  return clipped.toLowerCase().endsWith('.txt') ? clipped : `${clipped}.txt`;
+}
+
 /** One drop zone, a file picker, and a paste box. Each file waits for Save. */
 export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   const client = useQueryClient();
@@ -190,11 +198,21 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     }
   };
 
+  const nameOf = (file: File): string | null => {
+    const named = file.name.trim();
+    if (named !== '') return named;
+    return filenameFromTitle(fieldsRef.current.title);
+  };
+
   const enqueue = (files: File[]) => {
-    const incoming = files[0];
+    const ready = files.flatMap((file) => {
+      const name = nameOf(file);
+      return name === null ? [] : [{ file, name }];
+    });
+    const incoming = ready[0];
     const reviewing = jobsRef.current.find((job) => job.state.status === 'review');
     if (reviewing && incoming) {
-      const name = incoming.name || 'pasted.txt';
+      const name = incoming.name;
       const applied = applyTransition(
         initialKnowledgeUpload(),
         transitionKnowledgeUpload(initialKnowledgeUpload(), { type: 'accept', name }),
@@ -203,7 +221,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
       const generation = reviewing.generation + 1;
       const copy = jobsRef.current.map((job) =>
         job.id === reviewing.id
-          ? { ...job, file: incoming, state: applied.state, generation }
+          ? { ...job, file: incoming.file, state: applied.state, generation }
           : job,
       );
       jobsRef.current = copy;
@@ -211,8 +229,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
       void run(reviewing.id, generation);
       return;
     }
-    const next = files.map((file) => {
-      const name = file.name || 'pasted.txt';
+    const next = ready.map(({ file, name }) => {
       const applied = applyTransition(
         initialKnowledgeUpload(),
         transitionKnowledgeUpload(initialKnowledgeUpload(), { type: 'accept', name }),
@@ -317,8 +334,9 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
         onSubmit={(event) => {
           event.preventDefault();
           const text = paste.trim();
-          if (text === '') return;
-          const file = new File([paste], 'pasted.txt', { type: 'text/plain' });
+          const name = filenameFromTitle(fields.title);
+          if (text === '' || name === null) return;
+          const file = new File([paste], name, { type: 'text/plain' });
           setPaste('');
           enqueue([file]);
         }}
@@ -333,7 +351,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
           />
         </div>
         <div>
-          <Button type="submit" disabled={paste.trim() === ''}>
+          <Button type="submit" disabled={paste.trim() === '' || fields.title.trim() === ''}>
             Add
           </Button>
         </div>

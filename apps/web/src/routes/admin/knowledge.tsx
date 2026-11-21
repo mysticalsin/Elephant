@@ -99,7 +99,6 @@ export default function KnowledgePage() {
     <>
       <PageHeader title="Knowledge" />
       <div data-testid="knowledge-page" className="grid min-w-0 max-w-3xl gap-8">
-        <KnowledgeUpload fields={fields} />
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="min-w-0 sm:col-span-2">
             <Label htmlFor="knowledge-title">Title</Label>
@@ -166,6 +165,7 @@ export default function KnowledgePage() {
             />
           </div>
         </div>
+        <KnowledgeUpload fields={fields} />
 
         <form onSubmit={onSearch} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -178,7 +178,7 @@ export default function KnowledgePage() {
           </div>
           <SelectField
             id="filter-kind"
-            label="Kind"
+            label="Search kind"
             value={kind}
             options={KNOWLEDGE_KINDS}
             onChange={setKind}
@@ -186,14 +186,14 @@ export default function KnowledgePage() {
           />
           <SelectField
             id="filter-label"
-            label="Label"
+            label="Search label"
             value={label}
             options={DATA_SOURCES}
             onChange={setLabel}
             blank
           />
           <div>
-            <Label htmlFor="filter-region">Region</Label>
+            <Label htmlFor="filter-region">Search region</Label>
             <Input
               id="filter-region"
               value={region}
@@ -201,7 +201,7 @@ export default function KnowledgePage() {
             />
           </div>
           <div>
-            <Label htmlFor="filter-year">Year</Label>
+            <Label htmlFor="filter-year">Search year</Label>
             <Input
               id="filter-year"
               inputMode="numeric"
@@ -219,9 +219,11 @@ export default function KnowledgePage() {
 
         {submitted ? (
           search.isError ? (
-            <p className="text-danger">Could not search</p>
+            <p className="text-danger" role="alert">
+              Could not search
+            </p>
           ) : search.isPending || search.isFetching ? (
-            <p>Loading</p>
+            <p role="status">Loading</p>
           ) : !hits || hits.length === 0 ? (
             <p>No results</p>
           ) : (
@@ -244,9 +246,11 @@ export default function KnowledgePage() {
             </ul>
           )
         ) : items.isPending ? (
-          <p>Loading</p>
+          <p role="status">Loading</p>
         ) : items.isError ? (
-          <p className="text-danger">Could not load</p>
+          <p className="text-danger" role="alert">
+            Could not load
+          </p>
         ) : (items.data?.data.length ?? 0) === 0 ? (
           <p>No items</p>
         ) : (

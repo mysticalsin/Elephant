@@ -118,7 +118,7 @@ Progress on the bar, matching the screen today: sniffing and extracting stay at 
 
 ## What stays the same on screen
 
-- Paste of blank text does nothing. Add stays disabled until there is text. A paste is `pasted.txt`.
+- Paste of blank text does nothing. Add stays disabled until there is text and a title. The paste is stored under that title, as a `.txt` file.
 - A text file, a PDF with a text layer, an office file, and a scan all wait for Save. Nothing is stored before that.
 - A file picked while a review is open replaces that row and still waits.
 - Save with an empty box shows `That file needs text` and does not upload.

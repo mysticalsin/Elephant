@@ -84,9 +84,11 @@ test('picker, paste, drop and a rejected file', async ({ page }) => {
   await saveKnowledge(page);
   await expect(page.getByText('Uploaded').first()).toBeVisible();
 
+  const pasteTitle = `Paste ${stamp}`;
+  await page.getByLabel('Title').fill(pasteTitle);
   await page.getByLabel('Paste').fill(`Northwind keeps the regional proposal ${stamp} paste`);
   await page.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByText('pasted.txt')).toBeVisible();
+  await expect(page.getByText(`${pasteTitle}.txt`)).toBeVisible();
   await saveKnowledge(page);
   await expect(page.getByText('Uploaded').first()).toBeVisible();
 

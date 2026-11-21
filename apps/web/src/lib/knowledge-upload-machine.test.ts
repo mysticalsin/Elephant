@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { LOW_OCR_CONFIDENCE, applyTransition } from '@vision/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -413,7 +414,7 @@ describe('knowledge upload machine', () => {
   });
 
   it('does not default confidentiality and does not add a legacy office sentence', () => {
-    const source = readFileSync(new URL('./knowledge-upload-machine.ts', import.meta.url), 'utf8');
+    const source = readFileSync(join(process.cwd(), 'src/lib/knowledge-upload-machine.ts'), 'utf8');
     expect(source).not.toMatch(/confidentiality:\s*'internal'/);
     expect(source).not.toContain('Save it as .docx or .pptx and try again');
   });

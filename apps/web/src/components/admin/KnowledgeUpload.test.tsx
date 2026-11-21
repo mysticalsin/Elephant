@@ -167,6 +167,27 @@ describe('KnowledgeUpload', () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
+  it('does not upload a reading when confidentiality has not been chosen', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue(reviewOf('Harbour', 90, [{ page: 1, confidence: 90 }]));
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, confidentiality: '' }} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('still uploads a text file when confidentiality is blank', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, confidentiality: '' }} />);
+    await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it('does not upload an empty reading', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue(reviewOf('Harbour', 90, [{ page: 1, confidence: 90 }]));

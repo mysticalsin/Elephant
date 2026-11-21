@@ -29,6 +29,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { languageName } from '@/lib/language';
 import { useTaxonomy } from '@/lib/library';
+import { advanceUpdatedAt, saveErrorText, withUseCaseToken } from '@/lib/video-patch';
 
 const COMMON_LANGUAGES = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'ar'];
 
@@ -57,8 +58,13 @@ function DetailsCard({ data, savedUseCaseIds }: { data: ReviewData; savedUseCase
   const [language, setLanguage] = useState(video.language);
   const [useCaseIds, setUseCaseIds] = useState<string[]>(savedUseCaseIds);
   const [useCasesTouched, setUseCasesTouched] = useState(false);
+  const seenUpdatedAt = useRef(video.updatedAt);
+  if (video.updatedAt > seenUpdatedAt.current) seenUpdatedAt.current = video.updatedAt;
   const save = useAdminMutation((body: Record<string, unknown>) =>
-    api(`/api/admin/videos/${video.id}`, { method: 'PATCH', body }),
+    api<{ video: { updatedAt: number } }>(`/api/admin/videos/${video.id}`, {
+      method: 'PATCH',
+      body,
+    }),
   );
 
   const languages = [
@@ -89,15 +95,16 @@ function DetailsCard({ data, savedUseCaseIds }: { data: ReviewData; savedUseCase
         onSubmit={(e) => {
           e.preventDefault();
           if (!dirty) return;
-          save.mutate(changes, {
-            onSuccess: () => {
+          save.mutate(withUseCaseToken(changes, seenUpdatedAt.current), {
+            onSuccess: (body) => {
+              seenUpdatedAt.current = advanceUpdatedAt(seenUpdatedAt.current, body.video.updatedAt);
               setUseCasesTouched(false);
               toast.success({ title: 'Details saved' });
             },
             onError: (err) =>
               toast.error({
                 title: 'Could not save',
-                description: err instanceof ApiError ? err.message : 'Try again.',
+                description: saveErrorText(err),
               }),
           });
         }}

@@ -57,6 +57,16 @@ function asActive(upload: Upload): ActiveUpload {
 const tooLarge = (expected: number) =>
   new AppError('payload_too_large', `Part is larger than the ${expected} bytes this part takes`);
 
+/** The ids the first complete stored. They are the ids the key was built from. */
+function replayedCompletion(
+  upload: ActiveUpload,
+): { videoId: string; versionId: string } | { videoId: string; sourceId: string } {
+  const ids = parseUploadKey(upload.key);
+  if (!ids) throw new Error(`uploads: row ${upload.id} has an unrecognised key`);
+  if (ids.kind === 'source') return { videoId: ids.videoId, sourceId: ids.sourceId };
+  return { videoId: ids.videoId, versionId: ids.versionId };
+}
+
 /**
  * The part body as a stream, bounded to `expected` bytes. Content-Length is required (browser Blob
  * uploads always send it; storage needs the length up front and buffering a part would risk the
@@ -201,7 +211,14 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/admin/uploads/:id/complete', async (c) => {
     const { user, upload } = await loadUpload(c);
-    if (upload.completedAt !== null) throw new AppError('conflict', 'Upload is already completed');
+    // The owner already finished this upload. Hand back the ids in the key. A second call must
+    // not open another version or source file, and it must not start the workflow again.
+    if (upload.completedAt !== null) {
+      if (upload.createdBy !== user.id) {
+        throw new AppError('conflict', 'Upload is already completed');
+      }
+      return c.json(replayedCompletion(upload));
+    }
 
     const count = partCountOf(upload.size, upload.partSize);
     const have = new Map((upload.parts ?? []).map((p) => [p.partNumber, p]));

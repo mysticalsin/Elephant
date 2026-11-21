@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
@@ -43,6 +43,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { languageName } from '@/lib/language';
 import { useTaxonomy } from '@/lib/library';
+import { advanceUpdatedAt, saveErrorText, withUseCaseToken } from '@/lib/video-patch';
 
 const COMMON_LANGUAGES = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'ar'];
 
@@ -106,9 +107,14 @@ function DetailsForm({ detail }: { detail: AdminVideoDetail }) {
     reset,
     formState: { errors, dirtyFields, isDirty },
   } = useForm<Values>({ resolver: zodResolver(schema), values: initial });
+  const seenUpdatedAt = useRef(video.updatedAt);
+  if (video.updatedAt > seenUpdatedAt.current) seenUpdatedAt.current = video.updatedAt;
   const save = useAdminMutation(
     (body: Record<string, unknown>) =>
-      api(`/api/admin/videos/${video.id}`, { method: 'PATCH', body }),
+      api<{ video: { updatedAt: number } }>(`/api/admin/videos/${video.id}`, {
+        method: 'PATCH',
+        body,
+      }),
     { library: true },
   );
 
@@ -131,12 +137,15 @@ function DetailsForm({ detail }: { detail: AdminVideoDetail }) {
             key === 'description' && values.description.trim() === '' ? null : values[key];
         }
         if (Object.keys(changes).length === 0) return;
-        save.mutate(changes, {
-          onSuccess: () => toast.success({ title: 'Details saved' }),
+        save.mutate(withUseCaseToken(changes, seenUpdatedAt.current), {
+          onSuccess: (body) => {
+            seenUpdatedAt.current = advanceUpdatedAt(seenUpdatedAt.current, body.video.updatedAt);
+            toast.success({ title: 'Details saved' });
+          },
           onError: (err) =>
             toast.error({
               title: 'Could not save',
-              description: err instanceof ApiError ? err.message : 'Try again.',
+              description: saveErrorText(err),
             }),
         });
       })}

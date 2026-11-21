@@ -493,14 +493,16 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     expect((await videos.findById(db, videoId))?.title).toBe('t'.repeat(200));
   });
 
-  it('completing twice is a 409 and creates nothing the second time', async () => {
+  it('completing twice returns the same ids and creates nothing the second time', async () => {
     const ctx = await setup();
     const { uploadId } = await create(ctx);
     await putPart(ctx, uploadId, 1, 'hello world');
-    expect((await complete(ctx, uploadId)).status).toBe(200);
+    const first = await complete(ctx, uploadId);
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as { videoId: string; versionId: string };
     const again = await complete(ctx, uploadId);
-    expect(again.status).toBe(409);
-    expect(await again.json()).toMatchObject({ error: { code: 'conflict' } });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(body);
     expect(
       (await env.DB.prepare('SELECT COUNT(*) AS n FROM videos').first<{ n: number }>())?.n,
     ).toBe(1);
@@ -710,7 +712,31 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     expect(await count('videos')).toBe(1);
     expect(await audits('upload.complete')).toHaveLength(1);
     expect((await uploadRow(uploadId))?.['completed_at']).toBe(START);
-    expect((await complete(ctx, uploadId)).status).toBe(409);
+    const retry = await complete(ctx, uploadId);
+    expect(retry.status).toBe(200);
+    const ids = (await retry.json()) as { videoId: string; versionId: string };
+    expect(await versions.findById(db, ids.versionId)).toMatchObject({
+      status: 'failed',
+      videoId: ids.videoId,
+    });
+    expect(await count('video_versions')).toBe(1);
+    expect(ctx.workflow.started).toEqual([]);
+  });
+
+  it('refuses a second complete from someone who does not own the upload', async () => {
+    const ctx = await setup();
+    const other = await signedIn(ctx.deps, 'admin');
+    const { uploadId } = await create(ctx);
+    await putPart(ctx, uploadId, 1, 'hello world');
+    const first = await complete(ctx, uploadId);
+    expect(first.status).toBe(200);
+    const again = await call(ctx.app, 'POST', `/api/admin/uploads/${uploadId}/complete`, {
+      cookie: other.cookie,
+    });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: { code: 'conflict' } });
+    expect(await count('video_versions')).toBe(1);
+    expect(ctx.workflow.started).toHaveLength(1);
   });
 });
 
@@ -805,6 +831,30 @@ describe('POST /api/admin/uploads/:id/complete (source file)', () => {
     expect(
       (await env.DB.prepare('SELECT COUNT(*) AS n FROM source_files').first<{ n: number }>())?.n,
     ).toBe(0);
+  });
+
+  it('returns the same source id when the owner completes again', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const { uploadId } = await create(ctx, {
+      kind: 'source',
+      filename: 'a.zip',
+      size: 3,
+      contentType: 'application/zip',
+      videoId,
+    });
+    await putPart(ctx, uploadId, 1, 'abc');
+    const first = await complete(ctx, uploadId);
+    expect(first.status).toBe(200);
+    const body = (await first.json()) as { videoId: string; sourceId: string };
+    const again = await complete(ctx, uploadId);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ videoId: body.videoId, sourceId: body.sourceId });
+    expect(
+      (await env.DB.prepare('SELECT COUNT(*) AS n FROM source_files').first<{ n: number }>())?.n,
+    ).toBe(1);
+    expect(await audits('upload.complete')).toHaveLength(1);
+    expect(ctx.workflow.started).toEqual([]);
   });
 });
 

@@ -2037,15 +2037,20 @@ print(' '.join(out))
   const done2 = await w.admin.post(`/api/admin/uploads/${id}/complete`);
   const late = await put(1, bytes);
   const twice = await w.admin.post(`/api/admin/uploads/${id}/complete`);
+  const doneBody = done2.json as { videoId?: string; versionId?: string };
+  const twiceBody = twice.json as { videoId?: string; versionId?: string };
   check(
     'F2.d',
     'uploads',
-    'exact part ok; re-sending replaces; completing twice and writing after completion are 409',
+    'exact part ok; re-sending replaces; the owner completing again gets the same ids; writing a part after completion is 409',
     ok.status === 200 &&
       again.status === 200 &&
       done2.status === 200 &&
       late.status === 409 &&
-      twice.status === 409,
+      twice.status === 200 &&
+      typeof twiceBody.videoId === 'string' &&
+      twiceBody.videoId === doneBody.videoId &&
+      twiceBody.versionId === doneBody.versionId,
     'medium',
     [ok, again, done2, late, twice].map((r) => r.status).join(','),
   );

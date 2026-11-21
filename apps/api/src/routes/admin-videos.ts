@@ -6,6 +6,7 @@ import {
   DeleteVideoBody,
   PatchVideoBody,
   PublishVideoBody,
+  USE_CASE_SAVE_CONFLICT,
   PutVideoRightsBody,
   resolveRightsGate,
   rightsVerdict,
@@ -167,10 +168,17 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     actor(c, 'video.write');
     const video = await liveVideo(c);
     const body = await parseJson(c, PatchVideoBody);
+    const { expectedUpdatedAt, ...editable } = body;
     const changes = Object.fromEntries(
-      Object.entries(body).filter(([, v]) => v !== undefined),
+      Object.entries(editable).filter(([, v]) => v !== undefined),
     ) as adminVideos.VideoUpdate;
     if (Object.keys(changes).length === 0) throw new AppError('validation', 'Nothing to change');
+    if (changes.useCaseIds !== undefined) {
+      if (expectedUpdatedAt === undefined) {
+        throw new AppError('validation', 'Send the updatedAt you read with the use cases');
+      }
+      changes.expectedUpdatedAt = expectedUpdatedAt;
+    }
 
     if (changes.serviceLineId) await requireTerm('service_line', [changes.serviceLineId]);
     if (changes.offerId) await requireTerm('offer', [changes.offerId]);
@@ -186,7 +194,7 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     }
 
     const at = clock.now();
-    await adminVideos.update(
+    const applied = await adminVideos.update(
       db,
       video.id,
       changes,
@@ -195,10 +203,13 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
         action: 'video.update',
         targetType: 'video',
         targetId: video.id,
-        metadata: { fields: Object.keys(changes) },
+        metadata: {
+          fields: Object.keys(changes).filter((key) => key !== 'expectedUpdatedAt'),
+        },
         at,
       }),
     );
+    if (!applied) throw new AppError('conflict', USE_CASE_SAVE_CONFLICT);
     const updated = await videos.findById(db, video.id);
     return c.json({ video: updated });
   });

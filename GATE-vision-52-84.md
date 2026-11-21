@@ -2,9 +2,9 @@
 
 Read-only CODE+BODY gate of pull requests 52 and 84 as one unit. No push, comment, approval, or merge was made on either pull request. Heads were read again at the end of the gate and still match the pins, so the unit is not VOID.
 
-| PR | Head | Tree | Base |
-| --- | --- | --- | --- |
-| #52 | `932566a7b80f45cdcfa0f8fd79fd57d5af385817` | `5de22d1f614c683121563173c83d015181399702` | `main` `d9e049a92d9b3a1930cc4ff5744706fca5d1b2c3` |
+| PR  | Head                                       | Tree                                       | Base                                                                          |
+| --- | ------------------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------- |
+| #52 | `932566a7b80f45cdcfa0f8fd79fd57d5af385817` | `5de22d1f614c683121563173c83d015181399702` | `main` `d9e049a92d9b3a1930cc4ff5744706fca5d1b2c3`                             |
 | #84 | `0065860114933c16e7c23c4b37ff1fea44c53821` | `8348bdfc4cfd06528369038a7b4ec9e074271991` | `fix/dev-outbox-and-link-prefetch` `932566a7b80f45cdcfa0f8fd79fd57d5af385817` |
 
 #84 is two commits on top of #52. Red `cacc3d720a740245db9c8ea44150391583798bc5` has parent `932566a7b80f45cdcfa0f8fd79fd57d5af385817`. The unit tree is the #84 head.
@@ -19,8 +19,8 @@ Inspector APP-FIT verbatim: `Inspector APP-FIT: PENDING`
 
 Ask row, present:
 
-| Ask | Source |
-| --- | --- |
+| Ask                                                                                            | Source                                      |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | Keep the dev outbox on loopback, and spend an admin sign-in link only after the admin confirms | Tony <mysticalsin@users.noreply.github.com> |
 
 That mailbox is the `Co-authored-by` trailer on every commit in the unit. `mysticalsin` owns the repository. Other history is authored by Tony <tony.walteur@gmail.com>. The row names a real account.
@@ -54,8 +54,8 @@ Inspector APP-FIT verbatim: `Inspector APP-FIT: PENDING`
 
 Ask row, present:
 
-| Ask | Source |
-| --- | --- |
+| Ask                                                                                                                | Source                                      |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
 | Canonicalise sensitive paths before referrer and cache checks, and let the stylesheet own the reduced-motion delay | Tony <mysticalsin@users.noreply.github.com> |
 
 Same real account identity as #52.
@@ -85,12 +85,12 @@ The historical #52 helper had `decodeURIComponent` at `paths.ts:18` and the trai
 
 Each mutant was applied to `canonicalRequestPath`, the named test was run, and the file was restored. All four fail that named test.
 
-| Mutant | Named test | Result |
-| --- | --- | --- |
-| no-decode (`decoded = current`) | kills the no-decode mutant: %252F is the confirm page | fail, expected true, received false |
-| decodeURI | kills the decodeURI mutant: %2F is the confirm page | fail, expected true, received false |
-| no-catch (try/catch removed) | kills the no-catch mutant: a malformed percent is private and not referred | fail, `URIError: URI malformed` |
-| double-decode (exactly two `decodeURIComponent` calls) | kills the double-decode mutant: %25252F is the confirm page | fail, expected true, received false |
+| Mutant                                                 | Named test                                                                 | Result                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- | ----------------------------------- |
+| no-decode (`decoded = current`)                        | kills the no-decode mutant: %252F is the confirm page                      | fail, expected true, received false |
+| decodeURI                                              | kills the decodeURI mutant: %2F is the confirm page                        | fail, expected true, received false |
+| no-catch (try/catch removed)                           | kills the no-catch mutant: a malformed percent is private and not referred | fail, `URIError: URI malformed`     |
+| double-decode (exactly two `decodeURIComponent` calls) | kills the double-decode mutant: %25252F is the confirm page                | fail, expected true, received false |
 
 On the unmutated tree those four tests pass. No live decode mutant survived. Two extra edits, dropping `current.includes('%')` after a stable decode and dropping the later `%` check on the surface, also left the canonical tests green. After a successful `decodeURIComponent`, a stable string cannot still contain `%`, because a valid escape changes the text and an invalid one throws. Those two checks are unreachable. They are not a behavioural gap.
 
@@ -104,24 +104,24 @@ Ruling: the trailing-slash mutants are equivalent. They survive the tests, and t
 
 Measured through Hono's `getPath` and the real `securityHeaders` middleware. The HTML fixture arrived as `public, max-age=0`. Token material is 43 `A` characters.
 
-| Case | Cache-Control | Referrer-Policy | Result |
-| --- | --- | --- | --- |
-| 5 encodings of the slash (`%252525252F`) | `no-store, private` | `no-referrer` | Fail closed. The 4-decode cap stops before the text is stable. `isSignInLinkPage` is false. The response is private and unreferred, not the default policy. |
-| 4 encodings | `no-store, private` | `no-referrer` | Also fail closed. Three encodings (`%25252F`) settle inside the bound and are the confirm page (`no-store`, `no-referrer`). |
-| `%2F` and `%2f` | `no-store` | `no-referrer` | Both are the confirm page. Hex case does not matter. `decodeURI` would have missed `%2F`, and that mutant is killed. |
-| Raw backslash | `no-store` | `no-referrer` | The Fetch URL parser rewrites `\` to `/` before Hono reads the path, so the request that arrives is the real confirm path. |
-| `%5C` and `%5c` | `public, max-age=0` | `strict-origin-when-cross-origin` | Open. The token remains in the path. The SPA shell still answers. |
-| `;` matrix (`/sign-in/link;jsessionid/<token>`) | `public, max-age=0` | `strict-origin-when-cross-origin` | Open. A semicolon after the token segment stays under the prefix and is closed. |
-| Overlong UTF-8 `%C0%AF` and `%E0%80%AF` | `no-store, private` | `no-referrer` | Fail closed. `decodeURIComponent` does not turn an overlong sequence into `/`. |
-| Kelvin sign U+212A in `link` | `no-store` | `no-referrer` | Closed. `toLowerCase` maps U+212A to `k`. |
-| Dotless i U+0131, U+0130, fullwidth K U+FF2B | `public, max-age=0` | `strict-origin-when-cross-origin` | Open. `toLowerCase` does not fold these to ASCII. |
-| NUL between segments (`%00` before the token) | `public, max-age=0` | `strict-origin-when-cross-origin` | Open. A NUL after the token stays inside the prefix and is `no-store` / `no-referrer`. |
-| `//` at the start | `no-store` | `no-referrer` | Closed. The parser keeps the doubled slash and `collapseSlashes` folds it. |
-| `/./` and `/../` above root | `no-store` | `no-referrer` | Closed. The URL parser resolves them to `/sign-in/link/<token>` before matching. The function also resolves them when it is given the raw string. |
-| `/sign-in/link/<token>/../../library` | `public, max-age=0` on `/sign-in/library` | default | The parser removes the token before the app sees the path. Nothing secret remains to refer. Given the unresolved string, the function still marks the surface sensitive. |
-| Query on the confirm path | `no-store` | `no-referrer` | `getPath` stops at `?`. The path match is unchanged. |
-| Token only in the query (`/sign-in?token=`) | `public, max-age=0` | `strict-origin-when-cross-origin` | The ordinary sign-in shell. The product keeps the single-use token in the path. |
-| Fragment `#` | `no-store` | `no-referrer` | The fragment is not part of the request path. Encoded `%3F` and `%23` stay in the path, under the prefix, and receive `no-store` / `no-referrer`. |
+| Case                                            | Cache-Control                             | Referrer-Policy                   | Result                                                                                                                                                                   |
+| ----------------------------------------------- | ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 5 encodings of the slash (`%252525252F`)        | `no-store, private`                       | `no-referrer`                     | Fail closed. The 4-decode cap stops before the text is stable. `isSignInLinkPage` is false. The response is private and unreferred, not the default policy.              |
+| 4 encodings                                     | `no-store, private`                       | `no-referrer`                     | Also fail closed. Three encodings (`%25252F`) settle inside the bound and are the confirm page (`no-store`, `no-referrer`).                                              |
+| `%2F` and `%2f`                                 | `no-store`                                | `no-referrer`                     | Both are the confirm page. Hex case does not matter. `decodeURI` would have missed `%2F`, and that mutant is killed.                                                     |
+| Raw backslash                                   | `no-store`                                | `no-referrer`                     | The Fetch URL parser rewrites `\` to `/` before Hono reads the path, so the request that arrives is the real confirm path.                                               |
+| `%5C` and `%5c`                                 | `public, max-age=0`                       | `strict-origin-when-cross-origin` | Open. The token remains in the path. The SPA shell still answers.                                                                                                        |
+| `;` matrix (`/sign-in/link;jsessionid/<token>`) | `public, max-age=0`                       | `strict-origin-when-cross-origin` | Open. A semicolon after the token segment stays under the prefix and is closed.                                                                                          |
+| Overlong UTF-8 `%C0%AF` and `%E0%80%AF`         | `no-store, private`                       | `no-referrer`                     | Fail closed. `decodeURIComponent` does not turn an overlong sequence into `/`.                                                                                           |
+| Kelvin sign U+212A in `link`                    | `no-store`                                | `no-referrer`                     | Closed. `toLowerCase` maps U+212A to `k`.                                                                                                                                |
+| Dotless i U+0131, U+0130, fullwidth K U+FF2B    | `public, max-age=0`                       | `strict-origin-when-cross-origin` | Open. `toLowerCase` does not fold these to ASCII.                                                                                                                        |
+| NUL between segments (`%00` before the token)   | `public, max-age=0`                       | `strict-origin-when-cross-origin` | Open. A NUL after the token stays inside the prefix and is `no-store` / `no-referrer`.                                                                                   |
+| `//` at the start                               | `no-store`                                | `no-referrer`                     | Closed. The parser keeps the doubled slash and `collapseSlashes` folds it.                                                                                               |
+| `/./` and `/../` above root                     | `no-store`                                | `no-referrer`                     | Closed. The URL parser resolves them to `/sign-in/link/<token>` before matching. The function also resolves them when it is given the raw string.                        |
+| `/sign-in/link/<token>/../../library`           | `public, max-age=0` on `/sign-in/library` | default                           | The parser removes the token before the app sees the path. Nothing secret remains to refer. Given the unresolved string, the function still marks the surface sensitive. |
+| Query on the confirm path                       | `no-store`                                | `no-referrer`                     | `getPath` stops at `?`. The path match is unchanged.                                                                                                                     |
+| Token only in the query (`/sign-in?token=`)     | `public, max-age=0`                       | `strict-origin-when-cross-origin` | The ordinary sign-in shell. The product keeps the single-use token in the path.                                                                                          |
+| Fragment `#`                                    | `no-store`                                | `no-referrer`                     | The fragment is not part of the request path. Encoded `%3F` and `%23` stay in the path, under the prefix, and receive `no-store` / `no-referrer`.                        |
 
 The open rows are lookalike documents. The case-sensitive client route `/sign-in/link/:token` does not mount the confirm card for them. The emailed link and the encoded, mixed-case, dotted, and double-slash forms that the fix names are closed. The open rows still return the SPA document with the token in the address and the default referrer policy, which is the same class of leak the mixed-case not-found page was closed for.
 
@@ -129,11 +129,11 @@ The open rows are lookalike documents. The case-sensitive client route `/sign-in
 
 Measured on the #84 tree, which does not contain `applyCachePolicy`.
 
-| Path | Status | Cache-Control | Referrer-Policy |
-| --- | --- | --- | --- |
-| `/sign-in/link/<token>` HTML that arrived as `public, max-age=0` | 200 | `no-store` | `no-referrer` |
-| `/api/forbidden` | 403 | `no-store` | `strict-origin-when-cross-origin` |
-| `/api/ok` | 200 | `no-store` | `strict-origin-when-cross-origin` |
+| Path                                                             | Status | Cache-Control | Referrer-Policy                   |
+| ---------------------------------------------------------------- | ------ | ------------- | --------------------------------- |
+| `/sign-in/link/<token>` HTML that arrived as `public, max-age=0` | 200    | `no-store`    | `no-referrer`                     |
+| `/api/forbidden`                                                 | 403    | `no-store`    | `strict-origin-when-cross-origin` |
+| `/api/ok`                                                        | 200    | `no-store`    | `strict-origin-when-cross-origin` |
 
 `headers.set` at `security-headers.ts:66` replaces the asset host's `public, max-age=0` when the canonical path is the confirm page and the body is HTML. API responses with no policy of their own get `no-store` at line 70. A path that cannot be canonicalised gets `no-store, private` at line 65.
 
@@ -172,34 +172,39 @@ F. The fix commit adds the mutant tests and the cache pin. It does not delete or
 
 Exact-head CI. #52 run `44870776519` on `932566a7b80f45cdcfa0f8fd79fd57d5af385817` completed as failure. Both jobs, "Typecheck, lint, test" and "Media service (Python 3.12)", have an empty step list and `runner_id` 0. The annotation is: `The job was not started because an Actions budget is preventing further use.` #84's head has zero workflow runs. `.github/workflows/ci.yml` triggers `pull_request` only for `main`, and #84 targets `fix/dev-outbox-and-link-prefetch`. The budget block is proven on the parent head. SUBSTITUTE CI applies.
 
+Heads were read again after this report's first commit. #52 is still `932566a7b80f45cdcfa0f8fd79fd57d5af385817` and #84 is still `0065860114933c16e7c23c4b37ff1fea44c53821`. The body hashes are unchanged. The unit is still not VOID.
+
+This report's own commit `5e1f429ac0b57351ef9d88bbbf6b6949f9064d06` got run `44878519748`. Both jobs failed before start with the same budget annotation. That run does not execute the unit.
+
 Local substitute, all on the #84 tree:
 
-| Command | Result |
-| --- | --- |
-| `npm run typecheck` | exit 0 |
-| `npm run lint` (`eslint .`) | exit 0 |
-| `prettier --check .` | exit 0 |
-| `npm test` run 1 | exit 0 |
-| `npm test` run 2 | exit 0 |
+| Command                                               | Result                                         |
+| ----------------------------------------------------- | ---------------------------------------------- |
+| `npm run typecheck`                                   | exit 0                                         |
+| `npm run lint` (`eslint .`)                           | exit 0                                         |
+| `prettier --check .`                                  | exit 0                                         |
+| `npm test` run 1                                      | exit 0                                         |
+| `npm test` run 2                                      | exit 0                                         |
 | `CI=1 npm run e2e -- e2e/sign-in.spec.ts --retries=0` | exit 0, 63 passed (47.7s), Chromium and WebKit |
+| `uv run pytest` in `services/media`                   | exit 0, 81 passed (34.39s)                     |
 
 Both `npm test` runs:
 
-| Suite | Files | Tests |
-| --- | ---: | ---: |
-| `@vision/api` | 47 | 1064 |
-| `@vision/web` | 61 | 414 |
-| `@vision/cf` | 13 | 143 |
-| `@vision/core` | 55 | 622 |
-| `@vision/db` | 12 | 111 |
-| root checks | 11 | 31 |
-| Total | 199 | 2385 |
+| Suite          | Files | Tests |
+| -------------- | ----: | ----: |
+| `@vision/api`  |    47 |  1064 |
+| `@vision/web`  |    61 |   414 |
+| `@vision/cf`   |    13 |   143 |
+| `@vision/core` |    55 |   622 |
+| `@vision/db`   |    12 |   111 |
+| root checks    |    11 |    31 |
+| Total          |   199 |  2385 |
 
 0 skips. The two runs printed the same counts. No flake. An earlier pair exited 1 on the same three root tests in `e2e/helpers/element-fullscreen.test.ts` because WebKit could not launch (browser missing, then system libraries missing). After `playwright install-deps`, those three pass inside the two green runs above. That was an environment gap, and it was the same failure both times, not a product flake.
 
 Sign-in e2e matches the claimed 63 passed at retries 0 on Chromium and WebKit. Wrangler logged TLS handshake `CertificateUnknown` against the local certificate. Playwright is configured to ignore that certificate, and the run exited 0.
 
-`services/media` is outside the diff. The media job was budget-blocked and was not re-run.
+`services/media` is outside the unit diff, so this pytest is the same tree the media job would have run. `uv sync --frozen` then `uv run pytest` exited 0: 81 passed.
 
 ## Findings
 
@@ -227,4 +232,4 @@ Sign-in e2e matches the claimed 63 passed at retries 0 on Chromium and WebKit. W
 
 Unit: FAIL. The stacked tree keeps the emailed sign-in link, its encoded and dotted forms, and a 5-deep encoding on `no-store` (5-deep is `no-store, private`) and `no-referrer`. The four decode mutants die on their named tests. The trailing-slash mutants are equivalent. The token page on this unit is `no-store`, so cacheability is not a blocker here. Both bodies are HIGH auth without `CONSENSUS: AGREED` bound to the head, and #52's revert lines omit `--no-edit`. Do not merge.
 
-SUBSTITUTE CI: Actions is budget-blocked on #52 head `932566a7b80f45cdcfa0f8fd79fd57d5af385817` (run 44870776519). #84 head has no run. Local typecheck, lint, prettier, two identical `npm test` runs (2385, 0 skips), and sign-in e2e (63 passed, retries 0, Chromium and WebKit) stand in for the workflow.
+SUBSTITUTE CI: Actions is budget-blocked on #52 head `932566a7b80f45cdcfa0f8fd79fd57d5af385817` (run 44870776519) and on this report commit `5e1f429ac0b57351ef9d88bbbf6b6949f9064d06` (run 44878519748). #84 head has no run. Local typecheck, lint, prettier, two identical `npm test` runs (2385, 0 skips), sign-in e2e (63 passed, retries 0, Chromium and WebKit), and media pytest (81 passed) stand in for the workflow.

@@ -119,6 +119,20 @@ describe('KnowledgeUpload', () => {
     expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveAttribute('value', '100');
   });
 
+  it('saves an empty text file and shows the server refusal', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: '' });
+    create.mockRejectedValue(new ApiError(400, 'validation', 'That file is empty'));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('Press Save to store this file.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Text')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it('adds pasted text as pasted.txt', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });

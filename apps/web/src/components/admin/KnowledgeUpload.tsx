@@ -61,7 +61,7 @@ function reviewFromReading(prepared: ReviewedText): KnowledgeReview {
 function reviewFromFile(text: string | null): KnowledgeReview {
   return {
     source: 'file',
-    editable: text != null,
+    editable: text != null && text.trim() !== '',
     text: text ?? '',
     recognized: text ?? '',
     confidence: 0,

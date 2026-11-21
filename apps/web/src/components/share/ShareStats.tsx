@@ -5,16 +5,35 @@ import type { ShareTotals } from '@/lib/shares';
 /** Full digits from here no longer fit the six-column band, so the figure switches to compact notation. */
 const COUNT_COMPACT_FROM = 10_000;
 
+const SCALES = [1e12, 1e9, 1e6, 1e3] as const;
+
 const COMPACT = new Intl.NumberFormat('en-GB', {
   notation: 'compact',
   compactDisplay: 'short',
   maximumFractionDigits: 1,
 });
 
+const COMPACT_DIGITS = new Intl.NumberFormat('en-GB', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 1,
+  useGrouping: false,
+});
+
+/** Suffix for an exact scale (`k`, `m`, `bn`), taken from Intl so the engine's spelling is kept. */
+function compactSuffix(scale: number): string {
+  return COMPACT.format(scale).replace(/^[\d.,]+/, '');
+}
+
 function countFigure(n: number): { shown: string; exact: string } {
   const exact = formatNumber(n);
-  if (Math.abs(n) < COUNT_COMPACT_FROM) return { shown: exact, exact };
-  return { shown: COMPACT.format(n), exact };
+  const abs = Math.abs(n);
+  if (abs < COUNT_COMPACT_FROM) return { shown: exact, exact };
+  // Floor to one decimal in the current unit. Rounding would show 99,999 as 100k and 999,999 as 1m.
+  const scale = SCALES.find((candidate) => abs >= candidate) ?? 1e3;
+  const floored = Math.floor((abs / scale) * 10) / 10;
+  const digits = COMPACT_DIGITS.format(floored);
+  const shown = `${n < 0 ? '-' : ''}${digits}${compactSuffix(scale)}`;
+  return { shown, exact };
 }
 
 /** The six headline numbers of a screening as one dark Mantu band: giant yellow figures on the impact gradient. */

@@ -13,7 +13,7 @@ const VIEWERS = 11_000_000_000;
 const exact = new Intl.NumberFormat('en-GB');
 
 /** Chromium prints `1.3m` and `11bn`. WebKit prints `1.3M` and `11B`. Both are en-GB compact. */
-const COMPACT_TEXT = [/^1\.3m$/i, /^456\.8k$/i, '4 s', '50%', /^11(?:bn|b)$/i, /^11(?:bn|b)$/i];
+const COMPACT_TEXT = [/^1\.3m$/i, /^456\.7k$/i, '4 s', '50%', /^11(?:bn|b)$/i, /^11(?:bn|b)$/i];
 
 const detail = {
   share: {

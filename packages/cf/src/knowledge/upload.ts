@@ -5,12 +5,14 @@
 
 import {
   AppError,
+  CONFIDENTIALITY,
   feedKnowledge,
   ocrFacts,
   sha256HexBytes,
   textLayerUsable,
   titleFromFilename,
   uploadKnowledgeSource,
+  type Confidentiality,
   type KnowledgeKind,
   type OcrPageFact,
   type RightsFacts,
@@ -157,6 +159,15 @@ function optional(value: string | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
+/** A missing or unknown value is a 400. Nothing here fills in `internal`. */
+function confidentialityOf(value: string | undefined): Confidentiality {
+  const chosen = optional(value);
+  if (chosen === null || !(CONFIDENTIALITY as readonly string[]).includes(chosen)) {
+    throw new AppError('validation', 'Choose a confidentiality');
+  }
+  return chosen as Confidentiality;
+}
+
 function yearOf(value: string | undefined): number | null {
   if (value === undefined || value.trim() === '') return null;
   if (!/^\d{4}$/.test(value.trim())) throw new AppError('validation', 'That year is not available');
@@ -211,8 +222,8 @@ export async function readUpload(
   const needsReviewed = image || (mediaType === 'application/pdf' && !textLayerUsable(extracted));
   let text = extracted;
   let ocr: ReturnType<typeof ocrFacts> | undefined;
+  const provided = optional(meta.ocrText);
   if (needsReviewed) {
-    const provided = optional(meta.ocrText);
     const confidence = confidenceOf(meta.ocrConfidence);
     if (provided === null || confidence === null)
       throw new AppError('validation', 'That file needs text');
@@ -226,6 +237,8 @@ export async function readUpload(
       script,
       undetected: meta.ocrLanguage !== undefined && language === null,
     });
+  } else if (provided !== null) {
+    text = provided;
   }
   const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
   const item = feedKnowledge(uploadKnowledgeSource(), {
@@ -248,7 +261,7 @@ export async function readUpload(
       retrievedBy: actorId,
       contentSha256,
       rights: UNREVIEWED,
-      confidentiality: optional(meta.confidentiality) ?? 'internal',
+      confidentiality: confidentialityOf(meta.confidentiality),
       region: optional(meta.region),
     },
     text,

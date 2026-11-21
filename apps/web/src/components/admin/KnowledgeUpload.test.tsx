@@ -121,7 +121,7 @@ describe('KnowledgeUpload', () => {
 
   it('adds pasted text as pasted.txt', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
     create.mockResolvedValue({ created: true, data: {} });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
@@ -268,7 +268,9 @@ describe('KnowledgeUpload', () => {
     await user.upload(fileInput(), new File(['x'], 'legacy.doc', { type: 'application/msword' }));
     await user.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
     expect(await screen.findByText('That file type is not supported')).toBeInTheDocument();
-    expect(screen.getByText('Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Save it as \.docx or \.pptx/)).not.toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(3);
   });

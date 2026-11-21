@@ -1,6 +1,6 @@
 import { applyTransition, type TransitionLog } from '@vision/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import {
   prepareKnowledgeFile,
   PrepareError,
   recogniseDocument,
+  type PreparedFile,
   type ReviewedText,
 } from '@/lib/knowledge-ocr';
 import {
@@ -44,8 +45,10 @@ function messageOf(err: unknown): string {
   return 'Could not upload';
 }
 
-function reviewFrom(prepared: ReviewedText): KnowledgeReview {
+function reviewFromReading(prepared: ReviewedText): KnowledgeReview {
   return {
+    source: 'reading',
+    editable: true,
     text: prepared.text,
     recognized: prepared.text,
     confidence: prepared.confidence,
@@ -55,7 +58,24 @@ function reviewFrom(prepared: ReviewedText): KnowledgeReview {
   };
 }
 
-/** One drop zone, a file picker, and a paste box. Each file shows its own progress. */
+function reviewFromFile(text: string | null): KnowledgeReview {
+  return {
+    source: 'file',
+    editable: text != null,
+    text: text ?? '',
+    recognized: text ?? '',
+    confidence: 0,
+    pages: [],
+    script: null,
+    language: null,
+  };
+}
+
+function textRequired(review: KnowledgeReview): boolean {
+  return review.source === 'reading' || review.editable;
+}
+
+/** One drop zone, a file picker, and a paste box. Each file waits for Save. */
 export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   const client = useQueryClient();
   const fieldsRef = useRef(fields);
@@ -91,6 +111,8 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     setJobs(copy);
     return applied.effects;
   };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
 
   const live = (id: string, generation: number) =>
     jobsRef.current.find((job) => job.id === id)?.generation === generation;
@@ -100,17 +122,20 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     if (!job || job.generation !== generation || job.state.status !== 'saving') return;
     const review = job.state.review;
     const draft = review?.text.trim() ?? '';
-    if (review && draft === '') return;
-    const extra = review
-      ? {
-          ocrText: draft,
-          ocrConfidence: String(review.confidence),
-          ocrPages: JSON.stringify(review.pages),
-          ocrCorrected: draft === review.recognized.trim() ? '0' : '1',
-          ocrLanguage: review.language ?? '',
-          ocrScript: review.script ?? '',
-        }
-      : {};
+    if (review && textRequired(review) && draft === '') return;
+    const extra =
+      review && draft !== ''
+        ? review.source === 'reading'
+          ? {
+              ocrText: draft,
+              ocrConfidence: String(review.confidence),
+              ocrPages: JSON.stringify(review.pages),
+              ocrCorrected: draft === review.recognized.trim() ? '0' : '1',
+              ocrLanguage: review.language ?? '',
+              ocrScript: review.script ?? '',
+            }
+          : { ocrText: draft }
+        : {};
     try {
       const result = await knowledgeResource.create(job.file, { ...fieldsRef.current, ...extra });
       if (!live(id, generation)) return;
@@ -118,11 +143,12 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
       await client.invalidateQueries({ queryKey: ['knowledge'] });
     } catch (err) {
       if (!live(id, generation)) return;
+      const fileBackedEmpty = review?.source === 'file' && review.text.trim() === '';
       if (
         err instanceof ApiError &&
         err.message === 'That file needs text' &&
-        review === null &&
-        isPdfFile(job.file)
+        isPdfFile(job.file) &&
+        (review === null || fileBackedEmpty)
       ) {
         const effects = commit(id, { type: 'needsText' });
         if (!effects.includes('recognise')) return;
@@ -132,7 +158,7 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
             commit(id, { type: 'progress', ratio });
           });
           if (!live(id, generation)) return;
-          commit(id, { type: 'recognised', review: reviewFrom(recognised) });
+          commit(id, { type: 'recognised', review: reviewFromReading(recognised) });
         } catch (ocrErr) {
           if (!live(id, generation)) return;
           commit(id, { type: 'fail', message: messageOf(ocrErr) });
@@ -148,17 +174,16 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     if (!job || job.generation !== generation) return;
     try {
       if (isPdfFile(job.file)) commit(id, { type: 'extract' });
-      const prepared = await prepareKnowledgeFile(job.file, (ratio) => {
+      const prepared: PreparedFile = await prepareKnowledgeFile(job.file, (ratio) => {
         if (!live(id, generation)) return;
         commit(id, { type: 'progress', ratio });
       });
       if (!live(id, generation)) return;
       if (prepared.kind === 'review') {
-        commit(id, { type: 'recognised', review: reviewFrom(prepared) });
+        commit(id, { type: 'recognised', review: reviewFromReading(prepared) });
         return;
       }
-      const effects = commit(id, { type: 'direct' });
-      if (effects.includes('upload')) await send(id, generation);
+      commit(id, { type: 'direct', review: reviewFromFile(prepared.text) });
     } catch (err) {
       if (!live(id, generation)) return;
       commit(id, { type: 'fail', message: messageOf(err) });
@@ -166,6 +191,26 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   };
 
   const enqueue = (files: File[]) => {
+    const incoming = files[0];
+    const reviewing = jobsRef.current.find((job) => job.state.status === 'review');
+    if (reviewing && incoming) {
+      const name = incoming.name || 'pasted.txt';
+      const applied = applyTransition(
+        initialKnowledgeUpload(),
+        transitionKnowledgeUpload(initialKnowledgeUpload(), { type: 'accept', name }),
+        knowledgeUploadLog,
+      );
+      const generation = reviewing.generation + 1;
+      const copy = jobsRef.current.map((job) =>
+        job.id === reviewing.id
+          ? { ...job, file: incoming, state: applied.state, generation }
+          : job,
+      );
+      jobsRef.current = copy;
+      setJobs(copy);
+      void run(reviewing.id, generation);
+      return;
+    }
     const next = files.map((file) => {
       const name = file.name || 'pasted.txt';
       const applied = applyTransition(
@@ -185,6 +230,20 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     for (const job of next) void run(job.id, job.generation);
   };
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const active = [...jobsRef.current]
+        .reverse()
+        .find((job) => knowledgeUploadView(job.state).canCancel);
+      if (!active) return;
+      event.preventDefault();
+      commitRef.current(active.id, { type: 'cancel' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop: (accepted) => {
       settleComposer({ type: 'cancelChoose' });
@@ -198,6 +257,27 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   });
   const inputProps = getInputProps();
   const confidentialityMissing = fields.confidentiality.trim() === '';
+
+  const save = (id: string) => {
+    const effects = commit(id, {
+      type: 'save',
+      confidentiality: fieldsRef.current.confidentiality,
+    });
+    const current = jobsRef.current.find((item) => item.id === id);
+    if (effects.includes('upload') && current) void send(current.id, current.generation);
+  };
+
+  const retry = (id: string) => {
+    const job = jobsRef.current.find((item) => item.id === id);
+    if (!job) return;
+    if (job.state.status === 'review') {
+      save(id);
+      return;
+    }
+    const effects = commit(id, { type: 'retry' });
+    const current = jobsRef.current.find((item) => item.id === id);
+    if (effects.includes('prepare') && current) void run(current.id, current.generation);
+  };
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -261,65 +341,146 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
 
       {jobs.length > 0 ? (
         <ul className="grid min-w-0 gap-3">
-          {jobs.map((job) => {
-            const view = knowledgeUploadView(job.state);
-            const low = view.review ? lowConfidencePages(view.review.pages) : [];
-            return (
-              <li key={job.id} className="min-w-0 rounded-3xl border border-border bg-card p-4">
-                <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                  <p className="min-w-0 break-all">{view.name}</p>
-                  <p className={view.error ? 'shrink-0 text-danger' : 'shrink-0'}>
-                    {view.error || view.label}
-                  </p>
-                </div>
-                <progress
-                  className="mt-3 block h-2 w-full accent-primary"
-                  max={100}
-                  value={view.progress}
-                  aria-label={view.name}
-                />
-                {view.review ? (
-                  <div className="mt-4 grid min-w-0 gap-3">
-                    <div className="min-w-0">
-                      <Label htmlFor={`knowledge-text-${job.id}`}>Text</Label>
-                      <textarea
-                        id={`knowledge-text-${job.id}`}
-                        className={areaClass}
-                        value={view.review.text}
-                        onChange={(event) => {
-                          commit(job.id, { type: 'edit', text: event.target.value });
-                        }}
-                      />
-                    </div>
-                    <p>Confidence {view.review.confidence}</p>
-                    {view.review.language === null ? <p>Language not detected</p> : null}
-                    {view.review.script ? <p>{view.review.script}</p> : null}
-                    {low.length > 0 ? <p>{lowPageSentence(low)}</p> : null}
-                    <div>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          const effects = commit(job.id, {
-                            type: 'save',
-                            confidentiality: fieldsRef.current.confidentiality,
-                          });
-                          const current = jobsRef.current.find((item) => item.id === job.id);
-                          if (effects.includes('upload') && current) {
-                            void send(current.id, current.generation);
-                          }
-                        }}
-                        disabled={view.saveDisabled || confidentialityMissing}
-                      >
-                        Save
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
+          {jobs.map((job) => (
+            <UploadJob
+              key={job.id}
+              job={job}
+              confidentialityMissing={confidentialityMissing}
+              onEdit={(text) => commit(job.id, { type: 'edit', text })}
+              onSave={() => save(job.id)}
+              onCancel={() => commit(job.id, { type: 'cancel' })}
+              onRetry={() => retry(job.id)}
+            />
+          ))}
         </ul>
       ) : null}
     </div>
+  );
+}
+
+function UploadJob({
+  job,
+  confidentialityMissing,
+  onEdit,
+  onSave,
+  onCancel,
+  onRetry,
+}: {
+  job: Job;
+  confidentialityMissing: boolean;
+  onEdit: (text: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+}) {
+  const view = knowledgeUploadView(job.state);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const phase = job.state.status;
+  const error = view.error;
+  const showText =
+    view.review !== null && (view.review.source === 'reading' || view.review.editable);
+
+  useEffect(() => {
+    if (phase === 'review' && error === '' && textRef.current) {
+      textRef.current.focus();
+      return;
+    }
+    if (
+      phase === 'sniffing' ||
+      phase === 'extracting' ||
+      phase === 'saved' ||
+      phase === 'cancelled' ||
+      error !== ''
+    ) {
+      statusRef.current?.focus();
+    }
+  }, [phase, error]);
+
+  const low = view.review ? lowConfidencePages(view.review.pages) : [];
+
+  return (
+    <li className="min-w-0 rounded-3xl border border-border bg-card p-4">
+      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+        <p className="min-w-0 break-all">{view.name}</p>
+        <p
+          ref={statusRef}
+          tabIndex={-1}
+          role={view.error ? 'alert' : 'status'}
+          className={
+            view.error
+              ? 'shrink-0 text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+              : 'shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+          }
+        >
+          {view.error || view.label}
+        </p>
+      </div>
+      <progress
+        className="mt-3 block h-2 w-full accent-primary"
+        max={100}
+        value={view.progress}
+        aria-label={view.name}
+      />
+      {view.guidance ? <p className="mt-2">{view.guidance}</p> : null}
+      {view.review ? (
+        <div className="mt-4 grid min-w-0 gap-3">
+          {showText ? (
+            <div className="min-w-0">
+              <Label htmlFor={`knowledge-text-${job.id}`}>Text</Label>
+              <textarea
+                ref={textRef}
+                id={`knowledge-text-${job.id}`}
+                className={areaClass}
+                value={view.review.text}
+                onChange={(event) => onEdit(event.target.value)}
+              />
+            </div>
+          ) : (
+            <p>Press Save to store this file.</p>
+          )}
+          {view.review.source === 'reading' ? (
+            <>
+              <p>Confidence {view.review.confidence}</p>
+              {view.review.language === null ? <p>Language not detected</p> : null}
+              {view.review.script ? <p>{view.review.script}</p> : null}
+              {low.length > 0 ? <p>{lowPageSentence(low)}</p> : null}
+            </>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              onClick={onSave}
+              disabled={view.saveDisabled || confidentialityMissing}
+            >
+              Save
+            </Button>
+            {view.canCancel ? (
+              <Button type="button" variant="secondary" onClick={onCancel}>
+                Cancel
+              </Button>
+            ) : null}
+            {view.canRetry ? (
+              <Button type="button" variant="secondary" onClick={onRetry}>
+                Retry
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {view.canCancel ? (
+            <Button type="button" variant="secondary" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
+          {view.canRetry ? (
+            <Button type="button" variant="secondary" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </li>
   );
 }

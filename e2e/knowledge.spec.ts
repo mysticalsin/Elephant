@@ -60,6 +60,12 @@ function scannedPdf(mark: string): Buffer {
   );
 }
 
+async function saveKnowledge(page: Page) {
+  const confidentiality = page.getByLabel('Confidentiality');
+  if ((await confidentiality.inputValue()) === '') await confidentiality.selectOption('internal');
+  await page.getByRole('button', { name: 'Save' }).last().click();
+}
+
 test('picker, paste, drop and a rejected file', async ({ page }) => {
   const stamp = Date.now().toString(36);
   await page.goto('/knowledge');
@@ -75,11 +81,14 @@ test('picker, paste, drop and a rejected file', async ({ page }) => {
     buffer: Buffer.from(`Northwind keeps the regional proposal ${stamp} picker\n`),
   });
   await expect(page.getByText(`picker-${stamp}.txt`)).toBeVisible();
+  await saveKnowledge(page);
   await expect(page.getByText('Uploaded').first()).toBeVisible();
 
   await page.getByLabel('Paste').fill(`Northwind keeps the regional proposal ${stamp} paste`);
   await page.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByText('pasted.txt')).toBeVisible();
+  await saveKnowledge(page);
+  await expect(page.getByText('Uploaded').first()).toBeVisible();
 
   await page.getByTestId('knowledge-drop').evaluate((el, text) => {
     const transfer = new DataTransfer();
@@ -91,12 +100,15 @@ test('picker, paste, drop and a rejected file', async ({ page }) => {
     }
   }, `Northwind keeps the regional proposal ${stamp} drop\n`);
   await expect(page.getByText('dropped.txt')).toBeVisible();
+  await saveKnowledge(page);
+  await expect(page.getByText('Uploaded').first()).toBeVisible();
 
   await picker.setInputFiles({
     name: 'empty.txt',
     mimeType: 'text/plain',
     buffer: Buffer.alloc(0),
   });
+  await saveKnowledge(page);
   await expect(page.getByText('That file is empty')).toBeVisible();
 
   await picker.setInputFiles({
@@ -104,6 +116,7 @@ test('picker, paste, drop and a rejected file', async ({ page }) => {
     mimeType: 'text/html',
     buffer: Buffer.from('<p>Northwind</p>'),
   });
+  await saveKnowledge(page);
   await expect(page.getByText('That file type is not supported')).toBeVisible();
 });
 
@@ -122,7 +135,7 @@ test('a scan is reviewed before it is saved', async ({ page }) => {
   await expect(text).toBeVisible({ timeout: 120_000 });
   await expect(page.getByText(/Confidence \d+/)).toBeVisible();
   await text.fill(`Northwind keeps the regional proposal ${stamp} scan`);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await saveKnowledge(page);
   await expect(page.getByText('Uploaded')).toBeVisible();
   await page.getByRole('link', { name: title }).click();
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Knowledge');
@@ -143,7 +156,7 @@ test('a textless pdf is reviewed before it is saved', async ({ page }) => {
   });
   await expect(page.getByLabel('Text')).toBeVisible({ timeout: 120_000 });
   await page.getByLabel('Text').fill(`Northwind keeps the regional proposal ${stamp} pages`);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await saveKnowledge(page);
   await expect(page.getByText('Uploaded')).toBeVisible();
 });
 
@@ -239,12 +252,14 @@ test('a Cyrillic scan and a Greek scan keep their script and a known word', asyn
   });
   await expect(page.getByLabel('Text')).toHaveValue(/Москва/, { timeout: 120_000 });
   await expect(page.getByText('Cyrillic')).toBeVisible();
+  await saveKnowledge(page);
+  await expect(page.getByText('Uploaded')).toBeVisible();
 
   await page.locator('#knowledge-file').setInputFiles({
     name: 'athens.png',
     mimeType: 'image/png',
     buffer: await phraseImage(page, 'Αθήνα κρατά πρόταση'),
   });
-  await expect(page.getByLabel('Text').nth(1)).toHaveValue(/Αθήνα/, { timeout: 120_000 });
+  await expect(page.getByLabel('Text')).toHaveValue(/Αθήνα/, { timeout: 120_000 });
   await expect(page.getByText('Greek')).toBeVisible();
 });

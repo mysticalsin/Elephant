@@ -22,12 +22,26 @@ describe('knowledge upload rejection', () => {
 
     const missing = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: admin.cookie,
-      body: knowledgeForm(new TextEncoder().encode('Northwind keeps the regional proposal\n'), 'note.txt'),
+      body: knowledgeForm(
+        new TextEncoder().encode('Northwind keeps the regional proposal\n'),
+        'note.txt',
+      ),
     });
     expect(missing.status).toBe(400);
     const missingBody = await missing.text();
     expect(missingBody).toContain('Choose a confidentiality');
     expect(missingBody).not.toContain('internal');
+
+    const blank = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(
+        new TextEncoder().encode('Northwind keeps the regional proposal\n'),
+        'blank.txt',
+        { confidentiality: '   ' },
+      ),
+    });
+    expect(blank.status).toBe(400);
+    expect(await blank.text()).toContain('Choose a confidentiality');
 
     const html = new TextEncoder().encode(`<script>${MARKER}</script>`);
     const unsupported = await call(app, 'POST', '/api/admin/knowledge/items', {

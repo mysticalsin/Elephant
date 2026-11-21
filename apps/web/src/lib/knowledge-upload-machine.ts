@@ -43,6 +43,10 @@ export interface KnowledgeUploadPage {
 }
 
 export interface KnowledgeReview {
+  /** `reading` is an OCR result. `file` is text or a document the server can read. */
+  source: 'reading' | 'file';
+  /** A text box is on screen. Clearing it must not hide the box or upload the original bytes. */
+  editable: boolean;
   text: string;
   recognized: string;
   confidence: number;
@@ -76,8 +80,9 @@ export type KnowledgeUploadEvent =
   | { type: 'accept'; name: string }
   | { type: 'extract' }
   | { type: 'progress'; ratio: number }
-  | { type: 'direct' }
+  | { type: 'direct'; review: KnowledgeReview }
   | { type: 'recognised'; review: KnowledgeReview }
+  | { type: 'retry' }
   | { type: 'edit'; text: string }
   | { type: 'save'; confidentiality: string }
   | { type: 'uploaded'; created: boolean }
@@ -127,8 +132,31 @@ export interface KnowledgeUploadView {
   label: string;
   progress: number;
   error: string;
+  /** What to do next when `error` is set. Empty when there is no failure. */
+  guidance: string;
   review: KnowledgeReview | null;
   saveDisabled: boolean;
+  canCancel: boolean;
+  canRetry: boolean;
+}
+
+/** The sentence after a refusal or a failed upload. */
+export function knowledgeUploadGuidance(message: string): string {
+  switch (message) {
+    case 'That file is empty':
+      return 'Choose a file that has text.';
+    case 'That file is too large':
+      return 'Choose a smaller file.';
+    case 'That file type is not supported':
+      return 'Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.';
+    case 'That file needs text':
+      return 'Add the text, then save.';
+    case 'That file could not be read':
+    case 'Could not upload':
+      return 'Try again.';
+    default:
+      return message === '' ? '' : 'Try again.';
+  }
 }
 
 /** The words and the bar the screen already shows for a phase. */
@@ -136,7 +164,17 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
   switch (state.status) {
     case 'idle':
     case 'choosing':
-      return { name: '', label: '', progress: 0, error: '', review: null, saveDisabled: true };
+      return {
+        name: '',
+        label: '',
+        progress: 0,
+        error: '',
+        guidance: '',
+        review: null,
+        saveDisabled: true,
+        canCancel: false,
+        canRetry: false,
+      };
     case 'sniffing':
     case 'extracting':
       return {
@@ -144,8 +182,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: 'Reading',
         progress: state.progress,
         error: '',
+        guidance: '',
         review: null,
         saveDisabled: true,
+        canCancel: true,
+        canRetry: false,
       };
     case 'recognising':
       return {
@@ -153,8 +194,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: 'Recognising',
         progress: state.progress,
         error: '',
+        guidance: '',
         review: null,
         saveDisabled: true,
+        canCancel: true,
+        canRetry: false,
       };
     case 'review':
       return {
@@ -162,8 +206,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: 'Review',
         progress: state.progress,
         error: state.error,
+        guidance: knowledgeUploadGuidance(state.error),
         review: state.review,
         saveDisabled: false,
+        canCancel: true,
+        canRetry: state.error !== '',
       };
     case 'saving':
       return {
@@ -171,8 +218,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: 'Uploading',
         progress: state.progress,
         error: '',
+        guidance: '',
         review: state.review,
         saveDisabled: true,
+        canCancel: true,
+        canRetry: false,
       };
     case 'saved':
       return {
@@ -180,8 +230,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: state.outcome === 'created' ? 'Uploaded' : 'That file is already here',
         progress: state.progress,
         error: '',
+        guidance: '',
         review: null,
         saveDisabled: true,
+        canCancel: false,
+        canRetry: false,
       };
     case 'rejected':
     case 'error':
@@ -190,8 +243,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: state.message,
         progress: state.progress,
         error: state.message,
+        guidance: knowledgeUploadGuidance(state.message),
         review: null,
         saveDisabled: true,
+        canCancel: false,
+        canRetry: true,
       };
     case 'cancelled':
       return {
@@ -199,8 +255,11 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
         label: 'Cancelled',
         progress: state.progress,
         error: '',
+        guidance: '',
         review: null,
         saveDisabled: true,
+        canCancel: false,
+        canRetry: false,
       };
     default: {
       const unreachable: never = state;
@@ -211,8 +270,8 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
 
 /**
  * Moves one file. Save is legal only from review, only when confidentiality is non-blank, and
- * only once. A direct file becomes `saving` without Save: that is how text and a usable text
- * layer are uploaded today. The reducer does not fill in a confidentiality value.
+ * only once. A text file and a text-layer PDF wait on review, the same as a scan. The reducer
+ * does not fill in a confidentiality value.
  */
 export function transitionKnowledgeUpload(
   state: KnowledgeUploadState,
@@ -276,16 +335,14 @@ export function transitionKnowledgeUpload(
       ) {
         return refuse(from, knownEvent(event), 'the file is not being prepared');
       }
-      return allowTransition(
-        {
-          version: KNOWLEDGE_UPLOAD_VERSION,
-          status: 'saving',
-          name: state.name,
-          progress: 90,
-          review: null,
-        },
-        ['upload'],
-      );
+      return allowTransition({
+        version: KNOWLEDGE_UPLOAD_VERSION,
+        status: 'review',
+        name: state.name,
+        progress: RECOGNITION_MARK,
+        review: event.review,
+        error: '',
+      });
 
     case 'recognised':
       if (
@@ -323,7 +380,8 @@ export function transitionKnowledgeUpload(
       if (event.confidentiality.trim() === '') {
         return refuse(from, knownEvent(event), 'confidentiality has not been chosen');
       }
-      if (state.review.text.trim() === '') {
+      const textRequired = state.review.source === 'reading' || state.review.editable;
+      if (textRequired && state.review.text.trim() === '') {
         return allowTransition({ ...state, error: 'That file needs text' });
       }
       return allowTransition(
@@ -350,7 +408,11 @@ export function transitionKnowledgeUpload(
       });
 
     case 'needsText':
-      if (state.status !== 'saving' || state.review !== null) {
+      if (
+        state.status !== 'saving' ||
+        (state.review !== null &&
+          !(state.review.source === 'file' && state.review.text.trim() === ''))
+      ) {
         return refuse(
           from,
           knownEvent(event),
@@ -368,7 +430,7 @@ export function transitionKnowledgeUpload(
       );
 
     case 'fail':
-      if (state.status === 'saving' && state.review) {
+      if (state.status === 'saving' && state.review && !REFUSALS[event.message]) {
         return allowTransition({
           version: KNOWLEDGE_UPLOAD_VERSION,
           status: 'review',
@@ -404,6 +466,20 @@ export function transitionKnowledgeUpload(
         });
       }
       return refuse(from, knownEvent(event), 'nothing is in flight');
+
+    case 'retry':
+      if (state.status === 'error' || state.status === 'rejected') {
+        return allowTransition(
+          {
+            version: KNOWLEDGE_UPLOAD_VERSION,
+            status: 'sniffing',
+            name: state.name,
+            progress: 0,
+          },
+          ['prepare'],
+        );
+      }
+      return refuse(from, knownEvent(event), 'nothing has failed');
 
     case 'cancel':
       if (state.status === 'cancelled') return allowTransition(state);

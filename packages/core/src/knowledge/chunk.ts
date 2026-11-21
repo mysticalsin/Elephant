@@ -6,8 +6,16 @@
 
 /** Rough token: four characters, the usual English approximation. Packing uses this and nothing else. */
 export const CHUNK_TARGET_TOKENS = 1000;
-/** Past this, a document is refused rather than inserted as hundreds of rows. */
-export const MAX_KNOWLEDGE_CHUNKS = 100;
+/**
+ * The upload byte ceiling. A plain-text file of this size is one target window per
+ * {@link CHUNK_TARGET_TOKENS} tokens. The chunk cap is that count, so a file the byte
+ * check accepts is not refused again here. Zip entry names still count toward the byte
+ * ceiling in the reader; this number does not drop them.
+ */
+export const KNOWLEDGE_TEXT_BYTE_LIMIT = 25 * 1024 * 1024;
+export const MAX_KNOWLEDGE_CHUNKS = Math.ceil(
+  KNOWLEDGE_TEXT_BYTE_LIMIT / (CHUNK_TARGET_TOKENS * 4),
+);
 
 export interface TextChunk {
   id: string;

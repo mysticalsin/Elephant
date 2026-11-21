@@ -1,28 +1,28 @@
 # Knowledge upload state machine
 
-The Knowledge upload and OCR flow is one file at a time. Today the phase is a handful of strings (`Reading`, `Recognising`, `Review`, `Uploading`) plus a review object and an error string, updated from several `async` functions. This note names that machine. The reducer is pure. The component performs the effects. Nothing here changes what a person sees.
+The Knowledge upload and OCR flow is one file at a time. The phase is a reducer. The component performs the effects. Nothing is stored until Save, and confidentiality starts blank.
 
 The reader in `apps/web/src/lib/knowledge-ocr.ts` stays the authority for text-layer and recognition work. This machine does not reimplement it.
 
 ## States
 
-| State       | On screen                                                                                                 | Meaning                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| idle        | Drop zone and paste box, no file row                                                                      | Nothing has been chosen                                                       |
-| choosing    | Same screen. A drag lights the dashed border the way it does today. Opening the file dialog does not      | The pointer is over the drop zone, or the file dialog is open                 |
-| sniffing    | `Reading`, progress 0                                                                                     | The file is in hand. The reader has not classified it yet                     |
-| extracting  | `Reading`, progress 0                                                                                     | A PDF is in the reader, which is trying the text layer before any recognition |
-| recognising | `Recognising`, progress `round(ratio × 80)`                                                               | OCR is running. The same label covers the first pass and the fallback pass    |
-| review      | `Review`, the text box, confidence, and Save. Progress 80, unless a failed Save left it at 90             | A reading is waiting for a person. Low-confidence pages are this same state   |
-| saving      | `Uploading`, progress 90. The text box stays up, and Save is disabled, when the reading is still attached | The file is going to the server                                               |
-| saved       | `Uploaded`, or `That file is already here`, progress 100                                                  | The server accepted the file. The text box is gone                            |
-| rejected    | The server's or the reader's sentence, in red                                                             | A known refusal: empty, too large, unsupported, or unreadable                 |
-| error       | The sentence, in red                                                                                      | Any other failure, including `Could not upload`                               |
-| cancelled   | Not reachable from the screen today                                                                       | In-flight work was dropped. A late result must not move the file              |
+| State       | On screen                                                                                                 | Meaning                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| idle        | Drop zone and paste box, no file row                                                                      | Nothing has been chosen                                                                            |
+| choosing    | Same screen. A drag lights the dashed border the way it does today. Opening the file dialog does not      | The pointer is over the drop zone, or the file dialog is open                                      |
+| sniffing    | `Reading`, progress 0                                                                                     | The file is in hand. The reader has not classified it yet                                          |
+| extracting  | `Reading`, progress 0                                                                                     | A PDF is in the reader, which is trying the text layer before any recognition                      |
+| recognising | `Recognising`, progress `round(ratio × 80)`                                                               | OCR is running. The same label covers the first pass and the fallback pass                         |
+| review      | `Review`, the text when there is some, and Save. Progress 80, unless a failed Save left it at 90          | A file is waiting for Save. A scan also shows confidence. Low-confidence pages are this same state |
+| saving      | `Uploading`, progress 90. The text box stays up, and Save is disabled, when the reading is still attached | The file is going to the server                                                                    |
+| saved       | `Uploaded`, or `That file is already here`, progress 100                                                  | The server accepted the file. The text box is gone                                                 |
+| rejected    | The refusal sentence in red, a next step, and Retry                                                       | A known refusal: empty, too large, unsupported, or unreadable                                      |
+| error       | The sentence in red, a next step, and Retry                                                               | Any other failure, including `Could not upload`                                                    |
+| cancelled   | `Cancelled`. Cancel and Escape reach it                                                                   | In-flight work was dropped. A late result must not move the file                                   |
 
 Low-confidence review is not a second status. A page is named when its confidence is under `LOW_OCR_CONFIDENCE` (80). A page at 80 is not named. The sentence is the one `lowPageSentence` already builds. The cutoff is that constant, not a second number.
 
-There is no default confidentiality in the reducer. The form still opens on `internal`, which is the select's current first value. Save is illegal when the value is missing or blank. A direct file (text, a PDF whose text layer is usable, or a PDF whose text layer could not be read) is still uploaded as soon as preparation finishes. That path has no Save control today, and it keeps none. Only a reviewed reading waits for Save.
+There is no default confidentiality. The form opens on a blank required choice, and a missing value is a 400 from the server (`Choose a confidentiality`). Save is illegal when the value is missing or blank. A text file, a PDF with a text layer, and a scan all wait for Save. A second file picked during review replaces that row and still waits.
 
 `.doc` and `.ppt` are not a separate refusal. They are not in the type list, so the server answers `That file type is not supported`. The sentence `Save it as .docx or .pptx and try again` is not used today and is not added.
 
@@ -50,47 +50,49 @@ There is no default confidentiality in the reducer. The form still opens on `int
 
 Rows absent from this table are illegal. An illegal move is logged and the previous state is kept. The reducer does not throw.
 
-| From        | Event        | Guard                                    | To                                                | Effects   |
-| ----------- | ------------ | ---------------------------------------- | ------------------------------------------------- | --------- |
-| idle        | choose       | —                                        | choosing                                          | —         |
-| idle        | cancelChoose | —                                        | idle                                              | —         |
-| idle        | accept       | —                                        | sniffing                                          | prepare   |
-| choosing    | choose       | —                                        | choosing                                          | —         |
-| choosing    | cancelChoose | —                                        | idle                                              | —         |
-| choosing    | accept       | —                                        | sniffing                                          | prepare   |
-| sniffing    | extract      | —                                        | extracting                                        | —         |
-| sniffing    | progress     | —                                        | recognising                                       | —         |
-| sniffing    | direct       | —                                        | saving                                            | upload    |
-| sniffing    | recognised   | —                                        | review                                            | —         |
-| sniffing    | fail         | known refusal sentence                   | rejected                                          | —         |
-| sniffing    | fail         | any other sentence                       | error                                             | —         |
-| sniffing    | cancel       | —                                        | cancelled                                         | abort     |
-| extracting  | progress     | —                                        | recognising                                       | —         |
-| extracting  | direct       | —                                        | saving                                            | upload    |
-| extracting  | recognised   | —                                        | review                                            | —         |
-| extracting  | fail         | known refusal sentence                   | rejected                                          | —         |
-| extracting  | fail         | any other sentence                       | error                                             | —         |
-| extracting  | cancel       | —                                        | cancelled                                         | abort     |
-| recognising | progress     | —                                        | recognising                                       | —         |
-| recognising | direct       | —                                        | saving                                            | upload    |
-| recognising | recognised   | —                                        | review                                            | —         |
-| recognising | fail         | known refusal sentence                   | rejected                                          | —         |
-| recognising | fail         | any other sentence                       | error                                             | —         |
-| recognising | cancel       | —                                        | cancelled                                         | abort     |
-| review      | edit         | —                                        | review                                            | —         |
-| review      | save         | confidentiality blank                    | rejected move, state unchanged                    | —         |
-| review      | save         | text blank, confidentiality present      | review, error `That file needs text`              | —         |
-| review      | save         | text present and confidentiality present | saving                                            | upload    |
-| review      | cancel       | —                                        | cancelled                                         | abort     |
-| saving      | save         | —                                        | rejected move (a second Save)                     | —         |
-| saving      | uploaded     | server created the item                  | saved (`Uploaded`)                                | —         |
-| saving      | uploaded     | server returned the existing item        | saved (`That file is already here`)               | —         |
-| saving      | needsText    | no reading was attached                  | recognising                                       | recognise |
-| saving      | fail         | a reading is on screen                   | review, error is the sentence, progress unchanged | —         |
-| saving      | fail         | no reading, known refusal sentence       | rejected                                          | —         |
-| saving      | fail         | no reading, any other sentence           | error                                             | —         |
-| saving      | cancel       | —                                        | cancelled                                         | abort     |
-| cancelled   | cancel       | —                                        | cancelled                                         | —         |
+| From        | Event        | Guard                                       | To                                                | Effects   |
+| ----------- | ------------ | ------------------------------------------- | ------------------------------------------------- | --------- |
+| idle        | choose       | —                                           | choosing                                          | —         |
+| idle        | cancelChoose | —                                           | idle                                              | —         |
+| idle        | accept       | —                                           | sniffing                                          | prepare   |
+| choosing    | choose       | —                                           | choosing                                          | —         |
+| choosing    | cancelChoose | —                                           | idle                                              | —         |
+| choosing    | accept       | —                                           | sniffing                                          | prepare   |
+| sniffing    | extract      | —                                           | extracting                                        | —         |
+| sniffing    | progress     | —                                           | recognising                                       | —         |
+| sniffing    | direct       | —                                           | review                                            | —         |
+| sniffing    | recognised   | —                                           | review                                            | —         |
+| sniffing    | fail         | known refusal sentence                      | rejected                                          | —         |
+| sniffing    | fail         | any other sentence                          | error                                             | —         |
+| sniffing    | cancel       | —                                           | cancelled                                         | abort     |
+| extracting  | progress     | —                                           | recognising                                       | —         |
+| extracting  | direct       | —                                           | review                                            | —         |
+| extracting  | recognised   | —                                           | review                                            | —         |
+| extracting  | fail         | known refusal sentence                      | rejected                                          | —         |
+| extracting  | fail         | any other sentence                          | error                                             | —         |
+| extracting  | cancel       | —                                           | cancelled                                         | abort     |
+| recognising | progress     | —                                           | recognising                                       | —         |
+| recognising | direct       | —                                           | review                                            | —         |
+| recognising | recognised   | —                                           | review                                            | —         |
+| recognising | fail         | known refusal sentence                      | rejected                                          | —         |
+| recognising | fail         | any other sentence                          | error                                             | —         |
+| recognising | cancel       | —                                           | cancelled                                         | abort     |
+| review      | edit         | —                                           | review                                            | —         |
+| review      | save         | confidentiality blank                       | rejected move, state unchanged                    | —         |
+| review      | save         | text blank, confidentiality present         | review, error `That file needs text`              | —         |
+| review      | save         | text present and confidentiality present    | saving                                            | upload    |
+| review      | cancel       | —                                           | cancelled                                         | abort     |
+| saving      | save         | —                                           | rejected move (a second Save)                     | —         |
+| saving      | uploaded     | server created the item                     | saved (`Uploaded`)                                | —         |
+| saving      | uploaded     | server returned the existing item           | saved (`That file is already here`)               | —         |
+| saving      | needsText    | no reading was attached                     | recognising                                       | recognise |
+| saving      | fail         | a reading is on screen, not a known refusal | review, error is the sentence, progress unchanged | —         |
+| saving      | fail         | known refusal sentence                      | rejected                                          | —         |
+| saving      | fail         | no reading, any other sentence              | error                                             | —         |
+| rejected    | retry        | —                                           | sniffing                                          | prepare   |
+| error       | retry        | —                                           | sniffing                                          | prepare   |
+| saving      | cancel       | —                                           | cancelled                                         | abort     |
+| cancelled   | cancel       | —                                           | cancelled                                         | —         |
 
 Known refusal sentences, and only these:
 
@@ -117,8 +119,8 @@ Progress on the bar, matching the screen today: sniffing and extracting stay at 
 ## What stays the same on screen
 
 - Paste of blank text does nothing. Add stays disabled until there is text. A paste is `pasted.txt`.
-- A text file, a PDF with a usable text layer, and a PDF whose text layer could not be read upload without Save.
-- An image, or a PDF whose text layer is too short, waits on the text box. Nothing is uploaded until Save.
+- A text file, a PDF with a text layer, an office file, and a scan all wait for Save. Nothing is stored before that.
+- A file picked while a review is open replaces that row and still waits.
 - Save with an empty box shows `That file needs text` and does not upload.
 - Pages under 80 are named. A page at 80 is not.
 - `Language not detected` shows when detection produced no language. A script name shows when there is one.
@@ -141,9 +143,9 @@ stateDiagram-v2
   sniffing --> review: recognised
   extracting --> review: recognised
   recognising --> review: recognised
-  sniffing --> saving: direct
-  extracting --> saving: direct
-  recognising --> saving: direct
+  sniffing --> review: direct
+  extracting --> review: direct
+  recognising --> review: direct
   review --> review: edit
   review --> review: save, text empty
   review --> saving: save

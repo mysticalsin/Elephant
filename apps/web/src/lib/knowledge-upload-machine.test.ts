@@ -15,6 +15,8 @@ import {
 } from './knowledge-upload-machine';
 
 const REVIEW: KnowledgeReview = {
+  source: 'reading',
+  editable: true,
   text: 'Harbour',
   recognized: 'Harbour',
   confidence: 79,
@@ -32,8 +34,9 @@ const EVENTS = [
   { type: 'accept', name: 'note.txt' },
   { type: 'extract' },
   { type: 'progress', ratio: 0.5 },
-  { type: 'direct' },
+  { type: 'direct', review: REVIEW },
   { type: 'recognised', review: REVIEW },
+  { type: 'retry' },
   { type: 'edit', text: 'Harbour edited' },
   { type: 'save', confidentiality: 'internal' },
   { type: 'save', confidentiality: '' },
@@ -60,6 +63,7 @@ const LEGAL: Readonly<Record<string, Cell>> = {
   'sniffing direct': { status: 'review', effects: [] },
   'sniffing recognised': { status: 'review', effects: [] },
   'sniffing fail:unsupported': { status: 'rejected', effects: [] },
+  'rejected retry': { status: 'sniffing', effects: ['prepare'] },
   'sniffing fail:other': { status: 'error', effects: [] },
   'sniffing cancel': { status: 'cancelled', effects: ['abort'] },
   'extracting progress': { status: 'recognising', effects: [] },
@@ -82,6 +86,7 @@ const LEGAL: Readonly<Record<string, Cell>> = {
   'saving needsText': { status: 'recognising', effects: ['recognise'] },
   'saving fail:unsupported': { status: 'rejected', effects: [] },
   'saving fail:other': { status: 'error', effects: [] },
+  'error retry': { status: 'sniffing', effects: ['prepare'] },
   'saving cancel': { status: 'cancelled', effects: ['abort'] },
   'cancelled cancel': { status: 'cancelled', effects: [] },
 };
@@ -244,7 +249,9 @@ describe('knowledge upload machine', () => {
       false,
     );
     expect(transitionKnowledgeUpload(result.state, { type: 'progress', ratio: 1 }).ok).toBe(false);
-    expect(transitionKnowledgeUpload(result.state, { type: 'direct' }).ok).toBe(false);
+    expect(transitionKnowledgeUpload(result.state, { type: 'direct', review: REVIEW }).ok).toBe(
+      false,
+    );
     const again = transitionKnowledgeUpload(result.state, { type: 'cancel' });
     expect(again.ok).toBe(true);
     if (again.ok) expect(again.effects).toEqual([]);
@@ -257,7 +264,7 @@ describe('knowledge upload machine', () => {
     });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
-    const direct = transitionKnowledgeUpload(started.state, { type: 'direct' });
+    const direct = transitionKnowledgeUpload(started.state, { type: 'direct', review: REVIEW });
     expect(direct.ok).toBe(true);
     if (!direct.ok) return;
     expect(direct.state.status).toBe('review');

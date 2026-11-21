@@ -20,6 +20,7 @@ describe('knowledge delete', () => {
         title: 'Northwind proposal',
         kind: 'proposal',
         label: 'sales_knowledge',
+        confidentiality: 'internal',
       }),
     });
     expect(created.status).toBe(201);

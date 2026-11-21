@@ -69,6 +69,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'scan.png',
         {
           title: 'Scan',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '40',
           ocrPages: JSON.stringify([{ page: 1, confidence: 40 }]),
@@ -112,6 +113,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'low.png',
         {
           title: 'Low',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '79',
           ocrPages: JSON.stringify([{ page: 1, confidence: 79 }]),
@@ -132,6 +134,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'line.jpg',
         {
           title: 'Line',
+          confidentiality: 'internal',
           ocrText: `${PHRASE} line`,
           ocrConfidence: '80',
           ocrPages: JSON.stringify([{ page: 1, confidence: 80 }]),
@@ -155,6 +158,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'scan.jpg',
         {
           title: 'Photo',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '91',
           ocrPages: JSON.stringify([{ page: 1, confidence: 91 }]),
@@ -189,6 +193,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'scan.pdf',
         {
           title: 'Scan',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '88',
           ocrPages: JSON.stringify([{ page: 1, confidence: 55 }]),
@@ -214,14 +219,19 @@ describe('knowledge image and scanned pdf uploads', () => {
     expect(((await detail.json()) as { preview: string }).preview).toContain(PHRASE);
   });
 
-  it('keeps a pdf text layer and does not mark it as OCR', async () => {
+  it('stores an edited pdf text layer and does not mark it as OCR', async () => {
     const { app, admin } = await knowledgeApp();
     const saved = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: admin.cookie,
       body: knowledgeForm(
         pdfFixture(),
         'note.pdf',
-        { title: 'Note', ocrText: 'this must not replace the text layer', ocrConfidence: '10' },
+        {
+          title: 'Note',
+          confidentiality: 'internal',
+          ocrText: 'Northwind keeps the edited proposal',
+          ocrConfidence: '10',
+        },
         'application/pdf',
       ),
     });
@@ -234,14 +244,15 @@ describe('knowledge image and scanned pdf uploads', () => {
       cookie: admin.cookie,
     });
     const preview = ((await detail.json()) as { preview: string }).preview;
-    expect(preview).toContain(PHRASE);
-    expect(preview).not.toContain('this must not replace');
+    expect(preview).toContain('Northwind keeps the edited proposal');
+    expect(preview).not.toContain(PHRASE);
   });
 
   it('keeps a corrected reading when the same image is uploaded again', async () => {
     const { app, admin } = await knowledgeApp();
     const fields = {
       title: 'Scan',
+      confidentiality: 'internal',
       ocrText: PHRASE,
       ocrConfidence: '90',
       ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),
@@ -284,6 +295,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'scan.jpg',
         {
           title: 'Scan',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '90',
           ocrPages: JSON.stringify([
@@ -322,6 +334,7 @@ describe('knowledge image and scanned pdf uploads', () => {
         'missed.png',
         {
           title: 'Missed',
+          confidentiality: 'internal',
           ocrText: PHRASE,
           ocrConfidence: '90',
           ocrPages: JSON.stringify([{ page: 1, confidence: 90 }]),

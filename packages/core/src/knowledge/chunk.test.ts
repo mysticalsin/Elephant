@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_TARGET_TOKENS, MAX_KNOWLEDGE_CHUNKS, chunkDocument, estimateTokens } from './chunk.js';
+import {
+  CHUNK_TARGET_TOKENS,
+  MAX_KNOWLEDGE_CHUNKS,
+  chunkDocument,
+  estimateTokens,
+} from './chunk.js';
 
 describe('knowledge chunks', () => {
   it('splits on headings into chunks of about 1000 tokens with stable ids', () => {
@@ -38,7 +43,7 @@ describe('knowledge chunks', () => {
     expect(chunkDocument('version-1', '   ')).toEqual([]);
   });
 
-  it('fits plain text at 25 MiB and at 25 MiB minus one byte, and the next byte is past the cap', () => {
+  it('fits plain text at 25 MiB and one byte either side of a full window', () => {
     const limit = 25 * 1024 * 1024;
     const width = CHUNK_TARGET_TOKENS * 4;
     expect(MAX_KNOWLEDGE_CHUNKS).toBe(Math.ceil(limit / width));
@@ -47,6 +52,9 @@ describe('knowledge chunks', () => {
     const over = chunkDocument('version-1', 'a'.repeat(limit + 1));
     expect(under.length).toBeLessThanOrEqual(MAX_KNOWLEDGE_CHUNKS);
     expect(at.length).toBeLessThanOrEqual(MAX_KNOWLEDGE_CHUNKS);
-    expect(over.length).toBe(MAX_KNOWLEDGE_CHUNKS + 1);
+    // One byte over the file limit still fits the last window. The byte check refuses it.
+    expect(over.length).toBeLessThanOrEqual(MAX_KNOWLEDGE_CHUNKS);
+    const past = chunkDocument('version-1', 'a'.repeat((MAX_KNOWLEDGE_CHUNKS + 1) * width));
+    expect(past.length).toBeGreaterThan(MAX_KNOWLEDGE_CHUNKS);
   });
 });

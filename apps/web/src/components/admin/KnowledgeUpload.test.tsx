@@ -1,15 +1,20 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api';
+import { PrepareError } from '@/lib/knowledge-ocr';
 import { renderWithProviders } from '../../../test/helpers';
 import { KnowledgeUpload } from './KnowledgeUpload';
 
 const prepare = vi.hoisted(() => vi.fn());
+const recognise = vi.hoisted(() => vi.fn());
+const create = vi.hoisted(() => vi.fn());
+const isPdf = vi.hoisted(() => vi.fn(() => false));
 
 vi.mock('@/lib/knowledge-ocr', () => ({
   prepareKnowledgeFile: prepare,
-  recogniseDocument: vi.fn(),
-  isPdfFile: () => false,
+  recogniseDocument: recognise,
+  isPdfFile: isPdf,
   PrepareError: class PrepareError extends Error {
     constructor(message: string) {
       super(message);
@@ -17,6 +22,17 @@ vi.mock('@/lib/knowledge-ocr', () => ({
     }
   },
 }));
+
+vi.mock('@/lib/knowledge', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/knowledge')>('@/lib/knowledge');
+  return {
+    ...actual,
+    knowledgeResource: {
+      ...actual.knowledgeResource,
+      create,
+    },
+  };
+});
 
 const fields = {
   title: '',
@@ -29,9 +45,227 @@ const fields = {
   year: '',
 };
 
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector('#knowledge-file');
+  if (!(input instanceof HTMLInputElement)) throw new Error('missing file input');
+  return input;
+}
+
+function reviewOf(text: string, confidence: number, pages: { page: number; confidence: number }[]) {
+  return {
+    kind: 'review' as const,
+    text,
+    confidence,
+    pages,
+    script: null,
+    language: 'eng',
+  };
+}
+
+describe('KnowledgeUpload', () => {
+  beforeEach(() => {
+    prepare.mockReset();
+    recognise.mockReset();
+    create.mockReset();
+    isPdf.mockReset();
+    isPdf.mockReturnValue(false);
+  });
+
+  it('leaves Add disabled until there is something to paste', () => {
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.getByLabelText('Upload')).toBeInTheDocument();
+    expect(screen.getByLabelText('Paste')).toBeInTheDocument();
+  });
+
+  it('shows Reading until preparation finishes', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('Reading')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveAttribute('value', '0');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('shows recognition progress on the existing scale', async () => {
+    const user = userEvent.setup();
+    prepare.mockImplementation((_file: File, onProgress: (ratio: number) => void) => {
+      onProgress(0.5);
+      return new Promise(() => {});
+    });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    expect(await screen.findByText('Recognising')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'scan.png' })).toHaveAttribute('value', '40');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('uploads a text file without Save', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(create).toHaveBeenCalledOnce();
+    expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveAttribute('value', '100');
+  });
+
+  it('adds pasted text as pasted.txt', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('pasted.txt')).toBeInTheDocument();
+    expect(screen.getByText('Uploaded')).toBeInTheDocument();
+    expect(screen.getByLabelText('Paste')).toHaveValue('');
+  });
+
+  it('does not upload a reading until Save, then sends the edited text', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue(reviewOf('Harbour', 90, [{ page: 1, confidence: 90 }]));
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    const text = await screen.findByLabelText('Text');
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByText('Confidence 90')).toBeInTheDocument();
+    await user.clear(text);
+    await user.type(text, 'Harbour edited');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(create).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledWith(
+      expect.any(File),
+      expect.objectContaining({
+        confidentiality: 'internal',
+        ocrText: 'Harbour edited',
+        ocrConfidence: '90',
+        ocrCorrected: '1',
+        ocrLanguage: 'eng',
+      }),
+    );
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Text')).not.toBeInTheDocument();
+  });
+
+  it('keeps the reading on screen and disables Save while the upload is in flight', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue(reviewOf('Harbour', 90, [{ page: 1, confidence: 90 }]));
+    create.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Uploading')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByLabelText('Text')).toHaveValue('Harbour');
+    expect(screen.getByRole('progressbar', { name: 'scan.png' })).toHaveAttribute('value', '90');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('does not upload an empty reading', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue(reviewOf('Harbour', 90, [{ page: 1, confidence: 90 }]));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    await user.clear(await screen.findByLabelText('Text'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('That file needs text')).toBeInTheDocument();
+    expect(screen.getByLabelText('Text')).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('shows a prepare failure and a duplicate as they read today', async () => {
+    const user = userEvent.setup();
+    prepare.mockRejectedValue(new PrepareError('That file could not be read'));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    expect(await screen.findByText('That file could not be read')).toHaveClass('text-danger');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('says when the file is already here', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockResolvedValue({ created: false, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('That file is already here')).toBeInTheDocument();
+    expect(screen.getByText('That file is already here')).not.toHaveClass('text-danger');
+  });
+
+  it('shows a network failure as Could not upload', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockRejectedValue(new Error('nope'));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('Could not upload')).toHaveClass('text-danger');
+  });
+
+  it('shows the server refusal sentences, including a legacy office file, and no new wording', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create
+      .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file is empty'))
+      .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file is too large'))
+      .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file type is not supported'));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
+    await user.upload(fileInput(), new File(['x'], 'big.txt', { type: 'text/plain' }));
+    await user.upload(fileInput(), new File(['x'], 'legacy.doc', { type: 'application/msword' }));
+    expect(await screen.findByText('That file is empty')).toBeInTheDocument();
+    expect(screen.getByText('That file is too large')).toBeInTheDocument();
+    expect(screen.getByText('That file type is not supported')).toBeInTheDocument();
+    expect(screen.queryByText(/Save it as \.docx or \.pptx/)).not.toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows an undetected language and a script name', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({
+      kind: 'review',
+      text: 'Harbour',
+      confidence: 70,
+      pages: [{ page: 1, confidence: 70 }],
+      script: 'Latin',
+      language: null,
+    });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
+    expect(await screen.findByText('Language not detected')).toBeInTheDocument();
+    expect(screen.getByText('Latin')).toBeInTheDocument();
+  });
+
+  it('recognises a PDF the server still says needs text', async () => {
+    const user = userEvent.setup();
+    isPdf.mockReturnValue(true);
+    prepare.mockResolvedValue({ kind: 'direct' });
+    create.mockRejectedValueOnce(new ApiError(400, 'validation', 'That file needs text'));
+    recognise.mockImplementation(async (_file: File, onProgress: (ratio: number) => void) => {
+      onProgress(0.25);
+      return reviewOf('From the scan', 70, [{ page: 1, confidence: 70 }]);
+    });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['%PDF'], 'pages.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByLabelText('Text')).toHaveValue('From the scan');
+    expect(create).toHaveBeenCalledOnce();
+    expect(recognise).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+});
+
 describe('KnowledgeUpload low pages', () => {
   beforeEach(() => {
     prepare.mockReset();
+    recognise.mockReset();
+    create.mockReset();
+    isPdf.mockReset();
+    isPdf.mockReturnValue(false);
   });
 
   it('marks a page at 79 and leaves a page at 80 unmarked', async () => {
@@ -46,9 +280,7 @@ describe('KnowledgeUpload low pages', () => {
       ],
     });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
-    const input = document.querySelector('#knowledge-file');
-    if (!(input instanceof HTMLInputElement)) throw new Error('missing file input');
-    await user.upload(input, new File(['x'], 'scan.png', { type: 'image/png' }));
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
     expect(
       await screen.findByText('Page 1 may be misread. Check the text before using it.'),
     ).toBeInTheDocument();
@@ -64,9 +296,7 @@ describe('KnowledgeUpload low pages', () => {
       pages: [{ page: 1, confidence: 80 }],
     });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
-    const input = document.querySelector('#knowledge-file');
-    if (!(input instanceof HTMLInputElement)) throw new Error('missing file input');
-    await user.upload(input, new File(['x'], 'scan.png', { type: 'image/png' }));
+    await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
     expect(await screen.findByText('Confidence 80')).toBeInTheDocument();
     expect(screen.queryByText(/^Low/)).not.toBeInTheDocument();
   });

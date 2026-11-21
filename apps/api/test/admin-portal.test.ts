@@ -436,6 +436,25 @@ describe('PATCH /api/admin/versions/:versionId/analysis', () => {
     expect(n?.n).toBe(0);
     expect((await patch(ctx, newId(START), { summary: 'x' })).status).toBe(404);
   });
+
+  it('surfaces a vector-index failure instead of reporting the saved summary as indexed', async () => {
+    const search = new MemorySearchIndex();
+    search.upsert = () => Promise.reject(new Error('vectorize down'));
+    const deps = testDeps({ search });
+    const ctx = { ...(await setup()), app: testApp(deps), deps };
+    const admin = await signedIn(deps, 'admin');
+    const v = await seedAnalysis({ ...ctx, admin });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await patch(ctx, v.versionId, { summary: 'A saved summary' }, admin.cookie);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      error: { code: 'unavailable', message: expect.stringMatching(/saved/i) },
+    });
+    const row = await env.DB.prepare('SELECT summary FROM video_analysis WHERE version_id = ?')
+      .bind(v.versionId)
+      .first<{ summary: string }>();
+    expect(row?.summary).toBe('A saved summary');
+  });
 });
 
 describe('GET /api/admin/versions/:versionId/frames/:n', () => {

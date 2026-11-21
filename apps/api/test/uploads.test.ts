@@ -363,6 +363,34 @@ describe('PUT /api/admin/uploads/:id/parts/:n', () => {
     expect(await res.json()).toMatchObject({ error: { code: 'conflict' } });
   });
 
+  it('drops an oversize part instead of leaving a later complete as an opaque 500', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { uploadId } = await create(ctx);
+    expect((await putPart(ctx, uploadId, 1, 'hello world')).status).toBe(200);
+    const over = await call(ctx.app, 'PUT', `/api/admin/uploads/${uploadId}/parts/1`, {
+      cookie: ctx.admin.cookie,
+      body: enc.encode('this is much longer than eleven bytes'),
+      headers: { 'Content-Length': '11' },
+    });
+    expect(over.status).toBe(413);
+    expect(await over.json()).toMatchObject({ error: { code: 'payload_too_large' } });
+    // The rejected bytes must not stay recorded, or complete assembles a stale etag and 500s.
+    expect((await uploads.findById(db, uploadId))?.parts).toEqual([]);
+    const done = await complete(ctx, uploadId);
+    expect(done.status).toBe(409);
+    expect(await done.json()).toMatchObject({
+      error: { code: 'conflict', details: { missingParts: [1] } },
+    });
+    expect((await putPart(ctx, uploadId, 1, 'hello world')).status).toBe(200);
+    const ok = await complete(ctx, uploadId);
+    expect(ok.status).toBe(200);
+    const { versionId } = (await ok.json()) as { versionId: string };
+    expect(
+      await (await env.BUCKET.get((await versions.findById(db, versionId))!.sourceKey!))!.text(),
+    ).toBe('hello world');
+  });
+
   it('replaces a part that is sent twice', async () => {
     const ctx = await setup();
     const { uploadId } = await create(ctx);
@@ -694,6 +722,58 @@ describe('POST /api/admin/uploads/:id/complete (final cut)', () => {
     expect(await audits('upload.complete')).toHaveLength(1);
     expect((await uploadRow(uploadId))?.['completed_at']).toBe(START);
     expect((await complete(ctx, uploadId)).status).toBe(409);
+  });
+
+  /** Fails only the write that stores a workflow id. Marking the version failed must still succeed. */
+  async function breakWorkflowIdWrites() {
+    await env.DB.prepare('DROP TRIGGER IF EXISTS broken_workflow_id').run();
+    await env.DB.prepare(
+      `CREATE TRIGGER broken_workflow_id BEFORE UPDATE ON video_versions
+       WHEN NEW.workflow_id IS NOT NULL AND IFNULL(OLD.workflow_id, '') <> NEW.workflow_id
+       BEGIN SELECT RAISE(ABORT, 'workflow id'); END`,
+    ).run();
+    return () => env.DB.prepare('DROP TRIGGER IF EXISTS broken_workflow_id').run();
+  }
+
+  it('is recoverable when the workflow starts but its id cannot be stored', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { uploadId } = await create(ctx);
+    await putPart(ctx, uploadId, 1, 'hello world');
+    const repair = await breakWorkflowIdWrites();
+    try {
+      const res = await complete(ctx, uploadId);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toMatchObject({ error: { code: 'internal' } });
+    } finally {
+      await repair();
+    }
+    const version = await env.DB.prepare(
+      'SELECT id, video_id, status, error, workflow_id FROM video_versions',
+    ).first<{
+      id: string;
+      video_id: string;
+      status: string;
+      error: string | null;
+      workflow_id: string | null;
+    }>();
+    expect(version).toMatchObject({
+      status: 'failed',
+      workflow_id: null,
+      error: 'Processing could not be started',
+    });
+    expect(ctx.workflow.started).toEqual([version?.id]);
+    const again = await call(
+      ctx.app,
+      'POST',
+      `/api/admin/videos/${version?.video_id}/versions/${version?.id}/reprocess`,
+      { cookie: ctx.admin.cookie },
+    );
+    expect(again.status).toBe(202);
+    expect(await versions.findById(db, version!.id)).toMatchObject({
+      status: 'processing',
+      workflowId: `fake-wf-${version?.id}`,
+    });
   });
 });
 

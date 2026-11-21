@@ -2,6 +2,7 @@ import { readUpload } from '@vision/cf/knowledge/upload';
 import {
   AppError,
   DATA_SOURCES,
+  enforceKnowledgeUploadLimit,
   ftsMatchQuery,
   KNOWLEDGE_KINDS,
   knowledgeItemPrefix,
@@ -125,6 +126,7 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/admin/knowledge/items', async (c) => {
     const user = currentUser(c);
+    await enforceKnowledgeUploadLimit(deps.rateLimiter, user.id);
     let form: FormData;
     try {
       form = await c.req.formData();

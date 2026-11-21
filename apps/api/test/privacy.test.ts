@@ -644,7 +644,7 @@ describe('POST /api/admin/privacy/erase', () => {
     ]);
     expect(
       (await all<{ key: string }>('SELECT key FROM rate_limits ORDER BY key')).map((r) => r.key),
-    ).toEqual(['otp:ip:1.2.3.0/24']);
+    ).toEqual(['otp:ip:1.2.3.0/24', `privacy:erase:${admin.user.id}`]);
     expect(
       (await all<{ id: string }>('SELECT id FROM dev_outbox ORDER BY id')).map((r) => r.id),
     ).toEqual(['M2']);
@@ -780,8 +780,18 @@ describe('look-alike addresses are other people', () => {
           r[idKey] !== 'NN0' &&
           r[idKey] !== 'AA0',
       );
-    // Everything except the target's own rows is byte-for-byte unchanged.
-    expect(after.rate).toEqual(before.rate.filter((r) => !String(r['key']).endsWith(`:${target}`)));
+    // Everything except the target's own rows is byte-for-byte unchanged. The erase itself
+    // counts on the admin's hourly budget; that key names the admin, not the address.
+    expect(after.rate).toEqual(
+      [
+        ...before.rate.filter((r) => !String(r['key']).endsWith(`:${target}`)),
+        { key: `privacy:erase:${admin.user.id}` },
+      ].sort((a, b) => {
+        const ak = String(a['key']);
+        const bk = String(b['key']);
+        return ak < bk ? -1 : ak > bk ? 1 : 0;
+      }),
+    );
     expect(after.outbox).toEqual(before.outbox.filter((r) => r['id'] !== 'DO0'));
     expect(after.notes.filter((r) => r['id'] !== 'NN0')).toEqual(keep(before.notes, 'id'));
     expect(after.audit.filter((r) => r['id'] !== 'AA0')).toEqual(keep(before.audit, 'id'));

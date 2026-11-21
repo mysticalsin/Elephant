@@ -1,4 +1,12 @@
-import { AppError, assertCan, PrivacyEraseBody, PrivacyExportBody, sha256Hex } from '@vision/core';
+import {
+  AppError,
+  assertCan,
+  enforcePrivacyEraseLimit,
+  enforcePrivacyExportLimit,
+  PrivacyEraseBody,
+  PrivacyExportBody,
+  sha256Hex,
+} from '@vision/core';
 import { privacy, recordAudit, users } from '@vision/db';
 import { Hono } from 'hono';
 import { auditFor } from '../admin-audit.js';
@@ -14,7 +22,9 @@ export function adminPrivacyRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // POST with the address in the body: it never appears in a request URL, an access log or browser history.
   app.post('/api/admin/privacy/export', async (c) => {
-    assertCan(currentUser(c), 'privacy.manage');
+    const user = currentUser(c);
+    assertCan(user, 'privacy.manage');
+    await enforcePrivacyExportLimit(deps.rateLimiter, user.id);
     const { email } = await parseJson(c, PrivacyExportBody);
     const data = await privacy.exportFor(db, email);
     // The audit row names the request by a hash, never the address; no record, no export.
@@ -34,7 +44,9 @@ export function adminPrivacyRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/admin/privacy/erase', async (c) => {
-    assertCan(currentUser(c), 'privacy.manage');
+    const user = currentUser(c);
+    assertCan(user, 'privacy.manage');
+    await enforcePrivacyEraseLimit(deps.rateLimiter, user.id);
     const { email } = await parseJson(c, PrivacyEraseBody);
     if (await users.findByEmail(db, email)) {
       throw new AppError('conflict', 'Staff accounts are managed in Users');

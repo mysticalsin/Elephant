@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Connection tests, knowledge uploads and playback-grant mints are limited to 60 per minute per person, the same count and window as a library search, each on its own key. A viewer's grants count against that viewer. Privacy export and privacy erase are limited to 30 per hour per person, the same count and window as creating a screening, each on its own key. The next request answers 429 `rate_limited` with `Retry-After`. A 20-file upload and a two-hour playback (31 grants, one per minute at most) stay under the limit. The rate limiter itself is unchanged.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

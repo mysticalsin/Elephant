@@ -8,6 +8,7 @@ import {
   domainLockAllows,
   emailDomain,
   enforceConsentLimit,
+  enforcePlaybackGrantLimit,
   enforceQuestionLimit,
   ViewerConsentBody,
   ViewerQuestionBody,
@@ -472,6 +473,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post(`${base}/videos/:videoId/playback-grant`, async (c) => {
     const { share, session } = await viewerContext(c);
+    await enforcePlaybackGrantLimit(deps.rateLimiter, `viewer:${session.viewerId}`);
     const item = await playableItem(share.id, idParam(c, 'videoId'));
     if (!item.hlsPrefix) throw new AppError('not_found', 'Video not available');
     const body = await parseOptionalJson(c, PlaybackGrantBody);

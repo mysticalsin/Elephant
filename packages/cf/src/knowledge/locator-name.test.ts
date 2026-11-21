@@ -4,6 +4,11 @@ import { locatorName } from './upload.js';
 /** Cc and Cf, which include DEL, C1, bidi controls and the other format characters. */
 const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
 
+/** Invisible characters that are not Cc or Cf. */
+const EXTRA_INVISIBLE = new Set([0x034f, 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x2028, 0x2029]);
+
+const INVISIBLE = '\u034F\u115F\u1160\u3164\uFFA0\u2800\u2028\u2029\uFE0F';
+
 const NAMED = [
   '\u007F',
   '\u0080',
@@ -48,7 +53,8 @@ function arbitraryNames(count: number): string[] {
       if (roll < 0.15) name += String.fromCharCode(Math.floor(rand() * 32));
       else if (roll < 0.25) name += '\u007F';
       else if (roll < 0.4) name += String.fromCharCode(0x80 + Math.floor(rand() * 32));
-      else if (roll < 0.55) name += NAMED[Math.floor(rand() * NAMED.length)] ?? '';
+      else if (roll < 0.5) name += NAMED[Math.floor(rand() * NAMED.length)] ?? '';
+      else if (roll < 0.55) name += INVISIBLE[Math.floor(rand() * INVISIBLE.length)] ?? '';
       else if (roll < 0.7) name += rand() < 0.5 ? '/' : '\\';
       else if (roll < 0.85) name += String.fromCharCode(Math.floor(rand() * 0x10000));
       else name += String.fromCharCode(0x20 + Math.floor(rand() * 95));
@@ -64,8 +70,12 @@ function problem(filename: string): string | null {
   if (filename === '.' || filename === '..') return 'dot';
   if (filename.includes('/') || filename.includes('\\')) return 'separator';
   for (const char of filename) {
-    if (CONTROL_OR_FORMAT.test(char)) {
-      const code = char.codePointAt(0) ?? 0;
+    const code = char.codePointAt(0) ?? 0;
+    if (
+      CONTROL_OR_FORMAT.test(char) ||
+      EXTRA_INVISIBLE.has(code) ||
+      (code >= 0xfe00 && code <= 0xfe0f)
+    ) {
       return `U+${code.toString(16)}`;
     }
   }
@@ -92,6 +102,7 @@ describe('locatorName', () => {
     ['a\u0000b.txt', 'ab.txt'],
     ['a\u001Fb.txt', 'ab.txt'],
     [`a${NAMED}b.txt`, 'ab.txt'],
+    [`a${INVISIBLE}b.txt`, 'ab.txt'],
     ['.\u200B.', 'file'],
     ['..\u202E', 'file'],
     ['n'.repeat(250), 'n'.repeat(200)],
@@ -122,7 +133,9 @@ describe('locatorName', () => {
       '.\u200B.',
       '..\u202E',
       `note${NAMED}.txt`,
+      `note${INVISIBLE}.txt`,
       NAMED,
+      INVISIBLE,
       'n'.repeat(500),
       ' ',
       '\u007F',

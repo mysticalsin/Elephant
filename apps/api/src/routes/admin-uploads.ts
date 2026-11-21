@@ -12,6 +12,7 @@ import {
 } from '@vision/core';
 import {
   recordAudit,
+  schema,
   sourceFiles,
   uploads,
   versions,
@@ -19,6 +20,7 @@ import {
   type AuditEntry,
   type UploadKind,
 } from '@vision/db';
+import { and, eq, isNull } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { currentUser } from '../middleware/auth.js';
@@ -61,7 +63,7 @@ const tooLarge = (expected: number) =>
  * The part body as a stream, bounded to `expected` bytes. Content-Length is required (browser Blob
  * uploads always send it; storage needs the length up front and buffering a part would risk the
  * isolate's memory limit). It is checked against the plan and the stream is counted on the way, so
- * a body that outgrows its header is cut off.
+ * a body that outgrows its header is cut off before the surplus is read.
  */
 function boundedBody(
   c: Context<AppEnv>,
@@ -80,8 +82,8 @@ function boundedBody(
   const raw = c.req.raw.body;
   if (!raw) throw new AppError('validation', 'Part body is empty');
 
-  // On overflow the stream is cut at exactly `expected` bytes and closed (not errored), so storage
-  // sees a well-formed part and the caller turns the flag into a 413; the surplus is never read.
+  // Cut the stream at exactly `expected` bytes and close it, so storage accepts a part. The caller
+  // sees `exceeded` and throws the whole multipart upload away: one part cannot be deleted on its own.
   const state = { exceeded: false };
   let seen = 0;
   const body = raw.pipeThrough(
@@ -182,8 +184,21 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
     const { etag } = await storage.uploadPart(upload.key, upload.r2UploadId, n, body, {
       size: expected,
     });
-    // The body outgrew its Content-Length: what was stored is a truncated part, so it is not recorded.
-    if (state.exceeded) throw tooLarge(expected);
+    if (state.exceeded) {
+      // The truncated bytes are already stored, and one part cannot be removed on its own.
+      // Abort the multipart upload (that deletes them), start another, and drop every etag so
+      // complete asks for the parts again instead of failing with an opaque 500.
+      await storage.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
+      const r2UploadId = await storage.createMultipart(
+        upload.key,
+        upload.contentType ?? 'application/octet-stream',
+      );
+      await db
+        .update(schema.uploads)
+        .set({ r2UploadId, parts: [] })
+        .where(and(eq(schema.uploads.id, upload.id), isNull(schema.uploads.completedAt)));
+      throw tooLarge(expected);
+    }
     const recorded = await uploads.recordPart(db, upload.id, {
       partNumber: n,
       etag,
@@ -292,11 +307,12 @@ export function adminUploadRoutes(deps: AppDeps): Hono<AppEnv> {
       let workflowId: string;
       try {
         workflowId = await workflow.start(result.versionId);
+        await versions.setWorkflowId(db, result.versionId, workflowId);
       } catch (err) {
+        // The run may have started. Marking the version failed is what lets reprocess accept it.
         await versions.markFailed(db, result.versionId, 'Processing could not be started');
         throw err;
       }
-      await versions.setWorkflowId(db, result.versionId, workflowId);
     }
     return c.json(result);
   });

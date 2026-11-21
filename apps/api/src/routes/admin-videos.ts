@@ -17,12 +17,14 @@ import {
   adminVideos,
   detectionsRepo,
   rooms,
+  schema,
   settingsRepo,
   users,
   catalog,
   versions,
   videos,
 } from '@vision/db';
+import { and, desc, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
@@ -34,6 +36,19 @@ import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../valida
 export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db, clock, storage, workflow, search } = deps;
+
+  /** Ids saved with the tombstone, so a retry can finish the index after the chunk rows are gone. */
+  async function vectorIdsFromDeleteAudit(videoId: string): Promise<string[]> {
+    const [row] = await db
+      .select({ metadata: schema.auditLog.metadata })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, 'video.delete'), eq(schema.auditLog.targetId, videoId)))
+      .orderBy(desc(schema.auditLog.createdAt))
+      .limit(1);
+    const ids = row?.metadata?.['vectorIds'];
+    if (!Array.isArray(ids)) return [];
+    return ids.filter((id): id is string => typeof id === 'string');
+  }
 
   const actor = (c: Context<AppEnv>, action: Action) => {
     const user = currentUser(c);
@@ -303,24 +318,33 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     const video = await videos.findById(db, videoId);
     if (!video) throw new AppError('not_found', 'Video not found');
 
-    // A tombstone means an earlier delete may have stopped before storage was cleaned: run the cleanup again.
+    // A tombstone means an earlier delete may have stopped before the index or storage was cleaned.
+    let vectorIds: string[];
     if (video.status !== 'deleted') {
       const body = await parseJson(c, DeleteVideoBody);
       if (body.confirm !== video.title) {
         throw new AppError('validation', 'Type the exact video title to confirm deletion');
       }
-      // Vectorize deletes by id only and the tombstone purges the chunk rows that hold the ids: remove the vectors
-      // first. If this fails the video is untouched and the delete can simply be repeated.
-      const chunkIds = await adminVideos.chunkIdsOf(db, video.id);
-      if (chunkIds.length > 0) await search.deleteByIds(chunkIds);
+      // Tombstone first. Vectorize deletes by id only and the tombstone purges the chunk rows, so the
+      // ids ride on the audit row: a failed index call leaves a deleted video that a retry can finish.
+      vectorIds = await adminVideos.chunkIdsOf(db, video.id);
       const at = clock.now();
       await adminVideos.tombstone(
         db,
         video.id,
         at,
-        auditFor(deps, c, { action: 'video.delete', targetType: 'video', targetId: video.id, at }),
+        auditFor(deps, c, {
+          action: 'video.delete',
+          targetType: 'video',
+          targetId: video.id,
+          metadata: { vectorIds },
+          at,
+        }),
       );
+    } else {
+      vectorIds = await vectorIdsFromDeleteAudit(video.id);
     }
+    if (vectorIds.length > 0) await search.deleteByIds(vectorIds);
     await storage.deletePrefix(`videos/${video.id}/`);
     await storage.deletePrefix(`sources/${video.id}/`);
     return c.json({ id: video.id, status: 'deleted' });
@@ -354,11 +378,11 @@ export function adminVideoRoutes(deps: AppDeps): Hono<AppEnv> {
     let workflowId: string;
     try {
       workflowId = await workflow.start(version.id);
+      await versions.setWorkflowId(db, version.id, workflowId);
     } catch (err) {
       await versions.markFailed(db, version.id, 'Processing could not be started');
       throw err;
     }
-    await versions.setWorkflowId(db, version.id, workflowId);
     return c.json({ versionId: version.id, status: 'processing', workflowId }, 202);
   });
 

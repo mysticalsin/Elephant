@@ -16,6 +16,12 @@ const RENDITION = /^\d{3,4}p$/;
 const SEGMENT = /^seg_\d{5}\.ts$/;
 const RENDITION_PLAYLIST_URI = /^\d{3,4}p\/index\.m3u8$/;
 
+/** A playlist URI this player must not follow. Logged without the URI, which can point off-site. */
+function refuseUnexpectedPlaylistUri(): never {
+  console.error('playback manifest refused: unexpected playlist URI');
+  throw new AppError('validation', 'Playlist is not playable');
+}
+
 /** Where a grant's video version keeps its HLS files; derived from signed claims, never from the URL. */
 const hlsBase = (claims: GrantClaims) =>
   `videos/${claims.videoId}/versions/${claims.versionId}/hls/`;
@@ -118,8 +124,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     return serveManifest(c, claims, 'master.m3u8', (uri) => {
       // Only the ladder's own playlists may appear; anything else (an absolute URL, a path out of the video) is a
       // broken manifest and is never passed on to the player.
-      if (!RENDITION_PLAYLIST_URI.test(uri))
-        throw new Error('master manifest holds an unexpected URI');
+      if (!RENDITION_PLAYLIST_URI.test(uri)) refuseUnexpectedPlaylistUri();
       return `/api/play/${grant}/${uri}`;
     });
   });
@@ -131,7 +136,7 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     await authorizeManifest(claims);
     const grant = c.req.param('grant');
     return serveManifest(c, claims, `${rendition}/index.m3u8`, (uri) => {
-      if (!SEGMENT.test(uri)) throw new Error('rendition manifest holds an unexpected URI');
+      if (!SEGMENT.test(uri)) refuseUnexpectedPlaylistUri();
       return `/api/play/${grant}/${rendition}/${uri}`;
     });
   });

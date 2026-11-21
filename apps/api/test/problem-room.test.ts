@@ -18,6 +18,7 @@ beforeEach(async () => {
   now = NOW;
   await env.DB.batch(
     [
+      'view_events',
       'assumption_entries',
       'calculator_opens',
       'champion_briefs',

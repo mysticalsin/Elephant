@@ -26,6 +26,7 @@ import {
   videos,
   viewers,
 } from '../schema.js';
+import { auditInsert, type AuditEntry } from './audit.js';
 import { factsOf, rightsOf } from './rooms.js';
 import { countedViewerSql } from './shares.js';
 
@@ -225,6 +226,8 @@ export async function approveTemplate(
     assumptions: readonly TemplateAssumption[];
     by: string;
     at: number;
+    /** Written in the same batch as the template, so a failed audit does not leave an approval. */
+    audit?: AuditEntry;
   },
 ): Promise<void> {
   const name = input.name.trim();
@@ -266,7 +269,7 @@ export async function approveTemplate(
       max: item.max,
     })),
   );
-  await db
+  const write = db
     .insert(problemTemplates)
     .values({
       id: newId(input.at),
@@ -292,11 +295,21 @@ export async function approveTemplate(
         approvedAt: input.at,
       },
     });
+  if (input.audit) await db.batch([write, auditInsert(db, input.audit)]);
+  else await write;
 }
 
 export async function bindProof(
   db: Db,
-  input: { shareId: string; videoId: string; by: string; at: number; gate: 'off' | 'enforce' },
+  input: {
+    shareId: string;
+    videoId: string;
+    by: string;
+    at: number;
+    gate: 'off' | 'enforce';
+    /** Written in the same batch as a new binding, so a failed audit does not leave a proof. */
+    audit?: AuditEntry;
+  },
 ): Promise<void> {
   const [template] = await db
     .select()
@@ -343,8 +356,11 @@ export async function bindProof(
   if (existing && existing.videoId !== input.videoId) {
     throw new AppError('conflict', 'a proof is already bound');
   }
-  if (existing) return;
-  await db.insert(proofBindings).values({
+  if (existing) {
+    if (input.audit) await auditInsert(db, input.audit);
+    return;
+  }
+  const write = db.insert(proofBindings).values({
     id: newId(input.at),
     templateId: template.id,
     videoId: input.videoId,
@@ -352,6 +368,8 @@ export async function bindProof(
     boundAt: input.at,
     firstStoredAt: input.at,
   });
+  if (input.audit) await db.batch([write, auditInsert(db, input.audit)]);
+  else await write;
 }
 
 export async function roomFor(
@@ -534,7 +552,14 @@ export async function saveBrief(
 
 export async function releaseBrief(
   db: Db,
-  input: { shareId: string; viewerId: string; by: string; at: number },
+  input: {
+    shareId: string;
+    viewerId: string;
+    by: string;
+    at: number;
+    /** Written in the same batch as the release, so a failed audit leaves the brief a draft. */
+    audit?: AuditEntry;
+  },
 ): Promise<void> {
   const [row] = await db
     .select({ status: championBriefs.status })
@@ -548,7 +573,7 @@ export async function releaseBrief(
     actor: 'staff',
   });
   if (!row || !transition.ok) throw new AppError('validation', 'brief was not released');
-  await db
+  const write = db
     .update(championBriefs)
     .set({ status: 'released', releasedBy: input.by, releasedAt: input.at })
     .where(
@@ -558,4 +583,6 @@ export async function releaseBrief(
         eq(championBriefs.status, 'draft'),
       ),
     );
+  if (input.audit) await db.batch([write, auditInsert(db, input.audit)]);
+  else await write;
 }

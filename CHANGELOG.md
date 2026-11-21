@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An upload part larger than it declared is thrown away with that multipart upload, and completing it asks for the parts again. If processing starts but its id cannot be stored, the version is marked failed so it can be reprocessed. Deleting a video records the search ids before the rows are removed, and a later delete finishes the index. Saving a summary that the search index rejects says the summary was saved and the index was not. Approving a problem, binding a proof, or releasing a brief does not keep that change when the audit row cannot be written. A playlist that points outside the video is refused as not playable, and the address is not logged.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

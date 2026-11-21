@@ -525,17 +525,14 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       assumptions: body.assumptions,
       by: user.id,
       at: now,
-    });
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
+      audit: auditFor(deps, c, {
         action: 'problem.approve',
         targetType: 'share',
         targetId: share.id,
         metadata: { shareId: share.id },
         at: now,
       }),
-    );
+    });
     return c.json({ approved: true });
   });
 
@@ -551,17 +548,14 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       by: user.id,
       at: now,
       gate,
-    });
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
+      audit: auditFor(deps, c, {
         action: 'problem.bind',
         targetType: 'share',
         targetId: share.id,
         metadata: { shareId: share.id, videoId: body.videoId },
         at: now,
       }),
-    );
+    });
     return c.json({ bound: true });
   });
 
@@ -575,17 +569,14 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       viewerId,
       by: user.id,
       at: now,
-    });
-    await recordAudit(
-      db,
-      auditFor(deps, c, {
+      audit: auditFor(deps, c, {
         action: 'problem.release',
         targetType: 'share',
         targetId: share.id,
         metadata: { shareId: share.id, viewerId },
         at: now,
       }),
-    );
+    });
     return c.json({ released: true });
   });
 

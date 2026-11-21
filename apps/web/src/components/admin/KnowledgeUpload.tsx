@@ -351,7 +351,10 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
           />
         </div>
         <div>
-          <Button type="submit" disabled={paste.trim() === '' || fields.title.trim() === ''}>
+          <Button
+            type="submit"
+            disabled={paste.trim() === '' || filenameFromTitle(fields.title) === null}
+          >
             Add
           </Button>
         </div>

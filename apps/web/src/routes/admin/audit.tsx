@@ -214,6 +214,15 @@ export default function AuditPage() {
             role="region"
             aria-label="Audit entries"
             tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+              const region = event.currentTarget;
+              if (region.scrollWidth <= region.clientWidth) return;
+              event.preventDefault();
+              const step = Math.max(region.clientWidth, 1);
+              region.scrollLeft += event.key === 'ArrowRight' ? step : -step;
+            }}
             className="relative min-w-0 max-w-full overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
           >
             <table className="w-full min-w-[56rem] border-collapse text-sm">

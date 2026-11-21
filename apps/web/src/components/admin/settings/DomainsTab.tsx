@@ -10,10 +10,37 @@ import { ApiError } from '@/lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
 import { errorMessage, useDomainActions, useDomains, useStaff, type StaffRow } from '@/lib/portal';
 
-/** A domain the server rejects as invalid is a format hint; other failures keep the server's reason. */
+const DOMAIN_FORMAT_HINT = 'Enter a domain such as example.com';
+
+function validationMessages(error: ApiError): string[] {
+  const details = error.details;
+  if (!details || typeof details !== 'object') return [];
+  const issues = (details as { issues?: unknown }).issues;
+  if (!Array.isArray(issues)) return [];
+  return issues.flatMap((issue) => {
+    if (!issue || typeof issue !== 'object') return [];
+    const message = (issue as { message?: unknown }).message;
+    return typeof message === 'string' && message !== '' ? [message] : [];
+  });
+}
+
+/** True only when every issue is the domain pattern failure. */
+function isDomainFormatError(error: ApiError): boolean {
+  const messages = validationMessages(error);
+  return messages.length > 0 && messages.every((message) => message === 'Invalid domain');
+}
+
+/**
+ * An invalid domain shape gets a format hint. Any other validation issue is shown as
+ * written, and a conflict or other failure keeps the server's message.
+ */
 export function domainCreateError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'validation' && isDomainFormatError(error)) {
+    return DOMAIN_FORMAT_HINT;
+  }
   if (error instanceof ApiError && error.code === 'validation') {
-    return 'Enter a domain such as example.com';
+    const messages = validationMessages(error);
+    if (messages.length > 0) return messages.join(' ');
   }
   return errorMessage(error);
 }

@@ -1722,6 +1722,72 @@ describe('taxonomy', () => {
     expect(await audits('taxonomy.deactivate')).toHaveLength(2);
     expect((await del('offer', newId(START))).status).toBe(404);
   });
+
+  it('reorders terms in one request with the same authz and one audit per change', async () => {
+    const ctx = await setup();
+    const make = async (name: string) =>
+      (
+        await json(
+          await call(ctx.app, 'POST', `${base}/offer`, {
+            cookie: ctx.admin.cookie,
+            json: { name },
+          }),
+        )
+      ).term as { id: string; name: string; position: number };
+    const alpha = await make('Alpha');
+    const beta = await make('Beta');
+    const gamma = await make('Gamma');
+    const names = async () =>
+      (
+        (await json(await call(ctx.app, 'GET', `${base}/offer`, { cookie: ctx.admin.cookie })))
+          .items as { name: string }[]
+      ).map((term) => term.name);
+
+    const reorder = (cookie: string, items: { id: string; position: number }[], kind = 'offer') =>
+      call(ctx.app, 'POST', `${base}/${kind}/reorder`, { cookie, json: { items } });
+
+    expect((await reorder(ctx.member.cookie, [{ id: gamma.id, position: 0 }])).status).toBe(403);
+    expect(await audits('taxonomy.update')).toHaveLength(0);
+    expect(await names()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    const missing = await reorder(ctx.admin.cookie, [
+      { id: gamma.id, position: 0 },
+      { id: newId(START), position: 1 },
+    ]);
+    expect(missing.status).toBe(404);
+    expect(await names()).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(await audits('taxonomy.update')).toHaveLength(0);
+
+    const wrongKind = await reorder(
+      ctx.admin.cookie,
+      [
+        { id: gamma.id, position: 0 },
+        { id: alpha.id, position: 1 },
+      ],
+      'use_case',
+    );
+    expect(wrongKind.status).toBe(404);
+    expect(await names()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    const res = await reorder(ctx.admin.cookie, [
+      { id: gamma.id, position: 0 },
+      { id: alpha.id, position: 1 },
+      { id: beta.id, position: 2 },
+    ]);
+    expect(res.status).toBe(200);
+    expect(await names()).toEqual(['Gamma', 'Alpha', 'Beta']);
+    const auditRows = await audits('taxonomy.update');
+    expect(auditRows).toHaveLength(3);
+    expect(auditRows.map((row) => String(row.target_id)).sort()).toEqual(
+      [alpha.id, beta.id, gamma.id].sort(),
+    );
+    for (const row of auditRows) {
+      expect(row.target_type).toBe('taxonomy_term');
+      expect(String(row.actor_id)).toBe(ctx.admin.user.id);
+      expect(JSON.parse(String(row.metadata))).toEqual({ kind: 'offer', fields: ['position'] });
+    }
+    expect((await reorder(ctx.admin.cookie, [])).status).toBe(400);
+  });
 });
 
 // ------------------------------------------------------------------ customers, ignored orgs, domains

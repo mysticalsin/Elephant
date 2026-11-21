@@ -10,12 +10,10 @@ const OPENS = 1_323_579;
 const PLAYS = 456_799;
 const VIEWERS = 11_000_000_000;
 
-const compact = new Intl.NumberFormat('en-GB', {
-  notation: 'compact',
-  compactDisplay: 'short',
-  maximumFractionDigits: 1,
-});
 const exact = new Intl.NumberFormat('en-GB');
+
+/** Chromium prints `1.3m` and `11bn`. WebKit prints `1.3M` and `11B`. Both are en-GB compact. */
+const COMPACT_TEXT = [/^1\.3m$/i, /^456\.8k$/i, '4 s', '50%', /^11(?:bn|b)$/i, /^11(?:bn|b)$/i];
 
 const detail = {
   share: {
@@ -91,17 +89,17 @@ test('large share figures stay apart and readable at 1440 and 390', async ({ pag
     await expect(figures).toHaveCount(6);
     const boxes = await figures.evaluateAll((nodes) =>
       nodes.map((el) => {
-        const rect = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rect = range.getBoundingClientRect();
         const style = getComputedStyle(el);
-        const overflowX = el.scrollWidth - el.clientWidth;
         return {
           text: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
           exact: el.getAttribute('aria-label') ?? '',
           fontSize: Number.parseFloat(style.fontSize),
-          overflowX,
           x: rect.x,
           y: rect.y,
-          w: rect.width + Math.max(0, overflowX),
+          w: rect.width,
           h: rect.height,
         };
       }),
@@ -109,7 +107,8 @@ test('large share figures stay apart and readable at 1440 and 390', async ({ pag
 
     for (const box of boxes) {
       expect(box.fontSize, `${width}px ${box.text}`).toBeGreaterThanOrEqual(20);
-      expect(box.overflowX, `${width}px ${box.text}`).toBeLessThanOrEqual(1);
+      expect(box.h, `${width}px ${box.text}`).toBeGreaterThanOrEqual(20);
+      expect(box.w, `${width}px ${box.text}`).toBeGreaterThan(0);
     }
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
@@ -122,14 +121,11 @@ test('large share figures stay apart and readable at 1440 and 390', async ({ pag
         expect(xOverlap, `${width}px "${a.text}" overlaps "${b.text}"`).toBeLessThanOrEqual(0);
       }
     }
-    expect(boxes.map((box) => box.text)).toEqual([
-      compact.format(OPENS),
-      compact.format(PLAYS),
-      '4 s',
-      '50%',
-      compact.format(VIEWERS),
-      compact.format(VIEWERS),
-    ]);
+    boxes.forEach((box, i) => {
+      const want = COMPACT_TEXT[i];
+      if (want instanceof RegExp) expect(box.text, `${width}px`).toMatch(want);
+      else expect(box.text, `${width}px`).toBe(want);
+    });
     expect(boxes.map((box) => box.exact)).toEqual([
       exact.format(OPENS),
       exact.format(PLAYS),

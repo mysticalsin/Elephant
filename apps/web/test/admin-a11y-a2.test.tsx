@@ -138,6 +138,11 @@ describe('admin users (A2-6)', () => {
   });
 });
 
+/** Path of a fetch input. Strings only: a Request stringifies to "[object Request]". */
+function apiPath(input: RequestInfo | URL): string {
+  return String(input).split('?')[0] ?? '';
+}
+
 describe('sign-in domains (A2-7)', () => {
   async function addDomain(error: {
     code: string;
@@ -149,7 +154,7 @@ describe('sign-in domains (A2-7)', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input).split('?')[0] ?? '';
+        const path = apiPath(input);
         const method = init?.method ?? 'GET';
         if (path === '/api/admin/allowed-domains' && method === 'POST') {
           return json(
@@ -167,6 +172,15 @@ describe('sign-in domains (A2-7)', () => {
     await user.click(screen.getByRole('button', { name: 'Add domain' }));
     return screen.findByRole('alert');
   }
+
+  it('reads a Request and a URL instead of stringifying the input', () => {
+    const request = new Request('https://app.example/api/admin/allowed-domains?x=1', {
+      method: 'POST',
+    });
+    const url = new URL('https://app.example/api/admin/users?limit=1');
+    expect(apiPath(request)).toBe('/api/admin/allowed-domains');
+    expect(apiPath(url)).toBe('/api/admin/users');
+  });
 
   it('maps an invalid domain format to the hint', async () => {
     const alert = await addDomain({
@@ -208,9 +222,98 @@ describe('sign-in domains (A2-7)', () => {
     expect(alert).toHaveTextContent('Could not save the domain');
     expect(alert).not.toHaveTextContent(FORMAT_HINT);
   });
+
+  it('keeps a non-format issue when another issue is an invalid domain', async () => {
+    const alert = await addDomain({
+      code: 'validation',
+      message: 'Invalid request body',
+      details: {
+        issues: [
+          { path: 'domain', message: 'Invalid domain' },
+          { path: 'domain', message: 'Domain is too long' },
+        ],
+      },
+    });
+    expect(alert).toHaveTextContent('Invalid domain');
+    expect(alert).toHaveTextContent('Domain is too long');
+    expect(alert).not.toHaveTextContent(FORMAT_HINT);
+  });
+
+  it('clears a domain error after the next save succeeds', async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = apiPath(input);
+        const method = init?.method ?? 'GET';
+        if (path === '/api/admin/allowed-domains' && method === 'POST') {
+          posts += 1;
+          if (posts === 1) {
+            return json(
+              { error: { code: 'conflict', message: 'This domain is already allowed' } },
+              409,
+            );
+          }
+          return json({ domain: 'example.invalid' }, 201);
+        }
+        if (path === '/api/admin/allowed-domains') return json({ items: [] });
+        if (path === '/api/admin/users') return json({ items: [], nextCursor: null });
+        return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+      }),
+    );
+    const { Toaster } = await import('@/components/ui/toast');
+    renderWithProviders(
+      <>
+        <Toaster />
+        <DomainsTab />
+      </>,
+    );
+    await user.type(screen.getByLabelText('New domain'), 'example.invalid');
+    await user.click(screen.getByRole('button', { name: 'Add domain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This domain is already allowed');
+    await user.click(screen.getByRole('button', { name: 'Add domain' }));
+    expect(await screen.findByText('example.invalid can now sign in')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
+function widen(el: HTMLElement) {
+  Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => 2000 });
+  Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => 200 });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => 800 });
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 100 });
+}
+
 describe('access decisions (A2-8)', () => {
+  it('scrolls the decisions region with arrows, page keys, home and end', async () => {
+    const user = userEvent.setup();
+    stubApi({});
+    renderRoutes(
+      [{ path: '/admin/access', element: <AccessPage /> }],
+      ['/admin/access?tab=decisions'],
+    );
+    const region = await screen.findByRole('region', { name: 'Scope decisions' });
+    widen(region);
+    region.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(region.scrollLeft).toBeGreaterThan(0);
+    const right = region.scrollLeft;
+    await user.keyboard('{ArrowLeft}');
+    expect(region.scrollLeft).toBeLessThan(right);
+    await user.keyboard('{PageDown}');
+    expect(region.scrollTop).toBeGreaterThan(0);
+    const down = region.scrollTop;
+    await user.keyboard('{PageUp}');
+    expect(region.scrollTop).toBeLessThan(down);
+    await user.keyboard('{End}');
+    expect(region.scrollLeft).toBe(2000 - 200);
+    expect(region.scrollTop).toBe(800 - 100);
+    await user.keyboard('{Home}');
+    expect(region.scrollLeft).toBe(0);
+    expect(region.scrollTop).toBe(0);
+  });
+
   it('makes the decisions scroller a labelled keyboard region', async () => {
     stubApi({
       '/api/admin/access/decisions': () =>

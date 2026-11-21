@@ -53,6 +53,46 @@ test('the audit log does not widen the page at 320 or 640', async ({
   }
 });
 
+test('arrow keys scroll the audit log when a link inside it is focused', async ({
+  page,
+  playwright,
+  baseURL,
+}) => {
+  const api = await playwright.request.newContext({
+    baseURL: baseURL ?? '',
+    ignoreHTTPSErrors: true,
+    storageState: ADMIN_STATE,
+    extraHTTPHeaders: {
+      'X-Vision-Request': '1',
+      Origin: baseURL ?? '',
+      'CF-Connecting-IP': '10.248.248.2',
+    },
+  });
+  try {
+    const domain = `a2${randomBytes(3).toString('hex')}.invalid`;
+    const created = await api.post('/api/admin/allowed-domains', { data: { domain } });
+    expect(created.status(), await created.text()).toBe(201);
+  } finally {
+    await api.dispose();
+  }
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/admin/audit');
+  const scroller = page.getByRole('region', { name: 'Audit entries' });
+  await expect(scroller).toBeVisible();
+  const link = scroller.getByRole('link', { name: 'Sign-in domain' }).first();
+  await link.focus();
+  const before = await scroller.evaluate((el) => el.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  const afterRight = await scroller.evaluate((el) => el.scrollLeft);
+  expect(afterRight).toBeGreaterThan(before);
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Home');
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/admin\/settings/);
+});
+
 // analytics.tsx is not edited. On main the loaded page did not overflow at 320px
 // (Chromium and WebKit), so this is not test.fixme. PR #72 (fix/ux-polish-sweep11)
 // still owns further analytics layout work.

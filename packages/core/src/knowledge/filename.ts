@@ -2,6 +2,17 @@ const MAX_LOCATOR_NAME = 200;
 
 /** Cc and Cf: C0, DEL, C1, bidi controls, and the other format characters. */
 const DROPPED = /[\p{Cc}\p{Cf}]/u;
+/**
+ * Invisible characters outside Cc and Cf: grapheme joiner, Hangul fillers,
+ * braille blank, line and paragraph separators, and variation selectors.
+ */
+const EXTRA_INVISIBLE = new Set([0x034f, 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x2028, 0x2029]);
+
+function dropped(char: string): boolean {
+  if (DROPPED.test(char)) return true;
+  const code = char.codePointAt(0) ?? 0;
+  return EXTRA_INVISIBLE.has(code) || (code >= 0xfe00 && code <= 0xfe0f);
+}
 
 /** At most `max` UTF-16 units, without cutting a surrogate pair in half. */
 export function clipFilename(value: string, max: number): string {
@@ -14,14 +25,14 @@ export function clipFilename(value: string, max: number): string {
 
 /**
  * Filename stored on an upload locator and shown for that file.
- * The last path segment, with control and format characters removed, at most 200
- * characters, never empty, and never `.` or `..`.
+ * The last path segment, with control, format and other invisible characters
+ * removed, at most 200 characters, never empty, and never `.` or `..`.
  */
 export function locatorName(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? '';
   let cleaned = '';
   for (const char of base.trim()) {
-    if (!DROPPED.test(char)) cleaned += char;
+    if (!dropped(char)) cleaned += char;
   }
   cleaned = clipFilename(cleaned.trim(), MAX_LOCATOR_NAME).trim();
   if (cleaned === '' || cleaned === '.' || cleaned === '..') return 'file';

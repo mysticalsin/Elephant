@@ -83,8 +83,11 @@ describe('KnowledgeUpload', () => {
     prepare.mockReturnValue(new Promise(() => {}));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['x'], 'note.txt', { type: 'text/plain' }));
-    expect(await screen.findByText('Reading')).toBeInTheDocument();
+    const reading = await screen.findByRole('status');
+    expect(reading).toHaveTextContent('Reading');
+    expect(reading).toHaveFocus();
     expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveAttribute('value', '0');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -101,14 +104,17 @@ describe('KnowledgeUpload', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('uploads a text file without Save', async () => {
+  it('waits for Save before uploading a text file', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
     create.mockResolvedValue({ created: true, data: {} });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
-    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Review');
+    expect(screen.getByLabelText('Text')).toHaveValue('hello');
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Uploaded');
     expect(create).toHaveBeenCalledOnce();
     expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveAttribute('value', '100');
   });
@@ -121,7 +127,9 @@ describe('KnowledgeUpload', () => {
     await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('pasted.txt')).toBeInTheDocument();
-    expect(screen.getByText('Uploaded')).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
     expect(screen.getByLabelText('Paste')).toHaveValue('');
   });
 
@@ -178,14 +186,16 @@ describe('KnowledgeUpload', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('still uploads a text file when confidentiality is blank', async () => {
+  it('does not upload a text file when confidentiality is blank', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
-    create.mockResolvedValue({ created: true, data: {} });
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
     renderWithProviders(<KnowledgeUpload fields={{ ...fields, confidentiality: '' }} />);
     await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
-    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
-    expect(create).toHaveBeenCalledOnce();
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.queryByText('Uploaded')).not.toBeInTheDocument();
   });
 
   it('does not upload an empty reading', async () => {
@@ -200,48 +210,65 @@ describe('KnowledgeUpload', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('shows a prepare failure and a duplicate as they read today', async () => {
+  it('shows a prepare failure with a next step and Retry', async () => {
     const user = userEvent.setup();
     prepare.mockRejectedValue(new PrepareError('That file could not be read'));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['x'], 'scan.png', { type: 'image/png' }));
-    expect(await screen.findByText('That file could not be read')).toHaveClass('text-danger');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('That file could not be read');
+    expect(alert).toHaveClass('text-danger');
+    expect(alert).toHaveFocus();
+    expect(screen.getByText('Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 
   it('says when the file is already here', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
     create.mockResolvedValue({ created: false, data: {} });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
-    expect(await screen.findByText('That file is already here')).toBeInTheDocument();
-    expect(screen.getByText('That file is already here')).not.toHaveClass('text-danger');
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    const notice = await screen.findByText('That file is already here');
+    expect(notice).not.toHaveClass('text-danger');
   });
 
-  it('shows a network failure as Could not upload', async () => {
+  it('shows a network failure as Could not upload, with a next step and Retry', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
     create.mockRejectedValue(new Error('nope'));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['hello'], 'note.txt', { type: 'text/plain' }));
-    expect(await screen.findByText('Could not upload')).toHaveClass('text-danger');
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not upload');
+    expect(alert).toHaveClass('text-danger');
+    expect(screen.getByText('Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('shows the server refusal sentences, including a legacy office file, and no new wording', async () => {
+  it('shows the server refusal sentences, including a legacy office file, and the next step', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: null });
     create
       .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file is empty'))
       .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file is too large'))
       .mockRejectedValueOnce(new ApiError(400, 'validation', 'That file type is not supported'));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
+    expect(screen.getByText('Choose a file that has text.')).toBeInTheDocument();
     await user.upload(fileInput(), new File(['x'], 'big.txt', { type: 'text/plain' }));
+    await user.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
+    expect(await screen.findByText('That file is too large')).toBeInTheDocument();
+    expect(screen.getByText('Choose a smaller file.')).toBeInTheDocument();
     await user.upload(fileInput(), new File(['x'], 'legacy.doc', { type: 'application/msword' }));
-    expect(await screen.findByText('That file is empty')).toBeInTheDocument();
-    expect(screen.getByText('That file is too large')).toBeInTheDocument();
-    expect(screen.getByText('That file type is not supported')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
+    expect(await screen.findByText('That file type is not supported')).toBeInTheDocument();
+    expect(screen.getByText('Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.')).toBeInTheDocument();
     expect(screen.queryByText(/Save it as \.docx or \.pptx/)).not.toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(3);
   });
@@ -265,7 +292,7 @@ describe('KnowledgeUpload', () => {
   it('recognises a PDF the server still says needs text', async () => {
     const user = userEvent.setup();
     isPdf.mockReturnValue(true);
-    prepare.mockResolvedValue({ kind: 'direct' });
+    prepare.mockResolvedValue({ kind: 'direct', text: null });
     create.mockRejectedValueOnce(new ApiError(400, 'validation', 'That file needs text'));
     recognise.mockImplementation(async (_file: File, onProgress: (ratio: number) => void) => {
       onProgress(0.25);
@@ -273,10 +300,36 @@ describe('KnowledgeUpload', () => {
     });
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File(['%PDF'], 'pages.pdf', { type: 'application/pdf' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
     expect(await screen.findByLabelText('Text')).toHaveValue('From the scan');
     expect(create).toHaveBeenCalledOnce();
     expect(recognise).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('replaces the file under review instead of starting a second row', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'first' });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['first'], 'first.txt', { type: 'text/plain' }));
+    expect(await screen.findByLabelText('Text')).toHaveValue('first');
+    prepare.mockResolvedValue({ kind: 'direct', text: 'second' });
+    await user.upload(fileInput(), new File(['second'], 'second.txt', { type: 'text/plain' }));
+    expect(await screen.findByLabelText('Text')).toHaveValue('second');
+    expect(screen.getAllByLabelText('Text')).toHaveLength(1);
+    expect(screen.queryByText('first.txt')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('stops the read when Escape is pressed', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], 'note.txt', { type: 'text/plain' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Reading');
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('status')).toHaveTextContent('Cancelled');
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

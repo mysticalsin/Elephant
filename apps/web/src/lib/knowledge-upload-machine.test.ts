@@ -57,19 +57,19 @@ const LEGAL: Readonly<Record<string, Cell>> = {
   'choosing accept': { status: 'sniffing', effects: ['prepare'] },
   'sniffing extract': { status: 'extracting', effects: [] },
   'sniffing progress': { status: 'recognising', effects: [] },
-  'sniffing direct': { status: 'saving', effects: ['upload'] },
+  'sniffing direct': { status: 'review', effects: [] },
   'sniffing recognised': { status: 'review', effects: [] },
   'sniffing fail:unsupported': { status: 'rejected', effects: [] },
   'sniffing fail:other': { status: 'error', effects: [] },
   'sniffing cancel': { status: 'cancelled', effects: ['abort'] },
   'extracting progress': { status: 'recognising', effects: [] },
-  'extracting direct': { status: 'saving', effects: ['upload'] },
+  'extracting direct': { status: 'review', effects: [] },
   'extracting recognised': { status: 'review', effects: [] },
   'extracting fail:unsupported': { status: 'rejected', effects: [] },
   'extracting fail:other': { status: 'error', effects: [] },
   'extracting cancel': { status: 'cancelled', effects: ['abort'] },
   'recognising progress': { status: 'recognising', effects: [] },
-  'recognising direct': { status: 'saving', effects: ['upload'] },
+  'recognising direct': { status: 'review', effects: [] },
   'recognising recognised': { status: 'review', effects: [] },
   'recognising fail:unsupported': { status: 'rejected', effects: [] },
   'recognising fail:other': { status: 'error', effects: [] },
@@ -250,7 +250,7 @@ describe('knowledge upload machine', () => {
     if (again.ok) expect(again.effects).toEqual([]);
   });
 
-  it('uploads a direct file without a Save event', () => {
+  it('holds a direct file for Save and does not upload it', () => {
     const started = transitionKnowledgeUpload(initialKnowledgeUpload(), {
       type: 'accept',
       name: 'note.txt',
@@ -259,16 +259,20 @@ describe('knowledge upload machine', () => {
     if (!started.ok) return;
     const direct = transitionKnowledgeUpload(started.state, { type: 'direct' });
     expect(direct.ok).toBe(true);
-    if (!direct.ok || direct.state.status !== 'saving') return;
-    expect(direct.effects).toEqual(['upload']);
-    expect(direct.state.review).toBeNull();
-    expect(direct.state.progress).toBe(90);
-    const saved = transitionKnowledgeUpload(direct.state, { type: 'uploaded', created: true });
-    expect(saved.ok).toBe(true);
-    if (!saved.ok || saved.state.status !== 'saved') return;
-    expect(saved.state.outcome).toBe('created');
-    expect(saved.state.progress).toBe(100);
-    expect(knowledgeUploadView(saved.state).label).toBe('Uploaded');
+    if (!direct.ok) return;
+    expect(direct.state.status).toBe('review');
+    expect(direct.effects).toEqual([]);
+    if (direct.state.status !== 'review') return;
+    expect(direct.state.progress).toBe(80);
+    const early = transitionKnowledgeUpload(direct.state, { type: 'uploaded', created: true });
+    expect(early.ok).toBe(false);
+    const saving = transitionKnowledgeUpload(direct.state, {
+      type: 'save',
+      confidentiality: 'internal',
+    });
+    expect(saving.ok).toBe(true);
+    if (!saving.ok || saving.state.status !== 'saving') return;
+    expect(saving.effects).toEqual(['upload']);
   });
 
   it('names a duplicate without treating it as a failure', () => {

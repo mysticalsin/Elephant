@@ -20,6 +20,15 @@ describe('knowledge upload rejection', () => {
     expect(tooBigBody).not.toContain(MARKER);
     expect(tooBigBody).toContain('too large');
 
+    const missing = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(new TextEncoder().encode('Northwind keeps the regional proposal\n'), 'note.txt'),
+    });
+    expect(missing.status).toBe(400);
+    const missingBody = await missing.text();
+    expect(missingBody).toContain('Choose a confidentiality');
+    expect(missingBody).not.toContain('internal');
+
     const html = new TextEncoder().encode(`<script>${MARKER}</script>`);
     const unsupported = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: admin.cookie,

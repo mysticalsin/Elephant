@@ -42,6 +42,17 @@ const page = () =>
   renderRoutes([{ path: '/admin/knowledge', element: <KnowledgePage /> }], ['/admin/knowledge']);
 
 describe('knowledge page states', () => {
+  it('starts confidentiality blank and requires a choice', async () => {
+    stubApi({
+      '/api/admin/knowledge/items': () => json({ items: [] }),
+    });
+    page();
+    const select = await screen.findByLabelText('Confidentiality');
+    expect(select).toHaveValue('');
+    expect(select).toBeRequired();
+    expect(screen.getByRole('option', { name: 'Choose' })).toBeInTheDocument();
+  });
+
   it('shows loading, then an empty store', async () => {
     let release: (response: Response) => void = () => {};
     stubApi({

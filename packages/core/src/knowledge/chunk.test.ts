@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_TARGET_TOKENS, chunkDocument, estimateTokens } from './chunk.js';
+import { CHUNK_TARGET_TOKENS, MAX_KNOWLEDGE_CHUNKS, chunkDocument, estimateTokens } from './chunk.js';
 
 describe('knowledge chunks', () => {
   it('splits on headings into chunks of about 1000 tokens with stable ids', () => {
@@ -38,11 +38,15 @@ describe('knowledge chunks', () => {
     expect(chunkDocument('version-1', '   ')).toEqual([]);
   });
 
-  it('accepts 100 chunks and the next chunk is past the cap', () => {
-    const piece = 'a'.repeat(4000);
-    const atCap = Array.from({ length: 100 }, () => piece).join('\n\n');
-    const over = Array.from({ length: 101 }, () => piece).join('\n\n');
-    expect(chunkDocument('version-1', atCap)).toHaveLength(100);
-    expect(chunkDocument('version-1', over)).toHaveLength(101);
+  it('fits plain text at 25 MiB and at 25 MiB minus one byte, and the next byte is past the cap', () => {
+    const limit = 25 * 1024 * 1024;
+    const width = CHUNK_TARGET_TOKENS * 4;
+    expect(MAX_KNOWLEDGE_CHUNKS).toBe(Math.ceil(limit / width));
+    const under = chunkDocument('version-1', 'a'.repeat(limit - 1));
+    const at = chunkDocument('version-1', 'a'.repeat(limit));
+    const over = chunkDocument('version-1', 'a'.repeat(limit + 1));
+    expect(under.length).toBeLessThanOrEqual(MAX_KNOWLEDGE_CHUNKS);
+    expect(at.length).toBeLessThanOrEqual(MAX_KNOWLEDGE_CHUNKS);
+    expect(over.length).toBe(MAX_KNOWLEDGE_CHUNKS + 1);
   });
 });

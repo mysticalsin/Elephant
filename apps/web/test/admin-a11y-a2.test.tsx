@@ -13,18 +13,29 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
-const self = {
+type StaffFixture = {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin';
+  roles: { id: string; name: string }[];
+  createdAt: number;
+  lastLoginAt: null;
+  disabledAt: number | null;
+};
+
+const self: StaffFixture = {
   id: '01B',
   email: 'ada@example.invalid',
   name: 'Ada',
-  role: 'admin' as const,
+  role: 'admin',
   roles: [{ id: 'role_admin', name: 'Admin' }],
   createdAt: 1,
   lastLoginAt: null,
   disabledAt: null,
 };
 
-const otherActive = {
+const otherActive: StaffFixture = {
   ...self,
   id: '01C',
   email: 'bea@example.invalid',
@@ -32,7 +43,7 @@ const otherActive = {
   disabledAt: null,
 };
 
-const otherDisabled = {
+const otherDisabled: StaffFixture = {
   ...self,
   id: '01D',
   email: 'cam@example.invalid',

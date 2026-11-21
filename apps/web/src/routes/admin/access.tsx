@@ -22,8 +22,9 @@ import {
   useUpdateRole,
   type MappingEntry,
 } from '@/lib/access';
-import { errorMessage } from '@/lib/portal';
 import { ApiError } from '@/lib/api';
+import { errorMessage } from '@/lib/portal';
+import { onScrollRegionKeyDown } from '@/lib/scroll-region';
 
 const TABS = [
   { value: 'mapping', label: 'Mapping' },
@@ -322,6 +323,7 @@ function DecisionsTab() {
         role="region"
         aria-label="Scope decisions"
         tabIndex={0}
+        onKeyDown={onScrollRegionKeyDown}
         className="overflow-x-auto rounded-3xl border border-border bg-card"
       >
         <table className="w-full min-w-[40rem] border-collapse text-sm">

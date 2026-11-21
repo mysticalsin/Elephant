@@ -65,6 +65,7 @@ export function DomainsTab() {
     setError(null);
     actions.create.mutate(domain.trim().toLowerCase(), {
       onSuccess: () => {
+        setError(null);
         toast.success({ title: `${domain.trim().toLowerCase()} can now sign in` });
         setDomain('');
       },

@@ -138,9 +138,13 @@ describe('admin users (A2-6)', () => {
   });
 });
 
-/** Path of a fetch input. Strings only: a Request stringifies to "[object Request]". */
+/** Pathname of a fetch input, whether it is a string, a URL, or a Request. */
 function apiPath(input: RequestInfo | URL): string {
-  return String(input).split('?')[0] ?? '';
+  if (input instanceof Request) return new URL(input.url).pathname;
+  if (input instanceof URL) return input.pathname;
+  const value = String(input);
+  if (value.startsWith('http://') || value.startsWith('https://')) return new URL(value).pathname;
+  return value.split('?')[0] ?? '';
 }
 
 describe('sign-in domains (A2-7)', () => {

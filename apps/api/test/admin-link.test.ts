@@ -77,7 +77,7 @@ describe('buildAdminSigninLink', () => {
     'sam.staff@example',
     '@mantu.com',
     'sam.staff@',
-    'to\nny@mantu.com',
+    'sa\nm@mantu.com',
     'a@b@mantu.com',
     '"quoted"@mantu.com',
     '',

@@ -119,7 +119,7 @@ describe('stale chunk reload', () => {
       '/api/public/s/abc123': () =>
         json({
           state: 'active',
-          sender: { name: 'Tony Walteur' },
+          sender: { name: 'Sam Staff' },
           title: 'Northwind',
           message: null,
           itemCount: 1,
@@ -130,7 +130,7 @@ describe('stale chunk reload', () => {
     });
     renderRoutes(createRoutes, ['/s/abc123?r=1']);
     expect(
-      await screen.findByRole('heading', { name: /Tony Walteur shared 1 video with you/ }),
+      await screen.findByRole('heading', { name: /Sam Staff shared 1 video with you/ }),
     ).toBeInTheDocument();
     expect(new URL(window.location.href).searchParams.has('r')).toBe(false);
     expect(local.length).toBe(0);

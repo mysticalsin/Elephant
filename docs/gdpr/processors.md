@@ -73,5 +73,5 @@ When Azure goes live: move the rows above to "in use", retire the Cloudflare row
 
 | Date | Change | By |
 |---|---|---|
-| 2026-11-04 | First version: Cloudflare in use, Microsoft planned | Tony Walteur |
+| 2026-11-04 | First version: Cloudflare in use, Microsoft planned | the controller's product owner |
 | 2026-11-05 | Added Cloudflare Zero Trust (Access) as the sign-in processor; the log retention period still has to be read from the dashboard and recorded here | Final-review fixes |

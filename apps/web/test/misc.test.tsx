@@ -67,7 +67,7 @@ describe('route table', () => {
       '/api/public/s/abc123': () =>
         json({
           state: 'active',
-          sender: { name: 'Tony Walteur' },
+          sender: { name: 'Sam Staff' },
           title: 'Q4 demo',
           message: null,
           itemCount: 1,
@@ -78,7 +78,7 @@ describe('route table', () => {
     });
     const lower = renderRoutes(createRoutes, ['/s/abc123']);
     expect(
-      await screen.findByRole('heading', { name: /Tony Walteur shared 1 video with you/ }),
+      await screen.findByRole('heading', { name: /Sam Staff shared 1 video with you/ }),
     ).toBeInTheDocument();
     lower.unmount();
 

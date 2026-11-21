@@ -1,13 +1,13 @@
 # Legitimate interest assessment (LIA)
 
-Template, filled in for Vision. Draft for DPO review: it records the builder's reasoning and is not a legal opinion. Tony Walteur owns the entry until the DPO signs it off.
+Template, filled in for Vision. Draft for DPO review: it records the builder's reasoning and is not a legal opinion. The controller's product owner owns the entry until the DPO signs it off.
 
 | Field | Entry |
 |---|---|
 | Processing activity | Verifying and tracking external viewers of Mantu video screenings |
 | Controller | Mantu Group |
 | System | Vision |
-| Assessment owner | Tony Walteur |
+| Assessment owner | the controller's product owner |
 | DPO review | (name, date) |
 | Version, date | 1.0, 2026-11-04 |
 | Next review | 12 months, or when tracking changes |
@@ -82,7 +82,7 @@ Conditions attached to this conclusion:
 
 | Role | Name | Date | Decision |
 |---|---|---|---|
-| Assessment owner | Tony Walteur | | |
+| Assessment owner | the controller's product owner | | |
 | DPO | | | |
 
 Review again if: tracking adds new data (location, device fingerprint), the audience changes (consumers, minors), a new processor appears, or an objection reveals a problem.

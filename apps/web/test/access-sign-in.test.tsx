@@ -6,7 +6,7 @@ import { json, renderRoutes } from './helpers';
 
 const LANDING = {
   state: 'active',
-  sender: { name: 'Tony Walteur' },
+  sender: { name: 'Sam Staff' },
   title: 'Q4 demo',
   message: null,
   itemCount: 2,

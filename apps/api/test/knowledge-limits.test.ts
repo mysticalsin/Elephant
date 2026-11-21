@@ -58,6 +58,21 @@ describe('knowledge upload limits in the worker', () => {
     expect(region.status).toBe(400);
   });
 
+  it('names the chunk limit when a small file has a long heading', async () => {
+    const { app, admin } = await knowledgeApp();
+    const text = `# ${'H'.repeat(5_000)}\n\n${'W'.repeat(7_000)}\n`;
+    const bytes = new TextEncoder().encode(text);
+    expect(bytes.byteLength).toBeLessThan(25 * 1024 * 1024);
+    const res = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(bytes, 'heading.txt', { confidentiality: 'internal' }),
+    });
+    expect(res.status).toBe(400);
+    const body = await res.text();
+    expect(body).toContain('That text is too long to store');
+    expect(body).not.toContain('That file is too large');
+  });
+
   it('stores a long text that fits the byte limit', async () => {
     const { app, admin } = await knowledgeApp();
     const res = await call(app, 'POST', '/api/admin/knowledge/items', {

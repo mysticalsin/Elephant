@@ -11,7 +11,12 @@ const EXTRA_INVISIBLE = new Set([0x034f, 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800,
 function dropped(char: string): boolean {
   if (DROPPED.test(char)) return true;
   const code = char.codePointAt(0) ?? 0;
-  return EXTRA_INVISIBLE.has(code) || (code >= 0xfe00 && code <= 0xfe0f);
+  if (code >= 0xd800 && code <= 0xdfff) return true;
+  if (EXTRA_INVISIBLE.has(code)) return true;
+  if (code >= 0xfe00 && code <= 0xfe0f) return true;
+  if (code >= 0xe0100 && code <= 0xe01ef) return true;
+  if (code >= 0x180b && code <= 0x180f) return true;
+  return code === 0x17b4 || code === 0x17b5;
 }
 
 /** At most `max` UTF-16 units, without cutting a surrogate pair in half. */
@@ -25,8 +30,8 @@ export function clipFilename(value: string, max: number): string {
 
 /**
  * Filename stored on an upload locator and shown for that file.
- * The last path segment, with control, format and other invisible characters
- * removed, at most 200 characters, never empty, and never `.` or `..`.
+ * The last path segment, with control, format, lone surrogates and other
+ * invisible characters removed, at most 200 characters, never empty, and never `.` or `..`.
  */
 export function locatorName(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? '';

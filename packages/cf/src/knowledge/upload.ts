@@ -197,7 +197,8 @@ export async function readUpload(
 ): Promise<UploadDraft> {
   if (file.size === 0) throw new AppError('validation', 'That file is empty');
   if (file.size > MAX_KNOWLEDGE_BYTES) throw new AppError('validation', 'That file is too large');
-  const mediaType = mediaTypeFor(file.name, file.type);
+  const filename = locatorName(file.name);
+  const mediaType = mediaTypeFor(filename, file.type);
   if (!mediaType) throw new AppError('validation', 'That file type is not supported');
 
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -234,7 +235,7 @@ export async function readUpload(
   } else if (provided !== null) {
     text = provided;
   }
-  const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
+  const title = optional(meta.title) ?? titleFromFilename(filename);
   const item = feedKnowledge(uploadKnowledgeSource(), {
     provenance: {
       adapter: 'upload',
@@ -242,7 +243,7 @@ export async function readUpload(
       sourceId: 'upload',
       locator: {
         adapter: 'upload',
-        filename: locatorName(file.name),
+        filename,
         mediaType,
         byteSize: bytes.byteLength,
         ...(ocr === undefined ? {} : { ocr }),

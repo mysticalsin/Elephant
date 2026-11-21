@@ -30,6 +30,7 @@ export type KnowledgeUploadStatus = (typeof KNOWLEDGE_UPLOAD_STATUSES)[number];
 export const KNOWLEDGE_REJECT_REASONS = [
   'empty',
   'too-large',
+  'too-long',
   'unsupported',
   'unreadable',
 ] as const;
@@ -98,6 +99,7 @@ const MACHINE = 'knowledge-upload';
 const REFUSALS: Readonly<Record<string, KnowledgeRejectReason>> = {
   'That file is empty': 'empty',
   'That file is too large': 'too-large',
+  'That text is too long to store': 'too-long',
   'That file type is not supported': 'unsupported',
   'That file could not be read': 'unreadable',
 };
@@ -147,6 +149,8 @@ export function knowledgeUploadGuidance(message: string): string {
       return 'Choose a file that has text.';
     case 'That file is too large':
       return 'Choose a smaller file.';
+    case 'That text is too long to store':
+      return 'Shorten the text and try again.';
     case 'That file type is not supported':
       return 'Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.';
     case 'That file needs text':

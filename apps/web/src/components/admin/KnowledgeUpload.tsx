@@ -92,6 +92,8 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const composerRef = useRef<KnowledgeUploadState>(initialKnowledgeUpload());
   const [paste, setPaste] = useState('');
+  const [nameAlert, setNameAlert] = useState('');
+  const nameAlertRef = useRef<HTMLParagraphElement>(null);
 
   const settleComposer = (event: KnowledgeUploadEvent) => {
     const applied = applyTransition(
@@ -199,15 +201,17 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
   };
 
   const nameOf = (file: File): string | null => {
-    const named = file.name.trim();
-    if (named !== '') return locatorName(named);
-    return filenameFromTitle(fieldsRef.current.title);
+    if (file.name.trim() === '') return null;
+    return locatorName(file.name);
   };
 
   const enqueue = (files: File[]) => {
+    setNameAlert(files.some((file) => file.name.trim() === '') ? 'That file needs a name.' : '');
     const ready = files.flatMap((file) => {
       const name = nameOf(file);
-      return name === null ? [] : [{ file, name }];
+      if (name === null) return [];
+      const named = file.name === name ? file : new File([file], name, { type: file.type });
+      return [{ file: named, name }];
     });
     const incoming = ready[0];
     const reviewing = jobsRef.current.find((job) => job.state.status === 'review');
@@ -246,6 +250,10 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
     setJobs(jobsRef.current);
     for (const job of next) void run(job.id, job.generation);
   };
+
+  useEffect(() => {
+    if (nameAlert !== '') nameAlertRef.current?.focus();
+  }, [nameAlert]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -328,6 +336,16 @@ export function KnowledgeUpload({ fields }: { fields: KnowledgeUploadFields }) {
           Upload
         </span>
       </div>
+      {nameAlert !== '' ? (
+        <p
+          ref={nameAlertRef}
+          tabIndex={-1}
+          role="alert"
+          className="text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {nameAlert}
+        </p>
+      ) : null}
 
       <form
         className="grid min-w-0 gap-3"
@@ -423,7 +441,14 @@ function UploadJob({
   return (
     <li className="min-w-0 rounded-3xl border border-border bg-card p-4">
       <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-        <p className="min-w-0 break-all">{view.name}</p>
+        <p
+          className="min-w-0 truncate focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          tabIndex={0}
+          title={view.name}
+          aria-label={view.name}
+        >
+          {view.name}
+        </p>
         <p
           ref={statusRef}
           tabIndex={-1}

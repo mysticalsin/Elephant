@@ -58,7 +58,7 @@ function extensionOf(name: string): string {
   return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
 }
 
-function locatorName(name: string): string {
+export function locatorName(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? '';
   let cleaned = '';
   for (const char of base.trim()) {

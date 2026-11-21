@@ -75,4 +75,20 @@ describe('knowledge upload', () => {
     expect(over.status).toBe(400);
     expect(await over.text()).toContain('too large');
   }, 120_000);
+
+  it('stores a locator filename without control or bidi characters', async () => {
+    const { app, admin } = await knowledgeApp();
+    const response = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(bytes, `note${'\u202E'}${'\u007F'}${'\u0085'}.txt`, {
+        confidentiality: 'internal',
+        title: 'Clean note',
+      }),
+    });
+    expect(response.status, await response.clone().text()).toBe(201);
+    const body = (await response.json()) as {
+      item: { provenance: { locator: { filename: string } } };
+    };
+    expect(body.item.provenance.locator.filename).toBe('note.txt');
+  });
 });

@@ -51,6 +51,15 @@ function fileInput(): HTMLInputElement {
   return input;
 }
 
+function hasCode(text: string | null, codes: readonly number[]): boolean {
+  if (text === null) return false;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (codes.includes(code)) return true;
+  }
+  return false;
+}
+
 function reviewOf(text: string, confidence: number, pages: { page: number; confidence: number }[]) {
   return {
     kind: 'review' as const,
@@ -141,6 +150,59 @@ describe('KnowledgeUpload', () => {
     await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
     expect(screen.queryByText('pasted.txt')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('renders a chosen file name without control or bidi characters', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    const raw = `note${'\u202E'}${'\u007F'}${'\u0085'}.txt`;
+    await user.upload(fileInput(), new File(['x'], raw, { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'note.txt' })).toBeInTheDocument();
+    expect(screen.getByText('note.txt')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: raw })).not.toBeInTheDocument();
+    expect(hasCode(document.body.textContent, [0x7f, 0x85, 0x202e])).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('renders a dot path file name as file', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], '..', { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'file' })).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: '..' })).not.toBeInTheDocument();
+    expect(screen.queryByText('..')).not.toBeInTheDocument();
+  });
+
+  it('names a paste from a title that had bidi and control characters', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(
+      <KnowledgeUpload fields={{ ...fields, title: `Harbour${'\u202E'}${'\u007F'} note` }} />,
+    );
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Harbour note.txt')).toBeInTheDocument();
+    expect(hasCode(document.body.textContent, [0x7f, 0x202e])).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect((create.mock.calls[0]?.[0] as File).name).toBe('Harbour note.txt');
+  });
+
+  it('names a paste titled .. as file.txt', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: '..' }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('file.txt')).toBeInTheDocument();
+    expect(screen.queryByText('..')).not.toBeInTheDocument();
+    expect(screen.queryByText('...txt')).not.toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 

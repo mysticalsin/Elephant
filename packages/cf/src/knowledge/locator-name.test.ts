@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { locatorName } from './upload.js';
+
+/** Cc and Cf, which include DEL, C1, bidi controls and the other format characters. */
+const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
+
+const NAMED = [
+  '\u007F',
+  '\u0080',
+  '\u009F',
+  '\u061C',
+  '\u200B',
+  '\u200C',
+  '\u200D',
+  '\u200E',
+  '\u200F',
+  '\u202A',
+  '\u202B',
+  '\u202C',
+  '\u202D',
+  '\u202E',
+  '\u2066',
+  '\u2067',
+  '\u2068',
+  '\u2069',
+  '\uFEFF',
+].join('');
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Deterministic names: controls, bidi, format characters, separators and ordinary text. */
+function arbitraryNames(count: number): string[] {
+  const rand = mulberry32(0x4c31);
+  const names: string[] = [];
+  for (let n = 0; n < count; n += 1) {
+    const length = Math.floor(rand() * 320);
+    let name = '';
+    for (let i = 0; i < length; i += 1) {
+      const roll = rand();
+      if (roll < 0.15) name += String.fromCharCode(Math.floor(rand() * 32));
+      else if (roll < 0.25) name += '\u007F';
+      else if (roll < 0.4) name += String.fromCharCode(0x80 + Math.floor(rand() * 32));
+      else if (roll < 0.55) name += NAMED[Math.floor(rand() * NAMED.length)] ?? '';
+      else if (roll < 0.7) name += rand() < 0.5 ? '/' : '\\';
+      else if (roll < 0.85) name += String.fromCharCode(Math.floor(rand() * 0x10000));
+      else name += String.fromCharCode(0x20 + Math.floor(rand() * 95));
+    }
+    names.push(name);
+  }
+  return names;
+}
+
+function problem(filename: string): string | null {
+  if (filename.length === 0) return 'empty';
+  if (filename.length > 200) return `length ${filename.length}`;
+  if (filename === '.' || filename === '..') return 'dot';
+  if (filename.includes('/') || filename.includes('\\')) return 'separator';
+  for (const char of filename) {
+    if (CONTROL_OR_FORMAT.test(char)) {
+      const code = char.codePointAt(0) ?? 0;
+      return `U+${code.toString(16)}`;
+    }
+  }
+  return null;
+}
+
+describe('locatorName', () => {
+  it.each([
+    ['northwind.txt', 'northwind.txt'],
+    ['Harbour note.txt', 'Harbour note.txt'],
+    ['résumé.pdf', 'résumé.pdf'],
+    ['  report.pdf  ', 'report.pdf'],
+    ['a/b/c.txt', 'c.txt'],
+    ['a\\b\\c.txt', 'c.txt'],
+    ['..\\..\\note.txt', 'note.txt'],
+    ['', 'file'],
+    ['   ', 'file'],
+    ['.', 'file'],
+    ['..', 'file'],
+    ['../..', 'file'],
+    ['foo/..', 'file'],
+    ['foo/.', 'file'],
+    ['\u0000', 'file'],
+    ['a\u0000b.txt', 'ab.txt'],
+    ['a\u001Fb.txt', 'ab.txt'],
+    [`a${NAMED}b.txt`, 'ab.txt'],
+    ['.\u200B.', 'file'],
+    ['..\u202E', 'file'],
+    ['n'.repeat(250), 'n'.repeat(200)],
+  ])('names %j as %j', (input, expected) => {
+    expect(locatorName(input)).toBe(expected);
+  });
+
+  it('keeps every filename free of control, bidi and format characters', () => {
+    const inputs = [
+      '',
+      '.',
+      '..',
+      '/',
+      '\\',
+      'foo/bar',
+      'foo\\bar',
+      '../..',
+      'a/../../etc/passwd',
+      '.\u200B.',
+      '..\u202E',
+      `note${NAMED}.txt`,
+      NAMED,
+      'n'.repeat(500),
+      ' ',
+      '\u007F',
+      '\u0080',
+      '\u009F',
+      ...arbitraryNames(256),
+    ];
+    for (const input of inputs) {
+      const filename = locatorName(input);
+      expect(problem(filename), JSON.stringify({ input, filename })).toBeNull();
+      expect(locatorName(filename)).toBe(filename);
+    }
+  });
+});

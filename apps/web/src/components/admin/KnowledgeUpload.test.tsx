@@ -408,6 +408,22 @@ describe('KnowledgeUpload', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
+  it('keeps one row per file when two files are picked together', async () => {
+    // The reducer is one file at a time. The picker allows several files, and each file is its own
+    // row that waits for Save. A file picked while a review is open still replaces that row.
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), [
+      new File(['one'], 'one.txt', { type: 'text/plain' }),
+      new File(['two'], 'two.txt', { type: 'text/plain' }),
+    ]);
+    expect(await screen.findByText('one.txt')).toBeInTheDocument();
+    expect(screen.getByText('two.txt')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(2);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('replaces the file under review instead of starting a second row', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'first' });

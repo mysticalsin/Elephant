@@ -92,23 +92,16 @@ const REVIEW_INSERT = `INSERT INTO scope_reviews (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 async function insertReviews(
-  rows: readonly (readonly [
-    string,
-    string,
-    string,
-    string,
-    string | null,
-    number | null,
-    string | null,
-    string | null,
-    number,
-    number | null,
-  ])[],
+  rows: readonly (readonly (string | number | null)[])[],
 ): Promise<void> {
   const stmt = env.DB.prepare(REVIEW_INSERT);
   const chunk = 80;
   for (let i = 0; i < rows.length; i += chunk) {
-    await env.DB.batch(rows.slice(i, i + chunk).map((args) => stmt.bind(...args)));
+    await env.DB.batch(
+      rows
+        .slice(i, i + chunk)
+        .map((args) => stmt.bind(...(args as unknown as [string, ...string[]]))),
+    );
   }
 }
 

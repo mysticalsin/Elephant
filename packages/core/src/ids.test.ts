@@ -51,8 +51,8 @@ describe('emailDomain', () => {
 
 describe('displayNameFromEmail', () => {
   it.each([
-    ['tony.walteur@mantu.com', 'Tony Walteur'],
-    ['TONY_WALTEUR@mantu.com', 'Tony Walteur'],
+    ['owner.person@vision.invalid', 'Owner Person'],
+    ['OWNER_PERSON@vision.invalid', 'Owner Person'],
     ['jean-luc.picard@amaris.com', 'Jean Luc Picard'],
     ['tony+demo@mantu.com', 'Tony'],
     ['admin@mantu.com', 'Admin'],

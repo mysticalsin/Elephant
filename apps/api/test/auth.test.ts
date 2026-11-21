@@ -29,7 +29,9 @@ beforeEach(async () => {
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );
-  await env.DB.prepare(`DELETE FROM allowed_domains WHERE domain = 'extra.test'`).run();
+  await env.DB.prepare(
+    `DELETE FROM allowed_domains WHERE domain IN ('extra.test', 'vision.invalid')`,
+  ).run();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -87,6 +89,13 @@ async function signIn(app: App, email: string, existing?: string) {
 
 const count = async (table: string) =>
   (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+
+/** Seeded domains are company fixtures. The synthetic staff address is allowed only inside a test. */
+async function allowSyntheticStaffDomain() {
+  await env.DB.prepare(
+    `INSERT INTO allowed_domains (domain, created_at) VALUES ('vision.invalid', 1)`,
+  ).run();
+}
 
 async function hmacHex(secret: string, message: string) {
   const enc = new TextEncoder();
@@ -151,16 +160,17 @@ describe('auth guards (deny by default)', () => {
 
 describe('POST /api/auth/otp/request', () => {
   it('emails a code to an allowed address and answers 202 {ok:true}', async () => {
-    const res = await requestCode(testApp({ clock }), 'tony.walteur@mantu.com');
+    await allowSyntheticStaffDomain();
+    const res = await requestCode(testApp({ clock }), 'owner.person@vision.invalid');
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ ok: true });
     const mail = await outbox();
     expect(mail).toHaveLength(1);
     expect(mail[0]).toMatchObject({
-      to_email: 'tony.walteur@mantu.com',
+      to_email: 'owner.person@vision.invalid',
       subject: 'Your Vision sign-in code',
     });
-    expect(await latestCode('tony.walteur@mantu.com')).toMatch(/^\d{6}$/);
+    expect(await latestCode('owner.person@vision.invalid')).toMatch(/^\d{6}$/);
   });
 
   it('answers 202 for an address outside the allowed domains, with no email and no challenge', async () => {
@@ -217,8 +227,9 @@ describe('POST /api/auth/otp/request', () => {
   });
 
   it('normalizes the address before use', async () => {
-    await requestCode(testApp({ clock }), '  Tony.Walteur@MANTU.com ');
-    expect((await outbox()).map((m) => m.to_email)).toEqual(['tony.walteur@mantu.com']);
+    await allowSyntheticStaffDomain();
+    await requestCode(testApp({ clock }), '  Owner.Person@VISION.invalid ');
+    expect((await outbox()).map((m) => m.to_email)).toEqual(['owner.person@vision.invalid']);
   });
 
   it('lets the bootstrap admin request a code even outside the allowed domains', async () => {
@@ -436,8 +447,9 @@ describe('POST /api/auth/otp/verify', () => {
 
   it('audits the sign-in by ids only: staff.signin, the user as actor and target, the method, a truncated IP', async () => {
     await env.DB.prepare('DELETE FROM audit_log').run();
+    await allowSyntheticStaffDomain();
     const app = testApp({ clock });
-    const { res } = await signIn(app, 'tony.walteur@mantu.com');
+    const { res } = await signIn(app, 'owner.person@vision.invalid');
     const { user } = (await res.json()) as { user: { id: string } };
     const rows = await env.DB.prepare('SELECT * FROM audit_log').all<Record<string, unknown>>();
     expect(rows.results).toHaveLength(1);
@@ -450,7 +462,7 @@ describe('POST /api/auth/otp/verify', () => {
       ip_prefix: '203.0.113.0/24',
       metadata: JSON.stringify({ method: 'otp' }),
     });
-    expect(JSON.stringify(rows.results)).not.toContain('tony.walteur');
+    expect(JSON.stringify(rows.results)).not.toContain('owner.person');
   });
 
   it('writes no sign-in audit row for a refused code', async () => {
@@ -462,23 +474,24 @@ describe('POST /api/auth/otp/verify', () => {
   });
 
   it('creates a member on first sign-in, names them from the address, and sets the cookie', async () => {
+    await allowSyntheticStaffDomain();
     const app = testApp({ clock });
-    const { res } = await signIn(app, 'tony.walteur@mantu.com');
+    const { res } = await signIn(app, 'owner.person@vision.invalid');
     const body = (await res.json()) as { user: { id: string } };
     expect(body).toEqual({
       user: {
         id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/),
-        email: 'tony.walteur@mantu.com',
-        name: 'Tony Walteur',
+        email: 'owner.person@vision.invalid',
+        name: 'Owner Person',
         role: 'member',
         sections: ['videos', 'shares'],
       },
     });
-    const row = await users.findByEmail(db, 'tony.walteur@mantu.com');
+    const row = await users.findByEmail(db, 'owner.person@vision.invalid');
     expect(row).toMatchObject({
       id: body.user.id,
       role: 'member',
-      name: 'Tony Walteur',
+      name: 'Owner Person',
       lastLoginAt: START,
     });
   });
@@ -666,15 +679,16 @@ describe('sessions: GET /api/me, expiry, sign-out', () => {
   });
 
   it('returns the signed-in user', async () => {
+    await allowSyntheticStaffDomain();
     const app = testApp({ clock });
-    const { cookie } = await signIn(app, 'tony.walteur@mantu.com');
+    const { cookie } = await signIn(app, 'owner.person@vision.invalid');
     const res = await get(app, '/api/me', cookie);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       user: {
         id: expect.any(String),
-        email: 'tony.walteur@mantu.com',
-        name: 'Tony Walteur',
+        email: 'owner.person@vision.invalid',
+        name: 'Owner Person',
         role: 'member',
         sections: ['videos', 'shares'],
       },

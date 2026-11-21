@@ -518,7 +518,6 @@ describe('cache policy for hashed assets, HTML and API', () => {
         return new Response('<!doctype html><title>Vision</title>', {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'public, max-age=31536000, immutable',
             ...HOSTILE,
           },
         });

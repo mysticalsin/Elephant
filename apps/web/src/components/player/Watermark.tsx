@@ -22,23 +22,42 @@ export const WATERMARK_POSITIONS = [
 export const WATERMARK_MOVE_MS = 20_000;
 
 /**
- * The viewer's email, faint and moving, over the picture. It sits inside the player's own container, so it stays
- * in fullscreen, and takes no clicks.
+ * The viewer's email, faint over the picture. It moves between six spots unless reduced motion is requested, sits
+ * inside the player's own container so it stays in fullscreen, and takes no clicks.
  */
 export function Watermark({ text }: { text: string }) {
   const [mark, setMark] = useState(() => loadWatermarkState(0));
   useEffect(() => {
-    const timer = setInterval(() => {
-      setMark((current) => {
-        const next = applyTransition(
-          current,
-          transitionWatermark(current, { type: 'tick' }),
-          watermarkLog,
-        );
-        return next.state;
-      });
-    }, WATERMARK_MOVE_MS);
-    return () => clearInterval(timer);
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stop = () => {
+      if (timer === undefined) return;
+      clearInterval(timer);
+      timer = undefined;
+    };
+    const start = () => {
+      if (timer !== undefined) return;
+      timer = setInterval(() => {
+        setMark((current) => {
+          const next = applyTransition(
+            current,
+            transitionWatermark(current, { type: 'tick' }),
+            watermarkLog,
+          );
+          return next.state;
+        });
+      }, WATERMARK_MOVE_MS);
+    };
+    const sync = () => {
+      if (query.matches) stop();
+      else start();
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => {
+      query.removeEventListener('change', sync);
+      stop();
+    };
   }, []);
   const pos = WATERMARK_POSITIONS[mark.at];
   if (!pos) return null;

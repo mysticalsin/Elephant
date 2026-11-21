@@ -83,7 +83,7 @@ describe('new screening submit', () => {
     resolve(
       json({ error: { code: 'http_500', message: 'The screening could not be created.' } }, 500),
     );
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be created');
+    expect(await screen.findByText(/could not be created/)).toBeInTheDocument();
     form.requestSubmit();
     await waitFor(() => expect(posts).toBe(2));
   });

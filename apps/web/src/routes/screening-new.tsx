@@ -1,5 +1,5 @@
 import { Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { CreatedScreening } from '@/components/share/CreatedScreening';
 import {
@@ -98,6 +98,8 @@ export default function NewScreeningPage() {
   const [created, setCreated] = useState<CreatedShare | null>(null);
 
   const create = useCreateShare();
+  // isPending flips on the next render, so a second submit in this turn would create another screening.
+  const creating = useRef(false);
   const videos = useVideoTitles(ids);
   const preflight = usePreflight(ids);
   const verdicts = preflight.data?.verdicts ?? [];
@@ -132,7 +134,8 @@ export default function NewScreeningPage() {
 
   const submit = (acknowledged: boolean) => {
     const expiryInput = toExpiryInput(expiry);
-    if (!expiryInput || blocker) return;
+    if (!expiryInput || blocker || creating.current || create.isPending) return;
+    creating.current = true;
     const input: CreateShareInput = {
       videoIds: ids,
       recipients,
@@ -172,6 +175,9 @@ export default function NewScreeningPage() {
                   .join(', ')}.`
               : error.message,
         );
+      },
+      onSettled: () => {
+        creating.current = false;
       },
     });
   };

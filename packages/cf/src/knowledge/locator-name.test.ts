@@ -71,10 +71,15 @@ function problem(filename: string): string | null {
   if (filename.includes('/') || filename.includes('\\')) return 'separator';
   for (const char of filename) {
     const code = char.codePointAt(0) ?? 0;
+    if (code >= 0xd800 && code <= 0xdfff) return `lone U+${code.toString(16)}`;
     if (
       CONTROL_OR_FORMAT.test(char) ||
       EXTRA_INVISIBLE.has(code) ||
-      (code >= 0xfe00 && code <= 0xfe0f)
+      (code >= 0xfe00 && code <= 0xfe0f) ||
+      (code >= 0xe0100 && code <= 0xe01ef) ||
+      (code >= 0x180b && code <= 0x180f) ||
+      code === 0x17b4 ||
+      code === 0x17b5
     ) {
       return `U+${code.toString(16)}`;
     }
@@ -103,12 +108,19 @@ describe('locatorName', () => {
     ['a\u001Fb.txt', 'ab.txt'],
     [`a${NAMED}b.txt`, 'ab.txt'],
     [`a${INVISIBLE}b.txt`, 'ab.txt'],
+    ['a\u{E0100}\u{E01EF}\u180B\u180C\u180D\u180E\u180F\u17B4\u17B5b.txt', 'ab.txt'],
     ['.\u200B.', 'file'],
     ['..\u202E', 'file'],
     ['n'.repeat(250), 'n'.repeat(200)],
     [`${'n'.repeat(198)}\u{1F600}`, `${'n'.repeat(198)}\u{1F600}`],
   ])('names %j as %j', (input, expected) => {
     expect(locatorName(input)).toBe(expected);
+  });
+
+  it('strips a lone surrogate', () => {
+    const filename = locatorName('a\ud83db');
+    const codes = [...filename].map((char) => char.codePointAt(0) ?? 0);
+    expect(codes).toEqual([0x61, 0x62]);
   });
 
   it('does not leave a lone surrogate when an emoji crosses 200 code units', () => {

@@ -232,6 +232,43 @@ describe('KnowledgeUpload', () => {
     }
   });
 
+  it('warns when a file name is only whitespace and does not borrow the title', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: 'Harbour note' }} />);
+    await user.upload(fileInput(), new File(['hello'], '   ', { type: 'text/plain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file needs a name.');
+    expect(screen.queryByText('Harbour note.txt')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('uploads the sanitized name the type gate and the row both use', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    create.mockResolvedValue({ created: true, data: {} });
+    const raw = `note.txt${'\u202E'}${'\u200B'}${'\uFE0F'}`;
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['hello'], raw, { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'note.txt' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(create).toHaveBeenCalledOnce();
+    expect((create.mock.calls[0]?.[0] as File).name).toBe('note.txt');
+  });
+
+  it('offers the full file name from a single line at keyboard focus', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    const name = `${'n'.repeat(80)}.txt`;
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], name, { type: 'text/plain' }));
+    const label = await screen.findByText(name);
+    expect(label).toHaveAttribute('title', name);
+    expect(label).toHaveAttribute('aria-label', name);
+    expect(label.tabIndex).toBe(0);
+    expect(label.className).toContain('truncate');
+  });
+
   it('names a paste from the title', async () => {
     const user = userEvent.setup();
     prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });

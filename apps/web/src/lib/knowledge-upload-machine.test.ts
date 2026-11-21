@@ -291,6 +291,21 @@ describe('knowledge upload machine', () => {
     expect(knowledgeUploadView(saved.state).error).toBe('');
   });
 
+  it('treats text that is too long as a known refusal with a next step', () => {
+    const result = transitionKnowledgeUpload(at('saving'), {
+      type: 'fail',
+      message: 'That text is too long to store',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.state.status !== 'rejected') {
+      expect(result.ok && result.state.status).toBe('rejected');
+      return;
+    }
+    expect(result.state.reason).toBe('too-long');
+    expect(knowledgeUploadView(result.state).guidance).toBe('Shorten the text and try again.');
+    expect(knowledgeUploadView(result.state).guidance).not.toBe('Try again.');
+  });
+
   it('maps the four refusal sentences and no others', () => {
     const sentences = [
       ['That file is empty', 'empty'],

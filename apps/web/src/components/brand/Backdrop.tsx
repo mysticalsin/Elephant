@@ -1,6 +1,26 @@
 import type { ReactNode } from 'react';
+import waveAvif from '@/assets/brand/wave.avif';
+import waveWebp from '@/assets/brand/wave.webp';
 import { Capsule } from '@/components/ui/capsule';
 import { cn } from '@/lib/cn';
+
+/** The fine-line wave, hashed so the asset cache can keep it for a year. */
+export function WaveImage({ className }: { className?: string }) {
+  return (
+    <picture>
+      <source srcSet={waveAvif} type="image/avif" />
+      <source srcSet={waveWebp} type="image/webp" />
+      <img
+        src={waveWebp}
+        alt=""
+        aria-hidden="true"
+        width={1324}
+        height={922}
+        className={className}
+      />
+    </picture>
+  );
+}
 
 /**
  * The dark Mantu surface used for sign-in, the viewer and standalone pages: dark gradient,
@@ -15,12 +35,7 @@ export function Backdrop({ children, className }: { children: ReactNode; classNa
         className,
       )}
     >
-      <img
-        src="/brand/wave.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-1/4 top-1/2 -z-10 w-[140%] max-w-none -translate-y-1/2 opacity-[0.16] mix-blend-screen lg:-right-10 lg:w-[75%]"
-      />
+      <WaveImage className="pointer-events-none absolute -right-1/4 top-1/2 -z-10 w-[140%] max-w-none -translate-y-1/2 opacity-[0.16] mix-blend-screen lg:-right-10 lg:w-[75%]" />
       <Capsule size="xl" tone="dark" className="-left-40 -top-24 -z-10 -rotate-[30deg]" />
       <Capsule
         size="lg"

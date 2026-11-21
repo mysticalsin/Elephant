@@ -5,6 +5,7 @@ import {
   ftsMatchQuery,
   LibraryQuery,
   PlaybackGrantBody,
+  VideoCardsQuery,
   rrfMerge,
   SearchQuery,
   nativeGrantTtlSeconds,
@@ -75,8 +76,55 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ items: await library.customersWithCounts(db) });
   });
 
+  /** Every home rail in one payload. Same published-only cards as `GET /api/library`. */
+  app.get('/api/library/rails', async (c) => {
+    const railLimit = 12;
+    const options = await library.filterOptions(db);
+    const scope = { kind: 'library' } as const;
+    const [latest, customers, anonymised, ...lines] = await Promise.all([
+      videos.listPublished(db, { scope, limit: railLimit + 1 }),
+      videos.listPublished(db, { scope, section: 'customers', limit: railLimit }),
+      videos.listPublished(db, { scope, section: 'anonymised', limit: railLimit }),
+      ...options.serviceLines.map((term) =>
+        videos.listPublished(db, { scope, serviceLineId: term.id, limit: railLimit }),
+      ),
+    ]);
+    const rows = [
+      ...latest.items,
+      ...customers.items,
+      ...anonymised.items,
+      ...lines.flatMap((page) => page.items),
+    ];
+    const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
+    const cards = await library.cardsFor(db, unique);
+    const byId = new Map(cards.map((card) => [card.id, card]));
+    const asCards = (items: { id: string }[]) =>
+      items.flatMap((item) => {
+        const card = byId.get(item.id);
+        return card ? [card] : [];
+      });
+    return c.json({
+      latest: asCards(latest.items),
+      serviceLines: options.serviceLines.flatMap((term, index) => {
+        const items = asCards(lines[index]?.items ?? []);
+        return items.length === 0 ? [] : [{ id: term.id, name: term.name, items }];
+      }),
+      customers: asCards(customers.items),
+      anonymised: asCards(anonymised.items),
+    });
+  });
+
   /** The choices the library filters offer (members cannot read the admin taxonomy lists). */
   app.get('/api/taxonomy', async (c) => c.json(await library.filterOptions(db)));
+
+  /** Published cards for a share, in request order, without transcript or summary. */
+  app.get('/api/videos/cards', async (c) => {
+    const { ids } = parseQuery(c, VideoCardsQuery);
+    const found = await library.publishedByIds(db, ids);
+    const order = new Map(ids.map((id, index) => [id, index]));
+    found.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    return c.json({ items: await library.cardsFor(db, found) });
+  });
 
   app.get('/api/videos/:id', async (c) => {
     const found = await library.findPublished(db, idParam(c, 'id'));

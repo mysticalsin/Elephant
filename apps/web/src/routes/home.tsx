@@ -6,32 +6,57 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { firstPlace } from '@/components/shell/nav';
 import { useMe } from '@/lib/auth';
-import { useTaxonomy, useVideoList, type ListOptions, type Term } from '@/lib/library';
+import { useLibraryRails, useVideoList } from '@/lib/library';
 
 const RAIL_SIZE = 12;
 
-/** A rail that shows nothing when there is nothing to show (an empty service line, an empty section). */
-function ListRail({
-  title,
-  href,
-  options,
-  skip = 0,
-}: {
-  title: string;
-  href?: string;
-  options: ListOptions;
-  /** Videos already shown elsewhere on the page (the hero). */
-  skip?: number;
-}) {
-  const list = useVideoList({ ...options, limit: RAIL_SIZE + skip });
-  if (list.isPending) return <RailSkeleton label={title} />;
-  const videos = list.data?.items.slice(skip) ?? [];
-  if (videos.length === 0) return null;
-  return <VideoRail title={title} videos={videos} {...(href ? { href } : {})} />;
-}
-
-function ServiceLineRail({ term }: { term: Term }) {
-  return <ListRail title={term.name} options={{ filters: { serviceLine: term.id } }} />;
+/** The rails under the hero, from one payload. The featured video is not repeated in Latest. */
+function HomeRails({ featuredId }: { featuredId: string }) {
+  const rails = useLibraryRails();
+  if (rails.isPending) {
+    return (
+      <div className="mt-12 grid gap-10">
+        <RailSkeleton label="Latest" />
+        <RailSkeleton label="Customers" />
+        <RailSkeleton label="Anonymised" />
+      </div>
+    );
+  }
+  if (rails.isError || !rails.data) {
+    return (
+      <div className="mt-12">
+        <EmptyState
+          icon={TriangleAlert}
+          title="The library could not be loaded"
+          description="Check your connection, then try again."
+          action={<Button onClick={() => void rails.refetch()}>Try again</Button>}
+        />
+      </div>
+    );
+  }
+  const latest = rails.data.latest.filter((video) => video.id !== featuredId).slice(0, RAIL_SIZE);
+  return (
+    <div className="mt-12 grid gap-10">
+      {latest.length > 0 ? <VideoRail title="Latest" videos={latest} /> : null}
+      {rails.data.serviceLines.map((line) => (
+        <VideoRail key={line.id} title={line.name} videos={line.items.slice(0, RAIL_SIZE)} />
+      ))}
+      {rails.data.customers.length > 0 ? (
+        <VideoRail
+          title="Customers"
+          href="/customers"
+          videos={rails.data.customers.slice(0, RAIL_SIZE)}
+        />
+      ) : null}
+      {rails.data.anonymised.length > 0 ? (
+        <VideoRail
+          title="Anonymised"
+          href="/anonymised"
+          videos={rails.data.anonymised.slice(0, RAIL_SIZE)}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 /** The library: the latest video as a featured hero, then rails by recency, service line and section. */
@@ -41,7 +66,6 @@ export default function HomePage() {
   const library = { enabled: sections.includes('videos') };
   const place = me.data && !library.enabled ? firstPlace(sections) : null;
   const latest = useVideoList({ limit: 1 }, library.enabled);
-  const taxonomy = useTaxonomy(library.enabled);
   const featured = latest.data?.items[0];
 
   let top;
@@ -96,16 +120,7 @@ export default function HomePage() {
       ) : (
         top
       )}
-      {library.enabled && featured ? (
-        <div className="mt-12 grid gap-10">
-          <ListRail title="Latest" options={{}} skip={1} />
-          {(taxonomy.data?.serviceLines ?? []).map((term) => (
-            <ServiceLineRail key={term.id} term={term} />
-          ))}
-          <ListRail title="Customers" href="/customers" options={{ section: 'customers' }} />
-          <ListRail title="Anonymised" href="/anonymised" options={{ section: 'anonymised' }} />
-        </div>
-      ) : null}
+      {library.enabled && featured ? <HomeRails featuredId={featured.id} /> : null}
     </>
   );
 }

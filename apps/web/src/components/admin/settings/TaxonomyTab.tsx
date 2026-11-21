@@ -202,14 +202,10 @@ export function TaxonomyTab({ kind, noun, plural, intro }: TaxonomyTabProps) {
 
   const reorder = useAdminMutation(
     (changes: { id: string; position: number }[]) =>
-      Promise.all(
-        changes.map((c) =>
-          api(`/api/admin/taxonomy/${kind}/${c.id}`, {
-            method: 'PATCH',
-            body: { position: c.position },
-          }),
-        ),
-      ),
+      api(`/api/admin/taxonomy/${kind}/reorder`, {
+        method: 'POST',
+        body: { items: changes },
+      }),
     { library: true },
   );
 
@@ -222,6 +218,7 @@ export function TaxonomyTab({ kind, noun, plural, intro }: TaxonomyTabProps) {
     if (from < 0 || to < 0) return;
     const next = arrayMove(items, from, to);
     const changes = positionChanges(next);
+    if (changes.length === 0) return;
     // Show the new order at once; the refetch after the save confirms it (or puts the old one back on failure).
     client.setQueryData(
       ['admin', 'taxonomy', kind],

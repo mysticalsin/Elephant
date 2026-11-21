@@ -28,7 +28,7 @@ describe('bundle budget', () => {
     } catch (err) {
       const failure = err as { stderr?: Buffer; stdout?: Buffer };
       const detail = failure.stderr?.toString() || failure.stdout?.toString() || String(err);
-      throw new Error(detail);
+      throw new Error(detail, { cause: err });
     }
   }, 60_000);
 

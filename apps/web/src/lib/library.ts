@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import type { LibraryFilters } from './filters';
 
@@ -88,6 +88,22 @@ export interface ListOptions {
 const listPath = (options: ListOptions, cursor?: string | null) =>
   `/api/library${queryString({ ...options.filters, section: options.section, limit: options.limit, cursor: cursor ?? undefined })}`;
 
+export interface LibraryRails {
+  latest: VideoCard[];
+  serviceLines: { id: string; name: string; items: VideoCard[] }[];
+  customers: VideoCard[];
+  anonymised: VideoCard[];
+}
+
+/** Every home rail in one request. */
+export function useLibraryRails(enabled = true) {
+  return useQuery({
+    queryKey: ['library', 'rails'],
+    queryFn: ({ signal }) => api<LibraryRails>('/api/library/rails', { signal }),
+    enabled,
+  });
+}
+
 /** The newest `limit` videos for a rail or the hero. */
 export function useVideoList(options: ListOptions, enabled = true) {
   return useQuery({
@@ -136,16 +152,48 @@ export const useVideo = (id: string) =>
     retry: retryServerErrors,
   });
 
-/** Several videos at once, in the order of `ids`; shares the cache with `useVideo`. `data` is undefined while loading or when unavailable. */
-export const useVideos = (ids: readonly string[]) =>
-  useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ['video', id],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`, { signal }),
-      retry: retryServerErrors,
-    })),
+export interface VideoCardResult {
+  data: VideoCard | undefined;
+  isPending: boolean;
+  isError: boolean;
+  error: unknown;
+  refetch: () => Promise<unknown>;
+}
+
+/**
+ * Cards for a share, one request, in the order of `ids`. A missing id is a 404
+ * (unpublished or unknown) and carries no transcript. This does not fill the
+ * `useVideo` cache: that query is the full detail.
+ */
+export function useVideos(ids: readonly string[]): VideoCardResult[] {
+  const query = useQuery({
+    queryKey: ['videos', 'cards', ids],
+    enabled: ids.length > 0,
+    retry: retryServerErrors,
+    queryFn: ({ signal }) =>
+      api<{ items: VideoCard[] }>(
+        `/api/videos/cards?ids=${ids.map((id) => encodeURIComponent(id)).join(',')}`,
+        { signal },
+      ),
   });
+  if (ids.length === 0) return [];
+  const byId = new Map(query.data?.items.map((card) => [card.id, card]) ?? []);
+  return ids.map((id) => {
+    const data = byId.get(id);
+    const missing = query.isSuccess && data === undefined;
+    return {
+      data,
+      isPending: query.isPending,
+      isError: query.isError || missing,
+      error: query.isError
+        ? query.error
+        : missing
+          ? new ApiError(404, 'not_found', 'Video not found')
+          : null,
+      refetch: () => query.refetch(),
+    };
+  });
+}
 
 /**
  * Titles and availability for a list of video ids. A 4xx (unpublished, deleted) makes a video `unavailable`; any other

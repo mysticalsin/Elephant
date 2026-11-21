@@ -4,6 +4,7 @@ import { Capsule } from '@/components/ui/capsule';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate, formatDuration } from '@/lib/format';
+import { WaveImage } from '@/components/brand/Backdrop';
 import { videoPath, useVideo, type VideoCard } from '@/lib/library';
 import { Poster } from './Poster';
 import { SECTION_LABEL } from './SectionCapsule';
@@ -35,12 +36,7 @@ export function Hero({ video }: { video: VideoCard }) {
       aria-labelledby="hero-title"
       className="dark relative isolate overflow-hidden rounded-3xl bg-(image:--gradient-hero) text-foreground shadow-pop"
     >
-      <img
-        src="/brand/wave.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-1/4 top-1/2 -z-10 w-[150%] max-w-none -translate-y-1/2 opacity-[0.14] mix-blend-screen lg:-right-10 lg:w-[80%]"
-      />
+      <WaveImage className="pointer-events-none absolute -right-1/4 top-1/2 -z-10 w-[150%] max-w-none -translate-y-1/2 opacity-[0.14] mix-blend-screen lg:-right-10 lg:w-[80%]" />
       <Capsule size="xl" tone="dark" className="-left-44 -top-28 -z-10 -rotate-[30deg]" />
       <div className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12 lg:p-14">
         <div className="order-2 grid gap-5 lg:order-1">

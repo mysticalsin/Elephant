@@ -37,6 +37,32 @@ const STATIC_HEADERS: Readonly<Record<string, string>> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
 
+/** Vite content hashes are base64url and at least 8 characters, after a hyphen. */
+const HASHED_ASSET = /^\/assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_]{8,}(?:\.[A-Za-z0-9]+)+$/;
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+const REVALIDATE = 'public, max-age=0, must-revalidate';
+
+/**
+ * Hashed build output can be cached for a year. HTML stays revalidated so a
+ * deploy is picked up, and API responses stay uncached unless a route set
+ * its own policy. A failed hashed asset is not cached. Unhashed files,
+ * including the OCR worker, keep the cache header they arrived with.
+ */
+function applyCachePolicy(path: string, status: number, headers: Headers): void {
+  if (isApiPath(path)) {
+    if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'no-store');
+    return;
+  }
+  if (HASHED_ASSET.test(path)) {
+    headers.set('Cache-Control', status === 200 || status === 304 ? IMMUTABLE : 'no-store');
+    return;
+  }
+  const type = (headers.get('content-type') ?? '').toLowerCase();
+  if (path === '/' || path.endsWith('.html') || type.includes('text/html')) {
+    headers.set('Cache-Control', REVALIDATE);
+  }
+}
+
 /** Adds the security headers to every response: API, error, and static assets alike. */
 export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
@@ -48,8 +74,7 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   headers.set('Content-Security-Policy', contentSecurityPolicy(c.req.path));
   for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
   // API answers carry personal data: unless a route chose its own policy (posters, segments), nothing is cached.
-  if (isApiPath(c.req.path) && !headers.has('Cache-Control'))
-    headers.set('Cache-Control', 'no-store');
+  applyCachePolicy(c.req.path, c.res.status, headers);
   headers.set(
     'Referrer-Policy',
     isNoReferrerPath(c.req.path) ? 'no-referrer' : 'strict-origin-when-cross-origin',

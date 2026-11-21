@@ -24,6 +24,39 @@ export default defineConfig({
     target: ['safari15', 'chrome100', 'firefox100', 'edge100'],
     sourcemap: false,
     chunkSizeWarningLimit: 650,
+    modulePreload: {
+      resolveDependencies(_filename, deps, { hostType }) {
+        // The core barrel lands in a chunk named for packages/core/src.
+        // The shell only needs a handful of its exports, so the document
+        // does not preload that chunk. A dynamic import still preloads it.
+        if (hostType !== 'html') return deps;
+        return deps.filter((dep) => !/\/src-[^/]+\.js$/.test(dep));
+      },
+    },
+    rolldownOptions: {
+      // The core barrel is imported for a few pure helpers. Treat the rest of
+      // that package as side-effect free so the shell does not download it.
+      // zod-jitless is configured with a side-effect import, so it stays.
+      treeshake: {
+        moduleSideEffects(id) {
+          const core = `${path.sep}packages${path.sep}core${path.sep}`;
+          if (!id.includes(core)) return;
+          return id.includes(`${path.sep}zod-jitless.`);
+        },
+      },
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'hls',
+              test: /node_modules[/\\]hls\.js[/\\]/,
+              priority: 30,
+              minShareCount: 1,
+            },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: 'jsdom',

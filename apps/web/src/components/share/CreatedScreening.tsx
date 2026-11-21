@@ -1,6 +1,7 @@
 import { ArrowUpRight, ChartColumn, CircleCheck, Info, MailWarning } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { WaveImage } from '@/components/brand/Backdrop';
 import { Button } from '@/components/ui/button';
 import type { CreatedShare } from '@/lib/shares';
 import { CopyLink } from './CopyLink';
@@ -95,11 +96,7 @@ export function CreatedScreening({ result }: { result: CreatedShare }) {
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
       <section className="vx-rise relative overflow-hidden rounded-3xl bg-(image:--gradient-hero) p-6 text-white shadow-card sm:p-10">
-        <img
-          src="/brand/wave.png"
-          alt=""
-          className="pointer-events-none absolute inset-0 size-full object-cover opacity-15"
-        />
+        <WaveImage className="pointer-events-none absolute inset-0 size-full object-cover opacity-15" />
         <div className="relative grid gap-6">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full bg-yellow px-3.5 py-1 text-xs font-medium text-ink">

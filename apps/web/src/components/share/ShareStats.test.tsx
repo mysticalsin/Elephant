@@ -12,6 +12,7 @@ const totals: ShareTotals = {
   watchedMs: 4_000,
   viewers: 1,
   forwards: 0,
+  averageCompletion: 0.5,
 };
 
 describe('ShareStats window', () => {

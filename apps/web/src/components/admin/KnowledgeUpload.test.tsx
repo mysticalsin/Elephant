@@ -130,7 +130,7 @@ describe('KnowledgeUpload', () => {
 
   it('saves an empty text file and shows the server refusal', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct', text: '' });
+    prepare.mockResolvedValue({ kind: 'direct', text: ' \n ' });
     create.mockRejectedValue(new ApiError(400, 'validation', 'That file is empty'));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
@@ -140,6 +140,7 @@ describe('KnowledgeUpload', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
     expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[1]).not.toHaveProperty('ocrText');
   });
 
   it('keeps Add disabled when the title is only slashes', async () => {

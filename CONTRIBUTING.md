@@ -79,6 +79,15 @@ npm run e2e                              # Chromium and WebKit, each with its ow
 npm run e2e:ci                           # the same, with the codec preflight, no retries, two workers
 ```
 
+The full-app headed pass is a separate suite (`e2e/full-app`). It signs in through the local outbox and drives admin, manager, and member. It expects 12 passes and 2 known failures (E2E-1 member `/screenings`, E2E-2 the bids page). Those two stay marked with `test.fail()` until the product matches the assertion; a fix that leaves the mark in place fails the run.
+
+```bash
+npm run e2e:full                         # headed Chromium, then headed WebKit, fresh database each
+# Linux without a display: xvfb-run -a npm run e2e:full
+```
+
+About 8 minutes once the SPA is built. The first run also builds it. On a Mac, WebKit uses the system frameworks. On Linux, install the WebKit libraries and GStreamer plugins above or playback fails.
+
 CI does not run the e2e suite: it needs wrangler and two browsers, which is too heavy for every push. That makes your local run the gate. Do not skip it for UI work.
 
 If you changed `services/media` (needs uv, Python 3.12 and ffmpeg):

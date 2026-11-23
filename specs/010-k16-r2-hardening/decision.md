@@ -1,9 +1,10 @@
 # Decision record: K16 round 2 hardening
 
+- **On current main**: Pull request #33 already landed the Word reader. This branch keeps that reader, including its entry and size caps. The change that remains is the hidden-item delete.
 - **Done when**: [done-when.md](./done-when.md)
-- **TEST COMMAND**: `npm test -w @vision/cf -- src/knowledge/parse-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-scope.test.ts -t "same 404 as a missing id"`
-- **Risk**: HIGH. The DOCX caps are new resource limits, and the hidden-item delete changes authorisation. The debate is [debate.md](./debate.md). It ends `CONSENSUS: AGREED`.
-- **Features touched**: DOCX parsing, knowledge delete.
+- **TEST COMMAND**: `npm test -w @vision/api -- test/knowledge-hidden-delete-parity.test.ts test/knowledge-scope.test.ts`
+- **Risk**: HIGH. The hidden-item delete changes authorisation. The debate is [debate.md](./debate.md). It ends `CONSENSUS: AGREED`.
+- **Features touched**: knowledge delete. The earlier Word-reader notes below describe the branch before it was merged with main.
 
 ## Decisions
 

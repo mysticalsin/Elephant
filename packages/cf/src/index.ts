@@ -19,12 +19,6 @@ export { FakeAi } from './ai/fake.js';
 export { CloudflareAccessVerifier } from './access/verifier.js';
 export type { CloudflareAccessVerifierOptions } from './access/verifier.js';
 export { openCredential, sealCredential } from './connections/seal.js';
-export {
-  extractDocument,
-  parseDocument,
-  MAX_KNOWLEDGE_BYTES,
-  DOCX_RETAINED_TEXT_BYTES,
-  docxZipEntryLoads,
-} from './knowledge/parse.js';
+export { extractDocument, parseDocument, MAX_KNOWLEDGE_BYTES } from './knowledge/parse.js';
 export { readUpload, type UploadDraft } from './knowledge/upload.js';
 export { FakeMcpTransport, FetchMcpTransport } from './connections/transport.js';

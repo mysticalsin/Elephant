@@ -14,7 +14,7 @@ const BRIEF = 'Synthetic brief edited in the browser walk';
 test.describe.configure({ mode: 'serial' });
 
 let admin: APIRequestContext;
-/** New member per run: share create is capped per user, and the admin is shared by the suite. */
+/** New member per repeat. Share create is capped per user, so beforeAll would reuse one allowance. */
 let owner: APIRequestContext;
 let baseURL = '';
 let videoId = '';
@@ -32,7 +32,6 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
       'CF-Connecting-IP': '10.251.251.1',
     },
   });
-  owner = (await signInNewMember(playwright, baseURL, 'room')).context;
   videoId = await seedPublishedVideo(admin, {
     title: TITLE,
     section: 'anonymised',
@@ -55,8 +54,15 @@ test.beforeAll(async ({ playwright, baseURL: base }) => {
   expect(rights.ok(), await rights.text()).toBe(true);
 });
 
-test.afterAll(async () => {
+test.beforeEach(async ({ playwright }) => {
+  owner = (await signInNewMember(playwright, baseURL, 'room')).context;
+});
+
+test.afterEach(async () => {
   await owner?.dispose();
+});
+
+test.afterAll(async () => {
   await admin?.dispose();
 });
 

@@ -3,8 +3,24 @@ import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AppEnv } from './types.js';
 
+/**
+ * The media type, without parameters. `application/json; charset=utf-8` counts. A look-alike such as
+ * `application/jsonx` does not. The comparison ignores case.
+ */
+function isJsonContentType(header: string | undefined): boolean {
+  const media = header?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return media === 'application/json';
+}
+
+function requireJsonContentType(c: Context<AppEnv>): void {
+  if (!isJsonContentType(c.req.header('content-type'))) {
+    throw new AppError('validation', 'Content-Type must be application/json');
+  }
+}
+
 /** Parses a JSON request body with a zod schema; anything malformed becomes a 400 `validation` error. */
 export async function parseJson<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
+  requireJsonContentType(c);
   let raw: unknown;
   try {
     raw = await c.req.json();
@@ -53,6 +69,7 @@ export async function parseOptionalJson<T>(c: Context<AppEnv>, schema: z.ZodType
   let raw: unknown = {};
   const text = await c.req.text();
   if (text.trim() !== '') {
+    requireJsonContentType(c);
     try {
       raw = JSON.parse(text);
     } catch {

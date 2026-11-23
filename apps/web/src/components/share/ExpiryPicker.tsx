@@ -67,6 +67,7 @@ export function ExpiryPicker({
   // Recomputed every render: a page left open past midnight must not offer yesterday as "tomorrow".
   const bounds = customDateBounds();
   const problem = value.kind === 'date' && value.value ? expiryProblem(value) : null;
+  const hintId = useId();
   const errorId = useId();
 
   return (
@@ -119,10 +120,10 @@ export function ExpiryPicker({
             max={bounds.max}
             value={value.value}
             aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? errorId : undefined}
+            aria-describedby={problem ? `${hintId} ${errorId}` : hintId}
             onChange={(e) => onChange({ kind: 'date', value: e.target.value })}
           />
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p id={hintId} className="mt-2 text-sm text-muted-foreground">
             The link works until the end of that day. Choose from tomorrow up to five years ahead.
           </p>
           {problem ? (

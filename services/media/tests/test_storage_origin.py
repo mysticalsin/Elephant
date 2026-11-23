@@ -54,6 +54,50 @@ def test_a_default_port_matches_the_listed_origin(monkeypatch):
     assert len(specs) == 1
 
 
+def test_a_foreign_scheme_is_refused(monkeypatch):
+    client, specs = _client(monkeypatch, "https://vision.example")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "http://vision.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 422
+    assert specs == []
+
+
+def test_an_allow_list_default_port_matches_the_normalized_url(monkeypatch):
+    client, specs = _client(monkeypatch, "https://vision.example:443")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://vision.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 202
+    assert len(specs) == 1
+
+
+def test_an_http_default_port_on_the_allow_list_matches_the_normalized_url(monkeypatch):
+    client, specs = _client(monkeypatch, "http://vision.example:80")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "http://vision.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 202
+    assert len(specs) == 1
+
+
+def test_a_non_default_port_is_refused(monkeypatch):
+    client, specs = _client(monkeypatch, "https://vision.example")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://vision.example:8443/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 422
+    assert specs == []
+
+
 def test_without_an_allow_list_any_http_origin_is_still_accepted(monkeypatch):
     client, specs = _client(monkeypatch, None)
     response = client.post(

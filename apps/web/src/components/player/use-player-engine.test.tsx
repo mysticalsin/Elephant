@@ -21,6 +21,7 @@ interface HlsConfig {
   maxBufferLength: number;
   maxMaxBufferLength: number;
   maxBufferSize: number;
+  maxBufferHole?: number;
 }
 
 interface FakeHls {
@@ -221,6 +222,27 @@ describe('usePlayerEngine resume wiring', () => {
     expect(media.currentTime).toBe(0);
     hls?.emit('hlsFragLoaded', { frag: { sn: 0, type: 'main' } });
     expect(media.currentTime).toBe(700);
+    view.unmount();
+  });
+
+  it('sets maxBufferHole so a 0.2s ladder gap is crossed', async () => {
+    const el = document.createElement('video');
+    installMedia(el, {
+      currentTime: 0,
+      readyState: 1,
+      seeking: false,
+      duration: 120,
+      buffered: [[0, 5]],
+      canPlayNative: false,
+    });
+    const video = { current: el };
+    const { source, resolve } = deferredGrant();
+    const view = renderHook(() => usePlayerEngine(video, source, 0));
+    await act(async () => {
+      resolve();
+    });
+    const hls = gate.instances[0];
+    expect(hls?.config.maxBufferHole).toBe(0.5);
     view.unmount();
   });
 

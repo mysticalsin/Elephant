@@ -9,6 +9,12 @@ describe('webkitCodecFailure', () => {
     expect(message).toContain('gstreamer1.0-libav');
     expect(message).toContain('gstreamer1.0-plugins-good');
     expect(message).toContain('gstreamer1.0-plugins-bad');
+    expect(webkitCodecFailure({ canPlayType: '', mseSupported: false }, {})).toContain(
+      'Runner: local-substitute',
+    );
+    expect(
+      webkitCodecFailure({ canPlayType: '', mseSupported: false }, { GITHUB_RUN_ID: '1' }),
+    ).toContain('Runner: github-actions');
   });
 
   it('passes when the production codec is supported', () => {

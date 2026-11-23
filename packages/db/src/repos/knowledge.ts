@@ -216,7 +216,7 @@ export async function insertKnowledgeItem(
         mediaType: input.mediaType,
         createdAt: input.at,
         retrievedAt: item.provenance.retrievedAt,
-        retrievedBy: input.actorId,
+        retrievedBy: item.provenance.retrievedBy,
       }),
       ...chunkInserts(
         db,

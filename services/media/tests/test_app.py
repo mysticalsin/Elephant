@@ -261,6 +261,8 @@ def test_cleanup_failure_fails_the_job_and_never_reports_done(fake_storage: Fake
     assert final == {"state": "failed", "phase": "cleanup", "error": "cleanup failed"}
     assert all(item["state"] != "done" for item in seen)
     assert "disk full" not in client.get("/jobs/job1", headers=AUTH).text
+    # rmtree raised before it deleted anything. The job directory must still be gone.
+    assert list(work.iterdir()) == []
 
 
 def test_phase_error_removes_the_work_dir_and_keeps_the_phase_error(fake_storage: FakeStorage, tmp_path, monkeypatch):

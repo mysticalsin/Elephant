@@ -1,18 +1,26 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GrantSource } from './grant-loader';
 import { VisionPlayer } from './VisionPlayer';
 
-vi.mock('./use-player-engine', () => ({
-  usePlayerEngine: () => ({
-    phase: 'loading',
+const { usePlayerEngine, engineLoading } = vi.hoisted(() => {
+  const engineLoading = {
+    phase: 'loading' as const,
     error: null,
-    levels: [],
+    levels: [] as { id: number; height: number; bitrate: number }[],
     chosen: -1,
     active: -1,
     retry: () => undefined,
-    setQuality: () => undefined,
-  }),
+    setQuality: (_id: number | 'auto') => undefined,
+  };
+  return {
+    engineLoading,
+    usePlayerEngine: vi.fn(() => engineLoading),
+  };
+});
+
+vi.mock('./use-player-engine', () => ({
+  usePlayerEngine,
 }));
 
 vi.mock('./use-playhead-watchdog', () => ({
@@ -22,6 +30,11 @@ vi.mock('./use-playhead-watchdog', () => ({
 const source: GrantSource = {
   getGrant: () => Promise.reject(new Error('unused')),
 };
+
+afterEach(() => {
+  usePlayerEngine.mockReset();
+  usePlayerEngine.mockImplementation(() => engineLoading);
+});
 
 describe('VisionPlayer playback log', () => {
   it('sets the picture-in-picture and remote-playback content attributes', () => {
@@ -43,5 +56,21 @@ describe('VisionPlayer playback log', () => {
       expect.objectContaining({ machine: 'playback', event: 'play' }),
     );
     warn.mockRestore();
+  });
+});
+
+describe('VisionPlayer play control', () => {
+  it('exposes only one Play button when paused and ready', () => {
+    usePlayerEngine.mockReturnValue({
+      ...engineLoading,
+      phase: 'ready',
+    });
+    render(<VisionPlayer source={source} />);
+    expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(1);
+    expect(
+      screen
+        .getAllByRole('button', { hidden: true })
+        .filter((b) => b.getAttribute('aria-hidden') === 'true'),
+    ).toHaveLength(0);
   });
 });

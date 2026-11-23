@@ -167,23 +167,40 @@ export async function questionsOfShare(db: Db, shareId: string, limit: number) {
     .limit(limit);
 }
 
+interface AnswerQuestionInput {
+  shareId: string;
+  questionId: string;
+  answer: string;
+  by: string;
+  at: number;
+  audit: AuditEntry;
+}
+
+type LoadedQuestion = {
+  status: (typeof shareQuestions.$inferSelect)['status'];
+  viewerId: string;
+};
+
 /**
- * Records (or replaces) the answer while the question is not resolved; the audit row commits with it.
- * False when the question is not on this link or the buyer already confirmed it resolved.
+ * Records (or replaces) the answer when the row still has the status that was loaded.
+ * The audit row commits with that update. False when the question is missing, already
+ * resolved, or its status changed after the read.
  */
-export async function answerQuestion(
-  db: Db,
-  input: {
-    shareId: string;
-    questionId: string;
-    answer: string;
-    by: string;
-    at: number;
-    audit: AuditEntry;
-  },
-): Promise<boolean> {
+export async function answerQuestion(db: Db, input: AnswerQuestionInput): Promise<boolean> {
   const existing = await questionRow(db, input.shareId, input.questionId);
   if (!existing) return false;
+  return answerLoadedQuestion(db, input, existing);
+}
+
+/**
+ * Applies an answer from a row already loaded. The update matches `existing.status`,
+ * so a row that changed after the read is left untouched.
+ */
+export async function answerLoadedQuestion(
+  db: Db,
+  input: AnswerQuestionInput,
+  existing: LoadedQuestion,
+): Promise<boolean> {
   const current = loadQuestionThread(existing.status);
   const decision = transitionQuestionThread(current, { type: 'answer' });
   if (!decision.ok) {
@@ -193,7 +210,7 @@ export async function answerQuestion(
   const where = and(
     eq(shareQuestions.id, input.questionId),
     eq(shareQuestions.shareId, input.shareId),
-    sql`${shareQuestions.status} != 'resolved'`,
+    eq(shareQuestions.status, existing.status),
   );
   const a = input.audit;
   const [updated] = await db.batch([

@@ -15,7 +15,7 @@ export function ThemeToggle() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Theme">
+        <Button variant="ghost" size="icon" aria-label={`Theme: ${theme}`}>
           <Icon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

@@ -1,6 +1,6 @@
-import { Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Clapperboard, Plus, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { CreatedScreening } from '@/components/share/CreatedScreening';
 import {
   describeExpiry,
@@ -15,9 +15,11 @@ import { VideoList } from '@/components/share/VideoList';
 import { VideoPicker } from '@/components/share/VideoPicker';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
-import { useVideoTitles } from '@/lib/library';
+import { useMe } from '@/lib/auth';
+import { useVideoList, useVideoTitles } from '@/lib/library';
 import { MAX_REEL, reel } from '@/lib/reel';
 import {
   MAX_LOCK_DOMAINS,
@@ -28,6 +30,7 @@ import {
   unavailableVideosOf,
   useCreateShare,
   usePreflight,
+  useShareDelivery,
   type CreatedShare,
   type CreateShareInput,
   type NamedCustomerGroup,
@@ -100,7 +103,13 @@ export default function NewScreeningPage() {
   const create = useCreateShare();
   // isPending flips on the next render, so a second submit in this turn would create another screening.
   const creating = useRef(false);
+  const me = useMe();
+  const canUpload = me.data?.sections?.includes('platform.admin') === true;
   const videos = useVideoTitles(ids);
+  const catalogue = useVideoList({ limit: 1 });
+  const libraryEmpty = catalogue.isSuccess && (catalogue.data?.items.length ?? 0) === 0;
+  const delivery = useShareDelivery();
+  const mailer = delivery.data?.mailer;
   const preflight = usePreflight(ids);
   const verdicts = preflight.data?.verdicts ?? [];
   const rightsBlocked = verdicts.filter((v) => v.block !== null);
@@ -217,9 +226,26 @@ export default function NewScreeningPage() {
                   onReorder={setIds}
                   onRemove={(id) => setIds((current) => current.filter((x) => x !== id))}
                 />
+              ) : libraryEmpty ? (
+                <EmptyState
+                  icon={Clapperboard}
+                  title="No videos yet"
+                  description={
+                    canUpload
+                      ? 'Upload a final-cut video, review what Vision detected, then publish it to the library.'
+                      : 'Videos appear here once an admin has published them.'
+                  }
+                  action={
+                    canUpload ? (
+                      <Button asChild>
+                        <Link to="/admin/upload">Upload a video</Link>
+                      </Button>
+                    ) : undefined
+                  }
+                />
               ) : (
                 <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                  No videos yet. Search the library below to add the first one.
+                  Add a video from the library below.
                 </p>
               )}
               {flagged.length > 0 ? (
@@ -245,7 +271,7 @@ export default function NewScreeningPage() {
                   ))}
                 </ul>
               ) : null}
-              {pickerOpen ? (
+              {libraryEmpty ? null : pickerOpen ? (
                 <VideoPicker
                   selected={ids}
                   onAdd={(id) =>
@@ -266,7 +292,13 @@ export default function NewScreeningPage() {
           <Step
             n={2}
             title="Recipients"
-            hint="Each person gets the link by email and confirms their address with a code. Leave it empty to send the link yourself."
+            hint={
+              mailer === 'disabled'
+                ? 'Email is off, so copy the link and send it yourself. Each person confirms their address with a code. Leave the list empty to share the link only.'
+                : mailer
+                  ? 'Each person gets the link by email and confirms their address with a code. Leave it empty to send the link yourself.'
+                  : 'Each person confirms their address with a code. Leave the list empty to share the link yourself.'
+            }
           >
             <div className="grid gap-5">
               <RecipientInput value={recipients} onChange={setRecipients} />
@@ -296,7 +328,13 @@ export default function NewScreeningPage() {
           <Step
             n={3}
             title="Message"
-            hint="Both are optional. The message goes in the invitation email."
+            hint={
+              mailer === 'disabled'
+                ? 'Both are optional. Email is off, so the message stays on the screening for you to pass on with the link.'
+                : mailer
+                  ? 'Both are optional. The message goes in the invitation email.'
+                  : 'Both are optional.'
+            }
           >
             <div className="grid gap-5">
               <div>

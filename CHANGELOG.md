@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A low-confidence knowledge item says which page may be misread across the width of the page, not in the narrow label column. Clear on Knowledge empties the search box and the filters, then shows the list. Deleting an item does not request that item again, so the page does not flash "Not found". A customer, alias, or staff search matches when the query leaves the accent off: jose finds José.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

@@ -13,10 +13,11 @@ export interface AnalyticsPeriod {
 }
 
 /**
- * Organisation-wide figures for a period. Opens, plays and watch time come from the event log, so they
- * drop when a viewer declines analytics or is erased. Viewers and forwards count people who have not
- * declined tracking; a missing receipt still counts. No email address leaves this function: forwards
- * carry the viewer's domain only.
+ * Organisation-wide figures for a period. Opens, plays and watch time come from the event log (the only record
+ * with times), so they follow the retention of view events and drop when a viewer is erased; viewers and forwards
+ * count verified people, whose rows survive an erase. A viewer who denied or withdrew is left out by the
+ * same `countedViewerSql` the screening total uses. No email address leaves this function: forwards carry the
+ * viewer's domain only.
  */
 export async function globalAnalytics(db: Db, { since, now }: AnalyticsPeriod) {
   const [totals, events, topByPlays, topByShares, sharers, forwards] = await Promise.all([

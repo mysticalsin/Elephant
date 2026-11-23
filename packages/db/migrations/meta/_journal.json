@@ -36,6 +36,41 @@
       "when": 1793502077526,
       "tag": "0005_screening_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1793502077527,
+      "tag": "0006_mcp_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1793502077528,
+      "tag": "0007_problem_room",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1793502077529,
+      "tag": "0008_synthetic_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1793502077530,
+      "tag": "0010_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1793502077532,
+      "tag": "0011_knowledge",
+      "breakpoints": true
     }
   ]
 }

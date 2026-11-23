@@ -7,6 +7,7 @@ import logging
 import os
 import re
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
@@ -22,6 +23,29 @@ def _safe_key(value: str) -> str:
     if len(value) > 1024 or not _KEY.match(value) or any(part in ("..", ".") for part in value.split("/")):
         raise ValueError("invalid storage key")
     return value
+
+
+def _origin(value: str) -> str | None:
+    """scheme://host[:port], with the default port omitted. Not an origin when the value is not http(s)."""
+    parts = urlsplit(value.strip())
+    host = parts.hostname
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    host = host.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    port = parts.port
+    if port is None or port == (443 if parts.scheme == "https" else 80):
+        return f"{parts.scheme}://{host}"
+    return f"{parts.scheme}://{host}:{port}"
+
+
+def _allowed_storage_origins() -> set[str] | None:
+    """None means the allow-list is unset and any http(s) callback is still accepted."""
+    raw = os.environ.get("MEDIA_STORAGE_ORIGINS", "").strip()
+    if not raw:
+        return None
+    return {origin for item in raw.split(",") if (origin := _origin(item))}
 
 
 class JobRequest(BaseModel):
@@ -45,6 +69,16 @@ class JobRequest(BaseModel):
         if not v.endswith("/"):
             raise ValueError("outputPrefix must end with '/'")
         return _safe_key(v)
+
+    @field_validator("storageBaseUrl")
+    @classmethod
+    def _storage_origin(cls, v: AnyHttpUrl) -> AnyHttpUrl:
+        # The Worker sets MEDIA_STORAGE_ORIGINS to its own APP_ORIGIN. A caller who holds the
+        # media secret still cannot point the job at a different host. Unset keeps local jobs working.
+        allowed = _allowed_storage_origins()
+        if allowed is not None and _origin(str(v)) not in allowed:
+            raise ValueError("storageBaseUrl origin is not allowed")
+        return v
 
     def to_spec(self) -> JobSpec:
         return JobSpec(

@@ -29,6 +29,7 @@ import { useSetUserRoles, useAccessRoles } from '@/lib/access';
 import { useMe } from '@/lib/auth';
 import { ME_KEY } from '@/lib/query';
 import { errorMessage, usePatchUser, useStaff, type StaffRow } from '@/lib/portal';
+import { includesText } from '@/lib/text';
 
 type Change = { kind: 'role'; to: 'admin' | 'member' } | { kind: 'disabled'; to: boolean };
 
@@ -90,10 +91,9 @@ interface Pending {
   change: Change;
 }
 
-/** Name or email contains the query, ignoring case. */
+/** Name or email contains the query, ignoring case and accents. */
 export function matchesUser(user: Pick<StaffRow, 'name' | 'email'>, query: string) {
-  const q = query.trim().toLowerCase();
-  return q === '' || user.name.toLowerCase().includes(q) || user.email.toLowerCase().includes(q);
+  return includesText(user.name, query) || includesText(user.email, query);
 }
 
 export function copyFor({ user, change }: Pending) {

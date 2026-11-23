@@ -18,15 +18,14 @@ import { toast } from '@/components/ui/toast';
 import { useAdminCustomers, type AdminCustomer } from '@/lib/admin';
 import { formatNumber } from '@/lib/format';
 import { errorMessage, useCustomerActions } from '@/lib/portal';
+import { includesText } from '@/lib/text';
 
 const PAGE = 50;
 const SHOWN_ALIASES = 3;
 
 /** Case-insensitive match on the name or any alias. */
 export function matchesCustomer(customer: Pick<AdminCustomer, 'name' | 'aliases'>, query: string) {
-  const q = query.trim().toLowerCase();
-  if (q === '') return true;
-  return [customer.name, ...customer.aliases].some((t) => t.toLowerCase().includes(q));
+  return [customer.name, ...customer.aliases].some((text) => includesText(text, query));
 }
 
 function CustomerForm({

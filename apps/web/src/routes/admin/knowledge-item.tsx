@@ -84,10 +84,10 @@ export default function KnowledgeItemPage() {
             {ocr && ocr.language === null ? (
               <Row label="Language" value="Language not detected" />
             ) : null}
-            {ocr?.low && low.length > 0 ? (
-              <p>{lowPageSentence(low.map((page) => page.page))}</p>
-            ) : null}
           </dl>
+          {ocr?.low && low.length > 0 ? (
+            <p>{lowPageSentence(low.map((page) => page.page))}</p>
+          ) : null}
           <KnowledgeText text={query.data?.preview ?? ''} />
           <ConfirmDialog
             open={confirm}

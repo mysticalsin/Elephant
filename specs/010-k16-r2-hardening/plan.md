@@ -84,7 +84,7 @@ Failing tests come first, in their own commit. They exit 1 on `62ff1290` because
 **TEST COMMAND**:
 
 ```bash
-npm test -w @vision/cf -- src/knowledge/parse-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-scope.test.ts -t "same 404 as a missing id"
+npm test -w @vision/api -- test/knowledge-hidden-delete-parity.test.ts test/knowledge-scope.test.ts
 ```
 
 - `packages/cf/src/knowledge/parse-docx-cap.test.ts` builds a DOCX whose central directory points at a high-ratio deflate stream the local-header scan does not see, and a DOCX whose central directory lists 300 extra entries. Both must throw `That file is too large`. The inflate test counts decompressor output and requires it to stop within 64 KiB of the cap, short of the full stream. The Northwind fixture must still parse.

@@ -10,5 +10,5 @@
 **TEST COMMAND**:
 
 ```bash
-npm test -w @vision/cf -- src/knowledge/parse-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-docx-cap.test.ts && npm test -w @vision/api -- test/knowledge-scope.test.ts -t "same 404 as a missing id"
+npm test -w @vision/api -- test/knowledge-hidden-delete-parity.test.ts test/knowledge-scope.test.ts
 ```

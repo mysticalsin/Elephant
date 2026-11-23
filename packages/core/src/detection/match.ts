@@ -261,7 +261,8 @@ export interface Hit {
  *  1. compact equality with a name/alias (spacing, punctuation and "and"/"&" ignored) -> 1.0, any name length;
  *  2. Jaro-Winkler >= 0.92 against names/aliases of the same token count +/- 1 (not for names <= 3 chars);
  *  3. a non-spaced-script name (CJK, Thai, ...) contained in the window's compact text -> 0.8.
- * Per single token: a Latin name/alias of 5+ compact characters contained in a larger token -> 0.8.
+ * Per single token: a Latin name/alias of 5+ compact characters contained in a larger token -> 0.8
+ * (0.5 when that name is a common one-word customer name, regardless of casing: "Pineapple" is not Apple).
  * A lowercase-only occurrence of a common one-word name is capped at 0.5. Returns the best hit per customer.
  */
 export function findMatches(text: string, index: NameIndex): Hit[] {
@@ -333,7 +334,10 @@ export function findMatches(text: string, index: NameIndex): Hit[] {
           );
           index.containCache.set(t.norm, inside);
         }
-        for (const entry of inside) offer(entry, CONTAINMENT_CONFIDENCE, i, i, allLower);
+        for (const entry of inside) {
+          // Common names inside a longer token ("Pineapple" vs Apple) stay weak even when capitalized.
+          offer(entry, entry.common ? WEAK_CONFIDENCE : CONTAINMENT_CONFIDENCE, i, i, allLower);
+        }
       }
     }
   }

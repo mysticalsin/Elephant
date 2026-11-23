@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+
 /** The fixture and the production renditions: H.264 High + AAC-LC in MPEG-TS. */
 export const PRODUCTION_CODEC = 'video/mp4; codecs="avc1.640016,mp4a.40.2"';
 
@@ -9,8 +11,10 @@ export interface WebKitCodecProbe {
 }
 
 /**
- * `null` when Playwright WebKit can play the production codec. A string when it cannot: that string is the
- * preflight failure, and it names the commands that install the host libraries WebKit decodes with.
+ * `null` when Playwright WebKit can play the production codec. A string when it cannot.
+ * That string is the preflight failure. The install commands stay as they are. The last line
+ * names the host that ran the gate. It is `Runner: github-actions` only when `GITHUB_RUN_ID`
+ * is set and `GITHUB_JOB` is `preflight`. An empty environment, and any other job, names this machine.
  */
 export function webkitCodecFailure(
   probe: WebKitCodecProbe,
@@ -19,7 +23,8 @@ export function webkitCodecFailure(
   const playable =
     probe.canPlayType === 'probably' || probe.canPlayType === 'maybe' || probe.mseSupported;
   if (playable) return null;
-  const runner = env.GITHUB_RUN_ID ? 'github-actions' : 'local-substitute';
+  const runner =
+    env.GITHUB_RUN_ID && env.GITHUB_JOB === 'preflight' ? 'github-actions' : hostname();
   return [
     'WebKit cannot play the library video (H.264 High / AAC-LC, avc1.640016,mp4a.40.2).',
     "Playwright's Linux WebKit decodes MPEG-TS through the host GStreamer plugins.",

@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = [
   'share.named_ack',
   'share.extend',
   'share.revoke',
+  'share.expire',
   'share.link_view',
   'share.question_answer',
   'viewer.verify',

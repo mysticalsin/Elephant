@@ -268,9 +268,17 @@ describe('POST /api/shares', () => {
     expect(audit.results).toHaveLength(1);
     expect(audit.results[0]).toMatchObject({ actor_id: ctx.member.user.id, target_id: body.id });
 
-    const mail = await env.DB.prepare('SELECT * FROM dev_outbox').all();
-    expect(mail.results).toHaveLength(1);
-    expect(JSON.stringify(mail.results[0])).toContain(token);
+    const mail = await env.DB.prepare(
+      'SELECT to_email, subject, text FROM dev_outbox ORDER BY rowid',
+    ).all<{ to_email: string; subject: string; text: string }>();
+    const invite = mail.results.find((row) => row.to_email === 'jane@client.com');
+    const operator = mail.results.find(
+      (row) => row.to_email === ctx.deps.config.secrets.bootstrapAdminEmail,
+    );
+    expect(mail.results).toHaveLength(2);
+    expect(invite?.text).toContain(token);
+    expect(operator?.subject).toBe('A screening was shared');
+    expect(operator?.text ?? '').not.toContain(token);
   });
 
   it('handles never and a custom date, and rejects a past date or one beyond five years', async () => {

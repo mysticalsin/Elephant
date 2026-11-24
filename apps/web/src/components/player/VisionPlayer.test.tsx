@@ -5,13 +5,13 @@ import { VisionPlayer } from './VisionPlayer';
 
 const { usePlayerEngine, engineLoading } = vi.hoisted(() => {
   const engineLoading = {
-    phase: 'loading' as const,
+    phase: 'loading' as 'loading' | 'ready' | 'error',
     error: null,
     levels: [] as { id: number; height: number; bitrate: number }[],
     chosen: -1,
     active: -1,
     retry: () => undefined,
-    setQuality: (_id: number | 'auto') => undefined,
+    setQuality: () => undefined,
   };
   return {
     engineLoading,

@@ -135,3 +135,25 @@ describe('bid delete screen', () => {
     expect(await screen.findByText('No bids')).toBeInTheDocument();
   });
 });
+
+describe('bid pricing', () => {
+  it('shows a pricing error on the pricing field', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids': () => json({ bids: [summary(BID, 'TEST harbour bid')] }),
+      [`/api/bids/${BID}`]: () => json(draft),
+      [`/api/bids/${BID}/fields/price/validate`]: () =>
+        json({ error: { code: 'validation', message: 'The value is not in the cited span' } }, 400),
+    });
+    renderRoutes(createRoutes, [`/bids/${BID}`]);
+    await user.click(await screen.findByRole('button', { name: /Add a value/ }));
+    await user.type(await screen.findByLabelText('Value'), 'Not in the span');
+    await user.type(screen.getByLabelText('Ends at'), '19');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const field = await screen.findByRole('alert');
+    expect(field).toHaveTextContent('That value is not inside this range');
+    expect(screen.getByTestId('field-price')).toContainElement(field);
+    expect(screen.getByTestId('field-price')).toHaveAttribute('data-status', 'empty');
+  });
+});

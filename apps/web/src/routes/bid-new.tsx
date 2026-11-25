@@ -1,4 +1,11 @@
-import { FACT_COMPANIES, FACT_COMPANY_LABEL } from '@vision/core';
+import {
+  FACT_COMPANIES,
+  FACT_COMPANY_LABEL,
+  SAMPLE_CONTEXT,
+  SAMPLE_RFP,
+  SAMPLE_RFP_NAME,
+  SAMPLE_TITLE,
+} from '@vision/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { Link, useNavigate } from 'react-router';
@@ -214,13 +221,29 @@ export default function BidNewPage() {
             </p>
           </div>
           <div className="grid gap-2">
-            <div>
-              <Label className="mb-1" htmlFor="bid-file">
-                File
-              </Label>
-              <p id="bid-file-hint" className="text-sm text-muted-foreground">
-                PDF or Word. Optional if you paste context.
-              </p>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <Label className="mb-1" htmlFor="bid-file">
+                  File
+                </Label>
+                <p id="bid-file-hint" className="text-sm text-muted-foreground">
+                  PDF, Word, or text. Optional if you paste context.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setError('');
+                  setReview(null);
+                  setReading(false);
+                  setFile(new File([SAMPLE_RFP], SAMPLE_RFP_NAME, { type: 'text/plain' }));
+                  setContext(SAMPLE_CONTEXT);
+                  setTitle((current) => (current.trim() === '' ? SAMPLE_TITLE : current));
+                }}
+              >
+                Use the sample
+              </Button>
             </div>
             <div
               {...drop.getRootProps()}

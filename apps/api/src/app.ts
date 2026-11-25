@@ -43,6 +43,8 @@ export const MAX_JSON_BODY_BYTES = 64 * 1024;
 const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
 const UPLOAD_PART_PATH = /^\/api\/admin\/uploads\/[^/]+\/parts\/[^/]+$/;
 const KNOWLEDGE_UPLOAD_PATH = '/api/admin/knowledge/items';
+const BID_ASSET_PATH = /^\/api\/bids\/[0-9A-HJKMNP-TV-Z]{26}\/assets$/;
+const ASSET_BODY_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const jsonBodyLimit = bodyLimit({
   maxSize: MAX_JSON_BODY_BYTES,
   onError: (c) =>
@@ -50,6 +52,10 @@ const jsonBodyLimit = bodyLimit({
 });
 const knowledgeBodyLimit = bodyLimit({
   maxSize: KNOWLEDGE_BODY_BYTES,
+  onError: (c) => c.json({ error: { code: 'validation', message: 'That file is too large' } }, 400),
+});
+const assetBodyLimit = bodyLimit({
+  maxSize: ASSET_BODY_BYTES,
   onError: (c) => c.json({ error: { code: 'validation', message: 'That file is too large' } }, 400),
 });
 
@@ -79,6 +85,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     ) {
       return knowledgeBodyLimit(c, next);
     }
+    if (c.req.method === 'POST' && BID_ASSET_PATH.test(c.req.path)) return assetBodyLimit(c, next);
     return jsonBodyLimit(c, next);
   });
   const session = loadSession(deps);

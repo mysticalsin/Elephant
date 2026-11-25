@@ -157,6 +157,41 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 },
               },
               {
+                path: ':id/page',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-page')).default };
+                },
+              },
+              {
+                path: ':id/slides',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-slides')).default };
+                },
+              },
+              {
+                path: ':id/document',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-document')).default };
+                },
+              },
+              {
+                path: ':id/review',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-review')).default };
+                },
+              },
+              {
+                path: ':id/ready',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-ready')).default };
+                },
+              },
+              {
                 path: ':id',
                 lazy: async () => {
                   await assertSection(client, 'bid');

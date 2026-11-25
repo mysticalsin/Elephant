@@ -8,15 +8,16 @@ import {
   type FactCompany,
   type FilledField,
 } from '@vision/core';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
-import { bidFields, bids, bidShares } from '../schema.js';
+import { bidAssets, bidFields, bidReviews, bids, bidShares } from '../schema.js';
 import { auditInsert, auditInsertIf, type AuditEntry } from './audit.js';
 
 const TENANT = UPLOAD_TENANT_ID;
 
 export type BidRow = typeof bids.$inferSelect;
 export type BidFieldRow = typeof bidFields.$inferSelect;
+export type BidAssetRow = typeof bidAssets.$inferSelect;
 
 export async function listBids(db: Db): Promise<BidRow[]> {
   return db
@@ -37,6 +38,37 @@ export async function findBid(db: Db, id: string): Promise<BidRow | null> {
 
 export async function fieldsFor(db: Db, bidId: string): Promise<BidFieldRow[]> {
   return db.select().from(bidFields).where(eq(bidFields.bidId, bidId));
+}
+
+export async function assetsFor(db: Db, bidId: string): Promise<BidAssetRow[]> {
+  return db
+    .select()
+    .from(bidAssets)
+    .where(eq(bidAssets.bidId, bidId))
+    .orderBy(asc(bidAssets.createdAt), asc(bidAssets.id));
+}
+
+export async function findAsset(
+  db: Db,
+  bidId: string,
+  assetId: string,
+): Promise<BidAssetRow | null> {
+  const rows = await db
+    .select()
+    .from(bidAssets)
+    .where(and(eq(bidAssets.bidId, bidId), eq(bidAssets.id, assetId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function findReview(
+  db: Db,
+  bidId: string,
+): Promise<{ reviewedAt: number; reviewedBy: string } | null> {
+  const rows = await db.select().from(bidReviews).where(eq(bidReviews.bidId, bidId)).limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  return { reviewedAt: row.reviewedAt, reviewedBy: row.reviewedBy };
 }
 
 export async function insertBid(
@@ -108,8 +140,76 @@ export async function validateField(
         validatedAt: at,
       })
       .where(and(eq(bidFields.bidId, bidId), eq(bidFields.fieldId, fieldId))),
+    db.delete(bidReviews).where(eq(bidReviews.bidId, bidId)),
     db.update(bids).set({ updatedAt: at }).where(eq(bids.id, bidId)),
     auditInsert(db, audit),
+  ]);
+}
+
+export async function insertAsset(
+  db: Db,
+  input: {
+    id: string;
+    bidId: string;
+    kind: 'image' | 'video';
+    name: string;
+    mediaType: string;
+    byteSize: number;
+    actorId: string;
+    at: number;
+  },
+  audit: AuditEntry,
+): Promise<void> {
+  await db.batch([
+    db.insert(bidAssets).values({
+      id: input.id,
+      bidId: input.bidId,
+      kind: input.kind,
+      name: input.name,
+      mediaType: input.mediaType,
+      byteSize: input.byteSize,
+      createdBy: input.actorId,
+      createdAt: input.at,
+    }),
+    db.delete(bidReviews).where(eq(bidReviews.bidId, input.bidId)),
+    db.update(bids).set({ updatedAt: input.at }).where(eq(bids.id, input.bidId)),
+    auditInsert(db, audit),
+  ]);
+}
+
+export async function deleteAsset(
+  db: Db,
+  bidId: string,
+  assetId: string,
+  at: number,
+  audit: AuditEntry,
+): Promise<boolean> {
+  const existing = await findAsset(db, bidId, assetId);
+  if (!existing) return false;
+  await db.batch([
+    db.delete(bidAssets).where(and(eq(bidAssets.bidId, bidId), eq(bidAssets.id, assetId))),
+    db.delete(bidReviews).where(eq(bidReviews.bidId, bidId)),
+    db.update(bids).set({ updatedAt: at }).where(eq(bids.id, bidId)),
+    auditInsert(db, audit),
+  ]);
+  return true;
+}
+
+/** Records the review and the internal link together. A later edit clears the review. */
+export async function markReviewed(
+  db: Db,
+  bidId: string,
+  actorId: string,
+  at: number,
+  reviewAudit: AuditEntry,
+  shareAudit: AuditEntry,
+): Promise<void> {
+  await db.batch([
+    db.delete(bidReviews).where(eq(bidReviews.bidId, bidId)),
+    db.insert(bidReviews).values({ bidId, reviewedBy: actorId, reviewedAt: at }),
+    db.insert(bidShares).values({ id: newId(at), bidId, createdBy: actorId, createdAt: at }),
+    auditInsert(db, reviewAudit),
+    auditInsert(db, shareAudit),
   ]);
 }
 

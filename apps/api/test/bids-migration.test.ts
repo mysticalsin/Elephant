@@ -4,6 +4,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import downSql from '../../../packages/db/down/0016_bids.sql?raw';
 // @ts-expect-error Vite ?raw import
 import upSql from '../../../packages/db/migrations/0016_bids.sql?raw';
+// @ts-expect-error Vite ?raw import
+import upAnswers from '../../../packages/db/migrations/0017_bid_answers.sql?raw';
 
 const TABLES = ['bids', 'bid_fields', 'bid_shares'] as const;
 
@@ -29,6 +31,7 @@ describe('0016_bids', () => {
   afterAll(async () => {
     await apply(downSql);
     await apply(upSql);
+    await apply(upAnswers);
   });
 
   it('creates only the bid tables and leaves facts, roles and search in place', async () => {

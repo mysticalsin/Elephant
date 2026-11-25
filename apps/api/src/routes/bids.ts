@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { requireUser, currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
+import { mountBidAnswerRoutes } from './bid-answers.js';
 import { mountBidDraftRoutes } from './bid-draft.js';
 import { mountFactRoutes } from './facts.js';
 
@@ -25,6 +26,7 @@ export function bidRoutes(deps: AppDeps): Hono<AppEnv> {
   });
   mountFactRoutes(app, deps);
   mountBidDraftRoutes(app, deps);
+  mountBidAnswerRoutes(app, deps);
   for (const path of BID_PATHS) {
     if (path === '/api/bids') continue;
     app.get(path, (c) => c.json({ ok: true }));

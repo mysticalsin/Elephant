@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkClaim, coverage, fillProposal, PROPOSAL_FIELDS } from './fill.js';
+import { checkClaim, coverage, fillProposal, PROPOSAL_FIELDS, quoteSpan } from './fill.js';
+import { SAMPLE_CONTEXT, SAMPLE_RFP } from './sample.js';
 
 const NOW = 1_700_000_000_000;
 const FUTURE = 1_800_000_000_000;
@@ -175,5 +176,26 @@ describe('proposal fill', () => {
     expect(meter.filled).toBe(fields.filter((item) => item.status === 'filled').length);
     expect(meter.filled).toBeGreaterThan(0);
     expect(meter.filled).toBeLessThan(meter.total);
+  });
+
+  it('finds a quote in the sample and still leaves pricing for a person to save', () => {
+    const price = quoteSpan(SAMPLE_RFP, 'EUR 500 a day');
+    expect(price).not.toBeNull();
+    expect(SAMPLE_RFP.slice(price?.start, price?.end)).toBe('EUR 500 a day');
+    expect(quoteSpan(SAMPLE_RFP, '')).toBeNull();
+    expect(quoteSpan('short', 'x'.repeat(501))).toBeNull();
+    const fields = fillProposal({
+      company: 'mantu',
+      now: NOW,
+      facts: [],
+      rfpText: SAMPLE_RFP,
+      context: SAMPLE_CONTEXT,
+      passages: [],
+      knowledgeAllowed: false,
+    });
+    expect(fields.find((field) => field.id === 'buyer')?.value).toBe('TEST Harbour');
+    expect(fields.find((field) => field.id === 'context_note')?.status).toBe('filled');
+    expect(fields.find((field) => field.id === 'price')?.status).toBe('empty');
+    expect(fields.find((field) => field.id === 'client_claim')?.status).toBe('empty');
   });
 });

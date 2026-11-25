@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
+import type { ProposalDocument } from '@vision/core';
+import { parseDocument } from '../knowledge/parse.js';
+import { proposalDocx, proposalPptx, type OfficeMedia } from './office.js';
+
+const PNG = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+  0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+  0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0x02, 0xfe, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+  0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+const MP4 = Uint8Array.from([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x00,
+  0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31,
+]);
+
+const doc: ProposalDocument = {
+  title: 'TEST Harbour bid',
+  companyLabel: 'Mantu',
+  sections: [
+    { id: 'buyer', label: 'Buyer', value: 'TEST Harbour' },
+    { id: 'price', label: 'Pricing', value: 'EUR 500 a day' },
+  ],
+  images: [{ id: 'pic', kind: 'image', name: 'harbour.png' }],
+  videos: [{ id: 'clip', kind: 'video', name: 'harbour.mp4' }],
+};
+
+const media: OfficeMedia[] = [
+  { id: 'pic', kind: 'image', name: 'harbour.png', mediaType: 'image/png', bytes: PNG },
+  { id: 'clip', kind: 'video', name: 'harbour.mp4', mediaType: 'video/mp4', bytes: MP4 },
+];
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+async function entries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  const zip = await JSZip.loadAsync(bytes);
+  const out = new Map<string, Uint8Array>();
+  for (const [name, file] of Object.entries(zip.files)) {
+    if (file.dir) continue;
+    out.set(name, await file.async('uint8array'));
+  }
+  return out;
+}
+
+describe('proposal office files', () => {
+  it('places the picture and the video in the Word proposal and keeps the field text', async () => {
+    const bytes = await proposalDocx(doc, media);
+    const text = await parseDocument(bytes, DOCX);
+    expect(text).toContain('TEST Harbour');
+    expect(text).toContain('EUR 500 a day');
+    expect(text).toContain('harbour.png');
+    expect(text).toContain('harbour.mp4');
+    const files = await entries(bytes);
+    expect(files.get('word/media/image1.png')).toEqual(PNG);
+    expect(files.get('word/media/video1.mp4')).toEqual(MP4);
+    const rels = new TextDecoder().decode(files.get('word/_rels/document.xml.rels'));
+    expect(rels).toContain('relationships/image');
+    expect(rels).toContain('relationships/video');
+    expect(rels).toContain('media/video1.mp4');
+  });
+
+  it('places the picture and the video on slides and keeps the field text', async () => {
+    const bytes = await proposalPptx(doc, media);
+    const text = await parseDocument(bytes, PPTX);
+    expect(text).toContain('TEST Harbour bid');
+    expect(text).toContain('TEST Harbour');
+    expect(text).toContain('EUR 500 a day');
+    expect(text).toContain('harbour.mp4');
+    const files = await entries(bytes);
+    expect(files.get('ppt/media/image1.png')).toEqual(PNG);
+    expect(files.get('ppt/media/video1.mp4')).toEqual(MP4);
+    const slideRels = [...files.keys()].filter((name) => name.endsWith('.rels'));
+    const joined = slideRels.map((name) => new TextDecoder().decode(files.get(name))).join('\n');
+    expect(joined).toContain('relationships/video');
+    expect(joined).toContain('media/video1.mp4');
+    expect(joined).toContain('media/image1.png');
+  });
+});

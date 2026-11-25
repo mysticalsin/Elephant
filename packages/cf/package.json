@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./seal": "./src/connections/seal.ts",
     "./knowledge/upload": "./src/knowledge/upload.ts",
-    "./knowledge/parse": "./src/knowledge/parse.ts"
+    "./knowledge/parse": "./src/knowledge/parse.ts",
+    "./bids/office": "./src/bids/office.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.node.json",

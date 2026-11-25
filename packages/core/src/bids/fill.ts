@@ -219,6 +219,18 @@ export function sliceSpan(text: string, start: number, end: number): string | nu
   return text.slice(start, end);
 }
 
+/**
+ * The first place `value` appears in `text`, as indexes the claim checker can cite.
+ * The span is the value itself, so it cannot be longer than 500 characters.
+ */
+export function quoteSpan(text: string, value: string): { start: number; end: number } | null {
+  const needle = value.trim();
+  if (needle === '' || needle.length > CITATION_SPAN_MAX) return null;
+  const start = text.indexOf(needle);
+  if (start < 0) return null;
+  return { start, end: start + needle.length };
+}
+
 /** A window of at most 500 characters that contains the value. */
 export function factWindow(
   source: string,

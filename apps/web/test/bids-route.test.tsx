@@ -27,7 +27,16 @@ describe('bid list', () => {
   });
 
   it('does not say Proposal Studio, name a host, or say demo or beta', () => {
-    for (const file of ['src/routes/bids.tsx', 'src/routes/bid-new.tsx', 'src/routes/bid.tsx']) {
+    for (const file of [
+      'src/routes/bids.tsx',
+      'src/routes/bid-new.tsx',
+      'src/routes/bid.tsx',
+      'src/routes/bid-page.tsx',
+      'src/routes/bid-slides.tsx',
+      'src/routes/bid-document.tsx',
+      'src/routes/bid-review.tsx',
+      'src/routes/bid-ready.tsx',
+    ]) {
       const text = readFileSync(join(root, file), 'utf8');
       expect(text).not.toMatch(/Proposal Studio/);
       expect(text).not.toMatch(/Cloudflare/);

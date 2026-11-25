@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { FactCompany } from '@vision/core';
+import { answerBlock, quoteSpan, type AnswerBlock, type FactCompany } from '@vision/core';
 import { ApiError, api } from './api';
 
 export interface BidCitation {
@@ -36,6 +36,13 @@ export interface BidSummary {
   coverage: BidCoverage;
 }
 
+export interface BidAsset {
+  id: string;
+  kind: 'image' | 'video';
+  name: string;
+  mediaType: string;
+}
+
 export interface BidDraft {
   bid: {
     id: string;
@@ -47,6 +54,32 @@ export interface BidDraft {
   };
   fields: BidField[];
   coverage: BidCoverage;
+  sources: { rfp: string; context: string };
+  assets: BidAsset[];
+  review: { at: number } | null;
+}
+
+/** Where this bid sits on the way to the three answers. */
+export function bidAnswerBlock(draft: BidDraft): AnswerBlock {
+  return answerBlock({
+    openFields: draft.fields.filter((field) => field.status !== 'filled').length,
+    images: draft.assets.filter((asset) => asset.kind === 'image').length,
+    videos: draft.assets.filter((asset) => asset.kind === 'video').length,
+    reviewed: draft.review !== null,
+  });
+}
+
+/** A citation for a value that appears in the file or the paste. */
+export function citationFor(
+  value: string,
+  rfp: string,
+  context: string,
+): { type: 'rfp' | 'context'; start: number; end: number } | null {
+  const inFile = quoteSpan(rfp, value);
+  if (inFile) return { type: 'rfp', start: inFile.start, end: inFile.end };
+  const inPaste = quoteSpan(context, value);
+  if (inPaste) return { type: 'context', start: inPaste.start, end: inPaste.end };
+  return null;
 }
 
 export const bidsResource = {
@@ -83,6 +116,38 @@ export const bidsResource = {
     body: { value: string; citation: Record<string, unknown> },
   ): Promise<BidDraft> {
     return api<BidDraft>(`/api/bids/${id}/fields/${fieldId}/validate`, { method: 'POST', body });
+  },
+  async addAsset(id: string, file: File): Promise<BidDraft> {
+    const body = new FormData();
+    body.set('file', file);
+    const res = await fetch(`/api/bids/${encodeURIComponent(id)}/assets`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Vision-Request': '1', Accept: 'application/json' },
+      body,
+    });
+    const text = await res.text();
+    const payload = text ? (JSON.parse(text) as unknown) : undefined;
+    if (!res.ok) {
+      const error = (payload as { error?: { code?: string; message?: string } } | undefined)?.error;
+      throw new ApiError(
+        res.status,
+        error?.code ?? `http_${res.status}`,
+        error?.message || 'Something went wrong. Try again.',
+      );
+    }
+    return payload as BidDraft;
+  },
+  async removeAsset(id: string, assetId: string): Promise<BidDraft> {
+    return api<BidDraft>(
+      `/api/bids/${encodeURIComponent(id)}/assets/${encodeURIComponent(assetId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+  async review(id: string): Promise<{ href: string; reviewedAt: number }> {
+    return api(`/api/bids/${encodeURIComponent(id)}/review`, { method: 'POST' });
   },
 };
 
@@ -148,5 +213,34 @@ export function useValidateField(id: string) {
     mutationFn: (input: { fieldId: string; value: string; citation: Record<string, unknown> }) =>
       bidsResource.validate(id, input.fieldId, { value: input.value, citation: input.citation }),
     onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+  });
+}
+
+export function useAddBidAsset(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => bidsResource.addAsset(id, file),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+  });
+}
+
+export function useRemoveBidAsset(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (assetId: string) => bidsResource.removeAsset(id, assetId),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...KEY] }),
+  });
+}
+
+export function useReviewBid(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => bidsResource.review(id),
+    onSuccess: (result) => {
+      client.setQueryData<BidDraft>([...KEY, 'one', id], (current) =>
+        current ? { ...current, review: { at: result.reviewedAt } } : current,
+      );
+      void client.invalidateQueries({ queryKey: [...KEY, 'list'] });
+    },
   });
 }

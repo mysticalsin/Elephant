@@ -37,6 +37,9 @@ const draft = {
     },
   ],
   coverage: { filled: 0, total: 1 },
+  sources: { rfp: 'Not in the span', context: '' },
+  assets: [],
+  review: null,
 };
 
 const owner = { ...MEMBER, sections: ['bid', 'platform.admin'] as const };
@@ -149,7 +152,6 @@ describe('bid pricing', () => {
     renderRoutes(createRoutes, [`/bids/${BID}`]);
     await user.click(await screen.findByRole('button', { name: /Add a value/ }));
     await user.type(await screen.findByLabelText('Value'), 'Not in the span');
-    await user.type(screen.getByLabelText('Ends at'), '19');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const field = await screen.findByRole('alert');
     expect(field).toHaveTextContent('That value is not inside this range');

@@ -8,9 +8,11 @@ import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { BidAnswers } from '@/components/bids/BidAnswers';
+import { BidMedia } from '@/components/bids/BidMedia';
 import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/auth';
-import { useBid, useDeleteBid, useValidateField, type BidField } from '@/lib/bids';
+import { citationFor, useBid, useDeleteBid, useValidateField, type BidField } from '@/lib/bids';
 
 /** The server sentence, in words a person can fix. */
 function plainFieldError(message: string): string {
@@ -72,15 +74,13 @@ function FieldBlock({
 }: {
   field: BidField;
   canValidate: boolean;
-  onValidate: (value: string, start: string, end: string) => void;
+  onValidate: (value: string) => void;
   pending: boolean;
   blocked: boolean;
   message: string;
   notice: number;
 }) {
   const [value, setValue] = useState('');
-  const [start, setStart] = useState('0');
-  const [end, setEnd] = useState('');
   const [editing, setEditing] = useState(false);
   const alertRef = useRef<HTMLParagraphElement>(null);
   const valueRef = useRef<HTMLInputElement>(null);
@@ -155,7 +155,7 @@ function FieldBlock({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            onValidate(value, start, end);
+            onValidate(value);
           }}
         >
           <div className="min-w-0">
@@ -169,28 +169,8 @@ function FieldBlock({
               onChange={(event) => setValue(event.target.value)}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0">
-              <Label htmlFor={`start-${field.id}`}>Starts at</Label>
-              <Input
-                id={`start-${field.id}`}
-                inputMode="numeric"
-                value={start}
-                onChange={(event) => setStart(event.target.value)}
-              />
-            </div>
-            <div className="min-w-0">
-              <Label htmlFor={`end-${field.id}`}>Ends at</Label>
-              <Input
-                id={`end-${field.id}`}
-                inputMode="numeric"
-                value={end}
-                onChange={(event) => setEnd(event.target.value)}
-              />
-            </div>
-          </div>
           <p id={hintId} className="text-sm leading-relaxed text-[var(--black)]/80">
-            Count from 0. The value has to appear inside this range.
+            The value has to appear in the file or the paste.
           </p>
           <div>
             <Button type="submit" loading={pending} disabled={blocked}>
@@ -373,14 +353,28 @@ export default function BidPage() {
                 message={problem?.fieldId === field.id ? problem.message : ''}
                 notice={problem?.fieldId === field.id ? problem.at : 0}
                 canValidate={canActForSection(me.data?.sections ?? [], field.ownerSection)}
-                onValidate={(value, start, end) => {
+                onValidate={(value) => {
+                  const citation = citationFor(
+                    value,
+                    draft.sources?.rfp ?? '',
+                    draft.sources?.context ?? '',
+                  );
+                  if (!citation) {
+                    problemTick.current += 1;
+                    setProblem({
+                      fieldId: field.id,
+                      message: 'That value is not in the file or the paste.',
+                      at: problemTick.current,
+                    });
+                    return;
+                  }
                   setProblem(null);
                   setSavingId(field.id);
                   validate.mutate(
                     {
                       fieldId: field.id,
                       value,
-                      citation: { type: 'rfp', start: Number(start), end: Number(end) },
+                      citation,
                     },
                     {
                       onSuccess: () => {
@@ -406,6 +400,36 @@ export default function BidPage() {
             ))}
           </section>
         ) : null}
+        {draft.sources?.rfp || draft.sources?.context ? (
+          <section className="grid gap-4" aria-labelledby="bid-source-text">
+            <h2 id="bid-source-text" className="text-xl text-heading">
+              Source
+            </h2>
+            {draft.sources.rfp ? (
+              <div className="grid gap-2">
+                <h3 className="text-sm font-medium text-muted-foreground">File</h3>
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-2xl bg-muted px-4 py-3 font-sans text-sm leading-relaxed text-foreground">
+                  {draft.sources.rfp}
+                </pre>
+              </div>
+            ) : null}
+            {draft.sources.context ? (
+              <div className="grid gap-2">
+                <h3 className="text-sm font-medium text-muted-foreground">Paste</h3>
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-2xl bg-muted px-4 py-3 font-sans text-sm leading-relaxed text-foreground">
+                  {draft.sources.context}
+                </pre>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+        <BidMedia id={draft.bid.id} assets={draft.assets ?? []} />
+        <BidAnswers
+          id={draft.bid.id}
+          fields={draft.fields}
+          assets={draft.assets ?? []}
+          review={draft.review ?? null}
+        />
         <section className="grid gap-2 border-t border-border pt-8" aria-labelledby="delete-bid">
           <h2 id="delete-bid" className="text-lg text-heading">
             Delete

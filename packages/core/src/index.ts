@@ -61,3 +61,6 @@ export * from './knowledge/chunk.js';
 export * from './knowledge/passage.js';
 export * from './facts/register.js';
 export * from './bids/fill.js';
+export * from './bids/sample.js';
+export * from './bids/assemble.js';
+export * from './bids/asset.js';

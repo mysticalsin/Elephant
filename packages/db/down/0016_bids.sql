@@ -1,7 +1,10 @@
 -- Down migration for 0016. Drops the bid tables.
--- 0017 may already have added bid_send_confirmations, which references bids.
--- Drop that table first so this down does not leave it orphaned.
+-- Later tables that reference bids are dropped first so this down does not leave them behind.
 DROP TABLE IF EXISTS `bid_send_confirmations`;
+--> statement-breakpoint
+DROP TABLE IF EXISTS `bid_reviews`;
+--> statement-breakpoint
+DROP TABLE IF EXISTS `bid_assets`;
 --> statement-breakpoint
 DROP TABLE IF EXISTS `bid_shares`;
 --> statement-breakpoint

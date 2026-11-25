@@ -72,6 +72,8 @@ export const AUDIT_ACTIONS = [
   'fact.deleted',
   'bid.create',
   'bid.validate',
+  'bid.asset',
+  'bid.review',
   'bid.export',
   'bid.share',
   'bid.deleted',

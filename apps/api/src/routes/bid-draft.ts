@@ -1,6 +1,7 @@
 import { readUpload } from '@vision/cf/knowledge/upload';
 import {
   AppError,
+  bidAssetPrefix,
   canActForSection,
   checkClaim,
   CONTEXT_MAX,
@@ -28,6 +29,7 @@ import {
   facts,
   knowledge,
   recordAudit,
+  type BidAssetRow,
   type BidFieldRow,
   type BidRow,
 } from '@vision/db';
@@ -56,26 +58,45 @@ function presentField(row: BidFieldRow) {
   };
 }
 
-function presentBid(row: BidRow, fields: readonly BidFieldRow[]) {
+export interface BidView {
+  row: BidRow;
+  fields: BidFieldRow[];
+  assets: BidAssetRow[];
+  review: { reviewedAt: number; reviewedBy: string } | null;
+}
+
+export function presentBid(view: BidView) {
   return {
     bid: {
-      id: row.id,
-      title: row.title,
-      company: row.company,
-      templateId: row.templateId,
-      templateVersion: row.templateVersion,
-      updatedAt: row.updatedAt,
+      id: view.row.id,
+      title: view.row.title,
+      company: view.row.company,
+      templateId: view.row.templateId,
+      templateVersion: view.row.templateVersion,
+      updatedAt: view.row.updatedAt,
     },
-    fields: fields.map(presentField),
-    coverage: bidsRepo.meter(fields),
+    fields: view.fields.map(presentField),
+    coverage: bidsRepo.meter(view.fields),
+    sources: { rfp: view.row.rfpText, context: view.row.context },
+    assets: view.assets.map((asset) => ({
+      id: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      mediaType: asset.mediaType,
+    })),
+    review: view.review ? { at: view.review.reviewedAt } : null,
   };
 }
 
-async function loadBid(deps: AppDeps, id: string) {
+export async function loadBidView(deps: AppDeps, id: string): Promise<BidView> {
   const row = await bidsRepo.findBid(deps.db, id);
   if (!row) throw new AppError('not_found', 'Not found');
-  const fields = await bidsRepo.fieldsFor(deps.db, id);
-  return { row, fields };
+  const [fields, assets, review] = await Promise.all([
+    bidsRepo.fieldsFor(deps.db, id),
+    bidsRepo.assetsFor(deps.db, id),
+    bidsRepo.findReview(deps.db, id),
+  ]);
+  return { row, fields, assets, review };
 }
 
 function openField(fields: readonly BidFieldRow[]): boolean {
@@ -257,13 +278,13 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         at,
       }),
     );
-    const loaded = await loadBid(deps, id);
-    return c.json(presentBid(loaded.row, loaded.fields), 201);
+    const loaded = await loadBidView(deps, id);
+    return c.json(presentBid(loaded), 201);
   });
 
   app.get('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}', async (c) => {
-    const loaded = await loadBid(deps, idParam(c, 'id'));
-    return c.json(presentBid(loaded.row, loaded.fields));
+    const loaded = await loadBidView(deps, idParam(c, 'id'));
+    return c.json(presentBid(loaded));
   });
 
   app.delete('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}', async (c) => {
@@ -274,6 +295,7 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const allowed = fields.every((field) => canActForSection(user.sections, field.ownerSection));
     if (!allowed) throw new AppError('forbidden', 'Forbidden');
     const at = deps.clock.now();
+    await deps.storage.deletePrefix(bidAssetPrefix(existing.id));
     const removed = await bidsRepo.deleteBid(
       deps.db,
       existing,
@@ -291,7 +313,7 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
 
   app.post('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}/fields/:fieldId/validate', async (c) => {
     const user = currentUser(c);
-    const loaded = await loadBid(deps, idParam(c, 'id'));
+    const loaded = await loadBidView(deps, idParam(c, 'id'));
     const fieldId = c.req.param('fieldId') ?? '';
     const template = templateField(fieldId);
     const current = loaded.fields.find((field) => field.fieldId === fieldId);
@@ -326,12 +348,12 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         at,
       }),
     );
-    const again = await loadBid(deps, loaded.row.id);
-    return c.json(presentBid(again.row, again.fields));
+    const again = await loadBidView(deps, loaded.row.id);
+    return c.json(presentBid(again));
   });
 
   app.post('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}/export', async (c) => {
-    const loaded = await loadBid(deps, idParam(c, 'id'));
+    const loaded = await loadBidView(deps, idParam(c, 'id'));
     if (openField(loaded.fields)) throw new AppError('conflict', 'A field is still open');
     const at = deps.clock.now();
     await recordAudit(
@@ -345,14 +367,14 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       }),
     );
     return c.json({
-      ...presentBid(loaded.row, loaded.fields),
+      ...presentBid(loaded),
       exportedAt: at,
     });
   });
 
   app.post('/api/bids/:id{[0-9A-HJKMNP-TV-Z]{26}}/share', async (c) => {
     const user = currentUser(c);
-    const loaded = await loadBid(deps, idParam(c, 'id'));
+    const loaded = await loadBidView(deps, idParam(c, 'id'));
     if (openField(loaded.fields)) throw new AppError('conflict', 'A field is still open');
     const at = deps.clock.now();
     await bidsRepo.insertShare(

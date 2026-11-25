@@ -73,6 +73,13 @@ export const knowledgeTextKey = (itemId: string) => `knowledge/local/${itemId}/t
 /** Every object stored for one knowledge item. */
 export const knowledgeItemPrefix = (itemId: string) => `knowledge/local/${itemId}/`;
 
+/** One picture or video placed on a bid. */
+export const bidAssetKey = (bidId: string, assetId: string) =>
+  `bids/local/${bidId}/assets/${assetId}`;
+
+/** Every object stored for one bid. */
+export const bidAssetPrefix = (bidId: string) => `bids/local/${bidId}/`;
+
 /** An admin-only raw/source file attached to a video. */
 export const sourceFileKey = (videoId: string, sourceId: string, filename: string) =>
   `sources/${videoId}/${sourceId}/${safeFilename(filename)}`;

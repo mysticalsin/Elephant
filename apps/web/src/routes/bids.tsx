@@ -33,7 +33,7 @@ export default function BidsPage() {
     <>
       <PageHeader
         title="Bid Pipeline"
-        description="Drafts from a file, a paste, or both."
+        description="A file or a paste. A finished bid becomes a landing page, a PowerPoint, and a Word proposal."
         actions={
           empty || pending ? null : (
             <Button asChild>

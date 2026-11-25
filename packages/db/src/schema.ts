@@ -1223,3 +1223,42 @@ export const bidShares = sqliteTable(
   },
   (t) => [index('idx_bid_shares_bid').on(t.bidId)],
 );
+
+/** A picture or a video placed in the answers. Migration 0017. */
+export const bidAssets = sqliteTable(
+  'bid_assets',
+  {
+    id: id(),
+    bidId: text('bid_id')
+      .notNull()
+      .references(() => bids.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'image' | 'video'>().notNull(),
+    name: text('name').notNull(),
+    mediaType: text('media_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_bid_assets_bid').on(t.bidId),
+    check('bid_assets_kind_check', sql`${t.kind} IN ('image', 'video')`),
+    check(
+      'bid_assets_media_type_check',
+      sql`${t.mediaType} IN ('image/png', 'image/jpeg', 'video/mp4')`,
+    ),
+    check('bid_assets_byte_size_check', sql`${t.byteSize} > 0 AND ${t.byteSize} <= 8388608`),
+  ],
+);
+
+/** Set when someone has reviewed the written answer. Migration 0017. */
+export const bidReviews = sqliteTable('bid_reviews', {
+  bidId: text('bid_id')
+    .primaryKey()
+    .references(() => bids.id, { onDelete: 'cascade' }),
+  reviewedBy: text('reviewed_by')
+    .notNull()
+    .references(() => users.id),
+  reviewedAt: integer('reviewed_at').notNull(),
+});

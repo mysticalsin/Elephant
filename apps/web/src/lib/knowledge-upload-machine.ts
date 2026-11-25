@@ -245,7 +245,8 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
       return {
         name: state.name,
         label: state.message,
-        progress: state.progress,
+        // The saving mark is 90. A bar left there reads as a success next to the failure.
+        progress: 0,
         error: state.message,
         guidance: knowledgeUploadGuidance(state.message),
         review: null,
@@ -441,7 +442,8 @@ export function transitionKnowledgeUpload(
           version: KNOWLEDGE_UPLOAD_VERSION,
           status: 'review',
           name: state.name,
-          progress: state.progress,
+          // The saving mark is 90. Leaving it on the review reads as a success beside the failure.
+          progress: 0,
           review: state.review,
           error: event.message,
         });
@@ -458,7 +460,7 @@ export function transitionKnowledgeUpload(
             version: KNOWLEDGE_UPLOAD_VERSION,
             status: 'rejected',
             name: state.name,
-            progress: state.progress,
+            progress: 0,
             reason,
             message: event.message,
           });
@@ -467,7 +469,7 @@ export function transitionKnowledgeUpload(
           version: KNOWLEDGE_UPLOAD_VERSION,
           status: 'error',
           name: state.name,
-          progress: state.progress,
+          progress: 0,
           message: event.message,
         });
       }

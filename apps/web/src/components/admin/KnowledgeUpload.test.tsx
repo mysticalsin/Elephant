@@ -400,6 +400,8 @@ describe('KnowledgeUpload', () => {
     expect(alert).toHaveClass('text-danger');
     expect(screen.getByText('Try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    // A bar left at the saving mark reads as success next to the failure.
+    expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveValue(0);
   });
 
   it('shows the server refusal sentences, including a legacy office file, and the next step', async () => {
@@ -413,6 +415,7 @@ describe('KnowledgeUpload', () => {
     await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
+    expect(screen.getByRole('progressbar', { name: 'empty.txt' })).toHaveValue(0);
     expect(screen.getByText('Choose a file that has text.')).toBeInTheDocument();
     await user.upload(fileInput(), new File(['x'], 'big.txt', { type: 'text/plain' }));
     await user.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);

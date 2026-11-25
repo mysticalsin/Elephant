@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { chapterAt } from '@/components/player/Chapters';
 import { formatClock } from '@/components/player/time';
@@ -181,7 +189,7 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
     () => firstAvailable(items)?.videoId ?? null,
   );
   const [upNext, setUpNext] = useState<ReelItem | null>(null);
-  const { watched, record } = useWatched();
+  const { watched, record, forget } = useWatched();
   const room = useRef<HTMLDivElement>(null);
   // The video picked by the viewer or by Up next starts playing by itself; the first one waits for a press.
   const [autoplayId, setAutoplayId] = useState<string | null>(null);
@@ -202,6 +210,10 @@ export function ScreeningRoom({ token, reel, onGone, onSessionLost }: ScreeningR
   // Optional analytics leave the browser only when allowed (the server drops them otherwise anyway).
   const reporting = analyticsOn(reel.consent);
   const choice = reel.consent?.analytics;
+  // Before paint, so a refusal does not leave the playlist mark up for a frame.
+  useLayoutEffect(() => {
+    if (choice === false) forget();
+  }, [choice, forget]);
   useEffect(() => {
     setViewerPersistence(choice === true);
     if (choice === false) clearViewerStorage();

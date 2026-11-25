@@ -347,6 +347,28 @@ function fromRegister(field: TemplateField, input: FillInput): FilledField {
   return { ...filled(field, fact.value, citation), ownerSection: fact.ownerSection };
 }
 
+/**
+ * A chunk that fits in a citation is cited whole. The 200-character search window
+ * would otherwise cut the last word of a short passage ("Northwind" becomes "Nor").
+ */
+function knowledgeSpan(text: string, tokens: readonly string[]): { start: number; end: number } {
+  if (text.length <= CITATION_SPAN_MAX) return { start: 0, end: text.length };
+  const span = passageSpan(text, tokens);
+  let end = span.end;
+  if (end < text.length && end > span.start && isInsideWord(text, end)) {
+    let wordEnd = end;
+    while (wordEnd < text.length && !/\s/.test(text[wordEnd] ?? '')) wordEnd += 1;
+    if (wordEnd - span.start <= CITATION_SPAN_MAX) end = wordEnd;
+  }
+  return { start: span.start, end };
+}
+
+function isInsideWord(text: string, index: number): boolean {
+  const before = text[index - 1] ?? '';
+  const after = text[index] ?? '';
+  return before !== '' && after !== '' && !/\s/.test(before) && !/\s/.test(after);
+}
+
 function fromKnowledge(field: TemplateField, input: FillInput): FilledField {
   if (!input.knowledgeAllowed) return blank(field, field.emptyReason);
   const need = labeledLine(input.rfpText, 'Need');
@@ -357,7 +379,7 @@ function fromKnowledge(field: TemplateField, input: FillInput): FilledField {
     tokens.every((token) => item.text.toLowerCase().includes(token)),
   );
   if (!passage) return blank(field, field.emptyReason);
-  const span = passageSpan(passage.text, tokens);
+  const span = knowledgeSpan(passage.text, tokens);
   const excerpt = passage.text.slice(span.start, span.end);
   if (excerpt === '' || excerpt.length > CITATION_SPAN_MAX) return blank(field, field.emptyReason);
   const citation: Citation = {

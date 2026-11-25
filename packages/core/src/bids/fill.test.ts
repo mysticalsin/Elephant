@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chunkDocument } from '../knowledge/chunk.js';
 import { checkClaim, coverage, fillProposal, PROPOSAL_FIELDS, quoteSpan } from './fill.js';
 import { SAMPLE_CONTEXT, SAMPLE_RFP } from './sample.js';
 
@@ -197,5 +198,25 @@ describe('proposal fill', () => {
     expect(fields.find((field) => field.id === 'context_note')?.status).toBe('filled');
     expect(fields.find((field) => field.id === 'price')?.status).toBe('empty');
     expect(fields.find((field) => field.id === 'client_claim')?.status).toBe('empty');
+  });
+
+  it('keeps TEST Client Northwind whole when the matching passage is just over 200 characters', () => {
+    const text = chunkDocument('sample', SAMPLE_RFP)[0]?.text ?? '';
+    expect(text.length).toBeGreaterThan(200);
+    expect(text.length).toBeLessThanOrEqual(500);
+    const work = fillProposal({
+      company: 'mantu',
+      now: NOW,
+      facts: [],
+      rfpText: SAMPLE_RFP,
+      context: SAMPLE_CONTEXT,
+      passages: [{ itemId: 'item', chunkId: 'chunk', text }],
+      knowledgeAllowed: true,
+    }).find((field) => field.id === 'relevant_work');
+    expect(work?.status).toBe('filled');
+    expect(work?.value).toContain('TEST Client Northwind');
+    expect(work?.value).not.toMatch(/TEST Client Nor(?!thwind)/);
+    expect(work?.citation?.span).toBe(work?.value);
+    expect(text.slice(work?.citation?.start, work?.citation?.end)).toBe(work?.value);
   });
 });

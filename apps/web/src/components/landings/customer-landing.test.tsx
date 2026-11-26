@@ -27,6 +27,12 @@ describe('branded customer page', () => {
     expect(video).toHaveAttribute('src', '/landings/amaris.mp4');
     expect(video).toHaveAttribute('controls');
     expect(screen.queryByRole('link', { name: /landings\/amaris\.mp4/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^\d{2}$/).map((node) => node.textContent)).toEqual([
+      '01',
+      '02',
+      '03',
+    ]);
+    expect(screen.queryByText('05')).not.toBeInTheDocument();
   });
 
   it('renders a Montu story and an embedded video', () => {

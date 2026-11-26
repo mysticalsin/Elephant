@@ -1,6 +1,12 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createSession, MailerDisabledError, newId, type Mailer } from '@vision/core';
+import {
+  createSession,
+  formatUtcDate,
+  MailerDisabledError,
+  newId,
+  type Mailer,
+} from '@vision/core';
 import { createDb, videos } from '@vision/db';
 import { noticeExpiredShares } from '../src/share-notice.js';
 import { call, signedIn, testApp, testConfig, testDeps } from './helpers.js';
@@ -232,6 +238,25 @@ describe('share-event mail to the operator', () => {
         (m) => m.subject === 'A screening expired' && m.text.includes('Revoked reel'),
       ),
     ).toBe(false);
+  });
+
+  it('dates the expiry notice on the day the screening ended, not the day it was noticed', async () => {
+    const ctx = await setup();
+    const videoId = await seedVideo(ctx.member.user.id, 'Harbor notice reel');
+    const created = await call(ctx.app, 'POST', '/api/shares', {
+      cookie: ctx.member.cookie,
+      json: { ...base, videoIds: [videoId], title: 'Harbor notice reel' },
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    // 16 November 2023, 22:13 UTC. Noticing it 30 hours later is 18 November, still inside the lookback.
+    const expiredAt = START + 2 * DAY;
+    await env.DB.prepare('UPDATE shares SET expires_at = ? WHERE id = ?').bind(expiredAt, id).run();
+    clock.t = expiredAt + 30 * 60 * 60 * 1000;
+    await noticeExpiredShares(ctx.deps);
+    const note = operatorMail(ctx.sent).find((m) => m.subject === 'A screening expired');
+    expect(note?.text).toContain(`'Harbor notice reel' expired on ${formatUtcDate(expiredAt)}`);
+    expect(note?.text).not.toContain(formatUtcDate(clock.t));
   });
 
   it('still creates, copies and revokes when delivery is off or the mailer throws', async () => {

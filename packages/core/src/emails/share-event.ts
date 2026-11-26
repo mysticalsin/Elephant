@@ -20,7 +20,10 @@ export interface ShareEventMailInput {
   /** Staff display name. Null or blank becomes "A member of staff". Ignored for expiry. */
   actorName: string | null;
   videoCount: number;
-  /** Epoch ms when the event was noticed. */
+  /**
+   * Epoch ms the sentence is dated on. For an expiry this is when the screening
+   * ended. For the other events it is when that event happened.
+   */
   at: number;
   /** Staff screening URL. Never the public token link. */
   screeningUrl: string;

@@ -53,6 +53,12 @@ export async function deliverShareNotice(
     title: string | null;
     actorName: string | null;
     videoCount: number;
+    /**
+     * The instant the sentence is dated. An expiry notice uses the screening's
+     * `expiresAt`, so a notice sent the next day does not say the screening ended then.
+     * The other events happen as they are sent, and omit this.
+     */
+    at?: number;
   },
 ): Promise<boolean> {
   if (deps.config.mailer === 'disabled') return false;
@@ -64,7 +70,7 @@ export async function deliverShareNotice(
       title: event.title,
       actorName: event.actorName,
       videoCount: event.videoCount,
-      at: deps.clock.now(),
+      at: event.at ?? deps.clock.now(),
       screeningUrl: `${deps.config.appOrigin}/screenings/${event.shareId}`,
     });
   } catch (err) {
@@ -155,7 +161,7 @@ export async function noticeShareIfExpired(
 ): Promise<void> {
   if (deps.config.mailer === 'disabled') return;
   const now = deps.clock.now();
-  if (!shareExpiryDue(share, now)) return;
+  if (!shareExpiryDue(share, now) || share.expiresAt === null) return;
   try {
     if (await shares.shareExpiryNoticed(deps.db, share.id)) return;
     const videoCount = await shares.itemCountOf(deps.db, share.id);
@@ -165,6 +171,7 @@ export async function noticeShareIfExpired(
       title: share.title,
       actorName: null,
       videoCount,
+      at: share.expiresAt,
     });
     if (!sent) return;
     await recordAudit(deps.db, {

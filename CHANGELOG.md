@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Choosing Light, Dark, or System, and a change in the system appearance, updates the page color scheme. The scrollbar and native controls follow that choice instead of staying on the scheme from the first paint.
 - The first paint uses the chosen theme before the stylesheet arrives. The external theme script sets the page color scheme, the background, the text colour and the link colour at the same time as the dark class. The used color scheme is not normal, and a dark-scheme link is not the user-agent colour #9e9eff on white, while that CSS is still loading. style-src stays 'self'.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.

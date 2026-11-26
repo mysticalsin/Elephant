@@ -160,30 +160,45 @@ export interface VideoCardResult {
   refetch: () => Promise<unknown>;
 }
 
+/** The card batch ignores order, so a reorder is the same request and the rows stay put. */
+function cardsCacheKey(ids: readonly string[]): string {
+  return [...new Set(ids)].sort().join(',');
+}
+
 /**
- * Cards for a share, one request, in the order of `ids`. A missing id is a 404
- * (unpublished or unknown) and carries no transcript. This does not fill the
- * `useVideo` cache: that query is the full detail.
+ * Cards for a share, one request. Rows stay in the order of `ids`. A missing id,
+ * once that request has settled, is a 404 (unpublished or unknown) and carries no
+ * transcript. Reordering does not fetch again. Adding or removing an id keeps the
+ * cards already on screen. This does not fill the `useVideo` cache: that query is
+ * the full detail.
  */
 export function useVideos(ids: readonly string[]): VideoCardResult[] {
+  const key = cardsCacheKey(ids);
   const query = useQuery({
-    queryKey: ['videos', 'cards', ids],
-    enabled: ids.length > 0,
+    queryKey: ['videos', 'cards', key],
+    enabled: key.length > 0,
     retry: retryServerErrors,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       api<{ items: VideoCard[] }>(
-        `/api/videos/cards?ids=${ids.map((id) => encodeURIComponent(id)).join(',')}`,
+        `/api/videos/cards?ids=${key
+          .split(',')
+          .map((id) => encodeURIComponent(id))
+          .join(',')}`,
         { signal },
       ),
   });
   if (ids.length === 0) return [];
   const byId = new Map(query.data?.items.map((card) => [card.id, card]) ?? []);
+  // Placeholder data is the previous set. An id that is not in it yet is still loading,
+  // not unpublished. A settled response that omits an id is the 404.
+  const confirmed = query.isSuccess && !query.isPlaceholderData;
   return ids.map((id) => {
     const data = byId.get(id);
-    const missing = query.isSuccess && data === undefined;
+    const missing = confirmed && data === undefined;
     return {
       data,
-      isPending: query.isPending,
+      isPending: data === undefined && !missing && !query.isError,
       isError: query.isError || missing,
       error: query.isError
         ? query.error

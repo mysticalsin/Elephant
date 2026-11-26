@@ -109,6 +109,12 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/for/:customer',
+    lazy: () => loadDefault(() => import('@/routes/customer-landing')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [

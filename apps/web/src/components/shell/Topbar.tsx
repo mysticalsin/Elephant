@@ -1,3 +1,4 @@
+import { hasSection } from '@vision/core';
 import { LogOut, Menu, Search } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -14,6 +15,7 @@ import {
 import { SheetTrigger } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
 import { useMe, useSignOut } from '@/lib/auth';
+import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/format';
 import { NotificationsBell } from './NotificationsBell';
 import { ThemeToggle } from './ThemeToggle';
@@ -98,15 +100,42 @@ function AccountMenu() {
   );
 }
 
-export function Topbar() {
+function BidEntry() {
+  const { data: user } = useMe();
+  const { pathname } = useLocation();
+  if (!hasSection(user?.sections ?? [], 'bid')) return null;
+  const here = pathname === '/bids' || pathname.startsWith('/bids/');
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:px-10">
+    <Link
+      to="/bids"
+      aria-current={here ? 'page' : undefined}
+      className={cn(
+        'order-last basis-full rounded-full px-4 py-2 text-center text-sm font-medium sm:order-none sm:basis-auto',
+        here ? 'bg-primary text-primary-foreground' : 'bg-accent text-accent-foreground',
+      )}
+    >
+      Bid Pipeline
+    </Link>
+  );
+}
+
+export function Topbar() {
+  const { data: user } = useMe();
+  const showBid = hasSection(user?.sections ?? [], 'bid');
+  return (
+    <header
+      className={cn(
+        'sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b border-border bg-background/85 px-4 py-2 backdrop-blur-md sm:px-6 lg:px-10',
+        showBid ? 'min-h-16' : 'h-16',
+      )}
+    >
       {/* A real trigger, so closing the sheet returns focus to this button. */}
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
           <Menu aria-hidden="true" />
         </Button>
       </SheetTrigger>
+      <BidEntry />
       <SearchBox />
       <Button asChild variant="ghost" size="icon" className="ml-auto sm:hidden">
         <Link to="/search" aria-label="Search">

@@ -1,0 +1,106 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LANDING_TRACK_COOKIE, storySource, type SpotlightRevClient } from '@vision/core';
+import { renderWithProviders } from '../../../test/helpers';
+import { readLandingOpens } from '@/lib/landing-track';
+import { CustomerLanding } from './CustomerLanding';
+
+function clearTracking(): void {
+  document.cookie = `${LANDING_TRACK_COOKIE}=; Path=/; Max-Age=0`;
+  localStorage.clear();
+  sessionStorage.clear();
+}
+
+describe('branded customer page', () => {
+  beforeEach(clearTracking);
+
+  it('renders an Amaris story and an embedded video', () => {
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={vi.fn()} />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'The film stays in the room.' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Customer films stay in the room' })).toBeVisible();
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    expect(video?.tagName).toBe('VIDEO');
+    expect(video).toHaveAttribute('src', '/landings/amaris.mp4');
+    expect(video).toHaveAttribute('controls');
+    expect(screen.queryByRole('link', { name: /landings\/amaris\.mp4/ })).not.toBeInTheDocument();
+  });
+
+  it('renders a Montu story and an embedded video', () => {
+    renderWithProviders(<CustomerLanding slug="montu" onTrack={vi.fn()} />);
+    expect(
+      screen.getByRole('heading', { name: 'The operations review, watched before the bid' }),
+    ).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute('src', '/landings/montu.mp4');
+    expect(screen.getByText('Montu', { exact: true })).toBeVisible();
+  });
+
+  it('renders a Spotlight Rev story when that source is passed', async () => {
+    const client: SpotlightRevClient = {
+      successStories: () =>
+        Promise.resolve([
+          {
+            id: 'rev',
+            title: 'From Spotlight Rev',
+            summary: 'The connected source supplied this.',
+            outcome: 'Shown on the page.',
+            work: ['Returned by Spotlight Rev.'],
+            video: { src: '/from-spotlight.mp4', title: 'Spotlight film' },
+          },
+        ]),
+    };
+    renderWithProviders(
+      <CustomerLanding slug="amaris" source={storySource(client)} onTrack={vi.fn()} />,
+    );
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'From Spotlight Rev' }),
+    ).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute('src', '/from-spotlight.mp4');
+  });
+});
+
+describe('cookie gate', () => {
+  beforeEach(clearTracking);
+
+  it('stays on the page across a remount until Accept or Refuse', () => {
+    const track = vi.fn();
+    const first = renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeVisible();
+    first.unmount();
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+    expect(document.cookie).not.toContain(`${LANDING_TRACK_COOKIE}=`);
+    expect(track).not.toHaveBeenCalled();
+    expect(readLandingOpens()).toEqual([]);
+  });
+
+  it('Accept sets the tracking cookie, hides the notice, and records the open', async () => {
+    const user = userEvent.setup();
+    const track = vi.fn();
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(screen.queryByRole('dialog', { name: 'Accept tracking?' })).not.toBeInTheDocument();
+    expect(document.cookie).toContain(`${LANDING_TRACK_COOKIE}=accepted`);
+    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'amaris' }));
+  });
+
+  it('Refuse hides the notice and does not set a tracking cookie', async () => {
+    const user = userEvent.setup();
+    const track = vi.fn();
+    const view = renderWithProviders(<CustomerLanding slug="montu" onTrack={track} />);
+    await user.click(screen.getByRole('button', { name: 'Refuse' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
+    expect(track).not.toHaveBeenCalled();
+    view.unmount();
+    renderWithProviders(<CustomerLanding slug="montu" onTrack={track} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
+    expect(track).not.toHaveBeenCalled();
+  });
+});

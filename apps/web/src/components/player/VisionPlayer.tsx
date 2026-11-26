@@ -377,7 +377,7 @@ export function VisionPlayer({
         <div
           aria-hidden="true"
           onClick={togglePlay}
-          className="absolute left-1/2 top-1/2 z-[15] grid size-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-purple/90 text-white shadow-pop backdrop-blur transition-transform duration-200 ease-out hover:scale-105 motion-reduce:transition-none max-sm:hidden"
+          className="absolute left-1/2 top-1/2 z-[15] grid size-20 -translate-x-1/2 -translate-y-1/2 place-items-center cursor-pointer rounded-full bg-purple/90 text-white shadow-pop backdrop-blur transition-transform duration-200 ease-out hover:scale-105 motion-reduce:transition-none max-sm:hidden"
         >
           <Play className="ml-1 size-9" fill="currentColor" aria-hidden="true" />
         </div>

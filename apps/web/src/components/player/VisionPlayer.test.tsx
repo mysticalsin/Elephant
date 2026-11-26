@@ -65,12 +65,15 @@ describe('VisionPlayer play control', () => {
       ...engineLoading,
       phase: 'ready',
     });
-    render(<VisionPlayer source={source} />);
+    const view = render(<VisionPlayer source={source} />);
     expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(1);
     expect(
       screen
         .getAllByRole('button', { hidden: true })
         .filter((b) => b.getAttribute('aria-hidden') === 'true'),
     ).toHaveLength(0);
+    const center = view.container.querySelector('div[aria-hidden="true"].size-20');
+    expect(center).not.toBeNull();
+    expect(center?.className.split(/\s+/)).toContain('cursor-pointer');
   });
 });

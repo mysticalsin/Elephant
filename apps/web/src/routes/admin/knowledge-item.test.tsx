@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
 import KnowledgeItemPage from './knowledge-item';
 
@@ -122,5 +122,35 @@ describe('knowledge item text', () => {
     expect(sentDelete()).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Delete this item' }));
     expect(sentDelete()).toBe(true);
+  });
+
+  it('shows the refusal when a visible item cannot be deleted', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split('?')[0] ?? '';
+        if (path === `/api/admin/knowledge/items/${item.id}` && init?.method === 'DELETE') {
+          return json({ error: { code: 'forbidden', message: 'Admin access required' } }, 403);
+        }
+        if (path === `/api/admin/knowledge/items/${item.id}`) {
+          return json({ item, preview: 'Harbour.' });
+        }
+        return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+      }),
+    );
+    renderRoutes(
+      [
+        { path: '/knowledge/:id', element: <KnowledgeItemPage /> },
+        { path: '/knowledge', element: <p>Knowledge list</p> },
+      ],
+      [`/knowledge/${item.id}`],
+    );
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete this item' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Admin access required');
+    expect(screen.getByRole('dialog')).toHaveTextContent('EU proposal');
+    expect(screen.queryByText('Knowledge list')).not.toBeInTheDocument();
   });
 });

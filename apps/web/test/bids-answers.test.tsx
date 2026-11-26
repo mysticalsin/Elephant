@@ -104,4 +104,39 @@ describe('bid answers', () => {
       `/bids/${BID}/document`,
     );
   });
+
+  it('renders the bid page with the same landing and the chosen video', async () => {
+    const videoId = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids': () => json({ bids: [] }),
+      [`/api/bids/${BID}`]: () =>
+        json(
+          draft({
+            fields: [filled],
+            assets: [
+              {
+                id: videoId,
+                kind: 'video',
+                name: 'harbour.mp4',
+                mediaType: 'video/mp4',
+              },
+            ],
+            review: null,
+          }),
+        ),
+    });
+    renderRoutes(createRoutes, [`/bids/${BID}/page`]);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'TEST Harbour bid' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Buyer' })).toBeVisible();
+    expect(screen.getByText('TEST Harbour')).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute(
+      'src',
+      `/api/bids/${BID}/assets/${videoId}`,
+    );
+    expect(screen.queryByTestId('proposal-page')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+  });
 });

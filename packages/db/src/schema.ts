@@ -1262,3 +1262,23 @@ export const bidReviews = sqliteTable('bid_reviews', {
     .references(() => users.id),
   reviewedAt: integer('reviewed_at').notNull(),
 });
+
+/**
+ * Who opened a landing page after Accept. Append-only.
+ * Not screening watch history and not `viewer_consents`. Migration 0018.
+ */
+export const landingOpens = sqliteTable(
+  'landing_opens',
+  {
+    id: id(),
+    pageId: text('page_id').notNull(),
+    visitorLabel: text('visitor_label').notNull(),
+    openedAt: integer('opened_at').notNull(),
+  },
+  (t) => [
+    index('idx_landing_opens_page').on(t.pageId, t.openedAt),
+    check('landing_opens_page_id_check', sql`length(${t.pageId}) BETWEEN 1 AND 64`),
+    check('landing_opens_label_check', sql`length(${t.visitorLabel}) BETWEEN 1 AND 80`),
+    check('landing_opens_opened_at_check', sql`${t.openedAt} > 0`),
+  ],
+);

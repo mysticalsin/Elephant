@@ -1,4 +1,5 @@
 import { trackingCookieAssignment, type LandingOpen } from '@vision/core';
+import { api } from './api';
 
 const OPENS_KEY = 'vision-landing-opens';
 
@@ -16,6 +17,18 @@ export function rememberLandingOpen(event: LandingOpen): void {
 
 export function writeTrackingCookie(): void {
   document.cookie = trackingCookieAssignment(window.location.protocol === 'https:');
+}
+
+/**
+ * Posts one open the cookie gate has already allowed. A missing label does not post.
+ * A reload does not call this: the page posts from the Accept action only.
+ */
+export function postLandingOpen(event: LandingOpen): Promise<void> {
+  if (!event.label) return Promise.resolve();
+  return api<unknown>('/api/landing-opens', {
+    method: 'POST',
+    body: { pageId: event.customer, at: event.at, label: event.label },
+  }).then(() => undefined);
 }
 
 export function readLandingOpens(): LandingOpen[] {

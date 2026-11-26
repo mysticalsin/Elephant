@@ -40,3 +40,4 @@ export * as facts from './repos/facts.js';
 export type { FactRow } from './repos/facts.js';
 export * as bidsRepo from './repos/bids.js';
 export type { BidRow, BidFieldRow, BidAssetRow } from './repos/bids.js';
+export * as landingOpensRepo from './repos/landing-opens.js';

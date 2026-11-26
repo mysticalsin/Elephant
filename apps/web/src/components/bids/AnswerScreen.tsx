@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { FACT_COMPANY_LABEL, answerPendingMessage, type AnswerBlock } from '@vision/core';
+import {
+  FACT_COMPANY_LABEL,
+  answerPendingMessage,
+  assembleProposal,
+  composePage,
+  type AnswerBlock,
+  type ChosenVideo,
+} from '@vision/core';
+import { CustomerLanding } from '@/components/landings/CustomerLanding';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -80,6 +88,36 @@ export function AnswerScreen({
   const sections = draft.fields
     .filter((field) => field.status === 'filled' && field.value.trim() !== '')
     .map((field) => ({ id: field.id, label: field.label, value: field.value }));
+  if (layout === 'page') {
+    const chosen: ChosenVideo[] = draft.assets
+      .filter((asset) => asset.kind === 'video')
+      .map((asset) => ({
+        kind: 'asset',
+        id: asset.id,
+        title: asset.name,
+        src: `/api/bids/${id}/assets/${asset.id}`,
+      }));
+    const page = composePage({
+      customer: draft.bid.id,
+      bid: assembleProposal({
+        title: draft.bid.title,
+        company: draft.bid.company,
+        fields: draft.fields,
+        media: draft.assets.map((asset) => ({
+          id: asset.id,
+          kind: asset.kind,
+          name: asset.name,
+        })),
+      }),
+      videos: chosen,
+    });
+    return (
+      <div data-testid={testId} className="grid min-w-0 gap-8">
+        {page ? <CustomerLanding slug={draft.bid.id} page={page} /> : null}
+        {actions}
+      </div>
+    );
+  }
   return (
     <div data-testid={testId} className="grid min-w-0 max-w-3xl gap-8">
       <PageHeader

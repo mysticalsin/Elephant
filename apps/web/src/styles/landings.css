@@ -219,6 +219,31 @@
   margin-bottom: 0.55rem;
 }
 
+.story-films {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.story-prose {
+  max-width: 40rem;
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.story-name-field {
+  width: 100%;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--story-cookie-line);
+  background: transparent;
+  color: inherit;
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+}
+
 .story-summary {
   max-width: 40rem;
   margin: 0;

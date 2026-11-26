@@ -1,7 +1,12 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LANDING_TRACK_COOKIE, storySource, type SpotlightRevClient } from '@vision/core';
+import {
+  composePage,
+  LANDING_TRACK_COOKIE,
+  storySource,
+  type SpotlightRevClient,
+} from '@vision/core';
 import { renderWithProviders } from '../../../test/helpers';
 import { readLandingOpens } from '@/lib/landing-track';
 import { CustomerLanding } from './CustomerLanding';
@@ -65,6 +70,37 @@ describe('branded customer page', () => {
       await screen.findByRole('heading', { level: 2, name: 'From Spotlight Rev' }),
     ).toBeVisible();
     expect(document.querySelector('video')).toHaveAttribute('src', '/from-spotlight.mp4');
+  });
+
+  it('renders a chosen https video and omits any other url', () => {
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      videos: [
+        { kind: 'url', url: 'https://cdn.example/chosen.mp4', title: 'Chosen film' },
+        { kind: 'url', url: 'http://cdn.example/nope.mp4', title: 'Insecure film' },
+        { kind: 'url', url: 'javascript:alert(1)', title: 'Script film' },
+        {
+          kind: 'asset',
+          id: '01ARZ3NDEKTSV4RRFFQ69G5FB3',
+          title: 'Harbour film',
+          src: '/api/bids/01ARZ3NDEKTSV4RRFFQ69G5FAV/assets/01ARZ3NDEKTSV4RRFFQ69G5FB3',
+        },
+      ],
+    });
+    expect(page).not.toBeNull();
+    if (!page) return;
+    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    expect([...document.querySelectorAll('video')].map((node) => node.getAttribute('src'))).toEqual(
+      [
+        '/landings/amaris.mp4',
+        'https://cdn.example/chosen.mp4',
+        '/api/bids/01ARZ3NDEKTSV4RRFFQ69G5FAV/assets/01ARZ3NDEKTSV4RRFFQ69G5FB3',
+      ],
+    );
+    expect(screen.getByText('Chosen film')).toBeVisible();
+    expect(screen.queryByText('Insecure film')).not.toBeInTheDocument();
+    expect(screen.queryByText('Script film')).not.toBeInTheDocument();
   });
 });
 

@@ -488,27 +488,31 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
-  /** Answers (or re-answers) a question until the buyer confirms it resolved. Same access as revoking. */
+  /** Answers while the row still has the status the caller loaded. Same access as revoking. */
   app.post('/api/shares/:id/questions/:questionId/answer', async (c) => {
     const user = currentUser(c);
     const share = await changeableShare(c);
     const questionId = idParam(c, 'questionId');
-    const { answer } = await parseJson(c, AnswerQuestionBody);
+    const { answer, status } = await parseJson(c, AnswerQuestionBody);
     const now = clock.now();
-    const applied = await rooms.answerQuestion(db, {
-      shareId: share.id,
-      questionId,
-      answer,
-      by: user.id,
-      at: now,
-      audit: auditFor(deps, c, {
-        action: 'share.question_answer',
-        targetType: 'share',
-        targetId: share.id,
-        metadata: { questionId },
+    const applied = await rooms.answerQuestion(
+      db,
+      {
+        shareId: share.id,
+        questionId,
+        answer,
+        by: user.id,
         at: now,
-      }),
-    });
+        audit: auditFor(deps, c, {
+          action: 'share.question_answer',
+          targetType: 'share',
+          targetId: share.id,
+          metadata: { questionId },
+          at: now,
+        }),
+      },
+      status,
+    );
     if (!applied) throw new AppError('not_found', 'No open question to answer');
     return c.json({ id: questionId, status: 'answered', answeredAt: now });
   });

@@ -450,11 +450,82 @@ describe('viewer questions', () => {
     await waitFor(() => expect(answered).toHaveLength(1));
     expect(answered[0]).toEqual({
       url: '/api/shares/s1/questions/q1/answer',
-      body: { answer: 'About 40k' },
+      body: { answer: 'About 40k', status: 'open' },
     });
 
     await user.click(screen.getByRole('button', { name: 'Copy meeting brief' }));
     expect(writeText).toHaveBeenCalledWith('Meeting brief: Synthetic');
     expect(await screen.findByText('Meeting brief copied.')).toBeInTheDocument();
+  });
+
+  it('keeps the stored answer when the screen still says the question needs one', async () => {
+    const posted: { url: string; body: unknown }[] = [];
+    const openQueue: ShareQuestions = {
+      items: [
+        {
+          id: 'q1',
+          videoId: 'v1',
+          videoTitle: 'Demo',
+          askedBy: 'buyer@example.test',
+          body: 'How many days?',
+          status: 'open',
+          answer: null,
+          answeredAt: null,
+          resolvedAt: null,
+          createdAt: NOW - 1000,
+        },
+      ],
+      truncated: false,
+      brief: { open: 1, awaitingConfirmation: 0, resolved: 0, text: 'Meeting brief: Synthetic' },
+    };
+    const keptQueue: ShareQuestions = {
+      items: [
+        {
+          ...openQueue.items[0]!,
+          status: 'answered',
+          answer: 'Kept answer',
+          answeredAt: NOW,
+        },
+      ],
+      truncated: false,
+      brief: { open: 0, awaitingConfirmation: 1, resolved: 0, text: 'Meeting brief: Synthetic' },
+    };
+    let answered = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/answer')) {
+          posted.push({ url, body: JSON.parse(String(init?.body)) });
+          answered = true;
+          return json({ error: { code: 'not_found', message: 'No open question to answer' } }, 404);
+        }
+        if (isQuestions(url)) return json(answered ? keptQueue : openQueue);
+        return json(detail);
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    const list = await screen.findByRole('list', { name: 'Questions' });
+    const item = within(list).getByRole('listitem');
+    await user.type(within(item).getByRole('textbox', { name: 'Answer' }), 'Overwrite');
+    await user.click(within(item).getByRole('button', { name: 'Send answer' }));
+
+    expect(
+      await screen.findByText(
+        'The answer was not saved. The question changed, so the answer on screen is the one that was kept.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(item).getByRole('textbox', { name: 'Change the answer' })).toHaveValue(
+      'Kept answer',
+    );
+    expect(item).toHaveTextContent('Answered, waiting for the viewer');
+    expect(screen.queryByText('Answer saved. The viewer sees it in the screening.')).toBeNull();
+    expect(posted).toEqual([
+      {
+        url: '/api/shares/s1/questions/q1/answer',
+        body: { answer: 'Overwrite', status: 'open' },
+      },
+    ]);
   });
 });

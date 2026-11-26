@@ -181,4 +181,55 @@ describe('question answer compare-and-swap', () => {
       .where(eq(schema.auditLog.action, 'share.question_answer'));
     expect(audits.map((row) => row.createdAt)).toEqual([keptAt]);
   });
+
+  it('leaves the stored answer when the caller still holds open', async () => {
+    const { user, shareId, questionId } = await seed();
+    const keptAt = tick();
+    expect(
+      await answerQuestion(db, answerInput(shareId, questionId, 'Kept answer', user.id, keptAt)),
+    ).toBe(true);
+
+    const staleAt = tick();
+    const applied = await answerQuestion(
+      db,
+      answerInput(shareId, questionId, 'Overwrite', user.id, staleAt),
+      'open',
+    );
+    expect(applied).toBe(false);
+    expect(await stored(questionId)).toEqual({
+      status: 'answered',
+      answer: 'Kept answer',
+      answeredBy: user.id,
+      answeredAt: keptAt,
+      resolvedAt: null,
+    });
+    const audits = await db
+      .select({ createdAt: schema.auditLog.createdAt })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'share.question_answer'));
+    expect(audits.map((row) => row.createdAt)).toEqual([keptAt]);
+  });
+
+  it('replaces the text when the caller holds the answered status', async () => {
+    const { user, shareId, questionId } = await seed();
+    const keptAt = tick();
+    expect(
+      await answerQuestion(db, answerInput(shareId, questionId, 'Kept answer', user.id, keptAt)),
+    ).toBe(true);
+
+    const nextAt = tick();
+    const applied = await answerQuestion(
+      db,
+      answerInput(shareId, questionId, 'Twelve days', user.id, nextAt),
+      'answered',
+    );
+    expect(applied).toBe(true);
+    expect(await stored(questionId)).toEqual({
+      status: 'answered',
+      answer: 'Twelve days',
+      answeredBy: user.id,
+      answeredAt: nextAt,
+      resolvedAt: null,
+    });
+  });
 });

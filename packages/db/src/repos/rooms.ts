@@ -183,13 +183,21 @@ type LoadedQuestion = {
 
 /**
  * Records (or replaces) the answer when the row still has the status that was loaded.
- * The audit row commits with that update. False when the question is missing, already
- * resolved, or its status changed after the read.
+ * With no `loadedStatus`, that is the status read here. With `loadedStatus`, that is the
+ * status the caller already showed, and a newer status is left untouched.
+ * The audit row commits with the update. False when the question is missing, already
+ * resolved, or its status is not the one this call matched.
  */
-export async function answerQuestion(db: Db, input: AnswerQuestionInput): Promise<boolean> {
+export async function answerQuestion(
+  db: Db,
+  input: AnswerQuestionInput,
+  loadedStatus?: LoadedQuestion['status'],
+): Promise<boolean> {
   const existing = await questionRow(db, input.shareId, input.questionId);
   if (!existing) return false;
-  return answerLoadedQuestion(db, input, existing);
+  const snapshot =
+    loadedStatus === undefined ? existing : { status: loadedStatus, viewerId: existing.viewerId };
+  return answerLoadedQuestion(db, input, snapshot);
 }
 
 /**

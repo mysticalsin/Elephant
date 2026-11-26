@@ -300,12 +300,12 @@ export const useShareQuestions = (id: string) =>
 export function useAnswerQuestion(shareId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: { questionId: string; answer: string }) =>
+    mutationFn: (input: { questionId: string; answer: string; status: ShareQuestion['status'] }) =>
       api(
         `/api/shares/${encodeURIComponent(shareId)}/questions/${encodeURIComponent(input.questionId)}/answer`,
-        { method: 'POST', body: { answer: input.answer } },
+        { method: 'POST', body: { answer: input.answer, status: input.status } },
       ),
-    onSuccess: () => client.invalidateQueries({ queryKey: [...SHARES_KEY, 'questions', shareId] }),
+    onSettled: () => client.invalidateQueries({ queryKey: [...SHARES_KEY, 'questions', shareId] }),
   });
 }
 

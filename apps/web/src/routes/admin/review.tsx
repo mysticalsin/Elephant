@@ -1,5 +1,5 @@
 import { ArrowLeft, Film, TriangleAlert } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { AnalysisEditor } from '@/components/admin/AnalysisEditor';
 import { DetectionList } from '@/components/admin/DetectionList';
@@ -60,12 +60,21 @@ function DetailsCard({ data, savedUseCaseIds }: { data: ReviewData; savedUseCase
   const [useCasesTouched, setUseCasesTouched] = useState(false);
   const seenUpdatedAt = useRef(video.updatedAt);
   if (video.updatedAt > seenUpdatedAt.current) seenUpdatedAt.current = video.updatedAt;
-  const save = useAdminMutation((body: Record<string, unknown>) =>
-    api<{ video: { updatedAt: number } }>(`/api/admin/videos/${video.id}`, {
+  // This card remounts when updatedAt moves, which can be before the saved use cases are back.
+  // Apply that list when it arrives, and leave a set the person is still choosing alone.
+  useEffect(() => {
+    if (useCasesTouched) return;
+    setUseCaseIds(savedUseCaseIds);
+  }, [savedUseCaseIds, useCasesTouched]);
+  const save = useAdminMutation(async (body: Record<string, unknown>) => {
+    const saved = await api<{ video: { updatedAt: number } }>(`/api/admin/videos/${video.id}`, {
       method: 'PATCH',
       body,
-    }),
-  );
+    });
+    // The refresh below can remount this card and drop the caller's success callback.
+    toast.success({ title: 'Details saved' });
+    return saved;
+  });
 
   const languages = [
     ...new Set([
@@ -99,7 +108,6 @@ function DetailsCard({ data, savedUseCaseIds }: { data: ReviewData; savedUseCase
             onSuccess: (body) => {
               seenUpdatedAt.current = advanceUpdatedAt(seenUpdatedAt.current, body.video.updatedAt);
               setUseCasesTouched(false);
-              toast.success({ title: 'Details saved' });
             },
             onError: (err) =>
               toast.error({
@@ -300,7 +308,7 @@ function ReviewView({ data }: { data: ReviewData }) {
           <DetectionList detections={detections} onSeek={seek} locked={locked} />
           {saved.data ? (
             <DetailsCard
-              key={`${version.id}-${video.updatedAt}`}
+              key={`${version.id}-${video.updatedAt}-${saved.data.useCaseIds.join(',')}`}
               data={data}
               savedUseCaseIds={saved.data.useCaseIds}
             />

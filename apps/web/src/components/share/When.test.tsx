@@ -26,4 +26,19 @@ describe('When', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('stays on one minute until two full minutes have passed', () => {
+    const ms = Date.now() - 85_000;
+    const { unmount } = render(<When ms={ms} />);
+
+    expect(screen.getByText('1 minute ago')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+
+    expect(screen.getByText('1 minute ago')).toBeInTheDocument();
+    expect(screen.queryByText('2 minutes ago')).not.toBeInTheDocument();
+    unmount();
+  });
 });

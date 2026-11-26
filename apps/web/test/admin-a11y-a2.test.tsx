@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DomainsTab } from '@/components/admin/settings/DomainsTab';
+import { onScrollRegionKeyDown } from '@/lib/scroll-region';
 import AccessPage from '@/routes/admin/access';
 import DashboardPage from '@/routes/admin/dashboard';
 import UsersPage from '@/routes/admin/users';
@@ -343,5 +344,61 @@ describe('access decisions (A2-8)', () => {
     const region = await screen.findByRole('region', { name: 'Scope decisions' });
     expect(region).toHaveAttribute('tabindex', '0');
     expect(within(region).getByRole('columnheader', { name: 'Reason' })).toBeInTheDocument();
+  });
+});
+
+function box(el: HTMLElement, rect: { left: number; top: number; width: number; height: number }) {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({
+      left: rect.left,
+      top: rect.top,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+      width: rect.width,
+      height: rect.height,
+      x: rect.left,
+      y: rect.top,
+      toJSON() {
+        return {};
+      },
+    }),
+  });
+}
+
+describe('scroll region arrow nudge', () => {
+  function renderRegion() {
+    renderWithProviders(
+      <div role="region" aria-label="Audit entries" tabIndex={0} onKeyDown={onScrollRegionKeyDown}>
+        <a href="/admin/settings">Sign-in domain</a>
+      </div>,
+    );
+    const region = screen.getByRole('region', { name: 'Audit entries' });
+    const link = screen.getByRole('link', { name: 'Sign-in domain' });
+    widen(region);
+    box(region, { left: 0, top: 0, width: 200, height: 100 });
+    return { region, link };
+  }
+
+  it('nudges a focused link without sliding it under the edge', async () => {
+    const user = userEvent.setup();
+    const { region, link } = renderRegion();
+    // The link sits 10px inside a 200px scroller. A full page would hide it.
+    box(link, { left: 10, top: 20, width: 100, height: 20 });
+    link.focus();
+    await user.keyboard('{ArrowRight}');
+    // 48px step, then back so the focus ring (4px) stays inside: scroll ends at 6.
+    expect(region.scrollLeft).toBe(6);
+    expect(link).toHaveFocus();
+  });
+
+  it('nudges a link that has room by one short step', async () => {
+    const user = userEvent.setup();
+    const { region, link } = renderRegion();
+    box(link, { left: 80, top: 20, width: 100, height: 20 });
+    link.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(region.scrollLeft).toBe(48);
+    expect(link).toHaveFocus();
   });
 });

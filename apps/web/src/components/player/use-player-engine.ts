@@ -175,6 +175,8 @@ export function usePlayerEngine(
           // The resume position is applied by `place` below, after the segments it needs
           // have finished loading. `startPosition` seeks in the same turn as the next request.
           startPosition: -1,
+          // Default hole is 0.1s; the 1080p ladder leaves about 0.2s between segments.
+          maxBufferHole: 0.5,
           capLevelToPlayerSize: true,
         });
         const session = hls;

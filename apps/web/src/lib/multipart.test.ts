@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from './api';
 import {
   contentTypeOf,
   fileKeyOf,
@@ -395,6 +396,178 @@ describe('validateFile', () => {
     expect(validateFile(file('x.zip', 'application/zip', 10 * 1024 ** 3 + 1), 'source')).toMatch(
       /10 GiB/,
     );
+  });
+});
+
+/** Same bound as the JSON client: 15s, inside 15–20s. Part transfers must stay outside it. */
+const DEADLINE_MS = 15_000;
+
+function hang(signal?: AbortSignal | null): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    signal?.addEventListener('abort', abort);
+  });
+}
+
+describe('JSON create and complete deadline', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects a create that never finishes with the network error after the deadline', async () => {
+    vi.useFakeTimers();
+    const file = makeFile(8);
+    const fetchMock: typeof fetch = (_input, init) => hang(init?.signal);
+    const up = new MultipartUpload({
+      file,
+      kind: 'final',
+      fetch: fetchMock,
+      store: memoryStore(),
+      sleep: noWait,
+    });
+    let error: unknown;
+    const pending = up.start().then(
+      () => {
+        error = new Error('resolved');
+      },
+      (err: unknown) => {
+        error = err;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(DEADLINE_MS - 1);
+    expect(error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 0,
+      code: 'network',
+      message: 'Could not reach Vision. Check your connection and try again.',
+    });
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects a complete that never finishes with the network error after the deadline', async () => {
+    vi.useFakeTimers();
+    const file = makeFile(4);
+    const server = fakeServer(4);
+    const base = server.fetch;
+    server.fetch = (async (input, init) => {
+      const path = String(input);
+      if ((init?.method ?? 'GET') === 'POST' && path.endsWith('/complete'))
+        return hang(init?.signal);
+      return base(input, init);
+    }) as typeof fetch;
+    let error: unknown;
+    const pending = upload(file, server, memoryStore())
+      .start()
+      .then(
+        () => {
+          error = new Error('resolved');
+        },
+        (err: unknown) => {
+          error = err;
+        },
+      );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(DEADLINE_MS);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, code: 'network' });
+    await pending;
+  });
+
+  it('keeps a cancel during create as an abort, ahead of the deadline', async () => {
+    vi.useFakeTimers();
+    const file = makeFile(8);
+    const fetchMock: typeof fetch = (_input, init) => hang(init?.signal);
+    const up = new MultipartUpload({
+      file,
+      kind: 'final',
+      fetch: fetchMock,
+      store: memoryStore(),
+      sleep: noWait,
+    });
+    let error: unknown;
+    const done = up.start().then(
+      () => {
+        error = new Error('resolved');
+      },
+      (err: unknown) => {
+        error = err;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    const stopping = up.cancel();
+    await vi.advanceTimersByTimeAsync(0);
+    await done;
+    expect(error).toMatchObject({ name: 'AbortError' });
+    expect(error).not.toBeInstanceOf(ApiError);
+    await stopping;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears the deadline timer when create and complete succeed', async () => {
+    vi.useFakeTimers();
+    const file = makeFile(4);
+    const server = fakeServer(4);
+    const base = server.fetch;
+    let release: ((response: Response) => void) | undefined;
+    server.fetch = (async (input, init) => {
+      if ((init?.method ?? 'GET') === 'POST' && String(input) === '/api/admin/uploads') {
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const pending = upload(file, server, memoryStore()).start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    if (!release) throw new Error('create was not called');
+    release(jsonRes({ uploadId: 'U1', partSize: PART, partCount: 1 }, 201));
+    await expect(pending).resolves.toEqual({ videoId: 'V1', versionId: 'R1' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not abort a part transfer when the deadline passes', async () => {
+    vi.useFakeTimers();
+    const file = makeFile(4);
+    const server = fakeServer(4);
+    const base = server.fetch;
+    let partSignal: AbortSignal | undefined;
+    server.fetch = (async (input, init) => {
+      if (init?.method === 'PUT') {
+        partSignal = init.signal ?? undefined;
+        return hang(init.signal);
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const up = upload(file, server, memoryStore());
+    let settled = false;
+    const pending = up.start().then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(partSignal).toBeDefined();
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(settled).toBe(false);
+    expect(partSignal?.aborted).toBe(false);
+    await up.cancel();
+    await vi.advanceTimersByTimeAsync(0);
+    await pending;
+    expect(settled).toBe(true);
   });
 });
 

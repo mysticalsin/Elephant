@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '@/lib/api';
 import { json } from './helpers';
 
@@ -105,5 +105,92 @@ describe('api()', () => {
   it('lets an abort through untouched', async () => {
     stubFetch(new DOMException('aborted', 'AbortError'));
     await expect(api('/api/x')).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+/** JSON calls must fail at 15s, inside the 15–20s bound. Part transfers are not made here. */
+const DEADLINE_MS = 15_000;
+
+/** A fetch that settles only when `signal` aborts, the way a hung browser request does. */
+function hang(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+    if (!signal) return;
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    signal.addEventListener('abort', abort);
+  });
+}
+
+describe('JSON request deadline', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects a request that never finishes with the network error after the deadline', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => hang(init?.signal)),
+    );
+    let error: unknown;
+    const pending = api('/api/public/meta').then(
+      () => {
+        error = new Error('resolved');
+      },
+      (err: unknown) => {
+        error = err;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(DEADLINE_MS - 1);
+    expect(error).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 0,
+      code: 'network',
+      message: 'Could not reach Vision. Check your connection and try again.',
+    });
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lets a caller abort win over the deadline', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => hang(init?.signal)),
+    );
+    const controller = new AbortController();
+    let error: unknown;
+    const pending = api('/api/x', { signal: controller.signal }).then(
+      () => {
+        error = new Error('resolved');
+      },
+      (err: unknown) => {
+        error = err;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(error).toBeUndefined();
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    await pending;
+    expect(error).toMatchObject({ name: 'AbortError' });
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(DEADLINE_MS);
+    expect(error).toMatchObject({ name: 'AbortError' });
+  });
+
+  it('clears the deadline timer when the request succeeds', async () => {
+    vi.useFakeTimers();
+    stubFetch(json({ ok: true }));
+    const pending = api<{ ok: boolean }>('/api/me');
+    expect(vi.getTimerCount()).toBe(1);
+    await expect(pending).resolves.toEqual({ ok: true });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

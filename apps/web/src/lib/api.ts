@@ -21,6 +21,46 @@ export interface ApiOptions {
 }
 
 const GENERIC_MESSAGE = 'Something went wrong. Try again.';
+const NETWORK_MESSAGE = 'Could not reach Vision. Check your connection and try again.';
+
+/**
+ * How long a JSON call may sit before it is the network error. Fifteen seconds is inside the
+ * 15–20s bound: long enough for a slow answer, short enough that sign-in (which does not retry)
+ * and analytics leave "Loading" and the skeleton tiles for the alert they already have.
+ */
+export const API_REQUEST_DEADLINE_MS = 15_000;
+
+function networkError(): ApiError {
+  return new ApiError(0, 'network', NETWORK_MESSAGE);
+}
+
+/**
+ * Aborts `signal` when the deadline passes, or sooner when `caller` aborts. The timer is cleared
+ * by `clear`. The deadline does not abort `caller`: a caller abort stays the caller's own error,
+ * and a query client that passed the signal must not treat the deadline as a cancellation.
+ */
+export function armRequestDeadline(caller: AbortSignal | undefined): {
+  signal: AbortSignal;
+  /** The deadline aborted the call, and the caller did not. */
+  expired: () => boolean;
+  clear: () => void;
+} {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_REQUEST_DEADLINE_MS);
+  const onCallerAbort = () => controller.abort();
+  if (caller) {
+    if (caller.aborted) controller.abort();
+    else caller.addEventListener('abort', onCallerAbort);
+  }
+  return {
+    signal: controller.signal,
+    expired: () => controller.signal.aborted && caller?.aborted !== true,
+    clear: () => {
+      clearTimeout(timer);
+      caller?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
 
 function errorFrom(status: number, payload: unknown): ApiError {
   const error = (payload as { error?: unknown } | undefined)?.error;
@@ -38,7 +78,9 @@ function errorFrom(status: number, payload: unknown): ApiError {
 
 /**
  * Calls the Vision API (same origin, session cookie). Every request carries `X-Vision-Request: 1`, which
- * the server requires on state-changing calls. Non-2xx responses and network failures throw `ApiError`.
+ * the server requires on state-changing calls. Non-2xx responses, network failures, and a call that sits
+ * past {@link API_REQUEST_DEADLINE_MS} throw `ApiError`. A signal the caller passed still rejects as
+ * that abort, not as the network error.
  */
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { method = 'GET', body, signal } = options;
@@ -48,29 +90,29 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
-  if (signal) init.signal = signal;
+  const deadline = armRequestDeadline(signal);
+  init.signal = deadline.signal;
 
-  let res: Response;
   try {
-    res = await fetch(path, init);
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new ApiError(
-      0,
-      'network',
-      'Could not reach Vision. Check your connection and try again.',
-    );
-  }
-
-  const text = await res.text();
-  let payload: unknown;
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = undefined;
+    const res = await fetch(path, init);
+    const text = await res.text();
+    let payload: unknown;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = undefined;
+      }
     }
+    if (!res.ok) throw errorFrom(res.status, payload);
+    return payload as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    // A caller abort, or an abort fetch raised on its own, stays an AbortError. The deadline is the
+    // network error the pages already show.
+    if (err instanceof DOMException && err.name === 'AbortError' && !deadline.expired()) throw err;
+    throw networkError();
+  } finally {
+    deadline.clear();
   }
-  if (!res.ok) throw errorFrom(res.status, payload);
-  return payload as T;
 }

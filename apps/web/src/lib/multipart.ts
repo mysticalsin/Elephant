@@ -11,7 +11,7 @@ import {
   type UploadEvent,
   type UploadPhase,
 } from '@vision/core';
-import { ApiError } from './api';
+import { ApiError, armRequestDeadline } from './api';
 import { formatBytes } from './format';
 
 /**
@@ -289,6 +289,7 @@ export class MultipartUpload {
     const { file, kind, videoId, synthetic } = this.o;
     const created = await this.request<{ uploadId: string; partSize: number }>(API, {
       method: 'POST',
+      deadline: true,
       json: {
         kind,
         filename: file.name,
@@ -395,7 +396,10 @@ export class MultipartUpload {
   /** The result, or null when the server reports parts it does not have (then they are fetched again). */
   private async complete(uploadId: string): Promise<UploadResult | null> {
     try {
-      return await this.request<UploadResult>(`${API}/${uploadId}/complete`, { method: 'POST' });
+      return await this.request<UploadResult>(`${API}/${uploadId}/complete`, {
+        method: 'POST',
+        deadline: true,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const missing = (err.details as { missingParts?: unknown } | undefined)?.missingParts;
@@ -416,6 +420,11 @@ export class MultipartUpload {
       contentType?: string;
       /** Not tied to pause or cancel (the call that cleans up after a cancel). */
       detached?: boolean;
+      /**
+       * JSON create and complete only. A part body is the large transfer and must not get a deadline,
+       * even if this is set.
+       */
+      deadline?: boolean;
     } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { 'X-Vision-Request': '1', Accept: 'application/json' };
@@ -433,36 +442,46 @@ export class MultipartUpload {
       req.body = init.body;
     }
     if (req.signal?.aborted) throw abortError();
-    let res: Response;
+    // Part bytes travel as a Blob. The deadline covers the JSON calls only.
+    const deadline =
+      init.deadline === true && init.body === undefined
+        ? armRequestDeadline(req.signal ?? undefined)
+        : undefined;
+    if (deadline) req.signal = deadline.signal;
     try {
-      res = await this.o.fetch(path, req);
+      const res = await this.o.fetch(path, req);
+      const text = await res.text();
+      let payload: unknown;
+      try {
+        payload = text ? JSON.parse(text) : undefined;
+      } catch {
+        payload = undefined;
+      }
+      if (!res.ok) {
+        const e = (
+          payload as { error?: { code?: string; message?: string; details?: unknown } } | undefined
+        )?.error;
+        throw new ApiError(
+          res.status,
+          e?.code ?? `http_${res.status}`,
+          e?.message ?? 'Something went wrong. Try again.',
+          e?.details,
+        );
+      }
+      return payload as T;
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (err instanceof ApiError) throw err;
+      if (err instanceof DOMException && err.name === 'AbortError' && !deadline?.expired()) {
+        throw err;
+      }
       throw new ApiError(
         0,
         'network',
         'Could not reach Vision. Check your connection and try again.',
       );
+    } finally {
+      deadline?.clear();
     }
-    const text = await res.text();
-    let payload: unknown;
-    try {
-      payload = text ? JSON.parse(text) : undefined;
-    } catch {
-      payload = undefined;
-    }
-    if (!res.ok) {
-      const e = (
-        payload as { error?: { code?: string; message?: string; details?: unknown } } | undefined
-      )?.error;
-      throw new ApiError(
-        res.status,
-        e?.code ?? `http_${res.status}`,
-        e?.message ?? 'Something went wrong. Try again.',
-        e?.details,
-      );
-    }
-    return payload as T;
   }
 
   /** The phase the progress report shows. This object never queues or rejects a file. */

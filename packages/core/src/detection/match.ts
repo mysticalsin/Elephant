@@ -261,7 +261,9 @@ export interface Hit {
  *  1. compact equality with a name/alias (spacing, punctuation and "and"/"&" ignored) -> 1.0, any name length;
  *  2. Jaro-Winkler >= 0.92 against names/aliases of the same token count +/- 1 (not for names <= 3 chars);
  *  3. a non-spaced-script name (CJK, Thai, ...) contained in the window's compact text -> 0.8.
- * Per single token: a Latin name/alias of 5+ compact characters contained in a larger token -> 0.8.
+ * Per single token: a Latin name/alias of 5+ compact characters contained in a larger token -> 0.8
+ * (0.5 when that name is a common one-word customer name, regardless of casing: "Pineapple" is not Apple).
+ * The same cap applies when the longer token is also a close spelling ("Generally" is not General).
  * A lowercase-only occurrence of a common one-word name is capped at 0.5. Returns the best hit per customer.
  */
 export function findMatches(text: string, index: NameIndex): Hit[] {
@@ -271,7 +273,22 @@ export function findMatches(text: string, index: NameIndex): Hit[] {
   const best = new Map<string, Hit>();
 
   const offer = (entry: NameEntry, base: number, from: number, to: number, allLower: boolean) => {
-    const confidence = allLower && entry.common ? Math.min(base, WEAK_CONFIDENCE) : base;
+    let confidence = allLower && entry.common ? Math.min(base, WEAK_CONFIDENCE) : base;
+    // A fuzzy score can outrank the containment cap. "Generally" contains General and scores about 0.96.
+    if (
+      confidence > WEAK_CONFIDENCE &&
+      entry.common &&
+      entry.compact.length >= CONTAINMENT_MIN_CHARS
+    ) {
+      let windowCompact = '';
+      for (let w = from; w <= to; w++) {
+        const n = tokens[w]?.norm;
+        if (n && n !== CONJUNCTION) windowCompact += n;
+      }
+      if (windowCompact.length > entry.compact.length && windowCompact.includes(entry.compact)) {
+        confidence = WEAK_CONFIDENCE;
+      }
+    }
     const prev = best.get(entry.customerId);
     if (prev && prev.confidence >= confidence) return;
     const span = text.slice(tokens[from]?.start ?? 0, tokens[to]?.end ?? text.length);
@@ -333,7 +350,10 @@ export function findMatches(text: string, index: NameIndex): Hit[] {
           );
           index.containCache.set(t.norm, inside);
         }
-        for (const entry of inside) offer(entry, CONTAINMENT_CONFIDENCE, i, i, allLower);
+        for (const entry of inside) {
+          // Common names inside a longer token ("Pineapple" vs Apple) stay weak even when capitalized.
+          offer(entry, entry.common ? WEAK_CONFIDENCE : CONTAINMENT_CONFIDENCE, i, i, allLower);
+        }
       }
     }
   }

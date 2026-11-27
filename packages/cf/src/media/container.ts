@@ -11,13 +11,23 @@ import {
 /** What the container class reads from the Worker env. */
 export interface VisionMediaEnv {
   MEDIA_SECRET: string;
+  /** Callback origin. When set, the container refuses a job aimed at any other origin. */
+  APP_ORIGIN?: string;
+}
+
+/** Process env for one container instance. The token-signing secret is not included. */
+export function containerProcessEnv(env: VisionMediaEnv): Record<string, string> {
+  const vars: Record<string, string> = { MEDIA_SECRET: env.MEDIA_SECRET };
+  const origin = env.APP_ORIGIN?.trim();
+  if (origin) vars.MEDIA_STORAGE_ORIGINS = origin;
+  return vars;
 }
 
 /**
  * The media container (services/media): ffmpeg, keyframes, OCR. One instance per job (the Worker addresses
  * it by job id) and it sleeps after 15 minutes without requests. The service refuses to start without
- * MEDIA_SECRET, so it is passed to the container process here (and only that: the token-signing secret stays
- * in the Worker).
+ * MEDIA_SECRET, so that secret is passed to the container process. When APP_ORIGIN is set it is passed
+ * too, as the only storage origin the job may call. The token-signing secret stays in the Worker.
  */
 export class VisionMedia extends Container<VisionMediaEnv> {
   override defaultPort = 8080;
@@ -25,7 +35,7 @@ export class VisionMedia extends Container<VisionMediaEnv> {
 
   constructor(ctx: ConstructorParameters<typeof Container>[0], env: VisionMediaEnv) {
     super(ctx, env);
-    this.envVars = { MEDIA_SECRET: env.MEDIA_SECRET };
+    this.envVars = containerProcessEnv(env);
   }
 }
 

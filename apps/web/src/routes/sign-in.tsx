@@ -57,9 +57,17 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
     mutationFn: (email: string) =>
       api<{ ok: true }>('/api/auth/otp/request', { method: 'POST', body: { email } }),
   });
-
+  // isPending flips on the next render, so a second submit in this turn would send another code.
+  const sending = useRef(false);
   const submit = handleSubmit(({ email }) => {
-    request.mutate(email, { onSuccess: () => onSent(email) });
+    if (sending.current) return;
+    sending.current = true;
+    request.mutate(email, {
+      onSuccess: () => onSent(email),
+      onSettled: () => {
+        sending.current = false;
+      },
+    });
   });
   const fieldError = errors.email ? 'Enter a valid work email address.' : null;
 

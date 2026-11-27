@@ -59,7 +59,7 @@ async function officeParts(deps: AppDeps, view: BidView): Promise<OfficeMedia[]>
 }
 
 function fileResponse(bytes: Uint8Array, type: string, filename: string): Response {
-  return new Response(bytes, {
+  return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
       'Content-Type': type,
@@ -138,7 +138,7 @@ export function mountBidAnswerRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const bytes = await readObjectBytes(deps.storage, bidAssetKey(view.row.id, asset.id));
     if (!bytes) throw new AppError('not_found', 'Not found');
     const filename = asset.name.replace(/"/g, '');
-    return new Response(bytes, {
+    return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
         'Content-Type': asset.mediaType,

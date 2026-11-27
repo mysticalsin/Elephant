@@ -68,7 +68,7 @@ function pageOf(pageId: string, film: string | null, anonymized: boolean): Compo
 }
 
 function fileResponse(bytes: Uint8Array, type: string, filename: string): Response {
-  return new Response(bytes, {
+  return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
       'Content-Type': type,

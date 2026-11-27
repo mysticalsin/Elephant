@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
@@ -94,9 +94,10 @@ describe('knowledge item text', () => {
       ],
       [`/knowledge/${item.id}`],
     );
-    expect(
-      await screen.findByText('Page 1 may be misread. Check the text before using it.'),
-    ).toBeInTheDocument();
+    const warning = await screen.findByText(
+      'Page 1 may be misread. Check the text before using it.',
+    );
+    expect(warning.closest('dl')).toBeNull();
     expect(screen.queryByText(/Page 2 may be misread/)).not.toBeInTheDocument();
   });
 
@@ -120,8 +121,17 @@ describe('knowledge item text', () => {
         return init?.method === 'DELETE';
       });
     expect(sentDelete()).toBe(false);
+    const itemGets = () =>
+      fetchMock.mock.calls.filter((call) => {
+        const [input, init] = call as readonly unknown[];
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        return String(input).includes(item.id) && method === 'GET';
+      }).length;
+    const before = itemGets();
     await user.click(screen.getByRole('button', { name: 'Delete this item' }));
-    expect(sentDelete()).toBe(true);
+    await waitFor(() => expect(sentDelete()).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(itemGets()).toBe(before);
   });
 
   it('shows the refusal when a visible item cannot be deleted', async () => {

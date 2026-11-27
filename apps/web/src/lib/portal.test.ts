@@ -69,6 +69,8 @@ describe('list filters', () => {
     expect(matchesCustomer(c, 'gmbh')).toBe(true);
     expect(matchesCustomer(c, 'globex')).toBe(false);
     expect(matchesCustomer(c, '  ')).toBe(true);
+    expect(matchesCustomer({ name: 'QA José', aliases: [] }, 'jose')).toBe(true);
+    expect(matchesCustomer({ name: 'Acme', aliases: ['Société'] }, 'societe')).toBe(true);
   });
 
   it('matches users by name or email', () => {
@@ -76,6 +78,7 @@ describe('list filters', () => {
     expect(matchesUser(u, 'DOE')).toBe(true);
     expect(matchesUser(u, 'mantu.com')).toBe(true);
     expect(matchesUser(u, 'bob')).toBe(false);
+    expect(matchesUser({ name: 'José Silva', email: 'jose@mantu.com' }, 'jose')).toBe(true);
   });
 
   it('says disabling stops their screenings, and nothing more', () => {

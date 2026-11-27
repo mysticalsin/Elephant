@@ -184,6 +184,11 @@ export function useDeleteKnowledge() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => knowledgeResource.deleteOne(id),
-    onSuccess: () => client.invalidateQueries({ queryKey: [...RESOURCE_KEY] }),
+    onSuccess: () => {
+      // Do not invalidate the open item. That refetches it while this page is still mounted,
+      // the item is already gone, and the server answers 404, which this page shows as "Not found".
+      void client.invalidateQueries({ queryKey: [...RESOURCE_KEY, 'list'] });
+      void client.invalidateQueries({ queryKey: [...RESOURCE_KEY, 'search'] });
+    },
   });
 }

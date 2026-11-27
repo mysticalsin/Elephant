@@ -211,7 +211,18 @@ export default function KnowledgePage() {
           </div>
           <div className="flex gap-3 sm:col-span-2">
             <Button type="submit">Search</Button>
-            <Button type="button" variant="secondary" onClick={() => setSubmitted(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setQuery('');
+                setKind('');
+                setLabel('');
+                setRegion('');
+                setYear('');
+                setSubmitted(null);
+              }}
+            >
               Clear
             </Button>
           </div>

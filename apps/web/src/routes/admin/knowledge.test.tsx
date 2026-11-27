@@ -114,6 +114,26 @@ describe('knowledge page states', () => {
     expect(screen.queryByRole('link', { name: item.title })).not.toBeInTheDocument();
   });
 
+  it('clear empties the search form and shows the list again', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      '/api/admin/knowledge/items': () => json({ items: [item] }),
+      '/api/admin/knowledge/search': () => json({ hits: [] }),
+    });
+    page();
+    expect(await screen.findByRole('link', { name: item.title })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Search'), 'harbour');
+    const filterYear = document.getElementById('filter-year') as HTMLInputElement;
+    await user.type(filterYear, '2020');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('No results')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByLabelText('Search')).toHaveValue('');
+    expect(filterYear).toHaveValue('');
+    expect(screen.getByRole('link', { name: item.title })).toBeInTheDocument();
+    expect(screen.queryByText('No results')).not.toBeInTheDocument();
+  });
+
   it('confirms a new upload, says when the file is already there, and shows a network error', async () => {
     const user = userEvent.setup();
     const file = new File(['hello'], 'note.txt', { type: 'text/plain' });

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCustomers } from '@/lib/library';
+import { includesText } from '@/lib/text';
 
 const GRID = 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
 
@@ -14,8 +15,7 @@ export default function CustomersPage() {
   const customers = useCustomers();
   const [find, setFind] = useState('');
   const inputId = useId();
-  const needle = find.trim().toLowerCase();
-  const shown = (customers.data ?? []).filter((c) => c.name.toLowerCase().includes(needle));
+  const shown = (customers.data ?? []).filter((c) => includesText(c.name, find));
   const total = customers.data?.length ?? 0;
 
   return (

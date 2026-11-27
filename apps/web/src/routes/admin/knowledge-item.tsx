@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { formatDateTimeWithZone } from '@/lib/format';
 import { useDeleteKnowledge, useKnowledgeItem } from '@/lib/knowledge';
+import { errorMessage } from '@/lib/portal';
 
 function Row({ label, value }: { label: string; value: string }) {
   if (value.trim() === '') return null;
@@ -26,6 +27,7 @@ export default function KnowledgeItemPage() {
   const query = useKnowledgeItem(id);
   const remove = useDeleteKnowledge();
   const [confirm, setConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const item = query.data?.data;
 
   const ocr = item?.provenance.locator.ocr;
@@ -50,7 +52,13 @@ export default function KnowledgeItemPage() {
         title={item?.title ?? 'Knowledge'}
         actions={
           item ? (
-            <Button variant="danger" onClick={() => setConfirm(true)}>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setDeleteError(null);
+                setConfirm(true);
+              }}
+            >
               Delete
             </Button>
           ) : null
@@ -91,14 +99,22 @@ export default function KnowledgeItemPage() {
           <KnowledgeText text={query.data?.preview ?? ''} />
           <ConfirmDialog
             open={confirm}
-            onOpenChange={setConfirm}
+            onOpenChange={(open) => {
+              setConfirm(open);
+              if (!open) setDeleteError(null);
+            }}
             title="Delete"
             description={item.title}
             confirmLabel="Delete this item"
             danger
             pending={remove.isPending}
+            error={deleteError}
             onConfirm={() => {
-              remove.mutate(item.id, { onSuccess: () => navigate('/knowledge') });
+              setDeleteError(null);
+              remove.mutate(item.id, {
+                onSuccess: () => navigate('/knowledge'),
+                onError: (err) => setDeleteError(errorMessage(err)),
+              });
             }}
           />
         </div>

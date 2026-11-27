@@ -327,13 +327,14 @@ export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.delete('/api/admin/knowledge/items/:id', async (c) => {
-    currentUser(c);
+    const user = currentUser(c);
     const id = idParam(c, 'id');
     const at = deps.clock.now();
-    const user = currentUser(c);
-    const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id, null);
-    if (!existing) throw new AppError('not_found', 'Knowledge item not found');
+    // The same lookup as get. A hidden item and a missing id are both absent, so the
+    // status does not say which one it was. A visible item the caller does not own stays forbidden.
     const scope = await knowledgeViewer(deps, user);
+    const existing = await knowledge.findKnowledgeById(deps.db, UPLOAD_TENANT_ID, id, scope);
+    if (!existing) throw new AppError('not_found', 'Knowledge item not found');
     if (!scope.admin && existing.ownerUserId !== user.id) {
       throw new AppError('forbidden', 'Admin access required');
     }

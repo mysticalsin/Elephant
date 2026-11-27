@@ -200,6 +200,30 @@ class _JobRun:
         return json.dumps(media, separators=(",", ":")).encode()
 
 
+def _remove_remaining(path: Path) -> list[BaseException]:
+    """Delete whatever rmtree left after it raised. Does not call rmtree."""
+    errors: list[BaseException] = []
+    if not path.exists():
+        return errors
+    for current, dirnames, filenames in os.walk(path, topdown=False):
+        directory = Path(current)
+        for name in filenames:
+            try:
+                (directory / name).unlink()
+            except OSError as exc:
+                errors.append(exc)
+        for name in dirnames:
+            try:
+                (directory / name).rmdir()
+            except OSError as exc:
+                errors.append(exc)
+    try:
+        path.rmdir()
+    except OSError as exc:
+        errors.append(exc)
+    return errors
+
+
 def run_job(
     spec: JobSpec,
     status: JobStatus,
@@ -274,6 +298,9 @@ def run_job(
                 shutil.rmtree(workdir, onexc=_record_cleanup_error)
             except Exception:
                 cleanup_errors.append(Exception("cleanup failed"))
+                # rmtree stopped before the directory was gone. A second walk uses
+                # unlink and rmdir, so a raised rmtree does not leave job-* behind.
+                cleanup_errors.extend(_remove_remaining(workdir))
             if cleanup_errors and status.snapshot()["state"] == "running":
                 log.error("job %s cleanup failed", spec.job_id)
                 status.fail("cleanup", "cleanup failed")

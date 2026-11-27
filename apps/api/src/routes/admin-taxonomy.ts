@@ -10,6 +10,7 @@ import {
   normalizeOrg,
   PatchCustomerBody,
   PatchTaxonomyTermBody,
+  ReorderTaxonomyBody,
   slugify,
   TaxonomyKind,
   type Action,
@@ -114,6 +115,35 @@ export function adminTaxonomyRoutes(deps: AppDeps): Hono<AppEnv> {
       throw err;
     }
     return c.json({ term: await catalog.findTerm(db, kind, term.id) });
+  });
+
+  /** One request for a drag. Unknown or wrong-kind ids change nothing and write no audit. */
+  app.post('/api/admin/taxonomy/:kind/reorder', async (c) => {
+    actor(c, 'taxonomy.write');
+    const kind = kindOf(c);
+    const body = await parseJson(c, ReorderTaxonomyBody);
+    const ids = body.items.map((item) => item.id);
+    if (new Set(ids).size !== ids.length) {
+      throw new AppError('validation', 'Each term can appear only once');
+    }
+    const found = await catalog.termsByIds(db, kind, ids);
+    if (found.length !== ids.length) throw new AppError('not_found', 'Term not found');
+    const at = clock.now();
+    await catalog.reorderTerms(
+      db,
+      body.items.map((item) => ({
+        id: item.id,
+        position: item.position,
+        audit: auditFor(deps, c, {
+          action: 'taxonomy.update',
+          targetType: 'taxonomy_term',
+          targetId: item.id,
+          metadata: { kind, fields: ['position'] },
+          at,
+        }),
+      })),
+    );
+    return c.json({ items: await catalog.listTerms(db, kind) });
   });
 
   /** Removes an unused term; one that videos still use is deactivated instead (they keep their label). */

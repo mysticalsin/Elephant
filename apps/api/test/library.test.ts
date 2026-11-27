@@ -1267,3 +1267,143 @@ describe('HLS segments', () => {
     expect((await play(ctx, segment(body.grant))).status).toBe(403);
   });
 });
+
+describe('GET /api/videos/cards', () => {
+  async function bidOnly(ctx: Ctx) {
+    const bidder = await signedIn(ctx.deps, 'member');
+    await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(bidder.user.id).run();
+    await env.DB.prepare('INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)')
+      .bind(bidder.user.id, ROLE_IDS.bidManager, START)
+      .run();
+    return bidder;
+  }
+
+  it('returns published cards without transcripts and matches per-id access', async () => {
+    const ctx = await setup();
+    const older = await seedVideo(ctx, {
+      title: 'Synthetic older',
+      publishedAt: START,
+      transcript: [{ startMs: 0, endMs: 1000, text: 'synthetic transcript line' }],
+    });
+    const newer = await seedVideo(ctx, {
+      title: 'Synthetic newer',
+      publishedAt: START + 5_000,
+      summary: 'synthetic summary that cards must not carry',
+    });
+    const hidden = await seedVideo(ctx, { title: 'Synthetic hidden', status: 'needs_review' });
+    const bidder = await bidOnly(ctx);
+
+    const detailRes = await get(ctx, `/api/videos/${older.videoId}`);
+    const detailDenied = await get(ctx, `/api/videos/${older.videoId}`, bidder);
+    const detailAnon = await get(ctx, `/api/videos/${older.videoId}`, null);
+    const ids = [newer.videoId, older.videoId, hidden.videoId, newId(START)].join(',');
+    const batchRes = await get(ctx, `/api/videos/cards?ids=${ids}`);
+    const batchDenied = await get(ctx, `/api/videos/cards?ids=${older.videoId}`, bidder);
+    const batchAnon = await get(ctx, `/api/videos/cards?ids=${older.videoId}`, null);
+
+    expect(detailAnon.status).toBe(401);
+    expect(batchAnon.status).toBe(detailAnon.status);
+    expect(detailDenied.status).toBe(403);
+    expect(batchDenied.status).toBe(detailDenied.status);
+    expect((await json(batchDenied)).error.code).toBe((await json(detailDenied)).error.code);
+
+    expect(detailRes.status).toBe(200);
+    expect(batchRes.status).toBe(200);
+    expect(batchRes.headers.get('cache-control')).toBe('no-store');
+    const detail = await json(detailRes);
+    const batch = await json(batchRes);
+    expect(batch.items.map((item: { id: string }) => item.id)).toEqual([
+      newer.videoId,
+      older.videoId,
+    ]);
+    expect(batch.items[1]).toEqual({
+      id: detail.id,
+      title: detail.title,
+      section: detail.section,
+      posterUrl: detail.posterUrl,
+      durationMs: detail.durationMs,
+      serviceLine: detail.serviceLine,
+      offer: detail.offer,
+      language: detail.language,
+      customers: detail.customers,
+      ownerName: detail.ownerName,
+      publishedAt: detail.publishedAt,
+    });
+    expect(detail.transcript).toEqual([
+      { startMs: 0, endMs: 1000, text: 'synthetic transcript line' },
+    ]);
+    expect(JSON.stringify(batch)).not.toContain('synthetic transcript line');
+    expect(JSON.stringify(batch)).not.toContain('synthetic summary');
+    expect(JSON.stringify(batch)).not.toContain('Synthetic hidden');
+  });
+
+  it('rejects more than 20 ids and an id that is not a ULID', async () => {
+    const ctx = await setup();
+    const tooMany = Array.from({ length: 21 }, () => newId(START)).join(',');
+    expect((await get(ctx, `/api/videos/cards?ids=${tooMany}`)).status).toBe(400);
+    expect((await get(ctx, '/api/videos/cards?ids=not-a-ulid')).status).toBe(400);
+    expect((await get(ctx, '/api/videos/cards')).status).toBe(400);
+  });
+});
+
+describe('GET /api/library/rails', () => {
+  async function bidOnly(ctx: Ctx) {
+    const bidder = await signedIn(ctx.deps, 'member');
+    await env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(bidder.user.id).run();
+    await env.DB.prepare('INSERT INTO user_roles (user_id, role_id, granted_at) VALUES (?, ?, ?)')
+      .bind(bidder.user.id, ROLE_IDS.bidManager, START)
+      .run();
+    return bidder;
+  }
+
+  it('returns every home rail in one payload with the same access as the library list', async () => {
+    const ctx = await setup();
+    const anonymised = await seedVideo(ctx, {
+      title: 'Synthetic anonymised',
+      section: 'anonymised',
+      publishedAt: START + 2_000,
+      serviceLineId: SERVICE_LINE,
+      transcript: [{ startMs: 0, endMs: 500, text: 'synthetic rail transcript' }],
+    });
+    const customer = await seedVideo(ctx, {
+      title: 'Synthetic customer',
+      section: 'customers',
+      publishedAt: START + 1_000,
+      serviceLineId: null,
+    });
+    await seedVideo(ctx, {
+      title: 'Synthetic draft',
+      status: 'needs_review',
+      serviceLineId: SERVICE_LINE,
+    });
+    const bidder = await bidOnly(ctx);
+
+    const listAnon = await get(ctx, '/api/library', null);
+    const railsAnon = await get(ctx, '/api/library/rails', null);
+    const listDenied = await get(ctx, '/api/library', bidder);
+    const railsDenied = await get(ctx, '/api/library/rails', bidder);
+    expect(listAnon.status).toBe(401);
+    expect(railsAnon.status).toBe(listAnon.status);
+    expect(listDenied.status).toBe(403);
+    expect(railsDenied.status).toBe(listDenied.status);
+
+    const res = await get(ctx, '/api/library/rails');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await json(res);
+    expect(body.latest.map((item: { title: string }) => item.title)).toEqual([
+      'Synthetic anonymised',
+      'Synthetic customer',
+    ]);
+    expect(body.customers.map((item: { id: string }) => item.id)).toEqual([customer.videoId]);
+    expect(body.anonymised.map((item: { id: string }) => item.id)).toEqual([anonymised.videoId]);
+    const line = body.serviceLines.find((rail: { id: string }) => rail.id === SERVICE_LINE);
+    expect(line).toMatchObject({ id: SERVICE_LINE, name: 'Data & AI' });
+    expect(line.items.map((item: { id: string }) => item.id)).toEqual([anonymised.videoId]);
+    expect(body.serviceLines.every((rail: { items: unknown[] }) => rail.items.length > 0)).toBe(
+      true,
+    );
+    expect(JSON.stringify(body)).not.toContain('synthetic rail transcript');
+    expect(JSON.stringify(body)).not.toContain('Synthetic draft');
+  });
+});

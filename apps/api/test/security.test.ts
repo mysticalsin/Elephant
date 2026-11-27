@@ -504,3 +504,139 @@ describe('Cache-Control on /api', () => {
     expect(res.headers.get('cache-control')).toBe('max-age=31536000, immutable');
   });
 });
+
+describe('cache policy for hashed assets, HTML and API', () => {
+  const HOSTILE = {
+    'Content-Security-Policy': "script-src 'unsafe-inline'",
+    'X-Frame-Options': 'ALLOWALL',
+    'Strict-Transport-Security': 'max-age=0',
+  };
+
+  function cachingApp() {
+    const assets = async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/' || path.endsWith('.html')) {
+        return new Response('<!doctype html><title>Vision</title>', {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            ...HOSTILE,
+          },
+        });
+      }
+      if (path.startsWith('/assets/tesseract/')) {
+        return new Response('worker', {
+          headers: {
+            'Content-Type': 'text/javascript',
+            'Cache-Control': 'public, max-age=0, must-revalidate',
+            ...HOSTILE,
+          },
+        });
+      }
+      return new Response('asset', {
+        headers: {
+          'Content-Type': 'text/javascript',
+          'Cache-Control': 'public, max-age=0, must-revalidate',
+          ...HOSTILE,
+        },
+      });
+    };
+    const app = testApp({}, { assets });
+    app.get('/api/ok', (c) => c.json({ ok: true }));
+    app.get('/api/own', (c) => c.json({}, 200, { 'Cache-Control': 'private, max-age=300' }));
+    return app;
+  }
+
+  it.each([
+    '/assets/index-AbcdEfgh.js',
+    '/assets/index-AbcdEfgh.css',
+    '/assets/space-grotesk-latin-400-normal-Abcdefgh.woff2',
+    '/assets/wave-QwErTy12.webp',
+    '/assets/wave-QwErTy12.avif',
+  ])('serves hashed %s as public, immutable for a year', async (path) => {
+    const res = await cachingApp().request(`${ORIGIN}${path}`);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expectSecurityHeaders(res, 'no-referrer');
+  });
+
+  it.each(['/', '/index.html'])('keeps HTML %s at max-age=0', async (path) => {
+    const res = await cachingApp().request(`${ORIGIN}${path}`);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+    expectSecurityHeaders(res);
+  });
+
+  it('keeps no-store on the sign-in link token page', async () => {
+    const token = 'A'.repeat(43);
+    const assets = async () =>
+      new Response('<!doctype html><title>Confirm</title>', {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+    const res = await testApp({}, { assets }).request(`${ORIGIN}/sign-in/link/${token}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    // #52 (883033f) adds no-referrer for this path. That change is not on this base.
+    expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+  });
+
+  it('keeps a private policy a route already set', async () => {
+    const app = testApp();
+    app.get('/reports/private', (c) =>
+      c.html('<p>Synthetic</p>', 200, { 'Cache-Control': 'private, max-age=300' }),
+    );
+    const res = await app.request(`${ORIGIN}/reports/private`);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+
+    const assets = async () =>
+      new Response('asset', {
+        headers: {
+          'Content-Type': 'text/javascript',
+          'Cache-Control': 'private, max-age=60',
+        },
+      });
+    const hashed = await testApp({}, { assets }).request(`${ORIGIN}/assets/index-AbcdEfgh.js`);
+    expect(hashed.headers.get('cache-control')).toBe('private, max-age=60');
+  });
+
+  it('fills max-age=0 on HTML that has no cache policy, and leaves a public one in place', async () => {
+    const plain = async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/sign-in') {
+        return new Response('<!doctype html><title>Sign in</title>', {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=0',
+          },
+        });
+      }
+      return new Response('<!doctype html><title>Vision</title>', {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    };
+    const app = testApp({}, { assets: plain });
+    const home = await app.request(`${ORIGIN}/`);
+    expect(home.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+    const signIn = await app.request(`${ORIGIN}/sign-in`);
+    expect(signIn.headers.get('cache-control')).toBe('public, max-age=0');
+  });
+
+  it('leaves API answers no-store unless the route set a policy, and does not cache tesseract files', async () => {
+    const app = cachingApp();
+    expect((await app.request(`${ORIGIN}/api/ok`)).headers.get('cache-control')).toBe('no-store');
+    expect((await app.request(`${ORIGIN}/api/missing`)).headers.get('cache-control')).toBe(
+      'no-store',
+    );
+    expect((await app.request(`${ORIGIN}/api/own`)).headers.get('cache-control')).toBe(
+      'private, max-age=300',
+    );
+    const worker = await app.request(`${ORIGIN}/assets/tesseract/worker.min.js`);
+    expect(worker.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
+    expect(worker.headers.get('cache-control')).not.toContain('immutable');
+    expect(worker.headers.get('content-security-policy')).toContain("'wasm-unsafe-eval'");
+    expect(worker.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});

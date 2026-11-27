@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { formatDuration } from '@/lib/format';
 import { ApiError } from '@/lib/api';
-import { useVideos, type VideoDetail } from '@/lib/library';
+import { useVideos, type VideoCard } from '@/lib/library';
 
 export interface VideoListProps {
   ids: readonly string[];
@@ -55,7 +55,7 @@ export function VideoList({
   className,
 }: VideoListProps) {
   const results = useVideos(ids);
-  const videos = new Map<string, VideoDetail | null>(
+  const videos = new Map<string, VideoCard | null>(
     ids.map((id, i) => [id, results[i]?.data ?? null]),
   );
   const loading = new Set(ids.filter((_, i) => results[i]?.isPending));
@@ -167,7 +167,7 @@ function Row({
   register,
 }: {
   id: string;
-  video: VideoDetail | null;
+  video: VideoCard | null;
   loading: boolean;
   /** Set when loading the video failed for a reason other than it being gone: tries again. */
   onRetry: (() => void) | null;

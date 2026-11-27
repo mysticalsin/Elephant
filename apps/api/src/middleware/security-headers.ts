@@ -37,6 +37,44 @@ const STATIC_HEADERS: Readonly<Record<string, string>> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
 
+/** Vite content hashes are base64url and at least 8 characters, after a hyphen. */
+const HASHED_ASSET = /^\/assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_]{8,}(?:\.[A-Za-z0-9]+)+$/;
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+const REVALIDATE = 'public, max-age=0, must-revalidate';
+
+/** `no-store` and `private` are a route's decision. A public lifetime would weaken either. */
+function keepsPrivateCache(headers: Headers): boolean {
+  const value = (headers.get('Cache-Control') ?? '').toLowerCase();
+  return value.includes('no-store') || value.includes('private');
+}
+
+/**
+ * Fills a cache policy only when the response has none, and never replaces
+ * `no-store` or `private`. Hashed build output is the exception: a public
+ * `max-age=0` from the asset host becomes immutable for a year, and a failed
+ * hashed asset is not stored. A public policy that is already present,
+ * including the sign-in shell's `public, max-age=0`, is left as it arrived.
+ * #52 sets `no-store` on `/sign-in/link` HTML; that assignment is safe before
+ * or after this function.
+ */
+function applyCachePolicy(path: string, status: number, headers: Headers): void {
+  if (keepsPrivateCache(headers)) return;
+
+  if (isApiPath(path)) {
+    if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'no-store');
+    return;
+  }
+  if (HASHED_ASSET.test(path)) {
+    headers.set('Cache-Control', status === 200 || status === 304 ? IMMUTABLE : 'no-store');
+    return;
+  }
+  if (headers.has('Cache-Control')) return;
+  const type = (headers.get('content-type') ?? '').toLowerCase();
+  if (path === '/' || path.endsWith('.html') || type.includes('text/html')) {
+    headers.set('Cache-Control', REVALIDATE);
+  }
+}
+
 /** Adds the security headers to every response: API, error, and static assets alike. */
 export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
@@ -48,8 +86,7 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   headers.set('Content-Security-Policy', contentSecurityPolicy(c.req.path));
   for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
   // API answers carry personal data: unless a route chose its own policy (posters, segments), nothing is cached.
-  if (isApiPath(c.req.path) && !headers.has('Cache-Control'))
-    headers.set('Cache-Control', 'no-store');
+  applyCachePolicy(c.req.path, c.res.status, headers);
   headers.set(
     'Referrer-Policy',
     isNoReferrerPath(c.req.path) ? 'no-referrer' : 'strict-origin-when-cross-origin',

@@ -27,3 +27,22 @@ export type SearchQuery = z.infer<typeof SearchQuery>;
 /** `native`: the player is the browser's own HLS stack, which cannot refresh a grant mid-playback. */
 export const PlaybackGrantBody = z.object({ native: z.boolean().optional() });
 export type PlaybackGrantBody = z.infer<typeof PlaybackGrantBody>;
+
+/** Comma-separated published-video ids for one card batch. At most one share. */
+export const VideoCardsQuery = z.object({
+  ids: z
+    .string()
+    .transform((value) => {
+      const seen = new Set<string>();
+      const ids: string[] = [];
+      for (const part of value.split(',')) {
+        const id = part.trim();
+        if (id === '' || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+      }
+      return ids;
+    })
+    .pipe(z.array(IdSchema).min(1).max(20)),
+});
+export type VideoCardsQuery = z.infer<typeof VideoCardsQuery>;

@@ -92,6 +92,31 @@ export async function updateTerm(
   ]);
 }
 
+/** Terms of `kind` among `ids`, active or not. Missing ids are simply absent. */
+export async function termsByIds(db: Db, kind: TaxonomyKind, ids: readonly string[]) {
+  if (ids.length === 0) return [];
+  return db
+    .select({ id: taxonomyTerms.id })
+    .from(taxonomyTerms)
+    .where(and(eq(taxonomyTerms.kind, kind), inArray(taxonomyTerms.id, [...ids])));
+}
+
+/** Sets every position and writes one audit row per term, in a single batch. */
+export async function reorderTerms(
+  db: Db,
+  updates: readonly { id: string; position: number; audit: AuditEntry }[],
+): Promise<void> {
+  const statements = updates.flatMap((update) => [
+    db
+      .update(taxonomyTerms)
+      .set({ position: update.position })
+      .where(eq(taxonomyTerms.id, update.id)),
+    auditInsert(db, update.audit),
+  ]);
+  const [first, ...rest] = statements;
+  if (first) await db.batch([first, ...rest]);
+}
+
 /** Whether any video points at the term (as service line, offer or use case). */
 export async function termInUse(db: Db, id: string): Promise<boolean> {
   const [row] = await db

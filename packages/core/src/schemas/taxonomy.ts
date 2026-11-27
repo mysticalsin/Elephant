@@ -1,5 +1,6 @@
 import '../zod-jitless.js';
 import { z } from 'zod';
+import { IdSchema } from './common.js';
 
 export const TaxonomyKind = z.enum(['service_line', 'offer', 'use_case']);
 export type TaxonomyKind = z.infer<typeof TaxonomyKind>;
@@ -23,3 +24,12 @@ export const PatchTaxonomyTermBody = z.object({
   active: z.boolean().optional(),
 });
 export type PatchTaxonomyTermBody = z.infer<typeof PatchTaxonomyTermBody>;
+
+/** One position per term. The whole list is applied together. */
+export const ReorderTaxonomyBody = z.object({
+  items: z
+    .array(z.object({ id: IdSchema, position }))
+    .min(1)
+    .max(200),
+});
+export type ReorderTaxonomyBody = z.infer<typeof ReorderTaxonomyBody>;

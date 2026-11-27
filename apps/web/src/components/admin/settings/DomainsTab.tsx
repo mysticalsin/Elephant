@@ -6,8 +6,44 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
+import { ApiError } from '@/lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
 import { errorMessage, useDomainActions, useDomains, useStaff, type StaffRow } from '@/lib/portal';
+
+const DOMAIN_FORMAT_HINT = 'Enter a domain such as example.com';
+
+function validationMessages(error: ApiError): string[] {
+  const details = error.details;
+  if (!details || typeof details !== 'object') return [];
+  const issues = (details as { issues?: unknown }).issues;
+  if (!Array.isArray(issues)) return [];
+  return issues.flatMap((issue) => {
+    if (!issue || typeof issue !== 'object') return [];
+    const message = (issue as { message?: unknown }).message;
+    return typeof message === 'string' && message !== '' ? [message] : [];
+  });
+}
+
+/** True only when every issue is the domain pattern failure. */
+function isDomainFormatError(error: ApiError): boolean {
+  const messages = validationMessages(error);
+  return messages.length > 0 && messages.every((message) => message === 'Invalid domain');
+}
+
+/**
+ * An invalid domain shape gets a format hint. Any other validation issue is shown as
+ * written, and a conflict or other failure keeps the server's message.
+ */
+export function domainCreateError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'validation' && isDomainFormatError(error)) {
+    return DOMAIN_FORMAT_HINT;
+  }
+  if (error instanceof ApiError && error.code === 'validation') {
+    const messages = validationMessages(error);
+    if (messages.length > 0) return messages.join(' ');
+  }
+  return errorMessage(error);
+}
 
 /** Accounts whose address ends in `@domain`. */
 export const accountsOn = (domain: string, staff: readonly Pick<StaffRow, 'email'>[]) =>
@@ -29,10 +65,11 @@ export function DomainsTab() {
     setError(null);
     actions.create.mutate(domain.trim().toLowerCase(), {
       onSuccess: () => {
+        setError(null);
         toast.success({ title: `${domain.trim().toLowerCase()} can now sign in` });
         setDomain('');
       },
-      onError: (err) => setError(errorMessage(err)),
+      onError: (err) => setError(domainCreateError(err)),
     });
   };
 

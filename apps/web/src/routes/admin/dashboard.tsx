@@ -57,6 +57,13 @@ export default function DashboardPage() {
             title="The dashboard could not be loaded"
             description="Check your connection and reload the page."
           />
+        ) : summary.isPending ? (
+          <div role="status" className="grid gap-3">
+            <span className="sr-only">Loading recent activity</span>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+            ))}
+          </div>
         ) : summary.data && summary.data.recentActivity.length === 0 ? (
           <EmptyState
             icon={ChartColumn}

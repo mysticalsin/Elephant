@@ -17,6 +17,7 @@ import { auditTarget } from '@/lib/audit-links';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 import { useAudit, useStaff, type AuditFilter, type AuditRow } from '@/lib/portal';
+import { onScrollRegionKeyDown } from '@/lib/scroll-region';
 
 const ALL = 'all';
 const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
@@ -214,7 +215,8 @@ export default function AuditPage() {
             role="region"
             aria-label="Audit entries"
             tabIndex={0}
-            className="overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
+            onKeyDown={onScrollRegionKeyDown}
+            className="relative min-w-0 max-w-full overflow-x-auto rounded-3xl border border-border bg-card shadow-card"
           >
             <table className="w-full min-w-[56rem] border-collapse text-sm">
               <caption className="sr-only">Audit log, newest first</caption>

@@ -5,7 +5,7 @@ import {
   Ban,
   ChevronDown,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -34,6 +34,24 @@ import {
 } from '@/lib/shares';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Try again.');
+
+/** The calendar day in the same words as the date error (`26 Dec 2026`). */
+function dayLabel(day: string): string {
+  return formatDate(endOfDay(day) ?? 0);
+}
+
+/**
+ * Day-end hint for extending a screening. The first allowed day is the day after the current expiry
+ * when that is later than tomorrow, so the sentence names that day instead of saying tomorrow.
+ */
+function extendDateHint(min: string, max: string, value: string): string {
+  const at = endOfDay(value);
+  const chosen = at !== null && isDateWithin(value, min, max) ? formatDate(at) : null;
+  const end = chosen
+    ? `The link works until the end of ${chosen}.`
+    : 'The link works until the end of that day.';
+  return `${end} Choose from ${dayLabel(min)} up to ${dayLabel(max)}.`;
+}
 
 /**
  * "Extend" menu: 7 or 30 days from now, a chosen date, or never. Only choices later than the current expiry are
@@ -120,16 +138,18 @@ function DatePickDialog({
   onPick: (at: number) => void;
 }) {
   const [value, setValue] = useState('');
+  const hintId = useId();
+  const errorId = useId();
   const valid = isDateWithin(value, min, max);
   const at = endOfDay(value);
+  const problem = value !== '' && !valid;
+  const hint = extendDateHint(min, max, value);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Pick an expiry date</DialogTitle>
-          <DialogDescription>
-            The link works until the end of that day. Choose from tomorrow up to five years ahead.
-          </DialogDescription>
+          <DialogDescription id={hintId}>{hint}</DialogDescription>
         </DialogHeader>
         <div>
           <label htmlFor="extend-date" className="mb-2 block text-sm font-medium">
@@ -141,12 +161,13 @@ function DatePickDialog({
             min={min}
             max={max}
             value={value}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? `${hintId} ${errorId}` : hintId}
             onChange={(e) => setValue(e.target.value)}
           />
-          {value && !valid ? (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              Choose a date between {formatDate(endOfDay(min) ?? 0)} and{' '}
-              {formatDate(endOfDay(max) ?? 0)}.
+          {problem ? (
+            <p id={errorId} role="alert" className="mt-2 text-sm text-danger">
+              Choose a date between {dayLabel(min)} and {dayLabel(max)}.
             </p>
           ) : null}
         </div>

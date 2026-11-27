@@ -35,6 +35,9 @@ function applyTheme(theme: Theme): boolean {
   const dark = theme === 'dark' || (theme === 'system' && systemQuery().matches);
   const root = document.documentElement;
   root.classList.toggle('dark', dark);
+  // theme-init.js sets this inline so the first paint is not "normal".
+  // An inline value beats `html.dark`, so a later choice has to write it too.
+  root.style.colorScheme = dark ? 'dark' : 'light';
   return dark;
 }
 

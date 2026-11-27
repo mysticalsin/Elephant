@@ -21,6 +21,7 @@ import {
   useSaveMapping,
   useUpdateRole,
   type MappingEntry,
+  type ReviewRow,
 } from '@/lib/access';
 import { ApiError } from '@/lib/api';
 import { errorMessage } from '@/lib/portal';
@@ -219,11 +220,6 @@ function MappingTab() {
 
 function ReviewsTab() {
   const reviews = useReviews();
-  const resolve = useResolveReview();
-  const [reason, setReason] = useState('');
-  const [regions, setRegions] = useState('');
-  const [days, setDays] = useState('30');
-  const [error, setError] = useState<string | null>(null);
   const items = reviews.data ?? [];
 
   return (
@@ -231,69 +227,78 @@ function ReviewsTab() {
       {items.length === 0 ? <p className="text-sm">No open reviews</p> : null}
       <ul className="grid gap-3">
         {items.map((review) => (
-          <li key={review.id} className="rounded-3xl border border-border bg-card p-4">
-            <p className="font-medium">{review.reason}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{review.userId}</p>
-            <form
-              className="mt-4 grid gap-3 sm:grid-cols-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setError(null);
-                const exceptionRegions = regions
-                  .split(',')
-                  .map((region) => region.trim())
-                  .filter((region) => region !== '');
-                resolve.mutate(
-                  {
-                    id: review.id,
-                    reason,
-                    ...(exceptionRegions.length > 0
-                      ? { exceptionRegions, exceptionDays: Number(days) }
-                      : {}),
-                  },
-                  {
-                    onSuccess: () => {
-                      setReason('');
-                      toast.success({ title: 'Review resolved' });
-                    },
-                    onError: (err) => setError(errorMessage(err)),
-                  },
-                );
-              }}
-            >
-              <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
-                Reason
-                <Input
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="grid gap-1.5 text-sm font-medium">
-                Exception regions
-                <Input value={regions} onChange={(event) => setRegions(event.target.value)} />
-              </label>
-              <label className="grid gap-1.5 text-sm font-medium">
-                Days
-                <Input
-                  inputMode="numeric"
-                  value={days}
-                  onChange={(event) => setDays(event.target.value)}
-                />
-              </label>
-              <Button type="submit" className="w-fit" loading={resolve.isPending}>
-                Resolve
-              </Button>
-            </form>
-          </li>
+          <ReviewCard key={review.id} review={review} />
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** One form per open review. A shared form would copy a reason onto every other card. */
+function ReviewCard({ review }: { review: ReviewRow }) {
+  const resolve = useResolveReview();
+  const [reason, setReason] = useState('');
+  const [regions, setRegions] = useState('');
+  const [days, setDays] = useState('30');
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <li className="rounded-3xl border border-border bg-card p-4">
+      <p className="font-medium">{review.reason}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{review.userId}</p>
+      <form
+        className="mt-4 grid gap-3 sm:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setError(null);
+          const exceptionRegions = regions
+            .split(',')
+            .map((region) => region.trim())
+            .filter((region) => region !== '');
+          resolve.mutate(
+            {
+              id: review.id,
+              reason,
+              ...(exceptionRegions.length > 0
+                ? { exceptionRegions, exceptionDays: Number(days) }
+                : {}),
+            },
+            {
+              onSuccess: () => {
+                setReason('');
+                toast.success({ title: 'Review resolved' });
+              },
+              onError: (err) => setError(errorMessage(err)),
+            },
+          );
+        }}
+      >
+        <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
+          Reason
+          <Input value={reason} onChange={(event) => setReason(event.target.value)} required />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Exception regions
+          <Input value={regions} onChange={(event) => setRegions(event.target.value)} />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Days
+          <Input
+            inputMode="numeric"
+            value={days}
+            onChange={(event) => setDays(event.target.value)}
+          />
+        </label>
+        <Button type="submit" className="w-fit" loading={resolve.isPending}>
+          Resolve
+        </Button>
+      </form>
       {error ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
       ) : null}
-    </div>
+    </li>
   );
 }
 

@@ -181,3 +181,57 @@ describe('access save toasts', () => {
     expect(calls.some((line) => line === 'DELETE /api/admin/access/roles/role_plain')).toBe(true);
   });
 });
+
+const openReview = (id: string, reason: string) => ({
+  id,
+  userId: '01USER',
+  reason,
+  status: 'open',
+  exceptionRegions: null,
+  exceptionExpiresAt: null,
+  resolutionReason: null,
+});
+
+describe('open review forms', () => {
+  it('keeps a reason, regions and days on the review that was edited', async () => {
+    const user = userEvent.setup();
+    stubApi({
+      '/api/me': () =>
+        json({
+          user: {
+            id: '01ME',
+            email: 'ada@mantu.com',
+            name: 'Ada',
+            role: 'admin',
+            sections: ['access.admin', 'platform.admin'],
+          },
+        }),
+      '/api/notifications': () => json({ items: [], nextCursor: null }),
+      '/api/admin/access/reviews': () =>
+        json({
+          items: [
+            openReview('review-paris', 'unmapped:location:paris'),
+            openReview('review-finance', 'unmapped:team:finance'),
+          ],
+        }),
+    });
+    const view = renderRoutes(
+      [{ path: '/admin/access', element: <AccessPage /> }],
+      ['/admin/access?tab=reviews'],
+    );
+    const paris = (await screen.findByText('unmapped:location:paris')).closest('li');
+    const finance = screen.getByText('unmapped:team:finance').closest('li');
+    if (!paris || !finance) throw new Error('missing review card');
+    await user.type(within(paris).getByRole('textbox', { name: 'Reason' }), 'Paris office');
+    await user.type(within(paris).getByRole('textbox', { name: 'Exception regions' }), 'emea');
+    await user.clear(within(paris).getByRole('textbox', { name: 'Days' }));
+    await user.type(within(paris).getByRole('textbox', { name: 'Days' }), '7');
+    expect(within(paris).getByRole('textbox', { name: 'Reason' })).toHaveValue('Paris office');
+    expect(within(paris).getByRole('textbox', { name: 'Exception regions' })).toHaveValue('emea');
+    expect(within(paris).getByRole('textbox', { name: 'Days' })).toHaveValue('7');
+    expect(within(finance).getByRole('textbox', { name: 'Reason' })).toHaveValue('');
+    expect(within(finance).getByRole('textbox', { name: 'Exception regions' })).toHaveValue('');
+    expect(within(finance).getByRole('textbox', { name: 'Days' })).toHaveValue('30');
+    view.unmount();
+  });
+});

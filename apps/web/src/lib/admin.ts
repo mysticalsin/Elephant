@@ -301,6 +301,7 @@ const ACTION_LABEL: Record<string, string> = {
   'share.create': 'created a screening',
   'share.named_ack': 'confirmed a screening that names customers',
   'share.revoke': 'revoked a screening',
+  'share.expire': 'a screening expired',
   'share.extend': 'extended a screening',
   'share.link_view': 'copied a screening link',
   'share.question_answer': 'answered a viewer question',

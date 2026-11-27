@@ -1,4 +1,4 @@
-import type { ProcessVideoParams, VisionMedia } from '@vision/cf';
+import type { EmailSendBinding, ProcessVideoParams, VisionMedia } from '@vision/cf';
 
 /** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
 export interface Env {
@@ -37,6 +37,12 @@ export interface Env {
   /** Absent until an admin sets it. The rest of the Worker still starts. */
   MCP_CREDENTIAL_KEY?: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
+  /**
+   * Cloudflare Email Service binding and the onboarded From address.
+   * Both absent until a domain is onboarded. MAILER=cloudflare cannot send without them.
+   */
+  EMAIL?: EmailSendBinding;
+  EMAIL_FROM?: string;
   /**
    * Plain Worker var, not a binding. Unset runs the purge.
    * `off` skips the scheduled purge and logs. `dry-run` reports counts and deletes nothing.

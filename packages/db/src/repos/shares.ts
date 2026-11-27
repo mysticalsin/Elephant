@@ -2,10 +2,12 @@ import {
   and,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   or,
   sql,
   type SQL,
@@ -14,6 +16,7 @@ import {
 import { CONSENT_POLICY_VERSION, newId } from '@vision/core';
 import type { Db } from '../client.js';
 import {
+  auditLog,
   customers,
   shareItems,
   shareRecipients,
@@ -442,6 +445,79 @@ export async function timelineOf(db: Db, shareId: string, limit: number) {
     .where(eq(viewEvents.shareId, shareId))
     .orderBy(desc(viewEvents.createdAt), desc(viewEvents.id))
     .limit(limit);
+}
+
+// ---------------------------------------------------------------- operator notices
+
+/** True when one of `videoIds` already sits on a screening other than `exceptShareId`. */
+export async function videoSharedBefore(
+  db: Db,
+  videoIds: readonly string[],
+  exceptShareId: string,
+): Promise<boolean> {
+  if (videoIds.length === 0) return false;
+  const [row] = await db
+    .select({ videoId: shareItems.videoId })
+    .from(shareItems)
+    .where(
+      and(
+        inArray(shareItems.videoId, [...videoIds]),
+        sql`${shareItems.shareId} != ${exceptShareId}`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/** How many videos a screening lists. */
+export async function itemCountOf(db: Db, shareId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(shareItems)
+    .where(eq(shareItems.shareId, shareId));
+  return Number(row?.n ?? 0);
+}
+
+/** True when an expiry notice was already recorded for this screening. */
+export async function shareExpiryNoticed(db: Db, shareId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.action, 'share.expire'),
+        eq(auditLog.targetType, 'share'),
+        eq(auditLog.targetId, shareId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Screenings that expired between `since` and `now` (inclusive), are not revoked, and have no expiry notice yet.
+ * `since` is epoch ms.
+ */
+export async function expiriesDue(db: Db, now: number, since: number) {
+  return db
+    .select({
+      id: shares.id,
+      title: shares.title,
+      expiresAt: shares.expiresAt,
+    })
+    .from(shares)
+    .where(
+      and(
+        isNull(shares.revokedAt),
+        isNotNull(shares.expiresAt),
+        gte(shares.expiresAt, since),
+        lte(shares.expiresAt, now),
+        sql`NOT EXISTS (
+          SELECT 1 FROM audit_log
+          WHERE action = 'share.expire' AND target_type = 'share' AND target_id = ${shares.id}
+        )`,
+      ),
+    );
 }
 
 // ---------------------------------------------------------------- changing

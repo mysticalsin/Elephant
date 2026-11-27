@@ -1,6 +1,7 @@
 import { landingStudioSearch } from '@vision/core';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { CopyButton } from '@/components/share/CopyLink';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 
@@ -15,18 +16,13 @@ interface ShareRow {
   opens: number;
 }
 
-const PAGES = [
-  { slug: 'amaris', name: 'Amaris' },
-  { slug: 'montu', name: 'Montu' },
-] as const;
-
 function defaultExpiry(): string {
   const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function StudioCard({ slug, name }: { slug: string; name: string }) {
+function useStudioPage(slug: string) {
   const [film, setFilm] = useState('');
   const [anonymized, setAnonymized] = useState(false);
   const [recipients, setRecipients] = useState('');
@@ -93,10 +89,54 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
     }
   }
 
+  function showLink(id: string) {
+    void api<{ url: string }>(`/api/landing-pages/shares/${id}/link`).then(
+      (body) => setLink(body.url),
+      () => setError('Could not show the link'),
+    );
+  }
+
+  function revoke(id: string) {
+    void api(`/api/landing-pages/shares/${id}/revoke`, { method: 'POST' }).then(
+      () => load(),
+      () => setError('Could not revoke the link'),
+    );
+  }
+
+  return {
+    film,
+    setFilm,
+    anonymized,
+    setAnonymized,
+    recipients,
+    setRecipients,
+    expires,
+    setExpires,
+    password,
+    setPassword,
+    downloadAllowed,
+    setDownloadAllowed,
+    watermarkEnabled,
+    setWatermarkEnabled,
+    shares,
+    link,
+    error,
+    search,
+    rejected,
+    createShare,
+    showLink,
+    revoke,
+  };
+}
+
+type StudioPage = ReturnType<typeof useStudioPage> & { slug: string; name: string };
+
+function LandingPageCard({ page }: { page: StudioPage }) {
+  const { slug, name, film, setFilm, anonymized, setAnonymized, search, rejected } = page;
   return (
     <li className="grid min-w-0 gap-4 rounded-3xl border border-border bg-card p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h3 className="text-lg font-medium text-heading">{name}</h3>
+        <h4 className="text-lg font-medium text-heading">{name}</h4>
         <p className="text-sm text-muted-foreground">
           {anonymized ? 'Anonymized' : 'Not anonymized'}
         </p>
@@ -125,16 +165,46 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
         />
         Anonymized
       </label>
+      <div>
+        <Link className="text-base font-medium text-heading underline" to={`/for/${slug}${search}`}>
+          {`Open ${name}`}
+        </Link>
+        <p className="text-sm text-muted-foreground">
+          Public. A visitor opens this with no sign-in.
+        </p>
+      </div>
+    </li>
+  );
+}
+
+function DocumentSendCard({ page }: { page: StudioPage }) {
+  const linkField = useRef<HTMLInputElement>(null);
+  const {
+    slug,
+    name,
+    search,
+    recipients,
+    setRecipients,
+    expires,
+    setExpires,
+    password,
+    setPassword,
+    downloadAllowed,
+    setDownloadAllowed,
+    watermarkEnabled,
+    setWatermarkEnabled,
+    shares,
+    link,
+    error,
+    createShare,
+    showLink,
+    revoke,
+  } = page;
+
+  return (
+    <li className="grid min-w-0 gap-4 rounded-3xl border border-border bg-card p-5">
+      <h4 className="text-lg font-medium text-heading">{name}</h4>
       <ul className="grid gap-2">
-        <li>
-          <Link
-            className="text-base font-medium text-heading underline"
-            to={`/for/${slug}${search}`}
-          >
-            Landing page
-          </Link>
-          <p className="text-sm text-muted-foreground">Opens with no sign-in.</p>
-        </li>
         <li>
           <a
             className="text-base text-heading underline"
@@ -151,7 +221,7 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
             Word proposal
           </a>
           <p className="text-sm text-muted-foreground">
-            The PowerPoint and the Word proposal need a sign-in.
+            The PowerPoint and the Word proposal need a sign-in. The send is one copied link.
           </p>
         </li>
       </ul>
@@ -204,7 +274,7 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
           />
           Watermark
         </label>
-        <Button type="submit">Create the link</Button>
+        <Button type="submit">{`Create the ${name} link`}</Button>
         {error ? (
           <p role="alert" className="text-sm text-danger">
             {error}
@@ -212,16 +282,20 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
         ) : null}
       </form>
       {link ? (
-        <label className="grid gap-1 text-sm" htmlFor={`link-${slug}`}>
-          Link
-          <input
-            id={`link-${slug}`}
-            className="h-12 rounded-xl border border-input bg-card px-4 text-base"
-            readOnly
-            value={link}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </label>
+        <div className="grid gap-3">
+          <label className="grid gap-1 text-sm" htmlFor={`link-${slug}`}>
+            Document link
+            <input
+              id={`link-${slug}`}
+              ref={linkField}
+              className="h-12 rounded-xl border border-input bg-card px-4 text-base"
+              readOnly
+              value={link}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+          <CopyButton text={link} fallback={linkField} label={`Copy the ${name} link`} />
+        </div>
       ) : null}
       {shares.length === 0 ? <p className="text-sm text-muted-foreground">No shares</p> : null}
       <ul className="grid gap-3">
@@ -247,28 +321,11 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    void api<{ url: string }>(`/api/landing-pages/shares/${share.id}/link`).then(
-                      (body) => setLink(body.url),
-                      () => setError('Could not show the link'),
-                    );
-                  }}
+                  onClick={() => showLink(share.id)}
                 >
-                  Show the link
+                  {`Show the ${name} link`}
                 </Button>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    void api(`/api/landing-pages/shares/${share.id}/revoke`, {
-                      method: 'POST',
-                    }).then(
-                      () => load(),
-                      () => setError('Could not revoke the link'),
-                    );
-                  }}
-                >
+                <Button type="button" variant="danger" size="sm" onClick={() => revoke(share.id)}>
                   Revoke
                 </Button>
               </div>
@@ -280,22 +337,51 @@ function StudioCard({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-/** Operator tools for the public Amaris and Montu pages. */
+/** Two parts on Bid Pipeline: public landing pages, and one copied link per document. */
 export function LandingStudio() {
+  const amaris = useStudioPage('amaris');
+  const montu = useStudioPage('montu');
+  const pages: StudioPage[] = [
+    { slug: 'amaris', name: 'Amaris', ...amaris },
+    { slug: 'montu', name: 'Montu', ...montu },
+  ];
+
   return (
-    <section className="grid min-w-0 gap-3" aria-labelledby="landing-studio">
+    <section className="grid min-w-0 gap-8" aria-labelledby="landing-studio">
       <h2 id="landing-studio" className="text-xl text-heading">
         Landing page studio
       </h2>
-      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-        A visitor opens the landing page with no sign-in. The PowerPoint and the Word proposal need
-        a sign-in. Copy the link. Nothing is emailed. Download and watermark start off.
-      </p>
-      <ul className="grid min-w-0 gap-4">
-        {PAGES.map((page) => (
-          <StudioCard key={page.slug} slug={page.slug} name={page.name} />
-        ))}
-      </ul>
+      <section className="grid min-w-0 gap-3" aria-labelledby="studio-landing-pages">
+        <div>
+          <h3 id="studio-landing-pages" className="text-lg text-heading">
+            Landing pages
+          </h3>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            Amaris and Montu are public. A visitor opens a page with no sign-in.
+          </p>
+        </div>
+        <ul className="grid min-w-0 gap-4">
+          {pages.map((page) => (
+            <LandingPageCard key={page.slug} page={page} />
+          ))}
+        </ul>
+      </section>
+      <section className="grid min-w-0 gap-3" aria-labelledby="studio-documents-send">
+        <div>
+          <h3 id="studio-documents-send" className="text-lg text-heading">
+            Documents send
+          </h3>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            One copied link for a document. Nothing is emailed. Download and watermark start off.
+            The link uses the video and the anonymized flag from Landing pages.
+          </p>
+        </div>
+        <ul className="grid min-w-0 gap-4">
+          {pages.map((page) => (
+            <DocumentSendCard key={page.slug} page={page} />
+          ))}
+        </ul>
+      </section>
     </section>
   );
 }

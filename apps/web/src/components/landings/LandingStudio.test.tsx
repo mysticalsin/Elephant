@@ -1,0 +1,74 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders, json } from '../../../test/helpers';
+import { LandingStudio } from './LandingStudio';
+
+function renderStudio() {
+  return renderWithProviders(
+    <MemoryRouter>
+      <LandingStudio />
+    </MemoryRouter>,
+  );
+}
+
+describe('landing page studio', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split('?')[0] ?? '';
+        const method = init?.method ?? 'GET';
+        if (path === '/api/landing-pages/amaris/shares' && method === 'POST') {
+          return json({ url: 'http://localhost:8787/d/amaris-document' }, 201);
+        }
+        if (path.endsWith('/shares') && method === 'GET') return json({ shares: [] });
+        return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
+      }),
+    );
+  });
+
+  it('shows public landing pages and a document link as two parts', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderStudio();
+
+    const landing = screen.getByRole('region', { name: 'Landing pages' });
+    const documents = screen.getByRole('region', { name: 'Documents send' });
+
+    expect(within(landing).getByRole('link', { name: 'Open Amaris' })).toHaveAttribute(
+      'href',
+      '/for/amaris',
+    );
+    expect(within(landing).getByRole('link', { name: 'Open Montu' })).toHaveAttribute(
+      'href',
+      '/for/montu',
+    );
+    expect(
+      within(landing).getAllByText('Public. A visitor opens this with no sign-in.'),
+    ).toHaveLength(2);
+    expect(within(landing).queryByRole('link', { name: 'PowerPoint' })).not.toBeInTheDocument();
+    expect(within(landing).queryByLabelText('Recipients')).not.toBeInTheDocument();
+
+    expect(
+      within(documents).getByText('Nothing is emailed. Download and watermark start off.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    expect(within(documents).getAllByRole('link', { name: 'PowerPoint' })).toHaveLength(2);
+    expect(within(documents).getAllByRole('link', { name: 'Word proposal' })).toHaveLength(2);
+    expect(within(documents).queryByRole('link', { name: 'Open Amaris' })).not.toBeInTheDocument();
+
+    const recipients = within(documents).getAllByLabelText('Recipients');
+    await user.type(recipients[0]!, 'ada@example.com');
+    await user.click(within(documents).getByRole('button', { name: 'Create the Amaris link' }));
+
+    const field = await within(documents).findByLabelText('Document link');
+    expect(field).toHaveValue('http://localhost:8787/d/amaris-document');
+    await user.click(within(documents).getByRole('button', { name: 'Copy the Amaris link' }));
+    expect(writeText).toHaveBeenCalledWith('http://localhost:8787/d/amaris-document');
+    expect(within(documents).getByRole('button', { name: 'Copied' })).toBeVisible();
+  });
+});

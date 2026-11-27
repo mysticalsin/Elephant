@@ -990,7 +990,7 @@ describe('HLS manifests', () => {
     expect((await play(ctx, `/api/play/${body.grant}/720p/index.m3u8`)).status).toBe(403);
   });
 
-  it('characterization: disabling the user closes the manifest and leaves the current segment', async () => {
+  it('disabling the user closes the manifest and the current segment', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx);
     const { body } = await grantFor(ctx, v.videoId);
@@ -1002,7 +1002,7 @@ describe('HLS manifests', () => {
       .bind(START, ctx.member.user.id)
       .run();
     expect((await play(ctx, master)).status).toBe(403);
-    expect((await play(ctx, segment)).status).toBe(200);
+    expect((await play(ctx, segment)).status).toBe(403);
   });
 
   it('characterization: a viewer grant with no screening is refused', async () => {
@@ -1087,14 +1087,14 @@ describe('HLS segments', () => {
   const segment = (grant: string, name = 'seg_00000.ts', rendition = '720p') =>
     `/api/play/${grant}/${rendition}/${name}`;
 
-  it('serves the whole segment with video/mp2t and a one minute private cache', async () => {
+  it('serves the whole segment with video/mp2t and does not store it', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx, { title: 'Alpha' });
     const { body } = await grantFor(ctx, v.videoId);
     const res = await play(ctx, segment(body.grant));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('video/mp2t');
-    expect(res.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
     expect(res.headers.get('accept-ranges')).toBe('bytes');
     expect(res.headers.get('content-length')).toBe(String('SEG-Alpha-0123456789'.length));
     expect(await textOf(res)).toBe('SEG-Alpha-0123456789');
@@ -1114,7 +1114,7 @@ describe('HLS segments', () => {
     expect(r.res.headers.get('content-range')).toBe('bytes 4-8/20');
     expect(r.res.headers.get('content-length')).toBe('5');
     expect(r.res.headers.get('content-type')).toBe('video/mp2t');
-    expect(r.res.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(r.res.headers.get('cache-control')).toBe('private, no-store');
     expect(r.text).toBe('Alpha');
 
     r = await ranged('bytes=10-');
@@ -1135,6 +1135,18 @@ describe('HLS segments', () => {
     expect(r.res.status).toBe(206);
     expect(r.res.headers.get('content-range')).toBe('bytes 0-19/20');
     expect(r.text).toBe('SEG-Alpha-0123456789');
+  });
+
+  it('tells caches not to store a segment, including a byte range', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx, { title: 'Alpha' });
+    const { body } = await grantFor(ctx, v.videoId);
+    const whole = await play(ctx, segment(body.grant));
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get('cache-control')).toBe('private, no-store');
+    const partial = await play(ctx, segment(body.grant), { Range: 'bytes=0-3' });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('answers 416 with the object size when the range cannot be satisfied', async () => {
@@ -1242,14 +1254,15 @@ describe('HLS segments', () => {
     }
   });
 
-  it('serves segments on the grant alone, without a database check', async () => {
+  it('stops a segment when the video is archived, and an expired grant stays closed', async () => {
     const ctx = await setup();
     const v = await seedVideo(ctx, { title: 'Alpha' });
     const { body } = await grantFor(ctx, v.videoId);
+    expect((await play(ctx, segment(body.grant))).status).toBe(200);
     await env.DB.prepare(`UPDATE videos SET status = 'archived' WHERE id = ?`)
       .bind(v.videoId)
       .run();
-    expect((await play(ctx, segment(body.grant))).status).toBe(200);
+    expect((await play(ctx, segment(body.grant))).status).toBe(403);
     clock.t = START + 301_000;
     expect((await play(ctx, segment(body.grant))).status).toBe(403);
   });

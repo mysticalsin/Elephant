@@ -1,16 +1,16 @@
 import { env } from 'cloudflare:test';
 import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CONSENT_POLICY_VERSION, newId, sha256Hex } from '@vision/core';
+import { CONSENT_POLICY_VERSION, newId, sha256Hex, summarizeViewers } from '@vision/core';
 import {
   adminAnalytics,
   createDb,
   isForeignKeyViolation,
   isUniqueViolation,
+  rooms,
   schema,
   sessions,
   shares,
-  rooms,
   stats,
   users,
   videos,
@@ -403,6 +403,175 @@ describe('viewer counts', () => {
     expect(page.items.map((item) => item.viewerCount)).toEqual([4]);
     expect((await shares.totalsOf(db, share.id)).viewers).toBe(4);
     expect((await adminAnalytics.globalAnalytics(db, { since: 0, now })).totals.viewers).toBe(4);
+  });
+
+  it('drops a later decline from totals, completion, timeline, list and admin sums', async () => {
+    const owner = await seedUser();
+    const at = tick();
+    const videoId = newId(at);
+    const versionId = newId(at);
+    await db.insert(schema.videos).values({
+      id: videoId,
+      title: 'A video',
+      status: 'published',
+      section: 'anonymised',
+      createdAt: at,
+      updatedAt: at,
+      publishedAt: at,
+    });
+    await db.insert(schema.videoVersions).values({
+      id: versionId,
+      videoId,
+      number: 1,
+      durationMs: 90_000,
+      createdAt: at,
+    });
+    await db
+      .update(schema.videos)
+      .set({ publishedVersionId: versionId })
+      .where(eq(schema.videos.id, videoId));
+    const share = await shares.create(db, {
+      tokenHash: 'decline-later',
+      createdBy: owner.id,
+      title: 'Reel',
+      expiresAt: null,
+      createdAt: at,
+    });
+    await db.insert(schema.shareItems).values({ shareId: share.id, videoId, position: 0 });
+    const declinedId = newId(tick());
+    const keptId = newId(tick());
+    await db.insert(schema.viewers).values([
+      {
+        id: declinedId,
+        shareId: share.id,
+        email: 'no@client.com',
+        domain: 'client.com',
+        origin: 'forward',
+        firstVerifiedAt: at,
+        lastSeenAt: at,
+      },
+      {
+        id: keptId,
+        shareId: share.id,
+        email: 'yes@client.com',
+        domain: 'client.com',
+        origin: 'invited',
+        firstVerifiedAt: at,
+        lastSeenAt: at,
+      },
+    ]);
+    const allowAt = tick();
+    await db.insert(schema.viewerConsents).values([
+      {
+        id: newId(allowAt),
+        viewerId: declinedId,
+        analytics: true,
+        policyVersion: CONSENT_POLICY_VERSION,
+        decidedAt: allowAt,
+      },
+      {
+        id: newId(allowAt),
+        viewerId: keptId,
+        analytics: true,
+        policyVersion: CONSENT_POLICY_VERSION,
+        decidedAt: allowAt,
+      },
+    ]);
+    await db.insert(schema.viewStats).values([
+      {
+        shareId: share.id,
+        viewerId: declinedId,
+        videoId,
+        opens: 1,
+        plays: 1,
+        watchedMs: 40_000,
+        maxPositionMs: 80_000,
+        completed: false,
+        lastAt: allowAt,
+      },
+      {
+        shareId: share.id,
+        viewerId: keptId,
+        videoId,
+        opens: 1,
+        plays: 2,
+        watchedMs: 1_000,
+        maxPositionMs: 45_000,
+        completed: false,
+        lastAt: allowAt,
+      },
+    ]);
+    await db.insert(schema.viewEvents).values([
+      {
+        id: newId(allowAt),
+        shareId: share.id,
+        viewerId: declinedId,
+        videoId,
+        type: 'play',
+        positionMs: 80_000,
+        watchedMs: 40_000,
+        createdAt: allowAt,
+      },
+      {
+        id: newId(allowAt + 1),
+        shareId: share.id,
+        viewerId: keptId,
+        videoId,
+        type: 'play',
+        positionMs: 45_000,
+        watchedMs: 1_000,
+        createdAt: allowAt + 1,
+      },
+    ]);
+
+    await rooms.recordConsent(db, {
+      viewerId: declinedId,
+      analytics: false,
+      policyVersion: CONSENT_POLICY_VERSION,
+      at: tick(),
+    });
+
+    const totals = await shares.totalsOf(db, share.id);
+    expect(totals).toMatchObject({ viewers: 1, forwards: 0, plays: 2, watchedMs: 1_000, opens: 1 });
+    expect(await shares.timelineOf(db, share.id, 20)).toEqual([
+      expect.objectContaining({ email: 'yes@client.com', type: 'play' }),
+    ]);
+    const completion = await shares.completionOf(db, share.id, [videoId]);
+    expect(completion.byVideo).toEqual([{ videoId, average: 0.5, started: 1 }]);
+    expect(completion.average).toBe(0.5);
+    const page = await shares.list(db, { limit: 10, now: tick() });
+    expect(page.items.map((item) => ({ opens: item.opens, plays: item.plays }))).toEqual([
+      { opens: 1, plays: 2 },
+    ]);
+    const global = await adminAnalytics.globalAnalytics(db, { since: 0, now: tick() });
+    expect(global.totals.plays).toBe(1);
+    expect(global.totals.watchedMs).toBe(1_000);
+    expect(global.totals.forwards).toBe(0);
+    expect(global.recentForwards).toEqual([]);
+    expect(global.topByPlays).toEqual([
+      expect.objectContaining({ videoId, plays: 1, watchedMs: 1_000 }),
+    ]);
+    expect(await adminAnalytics.videoEngagement(db, videoId)).toMatchObject({
+      views: 1,
+      plays: 2,
+    });
+    const people = await shares.viewersOf(db, share.id, 10);
+    const declined = people.find((person) => person.email === 'no@client.com');
+    expect(
+      summarizeViewers(
+        declined ? [declined] : [],
+        await shares.viewStatsFor(db, share.id, [declinedId]),
+        new Map([[videoId, 90_000]]),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        email: 'no@client.com',
+        opens: null,
+        plays: null,
+        watchedMs: null,
+        completionByVideo: null,
+      }),
+    ]);
   });
 });
 

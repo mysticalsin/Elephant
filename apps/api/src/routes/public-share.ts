@@ -20,6 +20,7 @@ import {
   parseViewerCookie,
   PlaybackGrantBody,
   resolveRightsGate,
+  rightsVerdict,
   ROOM_SETTING_KEYS,
   serializeViewerCookie,
   sessionIdHash,
@@ -69,7 +70,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   const { db, clock, config, storage } = deps;
   const base = '/api/public/s/:token';
 
-  // Responses depend on a cookie and on time: never cache them unless the route says otherwise (the poster) (the headers also set Referrer-Policy globally).
+  // Responses depend on a cookie and on time, so none of them are stored (Referrer-Policy is set globally).
   app.use('/api/public/*', async (c, next) => {
     await next();
     if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
@@ -407,13 +408,15 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     const { share, session } = await viewerContext(c);
     const token = c.req.param('token');
     const items = await viewers.reelOf(db, share.id);
-    const [rights, receipt] = await Promise.all([
+    const [rights, receipt, gateValue] = await Promise.all([
       rooms.rightsFor(
         db,
         items.map((i) => i.videoId),
       ),
       rooms.latestConsent(db, session.viewerId),
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
     ]);
+    const gate = resolveRightsGate(gateValue);
     return c.json({
       title: share.title,
       message: share.message,
@@ -427,22 +430,25 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
         policyVersion: CONSENT_POLICY_VERSION,
       },
       items: items.map((i) => {
-        // Re-checked on every read: the create-time check was not atomic and videos are archived or deleted later.
-        const available = i.status === 'published' && i.durationMs !== null;
+        // Re-checked on every read: the create-time check was not atomic, and rights or publication can change.
+        const row = rights.get(i.videoId) ?? null;
+        const verdict = rightsVerdict(row ? rooms.factsOf(row) : null, gate, clock.now());
+        const available =
+          i.status === 'published' && i.durationMs !== null && verdict.block === null;
         return {
           videoId: i.videoId,
           title: i.title,
           durationMs: available ? i.durationMs : null,
           posterUrl: available ? `/api/public/s/${token}/videos/${i.videoId}/poster` : null,
           chapters: available ? (i.chapters ?? []) : [],
-          illustrative: rights.get(i.videoId)?.status === 'illustrative',
+          illustrative: verdict.illustrative,
           available,
         };
       }),
     });
   });
 
-  /** The share's video with a published version, or a plain 404 (not in the share, or no longer available). */
+  /** The share's video with a published version that `rightsVerdict` still allows, or a plain 404. */
   async function playableItem(shareId: string, videoId: string) {
     const item = await viewers.itemOf(db, shareId, videoId);
     if (
@@ -453,6 +459,16 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
     ) {
       throw new AppError('not_found', 'Video not available');
     }
+    const [row, gateValue] = await Promise.all([
+      rooms.rightsOf(db, item.videoId),
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
+    ]);
+    const verdict = rightsVerdict(
+      row ? rooms.factsOf(row) : null,
+      resolveRightsGate(gateValue),
+      clock.now(),
+    );
+    if (verdict.block !== null) throw new AppError('not_found', 'Video not available');
     return { ...item, versionId: item.versionId, durationMs: item.durationMs };
   }
 
@@ -465,7 +481,7 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
       headers: {
         'Content-Type': 'image/jpeg',
         'Content-Length': String(poster.size),
-        'Cache-Control': 'private, max-age=300',
+        'Cache-Control': 'private, no-store',
       },
     });
   });

@@ -624,10 +624,12 @@ describe('failures', () => {
         data: {
           versionId: VERSION,
           step: 'analyze',
-          error: 'Error: model said: api-key sk-123 invalid',
+          code: 'Error',
         },
       },
     ]);
+    expect(JSON.stringify(w.logs)).not.toContain('sk-123');
+    expect(JSON.stringify(w.logs)).not.toContain('model said');
     await failPipeline(w.deps, VERSION, error);
     expect(w.store.version).toMatchObject({
       status: 'failed',

@@ -3,10 +3,13 @@ import {
   rewriteManifest,
   verifyGrant,
   readObjectBytes,
+  resolveRightsGate,
+  rightsVerdict,
+  ROOM_SETTING_KEYS,
   shareState,
   type GrantClaims,
 } from '@vision/core';
-import { adminVideos, library, users, viewers } from '@vision/db';
+import { adminVideos, library, rooms, settingsRepo, users, viewers } from '@vision/db';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import { resolveRange } from '../http-range.js';
@@ -22,9 +25,10 @@ const hlsBase = (claims: GrantClaims) =>
 
 /**
  * HLS playback through the Worker. Authentication is the grant in the URL alone (no cookie), so staff and the
- * external viewers of Screenings use the same routes. Manifests re-check the database on every fetch (they are
- * fetched once per grant refresh, so revoking access takes effect within one grant lifetime); segments, the hot
- * path, check only the signature and expiry.
+ * external viewers of Screenings use the same routes. Manifests and segments re-check who may watch on every
+ * fetch, so a revoked share, a disabled account or a lost admin role stops playback on the next request,
+ * including a byte range of a segment already in flight. Segments also re-check the story-rights verdict, so
+ * a revoked or expired story stops the next segment the same way.
  */
 export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -43,9 +47,8 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
   /**
    * Who may keep playing. User grants need a user who still exists and is not disabled. Viewer grants need their
    * Screening to be live (it exists, is not revoked, has not expired) and still to list this video, and the viewer
-   * to belong to it; the published-version check is `authorizeManifest`'s. A viewer grant without a share is
-   * never honoured. Segments are not checked here: after a revoke or expiry, playback already under way ends
-   * when the grant expires (at most `PLAYBACK_GRANT_TTL_SECONDS`, 5 minutes by default; longer for native HLS).
+   * to belong to it. A viewer grant without a share is never honoured. Manifests and segments both call this,
+   * through `authorizeManifest`, before any object is read.
    */
   async function authorizeSubject(claims: GrantClaims): Promise<void> {
     const [kind, subjectId] = claims.sub.split(':');
@@ -92,6 +95,25 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
       found.version.videoId !== claims.videoId ||
       found.version.hlsPrefix !== hlsBase(claims)
     ) {
+      throw new AppError('forbidden', 'Playback is no longer available');
+    }
+  }
+
+  /**
+   * Story rights, after `authorizeManifest` and before any object read. `rightsVerdict` is the only rule.
+   * Revoked and expired refuse the segment. Any other outcome is unchanged.
+   */
+  async function authorizeStoryRights(claims: GrantClaims): Promise<void> {
+    const [row, gateValue] = await Promise.all([
+      rooms.rightsOf(db, claims.videoId),
+      settingsRepo.get(db, ROOM_SETTING_KEYS.rightsGate),
+    ]);
+    const verdict = rightsVerdict(
+      row ? rooms.factsOf(row) : null,
+      resolveRightsGate(gateValue),
+      clock.now(),
+    );
+    if (verdict.block === 'revoked' || verdict.block === 'expired') {
       throw new AppError('forbidden', 'Playback is no longer available');
     }
   }
@@ -144,10 +166,14 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!RENDITION.test(rendition) || !SEGMENT.test(segment)) {
       throw new AppError('validation', 'Invalid segment path');
     }
+    await authorizeManifest(claims);
+    await authorizeStoryRights(claims);
     const key = `${hlsBase(claims)}${rendition}/${segment}`;
+    // Revoked or expired story rights were re-checked above, including a byte range, so a cache must not
+    // keep the bytes. `authorizeManifest` is the subject and publication check, not that verdict.
     const headers = {
       'Content-Type': 'video/mp2t',
-      'Cache-Control': 'private, max-age=60',
+      'Cache-Control': 'private, no-store',
       'Accept-Ranges': 'bytes',
     };
 

@@ -1,6 +1,7 @@
 import {
   failPipeline,
   NonRetryableStepError,
+  PipelineError,
   runPipeline,
   type PipelineDeps,
   type StepRunner,
@@ -21,6 +22,50 @@ export const STEP_CONFIG = {
   timeout: '15 minutes',
 } as const;
 
+/**
+ * A class name Workflows may store. `error.name` is caller-controlled, so a value that is not an
+ * identifier (a secret written into the name) is replaced with `unknown`.
+ */
+const ERROR_CLASS = /^[A-Za-z_$][A-Za-z0-9_$]{0,40}$/;
+
+function errorClass(error: unknown): string {
+  return error instanceof Error && ERROR_CLASS.test(error.name) ? error.name : 'unknown';
+}
+
+/**
+ * The only failure Workflows may persist: the step name and the error class.
+ * The upstream message and `cause` stay off the object, so a key or transcript quoted by a
+ * provider cannot reach the step log.
+ */
+function workflowStepFailure(step: string, error: unknown): Error {
+  const code = errorClass(error);
+  const failure = new Error(`${step}: ${code}`);
+  failure.name = code;
+  return failure;
+}
+
+const PIPELINE_STEP = /^Processing failed in step ([A-Za-z0-9_-]+)$/;
+
+/**
+ * What `run` throws after the version is marked failed. A wrapped pipeline failure names its step;
+ * the class is taken from the cause when there is one, and neither the cause nor its message is copied.
+ * A pipeline error with no cause keeps its own short sentence: that sentence is written for admins
+ * and does not quote the provider.
+ */
+function failureForWorkflow(error: unknown): Error {
+  if (error instanceof PipelineError) {
+    const step = PIPELINE_STEP.exec(error.message)?.[1];
+    if (step) return workflowStepFailure(step, error.cause == null ? error : error.cause);
+    if (error.cause == null) {
+      const clean = new Error(error.message);
+      clean.name = 'PipelineError';
+      return clean;
+    }
+    return workflowStepFailure('pipeline', error.cause);
+  }
+  return workflowStepFailure('pipeline', error);
+}
+
 /** Adapts the core `StepRunner` to Workflow steps. */
 export function workflowStepRunner(step: WorkflowStep): StepRunner {
   return {
@@ -29,9 +74,12 @@ export function workflowStepRunner(step: WorkflowStep): StepRunner {
         try {
           return (await fn()) as Rpc.Serializable<T>;
         } catch (error) {
-          // Retrying cannot fix these: fail the step at once.
+          // Retrying cannot fix these: fail the step at once. The message is ours, and the cause is not copied.
           if (error instanceof NonRetryableStepError) throw new NonRetryableError(error.message);
-          throw error;
+          // A pipeline failure is already a short, non-sensitive sentence. Anything else is reduced
+          // before Workflows records the step error.
+          if (error instanceof PipelineError && error.cause == null) throw error;
+          throw workflowStepFailure(name, error);
         }
       }) as Promise<T>,
     sleep: (name, ms) => step.sleep(name, ms),
@@ -41,6 +89,9 @@ export function workflowStepRunner(step: WorkflowStep): StepRunner {
 /**
  * The durable video processing workflow. All orchestration lives in core's `runPipeline`; this class only maps
  * steps onto Workflow steps and, when the pipeline gives up, marks the version failed (step `mark-failed`).
+ * The error thrown back to Workflows names the step and the error class. An upstream message and
+ * `cause` are left off that object. A pipeline error that already has a short sentence and no cause
+ * keeps that sentence.
  * The app's Worker subclasses it to say how to build the dependencies from its own bindings and config.
  */
 export abstract class ProcessVideoWorkflowBase<Env> extends WorkflowEntrypoint<
@@ -60,7 +111,7 @@ export abstract class ProcessVideoWorkflowBase<Env> extends WorkflowEntrypoint<
         await failPipeline(deps, versionId, error);
         return { versionId };
       });
-      throw error;
+      throw failureForWorkflow(error);
     }
   }
 }

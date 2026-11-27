@@ -922,7 +922,7 @@ describe('GET /videos/:videoId/poster', () => {
     const ok = await req(ctx, 'GET', share.token, path, { cookie });
     expect(ok.status).toBe(200);
     expect(ok.headers.get('content-type')).toBe('image/jpeg');
-    expect(ok.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(ok.headers.get('cache-control')).toBe('private, no-store');
     expect(new TextDecoder().decode(await ok.arrayBuffer())).toBe(`POSTER-${v.videoId}`);
     const foreign = await seedVideo(ctx);
     expect(
@@ -935,6 +935,41 @@ describe('GET /videos/:videoId/poster', () => {
       .bind(v.videoId)
       .run();
     expect((await req(ctx, 'GET', share.token, path, { cookie })).status).toBe(404);
+  });
+
+  it('does not store the poster, so a rights block is not served from cache', async () => {
+    const { ctx, v, share } = await standard();
+    const path = `/videos/${v.videoId}/poster`;
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const putRights = (status: string, expiresAt: number | null) =>
+      env.DB.prepare(
+        `INSERT INTO video_rights (video_id, status, channels, expires_at, updated_at)
+         VALUES (?, ?, '[]', ?, ?)
+         ON CONFLICT(video_id) DO UPDATE SET
+           status = excluded.status,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      )
+        .bind(v.videoId, status, expiresAt, START)
+        .run();
+
+    const ok = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('private, no-store');
+    expect(new TextDecoder().decode(await ok.arrayBuffer())).toBe(`POSTER-${v.videoId}`);
+
+    await putRights('revoked', null);
+    const revoked = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(revoked.status).toBe(404);
+    expect(revoked.headers.get('cache-control')).toContain('no-store');
+    expect(revoked.headers.get('cache-control')).not.toContain('max-age');
+    expect(await revoked.text()).not.toContain(`POSTER-${v.videoId}`);
+
+    await putRights('cleared', START);
+    const expired = await req(ctx, 'GET', share.token, path, { cookie });
+    expect(expired.status).toBe(404);
+    expect(expired.headers.get('cache-control')).toContain('no-store');
+    expect(await expired.text()).not.toContain(`POSTER-${v.videoId}`);
   });
 });
 
@@ -1019,6 +1054,84 @@ describe('POST /videos/:videoId/playback-grant', () => {
       .run();
     expect((await grantOf(ctx, share.token, v.videoId, cookie)).status).toBe(410);
     expect((await play(ctx, grant)).status).toBe(403);
+  });
+
+  it('cuts a native grant segment the moment the screening is revoked', async () => {
+    const { ctx, v, share } = await standard();
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { grant, exp } = (await (
+      await grantOf(ctx, share.token, v.videoId, cookie, { native: true })
+    ).json()) as { grant: string; exp: number };
+    expect(exp).toBeGreaterThan(START);
+    const segment = `${ORIGIN}/api/play/${grant}/720p/seg_00000.ts`;
+    await env.BUCKET.put(
+      `videos/${v.videoId}/versions/${v.versionId}/hls/720p/seg_00000.ts`,
+      'SEG',
+    );
+    expect((await ctx.app.request(segment)).status).toBe(200);
+    await env.DB.prepare('UPDATE shares SET revoked_at = ? WHERE id = ?')
+      .bind(START + 1, share.id)
+      .run();
+    expect((await ctx.app.request(`${ORIGIN}/api/play/${grant}/master.m3u8`)).status).toBe(403);
+    expect((await ctx.app.request(segment)).status).toBe(403);
+    expect((await ctx.app.request(segment, { headers: { Range: 'bytes=0-1' } })).status).toBe(403);
+  });
+
+  it('refuses a segment, including a byte range, once story rights are revoked or expired', async () => {
+    const { ctx, v, share } = await standard();
+    const { cookie } = await verifyAs(ctx, share.token, 'jane@client.com');
+    const { grant, exp } = (await (
+      await grantOf(ctx, share.token, v.videoId, cookie, { native: true })
+    ).json()) as { grant: string; exp: number };
+    expect(exp).toBeGreaterThan(clock.t);
+    const segment = `${ORIGIN}/api/play/${grant}/720p/seg_00000.ts`;
+    await env.BUCKET.put(
+      `videos/${v.videoId}/versions/${v.versionId}/hls/720p/seg_00000.ts`,
+      'SEG',
+    );
+    const putRights = (status: string, expiresAt: number | null) =>
+      env.DB.prepare(
+        `INSERT INTO video_rights (video_id, status, channels, expires_at, updated_at)
+         VALUES (?, ?, '[]', ?, ?)
+         ON CONFLICT(video_id) DO UPDATE SET
+           status = excluded.status,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      )
+        .bind(v.videoId, status, expiresAt, START)
+        .run();
+    const fetchSegment = (range?: string) =>
+      ctx.app.request(segment, range ? { headers: { Range: range } } : undefined);
+    const textOf = async (res: Response) => new TextDecoder().decode(await res.arrayBuffer());
+
+    const open = await fetchSegment();
+    expect(open.status).toBe(200);
+    expect(open.headers.get('cache-control')).toBe('private, no-store');
+    expect(await textOf(open)).toBe('SEG');
+    const openRange = await fetchSegment('bytes=0-1');
+    expect(openRange.status).toBe(206);
+    expect(openRange.headers.get('cache-control')).toBe('private, no-store');
+
+    // A rights record that still allows sharing is not itself a refusal.
+    await putRights('cleared', START + DAY);
+    expect((await fetchSegment()).status).toBe(200);
+    expect((await fetchSegment('bytes=0-1')).status).toBe(206);
+
+    await putRights('revoked', null);
+    const revoked = await fetchSegment();
+    expect(revoked.status).toBe(403);
+    expect(await textOf(revoked)).not.toContain('SEG');
+    const revokedRange = await fetchSegment('bytes=0-1');
+    expect(revokedRange.status).toBe(403);
+    expect(await textOf(revokedRange)).not.toContain('SEG');
+
+    await putRights('cleared', START);
+    const expired = await fetchSegment();
+    expect(expired.status).toBe(403);
+    expect(await textOf(expired)).not.toContain('SEG');
+    const expiredRange = await fetchSegment('bytes=0-1');
+    expect(expiredRange.status).toBe(403);
+    expect(await textOf(expiredRange)).not.toContain('SEG');
   });
 
   it('stops honouring a grant when the share no longer lists the video', async () => {

@@ -239,15 +239,29 @@ export function createPipelineStore(db: Db): PipelineStore {
       if (!version) return;
       const decision = decideVersion(version.status, 'handToReview', version.id);
       if (!decision.ok) return;
-      // Notify only when this batch's compare-and-set wrote the decided status. A publish
-      // that committed after the read matches neither the update nor this guard.
-      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
-      const inserts = await notifyAdmins('version_ready', version, at, {}, wroteThisStatus);
-      await db.batch([
+      // The version update is the compare-and-set. A failure or a publish that lands after the
+      // read matches nothing, and RETURNING is empty. The parent video is not in this batch:
+      // a zero-row version write must not still move the video to needs_review.
+      const [wrote] = await db.batch([
         db
           .update(videoVersions)
           .set({ status: decision.status, error: null })
-          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status))),
+          .where(and(eq(videoVersions.id, versionId), eq(videoVersions.status, version.status)))
+          .returning({ id: videoVersions.id }),
+      ]);
+      if (wrote.length === 0) {
+        // Lost the compare-and-set. Re-read the version and leave both rows alone.
+        await db
+          .select({ status: videoVersions.status })
+          .from(videoVersions)
+          .where(eq(videoVersions.id, versionId))
+          .limit(1);
+        return;
+      }
+      // Notify only when this call's compare-and-set wrote the decided status.
+      const wroteThisStatus = sql`EXISTS (SELECT 1 FROM video_versions WHERE id = ${version.id} AND status = ${decision.status})`;
+      const inserts = await notifyAdmins('version_ready', version, at, {}, wroteThisStatus);
+      await db.batch([
         db
           .update(videos)
           .set({ status: 'needs_review', updatedAt: at })

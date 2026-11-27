@@ -240,6 +240,7 @@ export const RIGHTS_BLOCK_TEXT: Record<RightsBlock, string> = {
   expired: 'Sharing rights have expired',
   stale: 'Its evidence is overdue for review',
   internal_only: 'Approved for internal use only',
+  named_client_only: 'Approved for the named client only',
   channel_not_permitted: 'Not approved for sharing by link',
   unreviewed: 'Sharing rights have not been reviewed yet',
 };

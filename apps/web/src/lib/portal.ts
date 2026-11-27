@@ -194,8 +194,14 @@ export const useVideoRights = (videoId: string) =>
       api<VideoRightsView>(`/api/admin/videos/${encodeURIComponent(videoId)}/rights`, { signal }),
   });
 
+export type VideoRightsWrite = Omit<VideoRights, 'evidenceDate' | 'reviewDueAt' | 'expiresAt'> & {
+  evidenceDate: string | null;
+  reviewDueAt: string | null;
+  expiresAt: string | null;
+};
+
 export const useSaveVideoRights = (videoId: string) =>
-  useAdminMutation((rights: VideoRights) =>
+  useAdminMutation((rights: VideoRightsWrite) =>
     api<VideoRightsView>(`/api/admin/videos/${encodeURIComponent(videoId)}/rights`, {
       method: 'PUT',
       body: rights,

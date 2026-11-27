@@ -208,9 +208,9 @@ describe('story rights and freshness', () => {
       audience: 'external',
       channels: ['link', 'meeting'],
       evidenceSource: 'Synthetic release form #1',
-      evidenceDate: START - DAY,
+      evidenceDate: '2023-11-13',
       approvedVersionId: versionId,
-      reviewDueAt: START + 90 * DAY,
+      reviewDueAt: '2024-02-12',
       ownerRole: 'Proof librarian',
     });
     expect(ok.status).toBe(200);
@@ -218,6 +218,8 @@ describe('story rights and freshness', () => {
     expect(body.rights).toMatchObject({
       status: 'cleared',
       channels: ['link', 'meeting'],
+      evidenceDate: Date.parse('2023-11-13T23:59:59.000Z'),
+      reviewDueAt: Date.parse('2024-02-12T23:59:59.000Z'),
       updatedBy: ctx.admin.user.id,
       updatedAt: START,
     });
@@ -230,13 +232,22 @@ describe('story rights and freshness', () => {
     ).toBe(1);
   });
 
-  it('blocks revoked, expired, stale and internal-only stories from new screenings whatever the gate', async () => {
+  it('blocks revoked, expired, stale, internal-only and named-client stories from new screenings', async () => {
     const ctx = await setup();
     const cases = [
       [{ status: 'revoked' }, 'revoked'],
-      [{ status: 'illustrative', expiresAt: START }, 'expired'],
-      [{ status: 'illustrative', reviewDueAt: START - 1 }, 'stale'],
+      [{ status: 'illustrative', expiresAt: '2000-01-01' }, 'expired'],
+      [{ status: 'illustrative', reviewDueAt: '2000-01-01' }, 'stale'],
       [{ status: 'illustrative', audience: 'internal' }, 'internal_only'],
+      [
+        {
+          status: 'cleared',
+          audience: 'named_client',
+          channels: ['link'],
+          evidenceSource: 'Synthetic release form #1',
+        },
+        'named_client_only',
+      ],
       [{ status: 'illustrative', channels: ['meeting'] }, 'channel_not_permitted'],
     ] as const;
     for (const [rights, reason] of cases) {
@@ -410,6 +421,40 @@ describe('story rights and freshness', () => {
       items: { illustrative: boolean }[];
     };
     expect(reel.items.map((i) => i.illustrative)).toEqual([true]);
+  });
+
+  it('follows the current rights verdict on an existing link', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    await putRights(ctx, videoId, { status: 'illustrative' });
+    const share = await seedShare(ctx, [videoId]);
+    const cookie = await verifyAs(ctx, share.token, BUYER);
+    const reel = async () =>
+      (
+        (await (await pub(ctx, 'GET', share.token, '/reel', { cookie })).json()) as {
+          items: { illustrative: boolean; available: boolean }[];
+        }
+      ).items[0];
+    const grant = () =>
+      pub(ctx, 'POST', share.token, `/videos/${videoId}/playback-grant`, { cookie });
+
+    expect(await reel()).toMatchObject({ illustrative: true, available: true });
+    expect((await grant()).status).toBe(200);
+
+    await putRights(ctx, videoId, { status: 'revoked' });
+    expect(await reel()).toMatchObject({ illustrative: false, available: false });
+    expect((await grant()).status).toBe(404);
+
+    await putRights(ctx, videoId, { status: 'illustrative', audience: 'internal' });
+    expect(await reel()).toMatchObject({ illustrative: true, available: false });
+    expect((await grant()).status).toBe(404);
+
+    await putRights(ctx, videoId, { status: 'illustrative', expiresAt: '2000-01-01' });
+    expect(await reel()).toMatchObject({ illustrative: true, available: false });
+
+    await putRights(ctx, videoId, { status: 'illustrative' });
+    expect(await reel()).toMatchObject({ illustrative: true, available: true });
+    expect((await grant()).status).toBe(200);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   domainLockAllows,
   meetingBrief,
   meetingBriefText,
+  calendarDateText,
   resolveRightsGate,
   rightsVerdict,
   type BriefQuestion,
@@ -45,6 +46,9 @@ describe('rightsVerdict', () => {
       expect(rightsVerdict(facts({ expiresAt: NOW }), gate, NOW).block).toBe('expired');
       expect(rightsVerdict(facts({ reviewDueAt: NOW - 1 }), gate, NOW).block).toBe('stale');
       expect(rightsVerdict(facts({ audience: 'internal' }), gate, NOW).block).toBe('internal_only');
+      expect(
+        rightsVerdict(facts({ audience: 'named_client', channels: ['link'] }), gate, NOW).block,
+      ).toBe('named_client_only');
       expect(rightsVerdict(facts({ channels: ['meeting'] }), gate, NOW).block).toBe(
         'channel_not_permitted',
       );
@@ -160,7 +164,7 @@ describe('PutVideoRightsBody', () => {
     audience: 'external',
     channels: ['link', 'link'],
     evidenceSource: 'Signed client release (synthetic)',
-    evidenceDate: NOW,
+    evidenceDate: '2023-11-14',
     caveats: '',
     approvedVersionId: null,
     reviewDueAt: null,
@@ -179,6 +183,24 @@ describe('PutVideoRightsBody', () => {
     expect(
       PutVideoRightsBody.safeParse({ ...base, status: 'unreviewed', evidenceSource: null }).success,
     ).toBe(true);
+  });
+
+  it('stores a calendar date as the end of that UTC day', () => {
+    const parsed = PutVideoRightsBody.parse({
+      ...base,
+      evidenceDate: '2026-11-12',
+      reviewDueAt: '2026-11-13',
+      expiresAt: '2026-11-12',
+    });
+    expect(parsed.evidenceDate).toBe(Date.parse('2026-11-12T23:59:59.000Z'));
+    expect(parsed.reviewDueAt).toBe(Date.parse('2026-11-13T23:59:59.000Z'));
+    expect(parsed.expiresAt).toBe(Date.parse('2026-11-12T23:59:59.000Z'));
+    expect(calendarDateText(parsed.evidenceDate!)).toBe('2026-11-12');
+    expect(calendarDateText(Date.parse('2026-11-12T22:59:59.000Z'))).toBe('2026-11-12');
+    expect(PutVideoRightsBody.safeParse({ ...base, evidenceDate: '2026-02-31' }).success).toBe(
+      false,
+    );
+    expect(PutVideoRightsBody.safeParse({ ...base, expiresAt: '12/11/2026' }).success).toBe(false);
   });
 });
 

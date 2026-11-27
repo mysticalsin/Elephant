@@ -142,6 +142,11 @@ describe('ProcessVideoWorkflow (Cloudflare Workflows engine)', () => {
     await new CloudflareWorkflow(env.PROCESS_VIDEO).start(VERSION);
     const [instance] = await instances.get();
     await instance?.waitForStatus('errored');
+    if (!instance) throw new Error('missing workflow instance');
+    const failure = await instance.getError();
+    expect(failure).toEqual({ name: 'Error', message: 'analyze: Error' });
+    expect(JSON.stringify(failure)).not.toContain('secret-token-123');
+    expect(JSON.stringify(failure)).not.toContain('model said');
 
     expect(await first('SELECT status, error FROM video_versions')).toEqual({
       status: 'failed',

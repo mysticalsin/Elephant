@@ -23,6 +23,13 @@ describe('formatters', () => {
     expect(formatRelative(now - 3 * 3_600_000, now)).toBe('3 hours ago');
     expect(formatRelative(now + 2 * 86_400_000, now)).toBe('in 2 days');
     expect(formatRelative(now - 5_000, now)).toBe('just now');
+    expect(formatRelative(now - 91_000, now)).toBe('1 minute ago');
+    expect(formatRelative(now - 119_000, now)).toBe('1 minute ago');
+    expect(formatRelative(now - 120_000, now)).toBe('2 minutes ago');
+    expect(formatRelative(now + 95_000, now)).toBe('in 1 minute');
+    expect(formatRelative(now + 120_000, now)).toBe('in 2 minutes');
+    expect(formatRelative(now - 90 * 60_000, now)).toBe('1 hour ago');
+    expect(formatRelative(now - 36 * 3_600_000, now)).toBe('yesterday');
   });
   it('derives initials from the name, else the email', () => {
     expect(initialsOf('Ada Lovelace King', 'a@x.com')).toBe('AL');

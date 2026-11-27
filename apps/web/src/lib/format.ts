@@ -79,7 +79,8 @@ const STEPS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
 export function formatRelative(ms: number, now: number = Date.now()): string {
   const diff = ms - now;
   for (const [unit, size] of STEPS) {
-    if (Math.abs(diff) >= size) return RELATIVE.format(Math.round(diff / size), unit);
+    // Whole units. Rounding calls 91 seconds "2 minutes ago" and 95 seconds ahead "in 2 minutes".
+    if (Math.abs(diff) >= size) return RELATIVE.format(Math.trunc(diff / size), unit);
   }
   return 'just now';
 }

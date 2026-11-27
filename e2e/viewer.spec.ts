@@ -530,12 +530,14 @@ test.describe('the room', () => {
     page.on('request', record);
     const landing = await page.goto(`/s/${main.token}`);
     expect(landing?.headers()['referrer-policy']).toBe('no-referrer');
+    expect(await page.evaluate(() => document.referrer)).toBe('');
     await typeCode(page, await requestCode(page, uniqueEmail('customer')));
     await expect(page.getByRole('heading', { level: 1, name: TITLES.one })).toBeVisible();
     await play(page);
     await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(0.5);
     const privacy = await page.goto(`/s/${main.token}/privacy`);
     expect(privacy?.headers()['referrer-policy']).toBe('no-referrer');
+    expect(await page.evaluate(() => document.referrer)).toBe('');
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
     page.off('request', record);
 
@@ -545,7 +547,10 @@ test.describe('the room', () => {
     expect(requests.length).toBeGreaterThan(10);
     expect(requests.some((r) => r.url.includes('/api/public/s/'))).toBe(true);
     expect(requests.some((r) => r.url.includes('/api/play/'))).toBe(true);
-    expect(requests.filter((r) => r.referer !== undefined)).toEqual([]);
+    // Chromium keeps Referer in the provisional header map as an empty string when it did not send the header, and
+    // allHeaders() returns that string for a memory-cache hit (no raw headers). Absent and empty leak nothing. The
+    // document policy and document.referrer above are the other half. A non-empty value would be the token leaving.
+    expect(requests.filter((r) => r.referer !== undefined && r.referer !== '')).toEqual([]);
   });
 });
 

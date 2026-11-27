@@ -30,7 +30,6 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
-import { noticeShareIfExpired, notifyShareCreated, notifyShareLifecycle } from '../share-notice.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
@@ -239,12 +238,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       link: url,
       expiresAt,
     });
-    await notifyShareCreated(deps, {
-      shareId: id,
-      title,
-      actorName: user.name,
-      videoIds: body.videoIds,
-    });
     c.header('Cache-Control', 'no-store');
     return c.json({ id, url, ...invites }, 201);
   });
@@ -348,7 +341,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/shares/:id', async (c) => {
     const share = await visibleShare(c);
-    await noticeShareIfExpired(deps, share);
     const [items, viewerRows, totals, timeline] = await Promise.all([
       shares.itemsOf(db, share.id),
       shares.viewersOf(db, share.id, VIEWER_LIMIT + 1),
@@ -416,7 +408,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
    * sealed (AES-GCM); every view is audited by share id only, and the link is never logged or cached.
    */
   app.get('/api/shares/:id/link', async (c) => {
-    const user = currentUser(c);
     const share = await visibleShare(c);
     if (share.revokedAt !== null) throw new AppError('gone', 'This screening has been revoked');
     const sealed = await shares.tokenEncOf(db, share.id);
@@ -426,8 +417,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
       db,
       auditFor(deps, c, { action: 'share.link_view', targetType: 'share', targetId: share.id }),
     );
-    await notifyShareLifecycle(deps, { kind: 'link_copied', share, actorName: user.name });
-    await noticeShareIfExpired(deps, share);
     c.header('Cache-Control', 'no-store');
     return c.json({ url: `${config.appOrigin}/s/${token}` });
   });
@@ -460,10 +449,9 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.post('/api/shares/:id/revoke', async (c) => {
-    const user = currentUser(c);
     const share = await changeableShare(c);
     const now = clock.now();
-    const applied = await shares.revoke(db, {
+    await shares.revoke(db, {
       shareId: share.id,
       at: now,
       audit: auditFor(deps, c, {
@@ -473,9 +461,6 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
         at: now,
       }),
     });
-    if (applied) {
-      await notifyShareLifecycle(deps, { kind: 'revoked', share, actorName: user.name });
-    }
     const current = await shares.findPublicById(db, share.id);
     return c.json({ id: share.id, revokedAt: current?.revokedAt ?? now });
   });

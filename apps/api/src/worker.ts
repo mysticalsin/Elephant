@@ -30,7 +30,6 @@ import {
   createRetentionStore,
   createRateLimiter,
   createSessionStore,
-  type Db,
 } from '@vision/db';
 import type { Hono } from 'hono';
 import { createApp } from './app.js';
@@ -39,7 +38,6 @@ import { systemClock } from './deps.js';
 import { httpsRedirect } from './https.js';
 import type { Env } from './env.js';
 import { runScheduled } from './scheduled.js';
-import { noticeExpiredShares } from './share-notice.js';
 import { recomputeAll } from './access-scope.js';
 import type { AppEnv } from './types.js';
 
@@ -53,22 +51,6 @@ function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock
     tokenSecret: config.secrets.mediaTokenSecret,
     appOrigin: config.appOrigin,
     clock,
-  });
-}
-
-/**
- * The mailer for this process. `EMAIL` and `EMAIL_FROM` are optional: without them,
- * MAILER=cloudflare still fails closed, and MAILER=disabled sends nothing.
- */
-function mailerFor(env: Env, config: AppConfig, db: Db, clock: Clock) {
-  const from = env.EMAIL_FROM?.trim();
-  return createMailer(config.mailer, {
-    db,
-    clock,
-    email:
-      env.EMAIL && from
-        ? { binding: env.EMAIL, from: { email: from, name: 'Mantu Vision' } }
-        : undefined,
   });
 }
 
@@ -128,7 +110,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       db,
       clock,
       config,
-      mailer: mailerFor(env, config, db, clock),
+      mailer: createMailer(config.mailer, { db, clock }),
       rateLimiter: createRateLimiter(db, clock),
       otpStore: createOtpStore(db),
       sessionStore: createSessionStore(db),
@@ -166,19 +148,9 @@ export default {
   // Daily cron (wrangler.jsonc). The handler returns the same promise it passes to
   // waitUntil, so the event stays open until the audit row is written.
   scheduled: (_controller, env, ctx) => {
-    const { config, db, clock, storage } = createPlatform(env);
+    const { db, clock, storage } = createPlatform(env);
     const mode = retentionPurgeMode(env.RETENTION_PURGE);
     const run = (async () => {
-      try {
-        await noticeExpiredShares({
-          db,
-          clock,
-          config,
-          mailer: mailerFor(env, config, db, clock),
-        });
-      } catch (err) {
-        console.error('share.expire notice failed:', err instanceof Error ? err.name : 'unknown');
-      }
       if (mode === 'off') {
         console.log(
           'retention.skipped',

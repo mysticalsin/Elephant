@@ -30,8 +30,6 @@ export const PRIVACY_NOTE = {
     'Vision records your email address and viewing activity so the sender can see who watched; viewing data is deleted after 24 months.',
   internal:
     'This message contains a viewer’s email address; share it only with people who need it.',
-  operator:
-    'This notice goes only to the Vision operator. It names the screening, not the people invited to watch.',
 } as const;
 
 /** Escapes text for element content and double-quoted attributes (the only contexts used here). */

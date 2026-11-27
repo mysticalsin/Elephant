@@ -4,6 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { createRoutes } from '@/router';
 import { MEMBER, json, renderRoutes, signedInAs, stubApi } from './helpers';
 
+// jsdom has no ResizeObserver, which Radix's checkbox measures with.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 const BID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const OTHER = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 

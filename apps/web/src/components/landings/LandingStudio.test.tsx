@@ -5,6 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, json } from '../../../test/helpers';
 import { LandingStudio } from './LandingStudio';
 
+// jsdom has no ResizeObserver, which Radix's checkbox measures with.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 function renderStudio() {
   return renderWithProviders(
     <MemoryRouter>

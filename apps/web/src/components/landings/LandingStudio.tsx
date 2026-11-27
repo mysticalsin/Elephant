@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { CopyButton } from '@/components/share/CopyLink';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input, Label } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
 interface ShareRow {
@@ -131,53 +133,81 @@ function useStudioPage(slug: string) {
 
 type StudioPage = ReturnType<typeof useStudioPage> & { slug: string; name: string };
 
-function LandingPageCard({ page }: { page: StudioPage }) {
+const areaClass =
+  'min-h-24 w-full rounded-xl border border-input bg-card px-4 py-3 text-base text-foreground placeholder:text-muted-foreground transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
+
+function Choice({
+  id,
+  label,
+  status,
+  on,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  status: string;
+  on: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium text-heading">
+          {label}
+        </label>
+        <p className="mt-1 text-sm text-muted-foreground">{status}</p>
+      </div>
+      <Checkbox id={id} checked={on} onCheckedChange={(value) => onChange(value === true)} />
+    </div>
+  );
+}
+
+function LandingPage({ page }: { page: StudioPage }) {
   const { slug, name, film, setFilm, anonymized, setAnonymized, search, rejected } = page;
   return (
-    <li className="grid min-w-0 gap-4 rounded-3xl border border-border bg-card p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h4 className="text-lg font-medium text-heading">{name}</h4>
-        <p className="text-sm text-muted-foreground">
-          {anonymized ? 'Anonymized' : 'Not anonymized'}
-        </p>
+    <article className="grid min-w-0 gap-8 border-t border-border py-10 first:border-t-0 first:pt-0 sm:py-12">
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 max-w-xl">
+          <h3 className="text-xl text-heading">{name}</h3>
+          <p className="mt-2 text-base leading-relaxed text-muted-foreground">
+            Public. A visitor opens this with no sign-in.
+          </p>
+        </div>
+        <Button asChild variant="secondary" className="w-fit">
+          <Link to={`/for/${slug}${search}`}>{`Open ${name}`}</Link>
+        </Button>
       </div>
-      <div className="grid gap-2">
-        <label className="text-sm font-medium text-heading" htmlFor={`film-${slug}`}>
-          Chosen video
-        </label>
-        <input
+      <div className="max-w-2xl">
+        <Label htmlFor={`film-${slug}`}>Chosen video</Label>
+        <Input
           id={`film-${slug}`}
-          className="h-12 w-full rounded-xl border border-input bg-card px-4 text-base"
           value={film}
           placeholder="https:// address or a Vision asset path"
           onChange={(event) => setFilm(event.target.value)}
         />
-        {rejected ? <p className="text-sm text-danger">That film cannot be used.</p> : null}
-        <p className="text-sm text-muted-foreground">
+        {rejected ? (
+          <p className="mt-2 text-sm text-danger" role="alert">
+            That film cannot be used.
+          </p>
+        ) : null}
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Leave this empty and the local sample film stays on the page.
         </p>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={anonymized}
-          onChange={(event) => setAnonymized(event.target.checked)}
+      <div className="max-w-2xl">
+        <Choice
+          id={`anonymized-${slug}`}
+          label="Anonymized"
+          status={anonymized ? 'Anonymized' : 'Not anonymized'}
+          on={anonymized}
+          onChange={setAnonymized}
         />
-        Anonymized
-      </label>
-      <div>
-        <Link className="text-base font-medium text-heading underline" to={`/for/${slug}${search}`}>
-          {`Open ${name}`}
-        </Link>
-        <p className="text-sm text-muted-foreground">
-          Public. A visitor opens this with no sign-in.
-        </p>
       </div>
-    </li>
+    </article>
   );
 }
 
-function DocumentSendCard({ page }: { page: StudioPage }) {
+function DocumentSend({ page }: { page: StudioPage }) {
   const linkField = useRef<HTMLInputElement>(null);
   const {
     slug,
@@ -202,79 +232,77 @@ function DocumentSendCard({ page }: { page: StudioPage }) {
   } = page;
 
   return (
-    <li className="grid min-w-0 gap-4 rounded-3xl border border-border bg-card p-5">
-      <h4 className="text-lg font-medium text-heading">{name}</h4>
-      <ul className="grid gap-2">
-        <li>
+    <article className="grid min-w-0 gap-10 border-t border-border py-12 first:border-t-0 first:pt-0 sm:py-16">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <h3 className="text-xl text-heading">{name}</h3>
+        <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <a
-            className="text-base text-heading underline"
+            className="font-medium text-heading underline decoration-border underline-offset-4 hover:decoration-heading"
             href={`/api/landing-pages/${slug}/pptx${search}`}
           >
             PowerPoint
           </a>
-        </li>
-        <li>
           <a
-            className="text-base text-heading underline"
+            className="font-medium text-heading underline decoration-border underline-offset-4 hover:decoration-heading"
             href={`/api/landing-pages/${slug}/docx${search}`}
           >
             Word proposal
           </a>
-          <p className="text-sm text-muted-foreground">
-            The PowerPoint and the Word proposal need a sign-in. The send is one copied link.
-          </p>
-        </li>
-      </ul>
-      <form className="grid gap-3" onSubmit={(event) => void createShare(event)}>
-        <label className="grid gap-1 text-sm" htmlFor={`recipients-${slug}`}>
-          Recipients
+        </p>
+      </div>
+      <form className="grid max-w-2xl gap-8" onSubmit={(event) => void createShare(event)}>
+        <div>
+          <Label htmlFor={`recipients-${slug}`}>Recipients</Label>
           <textarea
             id={`recipients-${slug}`}
-            className="min-h-20 rounded-xl border border-input bg-card px-4 py-3 text-base"
+            className={areaClass}
             required
             value={recipients}
             onChange={(event) => setRecipients(event.target.value)}
           />
-        </label>
-        <label className="grid gap-1 text-sm" htmlFor={`expiry-${slug}`}>
-          Expiry
-          <input
-            id={`expiry-${slug}`}
-            className="h-12 rounded-xl border border-input bg-card px-4 text-base"
-            type="datetime-local"
-            required
-            value={expires}
-            onChange={(event) => setExpires(event.target.value)}
+        </div>
+        <div className="grid gap-8 sm:grid-cols-2">
+          <div>
+            <Label htmlFor={`expiry-${slug}`}>Expiry</Label>
+            <Input
+              id={`expiry-${slug}`}
+              type="datetime-local"
+              required
+              value={expires}
+              onChange={(event) => setExpires(event.target.value)}
+            />
+          </div>
+          <div>
+            <Label htmlFor={`password-${slug}`}>Password</Label>
+            <Input
+              id={`password-${slug}`}
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <p className="mt-2 text-sm text-muted-foreground">Optional.</p>
+          </div>
+        </div>
+        <div className="grid gap-6">
+          <Choice
+            id={`download-${slug}`}
+            label="Download"
+            status={downloadAllowed ? 'On' : 'Off'}
+            on={downloadAllowed}
+            onChange={setDownloadAllowed}
           />
-        </label>
-        <label className="grid gap-1 text-sm" htmlFor={`password-${slug}`}>
-          Password
-          <input
-            id={`password-${slug}`}
-            className="h-12 rounded-xl border border-input bg-card px-4 text-base"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
+          <Choice
+            id={`watermark-${slug}`}
+            label="Watermark"
+            status={watermarkEnabled ? 'On' : 'Off'}
+            on={watermarkEnabled}
+            onChange={setWatermarkEnabled}
           />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={downloadAllowed}
-            onChange={(event) => setDownloadAllowed(event.target.checked)}
-          />
-          Download
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={watermarkEnabled}
-            onChange={(event) => setWatermarkEnabled(event.target.checked)}
-          />
-          Watermark
-        </label>
-        <Button type="submit">{`Create the ${name} link`}</Button>
+        </div>
+        <div>
+          <Button type="submit">{`Create the ${name} link`}</Button>
+        </div>
         {error ? (
           <p role="alert" className="text-sm text-danger">
             {error}
@@ -282,58 +310,57 @@ function DocumentSendCard({ page }: { page: StudioPage }) {
         ) : null}
       </form>
       {link ? (
-        <div className="grid gap-3">
-          <label className="grid gap-1 text-sm" htmlFor={`link-${slug}`}>
-            Document link
-            <input
-              id={`link-${slug}`}
-              ref={linkField}
-              className="h-12 rounded-xl border border-input bg-card px-4 text-base"
-              readOnly
-              value={link}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </label>
-          <CopyButton text={link} fallback={linkField} label={`Copy the ${name} link`} />
+        <div className="grid max-w-2xl gap-4 rounded-3xl bg-accent px-5 py-5 sm:px-6">
+          <Label htmlFor={`link-${slug}`}>Document link</Label>
+          <Input
+            id={`link-${slug}`}
+            ref={linkField}
+            readOnly
+            value={link}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <div>
+            <CopyButton text={link} fallback={linkField} label={`Copy the ${name} link`} />
+          </div>
         </div>
       ) : null}
-      {shares.length === 0 ? <p className="text-sm text-muted-foreground">No shares</p> : null}
-      <ul className="grid gap-3">
-        {shares.map((share) => (
-          <li
-            key={share.id}
-            className="grid gap-1 rounded-2xl border border-border px-4 py-3 text-sm"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>{share.recipients.join(', ')}</span>
-              <span>{share.opens} opens</span>
-            </div>
-            <p className="text-muted-foreground">
-              {new Date(share.expiresAt).toLocaleString()}
-              {share.downloadAllowed ? ' · Download' : ''}
-              {share.watermarkEnabled ? ' · Watermark' : ''}
-              {share.anonymized ? ' · Anonymized' : ''}
-              {share.revokedAt ? ' · Revoked' : ''}
-            </p>
-            {share.revokedAt ? null : (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => showLink(share.id)}
-                >
-                  {`Show the ${name} link`}
-                </Button>
-                <Button type="button" variant="danger" size="sm" onClick={() => revoke(share.id)}>
-                  Revoke
-                </Button>
+      {shares.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No shares</p>
+      ) : (
+        <ul className="grid min-w-0">
+          {shares.map((share) => (
+            <li key={share.id} className="grid gap-3 border-t border-border py-5 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <p className="min-w-0 text-base text-heading">{share.recipients.join(', ')}</p>
+                <p className="shrink-0 tabular-nums text-muted-foreground">{share.opens} opens</p>
               </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </li>
+              <p className="text-muted-foreground">
+                {new Date(share.expiresAt).toLocaleString()}
+                {share.downloadAllowed ? ' · Download' : ''}
+                {share.watermarkEnabled ? ' · Watermark' : ''}
+                {share.anonymized ? ' · Anonymized' : ''}
+                {share.revokedAt ? ' · Revoked' : ''}
+              </p>
+              {share.revokedAt ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => showLink(share.id)}
+                  >
+                    {`Show the ${name} link`}
+                  </Button>
+                  <Button type="button" variant="danger" size="sm" onClick={() => revoke(share.id)}>
+                    Revoke
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
   );
 }
 
@@ -347,40 +374,38 @@ export function LandingStudio() {
   ];
 
   return (
-    <section className="grid min-w-0 gap-8" aria-labelledby="landing-studio">
-      <h2 id="landing-studio" className="text-xl text-heading">
-        Landing page studio
-      </h2>
-      <section className="grid min-w-0 gap-3" aria-labelledby="studio-landing-pages">
-        <div>
-          <h3 id="studio-landing-pages" className="text-lg text-heading">
+    <section className="grid min-w-0 gap-20" aria-label="Landing page studio">
+      <section className="grid min-w-0 gap-10" aria-labelledby="studio-landing-pages">
+        <div className="max-w-xl">
+          <h2 id="studio-landing-pages" className="text-2xl text-heading">
             Landing pages
-          </h3>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
             Amaris and Montu are public. A visitor opens a page with no sign-in.
           </p>
         </div>
-        <ul className="grid min-w-0 gap-4">
+        <div className="grid min-w-0">
           {pages.map((page) => (
-            <LandingPageCard key={page.slug} page={page} />
+            <LandingPage key={page.slug} page={page} />
           ))}
-        </ul>
+        </div>
       </section>
-      <section className="grid min-w-0 gap-3" aria-labelledby="studio-documents-send">
-        <div>
-          <h3 id="studio-documents-send" className="text-lg text-heading">
+      <section className="grid min-w-0 gap-10" aria-labelledby="studio-documents-send">
+        <div className="max-w-xl">
+          <h2 id="studio-documents-send" className="text-2xl text-heading">
             Documents send
-          </h3>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
             One copied link for a document. Nothing is emailed. Download and watermark start off.
-            The link uses the video and the anonymized flag from Landing pages.
+            The link uses the video and the anonymized flag from Landing pages. The PowerPoint and
+            the Word proposal need a sign-in.
           </p>
         </div>
-        <ul className="grid min-w-0 gap-4">
+        <div className="grid min-w-0">
           {pages.map((page) => (
-            <DocumentSendCard key={page.slug} page={page} />
+            <DocumentSend key={page.slug} page={page} />
           ))}
-        </ul>
+        </div>
       </section>
     </section>
   );

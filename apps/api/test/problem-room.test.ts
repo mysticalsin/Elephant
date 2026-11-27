@@ -18,6 +18,7 @@ beforeEach(async () => {
   now = NOW;
   await env.DB.batch(
     [
+      'view_events',
       'assumption_entries',
       'calculator_opens',
       'champion_briefs',
@@ -891,5 +892,95 @@ describe('mark a story synthetic', () => {
           .first<{ synthetic: number }>()
       )?.synthetic,
     ).toBe(0);
+  });
+
+  it('does not keep an approval, a proof, or a released brief when the audit row cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { staff, shareId } = await seedShare();
+    const buyer = await viewerCookie(shareId);
+    const videoId = await seedVideo(1, 'cleared');
+    await place(shareId, videoId);
+    const count = async (table: string) =>
+      (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+    const breakAudit = async () => {
+      await env.DB.prepare('DROP TRIGGER IF EXISTS broken_audit').run();
+      await env.DB.prepare(
+        `CREATE TRIGGER broken_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit'); END`,
+      ).run();
+    };
+    const repairAudit = () => env.DB.prepare('DROP TRIGGER IF EXISTS broken_audit').run();
+
+    await breakAudit();
+    try {
+      const approved = await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+        cookie: staff.cookie,
+        json: templateBody,
+      });
+      expect(approved.status).toBe(500);
+      expect(await count('problem_templates')).toBe(0);
+    } finally {
+      await repairAudit();
+    }
+
+    expect(
+      (
+        await call(app, 'POST', `/api/shares/${shareId}/problem-template`, {
+          cookie: staff.cookie,
+          json: templateBody,
+        })
+      ).status,
+    ).toBe(200);
+
+    await breakAudit();
+    try {
+      const bound = await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+        cookie: staff.cookie,
+        json: { videoId },
+      });
+      expect(bound.status).toBe(500);
+      expect(await count('proof_bindings')).toBe(0);
+    } finally {
+      await repairAudit();
+    }
+    expect(
+      (
+        await call(app, 'POST', `/api/shares/${shareId}/problem-proof`, {
+          cookie: staff.cookie,
+          json: { videoId },
+        })
+      ).status,
+    ).toBe(200);
+
+    await run(
+      `INSERT INTO champion_briefs (id, share_id, viewer_id, status, body, first_stored_at) VALUES (?, ?, ?, 'draft', 'synthetic brief', ?)`,
+      newId(NOW),
+      shareId,
+      buyer.viewerId,
+      NOW,
+    );
+    await breakAudit();
+    try {
+      const released = await call(
+        app,
+        'POST',
+        `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`,
+        { cookie: staff.cookie },
+      );
+      expect(released.status).toBe(500);
+      const row = await env.DB.prepare(`SELECT status FROM champion_briefs`).first<{
+        status: string;
+      }>();
+      expect(row?.status).toBe('draft');
+    } finally {
+      await repairAudit();
+    }
+    expect(
+      (
+        await call(app, 'POST', `/api/shares/${shareId}/briefs/${buyer.viewerId}/release`, {
+          cookie: staff.cookie,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await count('audit_log')).toBeGreaterThan(0);
   });
 });

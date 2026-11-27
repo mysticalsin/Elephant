@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAi, MemorySearchIndex } from '@vision/cf';
 import { newId, posterKey, ROLE_IDS, signGrant, verifyGrant, type Ai } from '@vision/core';
 import { createDb, schema, users, videos } from '@vision/db';
@@ -1067,9 +1067,32 @@ describe('HLS manifests', () => {
       '#EXTM3U\nhttps://storage.example/secret.ts\n',
     );
     const { body } = await grantFor(ctx, v.videoId);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await play(ctx, `/api/play/${body.grant}/master.m3u8`);
-    expect(res.status).toBe(500);
-    expect(await textOf(res)).not.toContain('storage.example');
+    expect(res.status).toBe(400);
+    const payload = (await res.json()) as { error?: { code?: string } };
+    expect(payload).toMatchObject({ error: { code: 'validation' } });
+    expect(JSON.stringify(payload)).not.toContain('storage.example');
+    const logged = log.mock.calls.flat().join(' ');
+    expect(logged).toContain('unexpected playlist URI');
+    expect(logged).not.toContain('storage.example');
+  });
+
+  it('refuses a rendition playlist that points outside the video with the same 400', async () => {
+    const ctx = await setup();
+    const v = await seedVideo(ctx);
+    await env.BUCKET.put(
+      `${v.hlsPrefix}720p/index.m3u8`,
+      '#EXTM3U\nhttps://storage.example/secret.ts\n',
+    );
+    const { body } = await grantFor(ctx, v.videoId);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await play(ctx, `/api/play/${body.grant}/720p/index.m3u8`);
+    expect(res.status).toBe(400);
+    const payload = (await res.json()) as { error?: { code?: string } };
+    expect(payload).toMatchObject({ error: { code: 'validation' } });
+    expect(JSON.stringify(payload)).not.toContain('storage.example');
+    expect(log.mock.calls.flat().join(' ')).toContain('unexpected playlist URI');
   });
 
   it('answers without needing a session cookie, and with the security headers', async () => {

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectCustomers, frameKey, newId, posterKey, type Workflow } from '@vision/core';
 import {
   adminVideos,
@@ -1294,6 +1294,50 @@ describe('deleting a video', () => {
       ).status,
     ).toBe(404);
   });
+
+  const remove = (ctx: Ctx, videoId: string) =>
+    call(ctx.app, 'DELETE', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+      json: { confirm: 'Confidential demo' },
+    });
+
+  it('tombstones the video before it removes vectors', async () => {
+    const ctx = await setup();
+    const { videoId } = await richVideo(ctx);
+    const seen: string[] = [];
+    const original = ctx.search.deleteByIds.bind(ctx.search);
+    ctx.search.deleteByIds = async (ids) => {
+      const row = await env.DB.prepare('SELECT status FROM videos WHERE id = ?')
+        .bind(videoId)
+        .first<{ status: string }>();
+      seen.push(row?.status ?? 'missing');
+      await original(ids);
+    };
+    expect((await remove(ctx, videoId)).status).toBe(200);
+    expect(seen).toEqual(['deleted']);
+  });
+
+  it('retries vector cleanup after a tombstone when the index rejects the first delete', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { videoId, versionId } = await richVideo(ctx);
+    const original = ctx.search.deleteByIds.bind(ctx.search);
+    ctx.search.deleteByIds = () => Promise.reject(new Error('vectorize down'));
+    const failed = await remove(ctx, videoId);
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(await one('SELECT status FROM videos WHERE id = ?', videoId)).toEqual({
+      status: 'deleted',
+    });
+    // Chunk rows are purged with the tombstone. The vectors stay until a retry, which has to
+    // know the ids from the delete that already committed.
+    expect((await ctx.search.query([1, 0], 10)).map((hit) => hit.id)).toContain(`${versionId}:s`);
+    ctx.search.deleteByIds = original;
+    const retry = await call(ctx.app, 'DELETE', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+    });
+    expect(retry.status).toBe(200);
+    expect((await ctx.search.query([1, 0], 10)).map((hit) => hit.id)).toEqual(['other-video:s']);
+  });
 });
 
 // ------------------------------------------------------------------ reprocess
@@ -1367,6 +1411,44 @@ describe('reprocessing a failed version', () => {
         error: 'Processing could not be started',
       },
     );
+  });
+
+  it('marks the version failed again when the new workflow id cannot be stored', async () => {
+    const ctx = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { videoId, versionId } = await seedVideo(ctx, { versionStatus: 'failed' });
+    await env.DB.prepare('DROP TRIGGER IF EXISTS broken_workflow_id').run();
+    await env.DB.prepare(
+      `CREATE TRIGGER broken_workflow_id BEFORE UPDATE ON video_versions
+       WHEN NEW.workflow_id IS NOT NULL AND IFNULL(OLD.workflow_id, '') <> NEW.workflow_id
+       BEGIN SELECT RAISE(ABORT, 'workflow id'); END`,
+    ).run();
+    try {
+      const res = await call(ctx.app, 'POST', path(videoId, versionId), {
+        cookie: ctx.admin.cookie,
+      });
+      expect(res.status).toBe(500);
+    } finally {
+      await env.DB.prepare('DROP TRIGGER IF EXISTS broken_workflow_id').run();
+    }
+    expect(
+      await one('SELECT status, error, workflow_id FROM video_versions WHERE id = ?', versionId),
+    ).toEqual({
+      status: 'failed',
+      error: 'Processing could not be started',
+      workflow_id: null,
+    });
+    expect(ctx.workflow.started).toEqual([versionId]);
+    const again = await call(ctx.app, 'POST', path(videoId, versionId), {
+      cookie: ctx.admin.cookie,
+    });
+    expect(again.status).toBe(202);
+    expect(
+      await one('SELECT status, workflow_id FROM video_versions WHERE id = ?', versionId),
+    ).toEqual({
+      status: 'processing',
+      workflow_id: `fake-wf-${versionId}`,
+    });
   });
 });
 

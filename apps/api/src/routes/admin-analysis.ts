@@ -66,8 +66,8 @@ export function adminAnalysisRoutes(deps: AppDeps): Hono<AppEnv> {
     );
     if (!saved) throw new AppError('not_found', 'This version has no analysis yet');
 
-    // The vector follows the text. The database is the source of truth, so a failure here is logged, not fatal:
-    // keyword search is already right and the vector is replaced the next time the version is processed.
+    // The vector follows the text. The database row is already saved; an index failure is returned so the
+    // caller can retry it. Keyword search is already right.
     if (summary !== undefined) {
       const chunkId = `${version.id}:s`;
       try {
@@ -78,6 +78,10 @@ export function adminAnalysisRoutes(deps: AppDeps): Hono<AppEnv> {
         }
       } catch (err) {
         console.warn('summary vector not updated:', err instanceof Error ? err.name : 'unknown');
+        throw new AppError(
+          'unavailable',
+          'The summary was saved, but the search index was not updated',
+        );
       }
     }
     return c.json({ ok: true });

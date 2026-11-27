@@ -105,7 +105,7 @@ async function expectErasureAudit(
   expect(JSON.stringify(rows)).not.toContain(email);
 }
 
-async function seedUser(email = 'tony@mantu.com') {
+async function seedUser(email = 'sam.staff@example.invalid') {
   return users.create(db, { email, role: 'admin', createdAt: tick() });
 }
 
@@ -132,22 +132,22 @@ const library = { scope: { kind: 'library' } } as const;
 describe('users', () => {
   it('finds a user by email and by id', async () => {
     const u = await seedUser();
-    expect(await users.findByEmail(db, 'tony@mantu.com')).toMatchObject({
+    expect(await users.findByEmail(db, 'sam.staff@example.invalid')).toMatchObject({
       id: u.id,
       role: 'admin',
     });
-    expect(await users.findById(db, u.id)).toMatchObject({ email: 'tony@mantu.com' });
+    expect(await users.findById(db, u.id)).toMatchObject({ email: 'sam.staff@example.invalid' });
     expect(await users.findByEmail(db, 'nobody@mantu.com')).toBeNull();
   });
 
   it('normalizes the email on create and lookup', async () => {
     const u = await users.create(db, {
-      email: '  Tony@Mantu.COM ',
+      email: '  Sam.Staff@Example.INVALID ',
       role: 'member',
       createdAt: tick(),
     });
-    expect(u.email).toBe('tony@mantu.com');
-    expect((await users.findByEmail(db, 'TONY@mantu.com'))?.id).toBe(u.id);
+    expect(u.email).toBe('sam.staff@example.invalid');
+    expect((await users.findByEmail(db, 'SAM.STAFF@example.invalid'))?.id).toBe(u.id);
   });
 
   it('enforces unique users.email', async () => {

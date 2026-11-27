@@ -61,9 +61,9 @@ describe('enforceOtpRequestLimits', () => {
 
   it('hits a normalized email key and an IP bucket key', async () => {
     const { hits, limiter } = recorder();
-    await enforceOtpRequestLimits(limiter, { email: ' Tony@Mantu.com', ip: '203.0.113.77' });
+    await enforceOtpRequestLimits(limiter, { email: ' Sam.Staff@Example.invalid', ip: '203.0.113.77' });
     expect(hits).toEqual([
-      { key: 'otp:email:tony@mantu.com', limit: 5, windowMs: 900_000 },
+      { key: 'otp:email:sam.staff@example.invalid', limit: 5, windowMs: 900_000 },
       { key: 'otp:ip:203.0.113.0/24', limit: 20, windowMs: 900_000 },
     ]);
   });

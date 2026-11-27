@@ -52,7 +52,7 @@ export function emailDomain(email: string): string {
 
 /**
  * Human-readable name guessed from an email address, for accounts created on first sign-in:
- * `tony.walteur@mantu.com` becomes `Tony Walteur`. A `+tag` suffix is dropped; when nothing
+ * `owner.person@vision.invalid` becomes `Owner Person`. A `+tag` suffix is dropped; when nothing
  * usable is left the raw local part is returned.
  */
 export function displayNameFromEmail(email: string): string {

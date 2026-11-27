@@ -27,7 +27,7 @@ function sign(
   claims: Record<string, unknown> = {},
   opts: { aud?: string | string[]; iss?: string; exp?: number; nbf?: number; kid?: string } = {},
 ) {
-  return new SignJWT({ email: 'Tony.Walteur@Mantu.com', ...claims })
+  return new SignJWT({ email: 'Owner.Person@Vision.invalid', ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: opts.kid ?? key.jwk.kid ?? '' })
     .setAudience(opts.aud ?? AUD)
     .setIssuer(opts.iss ?? `https://${TEAM}`)
@@ -56,14 +56,14 @@ function verifier(keysets: JWK[][], clockMs = { t: NOW }) {
 describe('CloudflareAccessVerifier', () => {
   it('returns the normalized email of a valid token and reads the team certs URL', async () => {
     const { v, urls } = verifier([[k1.jwk]]);
-    expect(await v.verify(await sign(k1), AUD)).toBe('tony.walteur@mantu.com');
+    expect(await v.verify(await sign(k1), AUD)).toBe('owner.person@vision.invalid');
     expect(urls).toEqual([`https://${TEAM}/cdn-cgi/access/certs`]);
   });
 
   it('accepts an audience array that contains the expected tag', async () => {
     const { v } = verifier([[k1.jwk]]);
     expect(await v.verify(await sign(k1, {}, { aud: ['other', AUD] }), AUD)).toBe(
-      'tony.walteur@mantu.com',
+      'owner.person@vision.invalid',
     );
   });
 
@@ -106,7 +106,7 @@ describe('CloudflareAccessVerifier', () => {
     const { v, urls, clockMs } = verifier([[k1.jwk], [k1.jwk, k2.jwk]]);
     expect(await v.verify(await sign(k1), AUD)).not.toBeNull();
     clockMs.t += 31_000; // past the refetch cooldown
-    expect(await v.verify(await sign(k2), AUD)).toBe('tony.walteur@mantu.com');
+    expect(await v.verify(await sign(k2), AUD)).toBe('owner.person@vision.invalid');
     expect(urls).toHaveLength(2);
   });
 

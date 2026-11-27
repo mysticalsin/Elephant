@@ -54,7 +54,7 @@ function setup(start = 1_700_000_000_000) {
   return { store, time, deps };
 }
 
-const staff = { purpose: 'staff', email: 'tony@mantu.com' } as const;
+const staff = { purpose: 'staff', email: 'sam.staff@example.invalid' } as const;
 
 describe('generateCode', () => {
   it('produces 6 digits', () => {
@@ -109,7 +109,7 @@ describe('issueOtp', () => {
     const { deps, store } = setup();
     const { code } = await issueOtp(deps, staff);
     const expected = createHmac('sha256', PEPPER)
-      .update(`staff:tony@mantu.com::${code}`)
+      .update(`staff:sam.staff@example.invalid::${code}`)
       .digest('hex');
     expect(store.rows[0]!.codeHash).toBe(expected);
     expect(store.rows[0]!.shareId).toBeNull();
@@ -140,12 +140,12 @@ describe('issueOtp', () => {
     const other = await issueOtp(deps, { purpose: 'staff', email: 'other@mantu.com' });
     const viewer = await issueOtp(deps, {
       purpose: 'viewer',
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       shareId: 'S1',
     });
     const viewer2 = await issueOtp(deps, {
       purpose: 'viewer',
-      email: 'tony@mantu.com',
+      email: 'sam.staff@example.invalid',
       shareId: 'S2',
     });
     time.now += 1000;
@@ -156,7 +156,7 @@ describe('issueOtp', () => {
     expect(
       await verifyOtp(deps, {
         purpose: 'viewer',
-        email: 'tony@mantu.com',
+        email: 'sam.staff@example.invalid',
         shareId: 'S1',
         code: viewer.code,
       }),
@@ -164,7 +164,7 @@ describe('issueOtp', () => {
     expect(
       await verifyOtp(deps, {
         purpose: 'viewer',
-        email: 'tony@mantu.com',
+        email: 'sam.staff@example.invalid',
         shareId: 'S2',
         code: viewer2.code,
       }),
@@ -176,7 +176,7 @@ describe('verifyOtp', () => {
   it('accepts the right code, case-insensitively on email', async () => {
     const { deps } = setup();
     const { code } = await issueOtp(deps, staff);
-    expect(await verifyOtp(deps, { ...staff, email: ' TONY@mantu.com', code })).toBe('ok');
+    expect(await verifyOtp(deps, { ...staff, email: ' SAM.STAFF@example.invalid', code })).toBe('ok');
   });
 
   it('does not accept a consumed code a second time', async () => {

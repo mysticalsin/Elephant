@@ -31,7 +31,7 @@ Under Access sign-in `OTP_PEPPER` is required to start but unused.
 
 ```
 cd apps/api
-npm run admin:signin-link -w @vision/api -- tony.walteur@gmail.com --origin https://vision.tony-walteur.workers.dev
+npm run admin:signin-link -w @vision/api -- owner@example.invalid --origin https://vision.tony-walteur.workers.dev
 ```
 
 The URL is single use and expires after 15 minutes. For the bootstrap admin email the user is created on first use.

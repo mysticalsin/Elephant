@@ -1,10 +1,14 @@
 import { AppError, BID_PATHS, bidAccess } from '@vision/core';
 import { Hono } from 'hono';
+import type { AppDeps } from '../deps.js';
 import { requireUser, currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
+import { mountBidAnswerRoutes } from './bid-answers.js';
+import { mountBidDraftRoutes } from './bid-draft.js';
+import { mountFactRoutes } from './facts.js';
 
 /** The bid pipeline. Present only for people who hold `bid`; each path then needs its own section. */
-export function bidRoutes(): Hono<AppEnv> {
+export function bidRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('/api/bids', requireUser);
   app.use('/api/bids/*', requireUser);
@@ -20,7 +24,11 @@ export function bidRoutes(): Hono<AppEnv> {
     if (decision === 'forbidden') throw new AppError('forbidden', 'Forbidden');
     await next();
   });
+  mountFactRoutes(app, deps);
+  mountBidDraftRoutes(app, deps);
+  mountBidAnswerRoutes(app, deps);
   for (const path of BID_PATHS) {
+    if (path === '/api/bids') continue;
     app.get(path, (c) => c.json({ ok: true }));
   }
   return app;

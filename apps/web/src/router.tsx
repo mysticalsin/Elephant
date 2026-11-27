@@ -109,6 +109,18 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/for/:customer',
+    lazy: () => loadDefault(() => import('@/routes/customer-landing')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/d/:token',
+    lazy: () => loadDefault(() => import('@/routes/doc-share')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [
@@ -120,10 +132,85 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
           {
             path: 'bids',
             loader: () => assertSection(client, 'bid'),
-            lazy: async () => {
-              await assertSection(client, 'bid');
-              return { Component: (await import('@/routes/bids')).default };
-            },
+            children: [
+              {
+                index: true,
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bids')).default };
+                },
+              },
+              {
+                path: 'facts',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/facts')).default };
+                },
+              },
+              {
+                path: 'facts/new',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/fact-new')).default };
+                },
+              },
+              {
+                path: 'facts/:id',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/fact')).default };
+                },
+              },
+              {
+                path: 'new',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-new')).default };
+                },
+              },
+              {
+                path: ':id/page',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-page')).default };
+                },
+              },
+              {
+                path: ':id/slides',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-slides')).default };
+                },
+              },
+              {
+                path: ':id/document',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-document')).default };
+                },
+              },
+              {
+                path: ':id/review',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-review')).default };
+                },
+              },
+              {
+                path: ':id/ready',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid-ready')).default };
+                },
+              },
+              {
+                path: ':id',
+                lazy: async () => {
+                  await assertSection(client, 'bid');
+                  return { Component: (await import('@/routes/bid')).default };
+                },
+              },
+            ],
           },
           {
             path: 'knowledge',

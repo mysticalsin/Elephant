@@ -1,0 +1,224 @@
+/**
+ * Sharing a landing page the way a document is shared: one link, an expiry,
+ * an optional password, and download and watermark off until the sender turns
+ * them on. The file itself is still a Vision document. This module does not
+ * call ManDoc and does not store a ManDoc credential.
+ */
+
+import type { ProposalDocument } from '../bids/assemble.js';
+import { base64url, constantTimeEqual, fromBase64url, hmacSha256Hex } from '../crypto.js';
+import { normalizeEmail } from '../ids.js';
+import { EmailSchema } from '../schemas/common.js';
+import {
+  playableVideoSrc,
+  publicHttpsUrl,
+  type ChosenVideo,
+  type ComposedPage,
+  type PageSection,
+} from './landing.js';
+
+/** Safety cap. Not a retention period. */
+export const LANDING_SHARE_MIN_MS = 5 * 60 * 1000;
+export const LANDING_SHARE_MAX_MS = 366 * 24 * 60 * 60 * 1000;
+export const LANDING_DOC_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+export const LANDING_DOC_COOKIE = 'vision_doc_view';
+export const LANDING_CODE_ATTEMPTS = 5;
+
+const PASSWORD_ITERATIONS = 100_000;
+
+export function landingShareExpiryAllowed(expiresAt: number, now: number): boolean {
+  if (!Number.isSafeInteger(expiresAt)) return false;
+  const delta = expiresAt - now;
+  return delta >= LANDING_SHARE_MIN_MS && delta <= LANDING_SHARE_MAX_MS;
+}
+
+/** Unknown, revoked, and expired are the same: the link is not live. */
+export function landingShareLive(
+  share: { revokedAt: number | null; expiresAt: number } | null,
+  now: number,
+): boolean {
+  if (!share || share.revokedAt !== null) return false;
+  return share.expiresAt > now;
+}
+
+export function landingPasswordPolicy(password: string): 'ok' | 'short' | 'long' {
+  if (password.length < 8) return 'short';
+  if (password.length > 200) return 'long';
+  return 'ok';
+}
+
+async function deriveBits(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      salt: salt.buffer.slice(salt.byteOffset, salt.byteOffset + salt.byteLength) as ArrayBuffer,
+      iterations: PASSWORD_ITERATIONS,
+    },
+    key,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+/** PBKDF2-SHA-256. Empty means the share has no password. */
+export async function hashLandingPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const bits = await deriveBits(password, salt);
+  return `v1.${base64url(salt)}.${base64url(bits)}`;
+}
+
+export async function verifyLandingPassword(password: string, stored: string): Promise<boolean> {
+  const [version, saltText, hashText, extra] = stored.split('.');
+  if (extra !== undefined || version !== 'v1' || !saltText || !hashText) return false;
+  const salt = fromBase64url(saltText);
+  if (!salt) return false;
+  const bits = await deriveBits(password, salt);
+  return constantTimeEqual(base64url(bits), hashText);
+}
+
+export async function landingCodeHash(
+  pepper: string,
+  shareId: string,
+  email: string,
+  code: string,
+): Promise<string> {
+  return hmacSha256Hex(pepper, `landing-doc:${shareId}:${normalizeEmail(email)}:${code}`);
+}
+
+/** Distinct addresses, or null when the list is empty, too long, or not all addresses. */
+export function landingRecipients(emails: readonly string[]): string[] | null {
+  if (emails.length < 1 || emails.length > 50) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of emails) {
+    if (typeof raw !== 'string') return null;
+    const parsed = EmailSchema.safeParse(raw);
+    if (!parsed.success) return null;
+    if (seen.has(parsed.data)) continue;
+    seen.add(parsed.data);
+    out.push(parsed.data);
+  }
+  return out.length >= 1 && out.length <= 50 ? out : null;
+}
+
+/**
+ * An operator-picked film: an https address, or a same-origin Vision asset path.
+ * Anything else is dropped. The local sample film stays on the page either way.
+ */
+export function landingStudioChoice(
+  film: string | null | undefined,
+  anon: string | null | undefined,
+): { video: ChosenVideo | null; anonymized: boolean; rejected: boolean } {
+  const anonymized = anon === '1' || anon === 'true';
+  const raw = (film ?? '').trim();
+  if (raw === '') return { video: null, anonymized, rejected: false };
+  const https = publicHttpsUrl(raw);
+  if (https) {
+    return {
+      video: {
+        kind: 'url',
+        url: https,
+        title: 'Chosen film',
+        ...(anonymized ? { anonymized: true } : {}),
+      },
+      anonymized,
+      rejected: false,
+    };
+  }
+  const path = playableVideoSrc(raw);
+  if (path && path.startsWith('/')) {
+    return {
+      video: { kind: 'asset', id: path, title: 'Chosen film', src: path },
+      anonymized,
+      rejected: false,
+    };
+  }
+  return { video: null, anonymized, rejected: true };
+}
+
+export function landingFilmValue(video: ChosenVideo | null): string | null {
+  if (!video) return null;
+  if (video.kind === 'url') return video.url;
+  if (video.kind === 'asset') return video.src;
+  return null;
+}
+
+export function landingStudioSearch(film: string, anonymized: boolean): string {
+  const choice = landingStudioChoice(film, anonymized ? '1' : null);
+  const pairs: string[] = [];
+  const value = landingFilmValue(choice.video);
+  if (value) pairs.push(`film=${encodeURIComponent(value)}`);
+  if (anonymized) pairs.push('anon=1');
+  return pairs.length === 0 ? '' : `?${pairs.join('&')}`;
+}
+
+export function landingDocSessionMs(expiresAt: number, now: number): number {
+  return Math.max(0, Math.min(expiresAt - now, LANDING_DOC_SESSION_MS));
+}
+
+export function landingDocCookieAssignment(token: string, maxAge: number, secure: boolean): string {
+  const base = `${LANDING_DOC_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+  return secure ? `${base}; Secure` : base;
+}
+
+export function landingDocTokenFromCookie(header: string): string | null {
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    const name = (eq === -1 ? part : part.slice(0, eq)).trim();
+    if (name !== LANDING_DOC_COOKIE) continue;
+    const value = eq === -1 ? '' : part.slice(eq + 1).trim();
+    return value === '' ? null : value;
+  }
+  return null;
+}
+
+function officeSection(section: PageSection): { id: string; label: string; value: string } {
+  const label =
+    section.kind === 'work'
+      ? 'Work'
+      : section.kind === 'outcome'
+        ? 'Outcome'
+        : section.heading.trim() || 'Note';
+  const value = [section.body.trim(), section.url?.trim() ?? '']
+    .filter((part) => part !== '')
+    .join('\n');
+  return { id: section.id, label, value };
+}
+
+/** The landing page as the same document a proposal already becomes. No remote file is fetched. */
+export function landingOfficeDocument(
+  page: ComposedPage,
+  watermark: string | null,
+): ProposalDocument {
+  const sections = page.sections.map(officeSection).filter((section) => section.value !== '');
+  sections.push({
+    id: 'anonymized',
+    label: 'Anonymized',
+    value: page.anonymized ? 'Yes' : 'No',
+  });
+  page.videos.forEach((video, index) => {
+    sections.push({
+      id: `film-${index + 1}`,
+      label: 'Film',
+      value: `${video.title}\n${video.src}`,
+    });
+  });
+  if (watermark && watermark.trim() !== '') {
+    sections.push({ id: 'watermark', label: 'Watermark', value: watermark.trim() });
+  }
+  return {
+    title: page.headline || page.name || 'Landing page',
+    companyLabel: page.name || 'Vision',
+    sections,
+    images: [],
+    videos: [],
+  };
+}

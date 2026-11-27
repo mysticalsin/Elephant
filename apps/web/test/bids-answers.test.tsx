@@ -1,0 +1,142 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { createRoutes } from '@/router';
+import { MEMBER, json, renderRoutes, signedInAs, stubApi } from './helpers';
+
+const BID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const owner = { ...MEMBER, sections: ['bid', 'platform.admin'] as const };
+
+const filled = {
+  id: 'buyer',
+  label: 'Buyer',
+  status: 'filled' as 'filled' | 'empty',
+  value: 'TEST Harbour',
+  reason: null,
+  ownerSection: 'bid.qualify',
+  rule: 'document',
+  citation: { type: 'rfp' as const, start: 0, end: 19, span: 'Buyer: TEST Harbour' },
+};
+
+function draft(extra: {
+  fields: (typeof filled)[];
+  assets: { id: string; kind: 'image' | 'video'; name: string; mediaType: string }[];
+  review: { at: number } | null;
+}) {
+  return {
+    bid: {
+      id: BID,
+      title: 'TEST Harbour bid',
+      company: 'mantu' as const,
+      templateId: 'proposal-v1',
+      templateVersion: 1,
+      updatedAt: 1,
+    },
+    fields: extra.fields,
+    coverage: {
+      filled: extra.fields.filter((field) => field.status === 'filled').length,
+      total: extra.fields.length,
+    },
+    sources: { rfp: 'Buyer: TEST Harbour', context: '' },
+    assets: extra.assets,
+    review: extra.review,
+  };
+}
+
+describe('bid answers', () => {
+  it('asks for the open fields and a picture before writing', async () => {
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids': () => json({ bids: [] }),
+      [`/api/bids/${BID}`]: () =>
+        json(
+          draft({
+            fields: [{ ...filled, id: 'price', label: 'Pricing', status: 'empty', value: '' }],
+            assets: [],
+            review: null,
+          }),
+        ),
+    });
+    renderRoutes(createRoutes, [`/bids/${BID}`]);
+    expect(await screen.findByText(/Fill the open fields/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Add a picture and a video/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Write the answer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Landing page' })).not.toBeInTheDocument();
+  });
+
+  it('offers the three answers once the bid is reviewed', async () => {
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids': () => json({ bids: [] }),
+      [`/api/bids/${BID}`]: () =>
+        json(
+          draft({
+            fields: [filled],
+            assets: [
+              {
+                id: '01ARZ3NDEKTSV4RRFFQ69G5FB2',
+                kind: 'image',
+                name: 'harbour.png',
+                mediaType: 'image/png',
+              },
+              {
+                id: '01ARZ3NDEKTSV4RRFFQ69G5FB3',
+                kind: 'video',
+                name: 'harbour.mp4',
+                mediaType: 'video/mp4',
+              },
+            ],
+            review: { at: 1 },
+          }),
+        ),
+    });
+    renderRoutes(createRoutes, [`/bids/${BID}`]);
+    expect(await screen.findByRole('link', { name: 'Ready to send' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Landing page' })).toHaveAttribute(
+      'href',
+      `/bids/${BID}/page`,
+    );
+    expect(screen.getByRole('link', { name: 'PowerPoint' })).toHaveAttribute(
+      'href',
+      `/bids/${BID}/slides`,
+    );
+    expect(screen.getByRole('link', { name: 'Word proposal' })).toHaveAttribute(
+      'href',
+      `/bids/${BID}/document`,
+    );
+  });
+
+  it('renders the bid page with the same landing and the chosen video', async () => {
+    const videoId = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
+    stubApi({
+      ...signedInAs(owner),
+      '/api/bids': () => json({ bids: [] }),
+      [`/api/bids/${BID}`]: () =>
+        json(
+          draft({
+            fields: [filled],
+            assets: [
+              {
+                id: videoId,
+                kind: 'video',
+                name: 'harbour.mp4',
+                mediaType: 'video/mp4',
+              },
+            ],
+            review: null,
+          }),
+        ),
+    });
+    renderRoutes(createRoutes, [`/bids/${BID}/page`]);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'TEST Harbour bid' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Buyer' })).toBeVisible();
+    expect(screen.getByText('TEST Harbour')).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute(
+      'src',
+      `/api/bids/${BID}/assets/${videoId}`,
+    );
+    expect(screen.queryByTestId('proposal-page')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+  });
+});

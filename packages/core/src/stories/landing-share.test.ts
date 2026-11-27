@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { composePage, meetingSource, newsSource, storySource } from './landing.js';
+import {
+  LANDING_SHARE_MAX_MS,
+  LANDING_SHARE_MIN_MS,
+  hashLandingPassword,
+  landingOfficeDocument,
+  landingPasswordPolicy,
+  landingRecipients,
+  landingShareExpiryAllowed,
+  landingShareLive,
+  landingStudioChoice,
+  verifyLandingPassword,
+} from './landing-share.js';
+
+const NOW = 1_700_000_000_000;
+
+describe('landing document share', () => {
+  it('keeps an expiry inside five minutes and 366 days', () => {
+    expect(landingShareExpiryAllowed(NOW + LANDING_SHARE_MIN_MS, NOW)).toBe(true);
+    expect(landingShareExpiryAllowed(NOW + LANDING_SHARE_MIN_MS - 1, NOW)).toBe(false);
+    expect(landingShareExpiryAllowed(NOW + LANDING_SHARE_MAX_MS, NOW)).toBe(true);
+    expect(landingShareExpiryAllowed(NOW + LANDING_SHARE_MAX_MS + 1, NOW)).toBe(false);
+  });
+
+  it('treats a missing, revoked, and expired link as not live', () => {
+    expect(landingShareLive(null, NOW)).toBe(false);
+    expect(landingShareLive({ revokedAt: NOW, expiresAt: NOW + 60_000 }, NOW)).toBe(false);
+    expect(landingShareLive({ revokedAt: null, expiresAt: NOW }, NOW)).toBe(false);
+    expect(landingShareLive({ revokedAt: null, expiresAt: NOW + 1 }, NOW)).toBe(true);
+  });
+
+  it('accepts a password of 8 to 200 characters and checks it', async () => {
+    expect(landingPasswordPolicy('short')).toBe('short');
+    expect(landingPasswordPolicy('a'.repeat(201))).toBe('long');
+    expect(landingPasswordPolicy('correct horse')).toBe('ok');
+    const stored = await hashLandingPassword('correct horse');
+    expect(await verifyLandingPassword('correct horse', stored)).toBe(true);
+    expect(await verifyLandingPassword('wrong horse', stored)).toBe(false);
+  });
+
+  it('keeps distinct recipient addresses', () => {
+    expect(landingRecipients(['Ada@Example.com', 'ada@example.com', 'bea@example.com'])).toEqual([
+      'ada@example.com',
+      'bea@example.com',
+    ]);
+    expect(landingRecipients([])).toBeNull();
+    expect(landingRecipients(['not-an-email'])).toBeNull();
+  });
+
+  it('accepts an https film or a Vision asset path and drops anything else', () => {
+    expect(landingStudioChoice('https://cdn.example/chosen.mp4', null).video).toMatchObject({
+      kind: 'url',
+      url: 'https://cdn.example/chosen.mp4',
+    });
+    expect(landingStudioChoice('/landings/amaris.mp4', '1').video).toMatchObject({
+      kind: 'asset',
+      src: '/landings/amaris.mp4',
+    });
+    expect(landingStudioChoice('javascript:alert(1)', null).rejected).toBe(true);
+    expect(landingStudioChoice('', '1').anonymized).toBe(true);
+  });
+
+  it('writes the local sample into the Vision document and leaves meeting and news out', () => {
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      meeting: meetingSource(null),
+      news: newsSource(null),
+    });
+    expect(page).not.toBeNull();
+    if (!page) return;
+    const document = landingOfficeDocument(page, null);
+    expect(document.title).toBe('The film stays in the room.');
+    expect(document.companyLabel).toBe('Amaris');
+    expect(document.sections.some((section) => section.label === 'Work')).toBe(true);
+    expect(document.sections.some((section) => section.value.includes('Customer films'))).toBe(
+      false,
+    );
+    expect(
+      document.sections.find((section) => section.label === 'Customer films stay in the room')
+        ?.value,
+    ).toContain('account team');
+    expect(document.sections.find((section) => section.id === 'anonymized')?.value).toBe('No');
+    expect(document.sections.some((section) => section.label === 'Meeting')).toBe(false);
+    expect(document.sections.some((section) => section.label === 'Watermark')).toBe(false);
+    expect(landingOfficeDocument(page, 'ada@example.com').sections.at(-1)).toEqual({
+      id: 'watermark',
+      label: 'Watermark',
+      value: 'ada@example.com',
+    });
+  });
+});

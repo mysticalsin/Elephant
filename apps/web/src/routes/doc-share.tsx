@@ -1,0 +1,190 @@
+import type { ComposedPage } from '@vision/core';
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router';
+import { CustomerLanding } from '@/components/landings/CustomerLanding';
+import { Button } from '@/components/ui/button';
+import { ApiError, api } from '@/lib/api';
+import '@/styles/landings.css';
+
+type Title = {
+  title: string;
+  page: string;
+  passwordRequired: boolean;
+  signIn: 'otp' | 'cloudflare-access';
+};
+
+type Ready = { page: ComposedPage; download: boolean; watermark: string | null };
+
+/** A shared landing document. A dead link says only that it is not found. */
+export default function DocSharePage() {
+  const { token = '' } = useParams();
+  const [title, setTitle] = useState<Title | null | undefined>(undefined);
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [step, setStep] = useState<'email' | 'code' | 'password' | 'ready'>('email');
+  const [ready, setReady] = useState<Ready | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const found = await api<Title>(`/api/public/d/${token}`);
+        if (!live) return;
+        setTitle(found);
+      } catch {
+        if (live) setTitle(null);
+        return;
+      }
+      try {
+        const body = await api<Ready>(`/api/public/d/${token}/view`);
+        if (!live) return;
+        setReady(body);
+        setStep('ready');
+      } catch (err) {
+        if (!live) return;
+        if (err instanceof ApiError && err.status === 403) setStep('password');
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [token]);
+
+  async function loadView() {
+    try {
+      const body = await api<Ready>(`/api/public/d/${token}/view`);
+      setReady(body);
+      setStep('ready');
+      setError('');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) setStep('password');
+      else setError(err instanceof Error ? err.message : 'Not found');
+    }
+  }
+
+  if (title === undefined) {
+    return (
+      <main className="story-status">
+        <p role="status">Loading</p>
+      </main>
+    );
+  }
+  if (!title) {
+    return (
+      <main className="story-status">
+        <h1>Not found</h1>
+      </main>
+    );
+  }
+  if (ready && step === 'ready') {
+    return (
+      <div className="grid gap-4">
+        <CustomerLanding slug={ready.page.slug} page={ready.page} watermark={ready.watermark} />
+        {ready.download ? (
+          <p className="story-wrap story-note">
+            <a href={`/api/public/d/${token}/docx`}>Word proposal</a>
+            {' · '}
+            <a href={`/api/public/d/${token}/pptx`}>PowerPoint</a>
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <main className="story-status">
+      <form
+        className="grid w-full max-w-md gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setError('');
+          if (title.signIn === 'cloudflare-access' && step !== 'password') return;
+          if (step === 'password') {
+            void api(`/api/public/d/${token}/password`, { method: 'POST', body: { password } })
+              .then(() => loadView())
+              .catch((err: unknown) => {
+                setError(err instanceof Error ? err.message : 'That password is not right');
+              });
+            return;
+          }
+          if (step === 'email') {
+            void api(`/api/public/d/${token}/otp/request`, { method: 'POST', body: { email } })
+              .then(() => setStep('code'))
+              .catch((err: unknown) => {
+                setError(err instanceof Error ? err.message : 'Could not send a code');
+              });
+            return;
+          }
+          void api(`/api/public/d/${token}/otp/verify`, {
+            method: 'POST',
+            body: { email, code },
+          })
+            .then(() => loadView())
+            .catch((err: unknown) => {
+              setError(err instanceof Error ? err.message : 'That code is invalid or expired');
+            });
+        }}
+      >
+        <h1 className="text-2xl">{title.title}</h1>
+        {title.signIn === 'cloudflare-access' ? (
+          <p>The landing page needs no sign-in. A proposal or a personalized presentation does.</p>
+        ) : null}
+        {title.signIn === 'otp' && step !== 'password' ? (
+          <>
+            <label className="grid gap-1 text-sm" htmlFor="doc-email">
+              Email
+              <input
+                id="doc-email"
+                className="h-12 rounded-xl border px-4"
+                type="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            {step === 'code' ? (
+              <label className="grid gap-1 text-sm" htmlFor="doc-code">
+                Code
+                <input
+                  id="doc-code"
+                  className="h-12 rounded-xl border px-4"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </label>
+            ) : null}
+          </>
+        ) : null}
+        {step === 'password' ? (
+          <label className="grid gap-1 text-sm" htmlFor="doc-password">
+            Password
+            <input
+              id="doc-password"
+              className="h-12 rounded-xl border px-4"
+              type="password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        {title.signIn === 'otp' || step === 'password' ? (
+          <Button type="submit">{step === 'email' ? 'Send a code' : 'Open'}</Button>
+        ) : (
+          <Button asChild>
+            <a href={`/for/${title.page}`}>Landing page</a>
+          </Button>
+        )}
+      </form>
+    </main>
+  );
+}

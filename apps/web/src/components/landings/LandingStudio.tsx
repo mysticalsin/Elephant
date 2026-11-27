@@ -1,0 +1,412 @@
+import { landingStudioSearch } from '@vision/core';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
+import { CopyButton } from '@/components/share/CopyLink';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input, Label } from '@/components/ui/input';
+import { api } from '@/lib/api';
+
+interface ShareRow {
+  id: string;
+  expiresAt: number;
+  revokedAt: number | null;
+  downloadAllowed: boolean;
+  watermarkEnabled: boolean;
+  anonymized: boolean;
+  recipients: string[];
+  opens: number;
+}
+
+function defaultExpiry(): string {
+  const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function useStudioPage(slug: string) {
+  const [film, setFilm] = useState('');
+  const [anonymized, setAnonymized] = useState(false);
+  const [recipients, setRecipients] = useState('');
+  const [expires, setExpires] = useState(defaultExpiry);
+  const [password, setPassword] = useState('');
+  const [downloadAllowed, setDownloadAllowed] = useState(false);
+  const [watermarkEnabled, setWatermarkEnabled] = useState(false);
+  const [shares, setShares] = useState<ShareRow[]>([]);
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+
+  const search = landingStudioSearch(film, anonymized);
+  const rejected = film.trim() !== '' && !search.includes('film=');
+
+  async function load() {
+    try {
+      const body = await api<{ shares: ShareRow[] }>(`/api/landing-pages/${slug}/shares`);
+      setShares(body.shares);
+    } catch {
+      setShares([]);
+    }
+  }
+
+  useEffect(() => {
+    let live = true;
+    void api<{ shares: ShareRow[] }>(`/api/landing-pages/${slug}/shares`).then(
+      (body) => {
+        if (live) setShares(body.shares);
+      },
+      () => {
+        if (live) setShares([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+
+  async function createShare(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    const recipientEmails = recipients
+      .split(/[\s,]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    try {
+      const created = await api<{ url: string }>(`/api/landing-pages/${slug}/shares`, {
+        method: 'POST',
+        body: {
+          recipientEmails,
+          expiresAt: new Date(expires).getTime(),
+          ...(password ? { password } : {}),
+          downloadAllowed,
+          watermarkEnabled,
+          ...(rejected ? {} : { film }),
+          anonymized,
+        },
+      });
+      setLink(created.url);
+      setPassword('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the link');
+    }
+  }
+
+  function showLink(id: string) {
+    void api<{ url: string }>(`/api/landing-pages/shares/${id}/link`).then(
+      (body) => setLink(body.url),
+      () => setError('Could not show the link'),
+    );
+  }
+
+  function revoke(id: string) {
+    void api(`/api/landing-pages/shares/${id}/revoke`, { method: 'POST' }).then(
+      () => load(),
+      () => setError('Could not revoke the link'),
+    );
+  }
+
+  return {
+    film,
+    setFilm,
+    anonymized,
+    setAnonymized,
+    recipients,
+    setRecipients,
+    expires,
+    setExpires,
+    password,
+    setPassword,
+    downloadAllowed,
+    setDownloadAllowed,
+    watermarkEnabled,
+    setWatermarkEnabled,
+    shares,
+    link,
+    error,
+    search,
+    rejected,
+    createShare,
+    showLink,
+    revoke,
+  };
+}
+
+type StudioPage = ReturnType<typeof useStudioPage> & { slug: string; name: string };
+
+const areaClass =
+  'min-h-24 w-full rounded-xl border border-input bg-card px-4 py-3 text-base text-foreground placeholder:text-muted-foreground transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
+
+function Choice({
+  id,
+  label,
+  status,
+  on,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  status: string;
+  on: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium text-heading">
+          {label}
+        </label>
+        <p className="mt-1 text-sm text-muted-foreground">{status}</p>
+      </div>
+      <Checkbox id={id} checked={on} onCheckedChange={(value) => onChange(value === true)} />
+    </div>
+  );
+}
+
+function LandingPage({ page }: { page: StudioPage }) {
+  const { slug, name, film, setFilm, anonymized, setAnonymized, search, rejected } = page;
+  return (
+    <article className="grid min-w-0 gap-8 border-t border-border py-10 first:border-t-0 first:pt-0 sm:py-12">
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 max-w-xl">
+          <h3 className="text-xl text-heading">{name}</h3>
+          <p className="mt-2 text-base leading-relaxed text-muted-foreground">
+            Public. A visitor opens this with no sign-in.
+          </p>
+        </div>
+        <Button asChild variant="secondary" className="w-fit">
+          <Link to={`/for/${slug}${search}`}>{`Open ${name}`}</Link>
+        </Button>
+      </div>
+      <div className="max-w-2xl">
+        <Label htmlFor={`film-${slug}`}>Chosen video</Label>
+        <Input
+          id={`film-${slug}`}
+          value={film}
+          placeholder="https:// address or a Vision asset path"
+          onChange={(event) => setFilm(event.target.value)}
+        />
+        {rejected ? (
+          <p className="mt-2 text-sm text-danger" role="alert">
+            That film cannot be used.
+          </p>
+        ) : null}
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Leave this empty and the local sample film stays on the page.
+        </p>
+      </div>
+      <div className="max-w-2xl">
+        <Choice
+          id={`anonymized-${slug}`}
+          label="Anonymized"
+          status={anonymized ? 'Anonymized' : 'Not anonymized'}
+          on={anonymized}
+          onChange={setAnonymized}
+        />
+      </div>
+    </article>
+  );
+}
+
+function DocumentSend({ page }: { page: StudioPage }) {
+  const linkField = useRef<HTMLInputElement>(null);
+  const {
+    slug,
+    name,
+    search,
+    recipients,
+    setRecipients,
+    expires,
+    setExpires,
+    password,
+    setPassword,
+    downloadAllowed,
+    setDownloadAllowed,
+    watermarkEnabled,
+    setWatermarkEnabled,
+    shares,
+    link,
+    error,
+    createShare,
+    showLink,
+    revoke,
+  } = page;
+
+  return (
+    <article className="grid min-w-0 gap-10 border-t border-border py-12 first:border-t-0 first:pt-0 sm:py-16">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <h3 className="text-xl text-heading">{name}</h3>
+        <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <a
+            className="font-medium text-heading underline decoration-border underline-offset-4 hover:decoration-heading"
+            href={`/api/landing-pages/${slug}/pptx${search}`}
+          >
+            PowerPoint
+          </a>
+          <a
+            className="font-medium text-heading underline decoration-border underline-offset-4 hover:decoration-heading"
+            href={`/api/landing-pages/${slug}/docx${search}`}
+          >
+            Word proposal
+          </a>
+        </p>
+      </div>
+      <form className="grid max-w-2xl gap-8" onSubmit={(event) => void createShare(event)}>
+        <div>
+          <Label htmlFor={`recipients-${slug}`}>Recipients</Label>
+          <textarea
+            id={`recipients-${slug}`}
+            className={areaClass}
+            required
+            value={recipients}
+            onChange={(event) => setRecipients(event.target.value)}
+          />
+        </div>
+        <div className="grid gap-8 sm:grid-cols-2">
+          <div>
+            <Label htmlFor={`expiry-${slug}`}>Expiry</Label>
+            <Input
+              id={`expiry-${slug}`}
+              type="datetime-local"
+              required
+              value={expires}
+              onChange={(event) => setExpires(event.target.value)}
+            />
+          </div>
+          <div>
+            <Label htmlFor={`password-${slug}`}>Password</Label>
+            <Input
+              id={`password-${slug}`}
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <p className="mt-2 text-sm text-muted-foreground">Optional.</p>
+          </div>
+        </div>
+        <div className="grid gap-6">
+          <Choice
+            id={`download-${slug}`}
+            label="Download"
+            status={downloadAllowed ? 'On' : 'Off'}
+            on={downloadAllowed}
+            onChange={setDownloadAllowed}
+          />
+          <Choice
+            id={`watermark-${slug}`}
+            label="Watermark"
+            status={watermarkEnabled ? 'On' : 'Off'}
+            on={watermarkEnabled}
+            onChange={setWatermarkEnabled}
+          />
+        </div>
+        <div>
+          <Button type="submit">{`Create the ${name} link`}</Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+      </form>
+      {link ? (
+        <div className="grid max-w-2xl gap-4 rounded-3xl bg-accent px-5 py-5 sm:px-6">
+          <Label htmlFor={`link-${slug}`}>Document link</Label>
+          <Input
+            id={`link-${slug}`}
+            ref={linkField}
+            readOnly
+            value={link}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <div>
+            <CopyButton text={link} fallback={linkField} label={`Copy the ${name} link`} />
+          </div>
+        </div>
+      ) : null}
+      {shares.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No shares</p>
+      ) : (
+        <ul className="grid min-w-0">
+          {shares.map((share) => (
+            <li key={share.id} className="grid gap-3 border-t border-border py-5 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <p className="min-w-0 text-base text-heading">{share.recipients.join(', ')}</p>
+                <p className="shrink-0 tabular-nums text-muted-foreground">{share.opens} opens</p>
+              </div>
+              <p className="text-muted-foreground">
+                {new Date(share.expiresAt).toLocaleString()}
+                {share.downloadAllowed ? ' · Download' : ''}
+                {share.watermarkEnabled ? ' · Watermark' : ''}
+                {share.anonymized ? ' · Anonymized' : ''}
+                {share.revokedAt ? ' · Revoked' : ''}
+              </p>
+              {share.revokedAt ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => showLink(share.id)}
+                  >
+                    {`Show the ${name} link`}
+                  </Button>
+                  <Button type="button" variant="danger" size="sm" onClick={() => revoke(share.id)}>
+                    Revoke
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+/** Two parts on Bid Pipeline: public landing pages, and one copied link per document. */
+export function LandingStudio() {
+  const amaris = useStudioPage('amaris');
+  const montu = useStudioPage('montu');
+  const pages: StudioPage[] = [
+    { slug: 'amaris', name: 'Amaris', ...amaris },
+    { slug: 'montu', name: 'Montu', ...montu },
+  ];
+
+  return (
+    <section className="grid min-w-0 gap-20" aria-label="Landing page studio">
+      <section className="grid min-w-0 gap-10" aria-labelledby="studio-landing-pages">
+        <div className="max-w-xl">
+          <h2 id="studio-landing-pages" className="text-2xl text-heading">
+            Landing pages
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+            Amaris and Montu are public. A visitor opens a page with no sign-in.
+          </p>
+        </div>
+        <div className="grid min-w-0">
+          {pages.map((page) => (
+            <LandingPage key={page.slug} page={page} />
+          ))}
+        </div>
+      </section>
+      <section className="grid min-w-0 gap-10" aria-labelledby="studio-documents-send">
+        <div className="max-w-xl">
+          <h2 id="studio-documents-send" className="text-2xl text-heading">
+            Documents send
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+            One copied link for a document. Nothing is emailed. Download and watermark start off.
+            The link uses the video and the anonymized flag from Landing pages. The PowerPoint and
+            the Word proposal need a sign-in.
+          </p>
+        </div>
+        <div className="grid min-w-0">
+          {pages.map((page) => (
+            <DocumentSend key={page.slug} page={page} />
+          ))}
+        </div>
+      </section>
+    </section>
+  );
+}

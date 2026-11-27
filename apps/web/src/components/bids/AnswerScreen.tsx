@@ -1,0 +1,150 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import {
+  FACT_COMPANY_LABEL,
+  answerPendingMessage,
+  assembleProposal,
+  composePage,
+  meetingSource,
+  newsSource,
+  type AnswerBlock,
+  type ChosenVideo,
+} from '@vision/core';
+import { CustomerLanding } from '@/components/landings/CustomerLanding';
+import { PageHeader } from '@/components/shell/PageHeader';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { bidAnswerBlock, useBid } from '@/lib/bids';
+import { ProposalView } from './ProposalView';
+
+function pending(block: AnswerBlock): string {
+  if (block === 'open') return 'A field is still open. Fill it on the bid, then come back.';
+  if (block === 'media') return 'Add a picture and a video on the bid, then come back.';
+  return 'Review the answer first.';
+}
+
+/** A written answer. `showWhen` decides whether this screen is open yet. */
+export function AnswerScreen({
+  id,
+  title,
+  description,
+  layout,
+  showWhen,
+  download,
+  actions,
+  testId,
+  titleFromBid = false,
+}: {
+  id: string;
+  title: string;
+  description?: string;
+  layout: 'page' | 'slides' | 'document';
+  showWhen: (block: AnswerBlock) => boolean;
+  download?: { href: string; label: string };
+  actions?: ReactNode;
+  testId?: string;
+  /** The landing page is titled with the bid. The other screens keep their own title. */
+  titleFromBid?: boolean;
+}) {
+  const bid = useBid(id);
+  if (bid.isPending) {
+    return (
+      <div role="status" className="grid max-w-3xl gap-4">
+        <span className="sr-only">Loading</span>
+        <Skeleton className="h-12 w-72 max-w-full" />
+        <Skeleton className="h-64 rounded-3xl" />
+      </div>
+    );
+  }
+  if (bid.isError || !bid.data) {
+    return (
+      <>
+        <PageHeader title={title} />
+        <p role="alert" className="text-danger">
+          Could not load this bid.
+        </p>
+      </>
+    );
+  }
+  const draft = bid.data;
+  const block = bidAnswerBlock(draft);
+  if (!showWhen(block)) {
+    const message = answerPendingMessage(block);
+    return (
+      <>
+        <PageHeader title={draft.bid.title} description={message ?? pending(block)} />
+        <Button asChild variant="secondary">
+          <Link to={block === 'review' ? `/bids/${id}/review` : `/bids/${id}`}>
+            {block === 'review' ? 'Review the answer' : 'Back to the bid'}
+          </Link>
+        </Button>
+      </>
+    );
+  }
+  const media = draft.assets.map((asset) => ({
+    id: asset.id,
+    kind: asset.kind,
+    name: asset.name,
+    url: `/api/bids/${id}/assets/${asset.id}`,
+  }));
+  const sections = draft.fields
+    .filter((field) => field.status === 'filled' && field.value.trim() !== '')
+    .map((field) => ({ id: field.id, label: field.label, value: field.value }));
+  if (layout === 'page') {
+    const chosen: ChosenVideo[] = draft.assets
+      .filter((asset) => asset.kind === 'video')
+      .map((asset) => ({
+        kind: 'asset',
+        id: asset.id,
+        title: asset.name,
+        src: `/api/bids/${id}/assets/${asset.id}`,
+      }));
+    const page = composePage({
+      customer: draft.bid.id,
+      meeting: meetingSource(null),
+      news: newsSource(null),
+      bid: assembleProposal({
+        title: draft.bid.title,
+        company: draft.bid.company,
+        fields: draft.fields,
+        media: draft.assets.map((asset) => ({
+          id: asset.id,
+          kind: asset.kind,
+          name: asset.name,
+        })),
+      }),
+      videos: chosen,
+    });
+    return (
+      <div data-testid={testId} className="grid min-w-0 gap-8">
+        {page ? <CustomerLanding slug={draft.bid.id} page={page} /> : null}
+        {actions}
+      </div>
+    );
+  }
+  return (
+    <div data-testid={testId} className="grid min-w-0 max-w-3xl gap-8">
+      <PageHeader
+        title={titleFromBid ? draft.bid.title : title}
+        description={description ?? FACT_COMPANY_LABEL[draft.bid.company]}
+        actions={
+          download ? (
+            <Button asChild variant="secondary">
+              <a href={download.href} download>
+                {download.label}
+              </a>
+            </Button>
+          ) : null
+        }
+      />
+      <ProposalView
+        layout={layout}
+        title={draft.bid.title}
+        company={FACT_COMPANY_LABEL[draft.bid.company]}
+        sections={sections}
+        media={media}
+      />
+      {actions}
+    </div>
+  );
+}

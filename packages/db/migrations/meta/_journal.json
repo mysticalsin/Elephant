@@ -71,6 +71,34 @@
       "when": 1793502077532,
       "tag": "0011_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1793502077533,
+      "tag": "0015_company_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1793502077534,
+      "tag": "0016_bids",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1793502077535,
+      "tag": "0017_bid_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1793502077536,
+      "tag": "0018_landing_opens",
+      "breakpoints": true
     }
   ]
 }

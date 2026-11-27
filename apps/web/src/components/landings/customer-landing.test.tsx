@@ -1,0 +1,191 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  composePage,
+  LANDING_TRACK_COOKIE,
+  meetingSource,
+  newsSource,
+  storySource,
+  type SpotlightRevClient,
+} from '@vision/core';
+import { renderWithProviders } from '../../../test/helpers';
+import { readLandingOpens } from '@/lib/landing-track';
+import { CustomerLanding } from './CustomerLanding';
+
+function clearTracking(): void {
+  document.cookie = `${LANDING_TRACK_COOKIE}=; Path=/; Max-Age=0`;
+  localStorage.clear();
+  sessionStorage.clear();
+}
+
+describe('branded customer page', () => {
+  beforeEach(clearTracking);
+
+  it('renders an Amaris story and an embedded video', () => {
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={vi.fn()} />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'The film stays in the room.' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Customer films stay in the room' })).toBeVisible();
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    expect(video?.tagName).toBe('VIDEO');
+    expect(video).toHaveAttribute('src', '/landings/amaris.mp4');
+    expect(video).toHaveAttribute('controls');
+    expect(screen.queryByRole('link', { name: /landings\/amaris\.mp4/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^\d{2}$/).map((node) => node.textContent)).toEqual([
+      '01',
+      '02',
+      '03',
+    ]);
+    expect(screen.queryByText('05')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Meeting' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Harbour note' })).not.toBeInTheDocument();
+  });
+
+  it('renders a Montu story and an embedded video', () => {
+    renderWithProviders(<CustomerLanding slug="montu" onTrack={vi.fn()} />);
+    expect(
+      screen.getByRole('heading', { name: 'The operations review, watched before the bid' }),
+    ).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute('src', '/landings/montu.mp4');
+    expect(screen.getByText('Montu', { exact: true })).toBeVisible();
+  });
+
+  it('renders a Spotlight Rev story when that source is passed', async () => {
+    const client: SpotlightRevClient = {
+      successStories: () =>
+        Promise.resolve([
+          {
+            id: 'rev',
+            title: 'From Spotlight Rev',
+            summary: 'The connected source supplied this.',
+            outcome: 'Shown on the page.',
+            work: ['Returned by Spotlight Rev.'],
+            video: { src: '/from-spotlight.mp4', title: 'Spotlight film' },
+          },
+        ]),
+    };
+    renderWithProviders(
+      <CustomerLanding slug="amaris" source={storySource(client)} onTrack={vi.fn()} />,
+    );
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'From Spotlight Rev' }),
+    ).toBeVisible();
+    expect(document.querySelector('video')).toHaveAttribute('src', '/from-spotlight.mp4');
+  });
+
+  it('renders a chosen https video and omits any other url', () => {
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      videos: [
+        { kind: 'url', url: 'https://cdn.example/chosen.mp4', title: 'Chosen film' },
+        { kind: 'url', url: 'http://cdn.example/nope.mp4', title: 'Insecure film' },
+        { kind: 'url', url: 'javascript:alert(1)', title: 'Script film' },
+        {
+          kind: 'asset',
+          id: '01ARZ3NDEKTSV4RRFFQ69G5FB3',
+          title: 'Harbour film',
+          src: '/api/bids/01ARZ3NDEKTSV4RRFFQ69G5FAV/assets/01ARZ3NDEKTSV4RRFFQ69G5FB3',
+        },
+      ],
+    });
+    expect(page).not.toBeNull();
+    if (!page) return;
+    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    expect([...document.querySelectorAll('video')].map((node) => node.getAttribute('src'))).toEqual(
+      [
+        '/landings/amaris.mp4',
+        'https://cdn.example/chosen.mp4',
+        '/api/bids/01ARZ3NDEKTSV4RRFFQ69G5FAV/assets/01ARZ3NDEKTSV4RRFFQ69G5FB3',
+      ],
+    );
+    expect(screen.getByText('Chosen film')).toBeVisible();
+    expect(screen.queryByText('Insecure film')).not.toBeInTheDocument();
+    expect(screen.queryByText('Script film')).not.toBeInTheDocument();
+  });
+
+  it('shows a connected meeting line and a confirmed news link, and does not embed the article', () => {
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      meeting: meetingSource({
+        questions: () => [
+          {
+            id: 'q1',
+            askedBy: 'ada@buyer.example',
+            videoTitle: null,
+            body: 'Where is the film kept?',
+            status: 'open',
+            answer: null,
+            createdAt: 1,
+          },
+        ],
+      }),
+      news: newsSource({
+        confirmed: () => [
+          {
+            title: 'Harbour note',
+            url: 'https://news.example/harbour',
+            published: '2026-11-01',
+          },
+        ],
+      }),
+    });
+    expect(page).not.toBeNull();
+    if (!page) return;
+    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Meeting' })).toBeVisible();
+    expect(screen.getByText('ada@buyer.example: Where is the film kept?')).toBeVisible();
+    const link = screen.getByRole('link', { name: 'Harbour note' });
+    expect(link).toHaveAttribute('href', 'https://news.example/harbour');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.getByText('2026-11-01')).toBeVisible();
+  });
+});
+
+describe('cookie gate', () => {
+  beforeEach(clearTracking);
+
+  it('stays on the page across a remount until Accept or Refuse', () => {
+    const track = vi.fn();
+    const first = renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeVisible();
+    first.unmount();
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
+    expect(document.cookie).not.toContain(`${LANDING_TRACK_COOKIE}=`);
+    expect(track).not.toHaveBeenCalled();
+    expect(readLandingOpens()).toEqual([]);
+  });
+
+  it('Accept sets the tracking cookie, hides the notice, and records the open', async () => {
+    const user = userEvent.setup();
+    const track = vi.fn();
+    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(screen.queryByRole('dialog', { name: 'Accept tracking?' })).not.toBeInTheDocument();
+    expect(document.cookie).toContain(`${LANDING_TRACK_COOKIE}=accepted`);
+    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'amaris' }));
+  });
+
+  it('Refuse hides the notice and does not set a tracking cookie', async () => {
+    const user = userEvent.setup();
+    const track = vi.fn();
+    const view = renderWithProviders(<CustomerLanding slug="montu" onTrack={track} />);
+    await user.click(screen.getByRole('button', { name: 'Refuse' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
+    expect(track).not.toHaveBeenCalled();
+    view.unmount();
+    renderWithProviders(<CustomerLanding slug="montu" onTrack={track} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
+    expect(track).not.toHaveBeenCalled();
+  });
+});

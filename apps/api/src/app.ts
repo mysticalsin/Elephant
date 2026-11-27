@@ -26,6 +26,8 @@ import { bidRoutes } from './routes/bids.js';
 import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
+import { landingOpenRoutes } from './routes/landing-opens.js';
+import { landingPageRoutes } from './routes/landing-pages.js';
 import { libraryRoutes } from './routes/library.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
@@ -43,6 +45,8 @@ export const MAX_JSON_BODY_BYTES = 64 * 1024;
 const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
 const UPLOAD_PART_PATH = /^\/api\/admin\/uploads\/[^/]+\/parts\/[^/]+$/;
 const KNOWLEDGE_UPLOAD_PATH = '/api/admin/knowledge/items';
+const BID_ASSET_PATH = /^\/api\/bids\/[0-9A-HJKMNP-TV-Z]{26}\/assets$/;
+const ASSET_BODY_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const jsonBodyLimit = bodyLimit({
   maxSize: MAX_JSON_BODY_BYTES,
   onError: (c) =>
@@ -50,6 +54,10 @@ const jsonBodyLimit = bodyLimit({
 });
 const knowledgeBodyLimit = bodyLimit({
   maxSize: KNOWLEDGE_BODY_BYTES,
+  onError: (c) => c.json({ error: { code: 'validation', message: 'That file is too large' } }, 400),
+});
+const assetBodyLimit = bodyLimit({
+  maxSize: ASSET_BODY_BYTES,
   onError: (c) => c.json({ error: { code: 'validation', message: 'That file is too large' } }, 400),
 });
 
@@ -73,9 +81,13 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('*', csrf);
   app.use('/api/*', (c, next) => {
     if (c.req.method === 'PUT' && UPLOAD_PART_PATH.test(c.req.path)) return next();
-    if (c.req.method === 'POST' && c.req.path === KNOWLEDGE_UPLOAD_PATH) {
+    if (
+      c.req.method === 'POST' &&
+      (c.req.path === KNOWLEDGE_UPLOAD_PATH || c.req.path === '/api/bids')
+    ) {
       return knowledgeBodyLimit(c, next);
     }
+    if (c.req.method === 'POST' && BID_ASSET_PATH.test(c.req.path)) return assetBodyLimit(c, next);
     return jsonBodyLimit(c, next);
   });
   const session = loadSession(deps);
@@ -94,7 +106,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminAccessRoutes(deps));
-  app.route('/', bidRoutes());
+  app.route('/', bidRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
   app.route('/', adminConnectionRoutes(deps));
   app.route('/', adminKnowledgeRoutes(deps));
@@ -105,6 +117,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
   app.route('/', publicShareRoutes(deps));
+  app.route('/', landingOpenRoutes(deps));
+  app.route('/', landingPageRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));

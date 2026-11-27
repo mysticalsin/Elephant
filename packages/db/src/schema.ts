@@ -14,15 +14,20 @@ import {
   QUESTION_STATUSES,
   RIGHTS_AUDIENCES,
   RIGHTS_STATUSES,
+  type Citation,
   type Confidentiality,
   type ConnectionStatus,
   type DataSource,
+  type FactCompany,
+  type FactKind,
+  type FieldRule,
   type KnowledgeAdapter,
   type KnowledgeKind,
   type KnowledgeLocator,
   type RightsChannel,
   type RightsFacts,
   type Role,
+  type Section,
   type ServerType,
   type StoredUse,
 } from '@vision/core';
@@ -1094,4 +1099,274 @@ export const knowledgeChunks = sqliteTable(
     index('idx_knowledge_chunks_item').on(t.itemId),
     index('idx_knowledge_chunks_tenant').on(t.tenantId),
   ],
+);
+
+// ---------------------------------------------------------------- company facts
+// Migration 0015. 0012, 0013 and 0014 are reserved and are not tables here.
+
+export const companyFacts = sqliteTable(
+  'company_facts',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    company: text('company').$type<FactCompany>().notNull(),
+    kind: text('kind').$type<FactKind>().notNull(),
+    subject: text('subject').notNull(),
+    value: text('value').notNull(),
+    source: text('source').notNull(),
+    ownerSection: text('owner_section').$type<Section>().notNull(),
+    verifiedAt: integer('verified_at'),
+    reviewDueAt: integer('review_due_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedAt: integer('updated_at').notNull(),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex('uq_company_facts_identity').on(
+      t.tenantId,
+      t.company,
+      t.kind,
+      t.subject,
+      t.ownerSection,
+    ),
+    index('idx_company_facts_owner_due').on(t.ownerSection, t.reviewDueAt),
+    index('idx_company_facts_tenant').on(t.tenantId),
+    check('company_facts_company_check', sql`${t.company} IN ('mantu', 'amaris')`),
+    check('company_facts_kind_check', sql`${t.kind} IN ('fact', 'rate_card', 'skill')`),
+    check(
+      'company_facts_owner_section_check',
+      sql`${t.ownerSection} IN ('videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing', 'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss', 'knowledge', 'access.admin', 'platform.admin')`,
+    ),
+  ],
+);
+
+export const companyFactRevisions = sqliteTable(
+  'company_fact_revisions',
+  {
+    id: id(),
+    factId: text('fact_id')
+      .notNull()
+      .references(() => companyFacts.id, { onDelete: 'cascade' }),
+    previousValue: text('previous_value').notNull(),
+    changedBy: text('changed_by')
+      .notNull()
+      .references(() => users.id),
+    changedAt: integer('changed_at').notNull(),
+  },
+  (t) => [index('idx_company_fact_revisions_fact').on(t.factId, t.changedAt)],
+);
+
+export const bids = sqliteTable(
+  'bids',
+  {
+    id: id(),
+    tenantId: text('tenant_id').notNull(),
+    title: text('title').notNull(),
+    company: text('company').$type<FactCompany>().notNull(),
+    templateId: text('template_id').notNull(),
+    templateVersion: integer('template_version').notNull(),
+    rfpItemId: text('rfp_item_id').references(() => sourceItems.id, { onDelete: 'set null' }),
+    rfpText: text('rfp_text').notNull(),
+    context: text('context').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('idx_bids_tenant_updated').on(t.tenantId, t.updatedAt),
+    check('bids_company_check', sql`${t.company} IN ('mantu', 'amaris')`),
+    check('bids_template_check', sql`${t.templateId} = 'proposal-v1' AND ${t.templateVersion} = 1`),
+  ],
+);
+
+export const bidFields = sqliteTable(
+  'bid_fields',
+  {
+    bidId: text('bid_id')
+      .notNull()
+      .references(() => bids.id, { onDelete: 'cascade' }),
+    fieldId: text('field_id').notNull(),
+    status: text('status').$type<'filled' | 'empty'>().notNull(),
+    value: text('value').notNull(),
+    reason: text('reason'),
+    ownerSection: text('owner_section').$type<Section>().notNull(),
+    rule: text('rule').$type<FieldRule>().notNull(),
+    citation: text('citation', { mode: 'json' }).$type<Citation | null>(),
+    validatedBy: text('validated_by').references(() => users.id),
+    validatedAt: integer('validated_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bidId, t.fieldId] }),
+    index('idx_bid_fields_bid').on(t.bidId),
+    check('bid_fields_status_check', sql`${t.status} IN ('filled', 'empty')`),
+  ],
+);
+
+export const bidShares = sqliteTable(
+  'bid_shares',
+  {
+    id: id(),
+    bidId: text('bid_id')
+      .notNull()
+      .references(() => bids.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_bid_shares_bid').on(t.bidId)],
+);
+
+/** A picture or a video placed in the answers. Migration 0017. */
+export const bidAssets = sqliteTable(
+  'bid_assets',
+  {
+    id: id(),
+    bidId: text('bid_id')
+      .notNull()
+      .references(() => bids.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'image' | 'video'>().notNull(),
+    name: text('name').notNull(),
+    mediaType: text('media_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_bid_assets_bid').on(t.bidId),
+    check('bid_assets_kind_check', sql`${t.kind} IN ('image', 'video')`),
+    check(
+      'bid_assets_media_type_check',
+      sql`${t.mediaType} IN ('image/png', 'image/jpeg', 'video/mp4')`,
+    ),
+    check('bid_assets_byte_size_check', sql`${t.byteSize} > 0 AND ${t.byteSize} <= 8388608`),
+  ],
+);
+
+/** Set when someone has reviewed the written answer. Migration 0017. */
+export const bidReviews = sqliteTable('bid_reviews', {
+  bidId: text('bid_id')
+    .primaryKey()
+    .references(() => bids.id, { onDelete: 'cascade' }),
+  reviewedBy: text('reviewed_by')
+    .notNull()
+    .references(() => users.id),
+  reviewedAt: integer('reviewed_at').notNull(),
+});
+
+/**
+ * Who opened a landing page after Accept. Append-only.
+ * Not screening watch history and not `viewer_consents`. Migration 0018.
+ */
+export const landingOpens = sqliteTable(
+  'landing_opens',
+  {
+    id: id(),
+    pageId: text('page_id').notNull(),
+    visitorLabel: text('visitor_label').notNull(),
+    openedAt: integer('opened_at').notNull(),
+  },
+  (t) => [
+    index('idx_landing_opens_page').on(t.pageId, t.openedAt),
+    check('landing_opens_page_id_check', sql`length(${t.pageId}) BETWEEN 1 AND 64`),
+    check('landing_opens_label_check', sql`length(${t.visitorLabel}) BETWEEN 1 AND 80`),
+    check('landing_opens_opened_at_check', sql`${t.openedAt} > 0`),
+  ],
+);
+
+/**
+ * A landing page shared as one document link. Migration 0019.
+ * The raw token is not stored. Download and watermark start off.
+ */
+export const landingDocShares = sqliteTable(
+  'landing_doc_shares',
+  {
+    id: id(),
+    pageId: text('page_id').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    tokenEnc: text('token_enc').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    passwordHash: text('password_hash'),
+    downloadAllowed: integer('download_allowed', { mode: 'boolean' }).notNull().default(false),
+    watermarkEnabled: integer('watermark_enabled', { mode: 'boolean' }).notNull().default(false),
+    film: text('film'),
+    anonymized: integer('anonymized', { mode: 'boolean' }).notNull().default(false),
+    revokedAt: integer('revoked_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('landing_doc_shares_token_hash').on(t.tokenHash),
+    index('idx_landing_doc_shares_page').on(t.pageId, t.createdAt),
+  ],
+);
+
+export const landingDocRecipients = sqliteTable(
+  'landing_doc_recipients',
+  {
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.shareId, t.email] })],
+);
+
+export const landingDocOpens = sqliteTable(
+  'landing_doc_opens',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    forwarded: integer('forwarded', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('landing_doc_opens_share_email').on(t.shareId, t.email)],
+);
+
+export const landingDocCodes = sqliteTable(
+  'landing_doc_codes',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+    consumedAt: integer('consumed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_landing_doc_codes_share').on(t.shareId, t.email, t.createdAt)],
+);
+
+export const landingDocSessions = sqliteTable(
+  'landing_doc_sessions',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    passwordOk: integer('password_ok', { mode: 'boolean' }).notNull().default(false),
+    passwordAttempts: integer('password_attempts').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('landing_doc_sessions_token_hash').on(t.tokenHash)],
 );

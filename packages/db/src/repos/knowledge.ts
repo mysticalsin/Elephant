@@ -19,6 +19,8 @@ export type KnowledgeRow = typeof sourceItems.$inferSelect;
 const SOURCE_NAME = 'Upload';
 /** Rows per insert. Eight columns stay under the bound-parameter ceiling. */
 const CHUNK_INSERT_ROWS = 8;
+/** The chunk cap, not the 25 MiB byte cap. */
+const TEXT_TOO_LONG = 'That text is too long to store';
 
 function chunkInserts(
   db: Db,
@@ -191,7 +193,7 @@ export async function insertKnowledgeItem(
 
   const chunks = chunkDocument(input.versionId, item.text);
   if (chunks.length > MAX_KNOWLEDGE_CHUNKS) {
-    throw new AppError('validation', 'That file is too large');
+    throw new AppError('validation', TEXT_TOO_LONG);
   }
   try {
     await db.batch([
@@ -379,7 +381,7 @@ export async function replaceKnowledgeText(
   const versionId = version[0]?.id ?? input.versionId;
   const chunks = chunkDocument(versionId, input.item.text);
   if (chunks.length > MAX_KNOWLEDGE_CHUNKS) {
-    throw new AppError('validation', 'That file is too large');
+    throw new AppError('validation', TEXT_TOO_LONG);
   }
   await db.batch([
     db.delete(knowledgeChunks).where(eq(knowledgeChunks.itemId, existing.id)),

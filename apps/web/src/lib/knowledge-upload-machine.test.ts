@@ -291,6 +291,21 @@ describe('knowledge upload machine', () => {
     expect(knowledgeUploadView(saved.state).error).toBe('');
   });
 
+  it('treats text that is too long as a known refusal with a next step', () => {
+    const result = transitionKnowledgeUpload(at('saving'), {
+      type: 'fail',
+      message: 'That text is too long to store',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.state.status !== 'rejected') {
+      expect(result.ok && result.state.status).toBe('rejected');
+      return;
+    }
+    expect(result.state.reason).toBe('too-long');
+    expect(knowledgeUploadView(result.state).guidance).toBe('Shorten the text and try again.');
+    expect(knowledgeUploadView(result.state).guidance).not.toBe('Try again.');
+  });
+
   it('maps the four refusal sentences and no others', () => {
     const sentences = [
       ['That file is empty', 'empty'],
@@ -331,8 +346,27 @@ describe('knowledge upload machine', () => {
     if (!failed.ok || failed.state.status !== 'review') return;
     expect(failed.effects).toEqual([]);
     expect(failed.state.error).toBe('Could not upload');
-    expect(failed.state.progress).toBe(90);
+    expect(failed.state.progress).toBe(0);
     expect(failed.state.review.text).toBe('Harbour');
+    expect(knowledgeUploadView(failed.state).progress).toBe(0);
+
+    const refused = transitionKnowledgeUpload(at('saving'), {
+      type: 'fail',
+      message: 'That file is too large',
+    });
+    expect(refused.ok).toBe(true);
+    if (!refused.ok || refused.state.status !== 'rejected') return;
+    expect(refused.state.progress).toBe(0);
+    expect(knowledgeUploadView(refused.state).progress).toBe(0);
+
+    const dropped = transitionKnowledgeUpload(at('saving'), {
+      type: 'fail',
+      message: 'Could not upload',
+    });
+    expect(dropped.ok).toBe(true);
+    if (!dropped.ok || dropped.state.status !== 'error') return;
+    expect(dropped.state.progress).toBe(0);
+    expect(knowledgeUploadView(dropped.state).progress).toBe(0);
     expect(transitionKnowledgeUpload(saving, { type: 'needsText' }).ok).toBe(false);
 
     const fallback = transitionKnowledgeUpload(at('saving'), { type: 'needsText' });
@@ -397,7 +431,9 @@ describe('knowledge upload machine', () => {
     const refused = knowledgeUploadView(at('rejected'));
     expect(refused.label).toBe('That file type is not supported');
     expect(refused.error).toBe('That file type is not supported');
+    expect(refused.progress).toBe(0);
     expect(knowledgeUploadView(at('error')).label).toBe('Could not upload');
+    expect(knowledgeUploadView(at('error')).progress).toBe(0);
   });
 
   it('logs an illegal Save and leaves the review in place', () => {

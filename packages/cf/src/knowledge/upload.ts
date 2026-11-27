@@ -7,6 +7,7 @@ import {
   AppError,
   CONFIDENTIALITY,
   feedKnowledge,
+  locatorName,
   ocrFacts,
   sha256HexBytes,
   textLayerUsable,
@@ -18,6 +19,8 @@ import {
   type RightsFacts,
 } from '@vision/core';
 import { extractDocument, MAX_KNOWLEDGE_BYTES } from './parse.js';
+
+export { locatorName };
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -56,15 +59,6 @@ function extensionOf(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? '';
   const dot = base.lastIndexOf('.');
   return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
-}
-
-function locatorName(name: string): string {
-  const base = name.split(/[/\\]/).pop() ?? '';
-  let cleaned = '';
-  for (const char of base.trim()) {
-    if (char.charCodeAt(0) >= 32) cleaned += char;
-  }
-  return cleaned === '' ? 'file' : cleaned.slice(0, 200);
 }
 
 /** Extension decides the type. An empty or generic browser type is accepted; a conflicting type is not. */
@@ -203,7 +197,8 @@ export async function readUpload(
 ): Promise<UploadDraft> {
   if (file.size === 0) throw new AppError('validation', 'That file is empty');
   if (file.size > MAX_KNOWLEDGE_BYTES) throw new AppError('validation', 'That file is too large');
-  const mediaType = mediaTypeFor(file.name, file.type);
+  const filename = locatorName(file.name);
+  const mediaType = mediaTypeFor(filename, file.type);
   if (!mediaType) throw new AppError('validation', 'That file type is not supported');
 
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -240,7 +235,7 @@ export async function readUpload(
   } else if (provided !== null) {
     text = provided;
   }
-  const title = optional(meta.title) ?? titleFromFilename(locatorName(file.name));
+  const title = optional(meta.title) ?? titleFromFilename(filename);
   const item = feedKnowledge(uploadKnowledgeSource(), {
     provenance: {
       adapter: 'upload',
@@ -248,7 +243,7 @@ export async function readUpload(
       sourceId: 'upload',
       locator: {
         adapter: 'upload',
-        filename: locatorName(file.name),
+        filename,
         mediaType,
         byteSize: bytes.byteLength,
         ...(ocr === undefined ? {} : { ocr }),

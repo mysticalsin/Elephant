@@ -162,6 +162,26 @@ test('a textless pdf is reviewed before it is saved', async ({ page }) => {
   await expect(page.getByText('Uploaded')).toBeVisible();
 });
 
+test('a long file name stays one line at 1440 and 390', async ({ page }) => {
+  const name = `${'n'.repeat(180)}.txt`;
+  await page.goto('/knowledge');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('#knowledge-file').setInputFiles({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Northwind keeps the regional proposal\n'),
+    });
+    const label = page.getByTitle(name);
+    await expect(label).toBeVisible();
+    const box = await label.boundingBox();
+    expect(box, String(width)).not.toBeNull();
+    expect(box!.height, String(width)).toBeLessThanOrEqual(40);
+    await label.focus();
+    await expect(label).toBeFocused();
+  }
+});
+
 test('the page fits at 375, 768 and 1440 in light and dark', async ({ page }) => {
   for (const theme of ['light', 'dark'] as const) {
     for (const width of [375, 768, 1440]) {

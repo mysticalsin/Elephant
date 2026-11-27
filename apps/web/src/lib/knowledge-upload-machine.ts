@@ -30,6 +30,7 @@ export type KnowledgeUploadStatus = (typeof KNOWLEDGE_UPLOAD_STATUSES)[number];
 export const KNOWLEDGE_REJECT_REASONS = [
   'empty',
   'too-large',
+  'too-long',
   'unsupported',
   'unreadable',
 ] as const;
@@ -98,6 +99,7 @@ const MACHINE = 'knowledge-upload';
 const REFUSALS: Readonly<Record<string, KnowledgeRejectReason>> = {
   'That file is empty': 'empty',
   'That file is too large': 'too-large',
+  'That text is too long to store': 'too-long',
   'That file type is not supported': 'unsupported',
   'That file could not be read': 'unreadable',
 };
@@ -147,6 +149,8 @@ export function knowledgeUploadGuidance(message: string): string {
       return 'Choose a file that has text.';
     case 'That file is too large':
       return 'Choose a smaller file.';
+    case 'That text is too long to store':
+      return 'Shorten the text and try again.';
     case 'That file type is not supported':
       return 'Use a pdf, docx, xlsx, pptx, txt, md, png, or jpg.';
     case 'That file needs text':
@@ -241,7 +245,8 @@ export function knowledgeUploadView(state: KnowledgeUploadState): KnowledgeUploa
       return {
         name: state.name,
         label: state.message,
-        progress: state.progress,
+        // The saving mark is 90. A bar left there reads as a success next to the failure.
+        progress: 0,
         error: state.message,
         guidance: knowledgeUploadGuidance(state.message),
         review: null,
@@ -437,7 +442,8 @@ export function transitionKnowledgeUpload(
           version: KNOWLEDGE_UPLOAD_VERSION,
           status: 'review',
           name: state.name,
-          progress: state.progress,
+          // The saving mark is 90. Leaving it on the review reads as a success beside the failure.
+          progress: 0,
           review: state.review,
           error: event.message,
         });
@@ -454,7 +460,7 @@ export function transitionKnowledgeUpload(
             version: KNOWLEDGE_UPLOAD_VERSION,
             status: 'rejected',
             name: state.name,
-            progress: state.progress,
+            progress: 0,
             reason,
             message: event.message,
           });
@@ -463,7 +469,7 @@ export function transitionKnowledgeUpload(
           version: KNOWLEDGE_UPLOAD_VERSION,
           status: 'error',
           name: state.name,
-          progress: state.progress,
+          progress: 0,
           message: event.message,
         });
       }

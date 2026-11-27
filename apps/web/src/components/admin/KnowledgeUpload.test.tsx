@@ -51,6 +51,15 @@ function fileInput(): HTMLInputElement {
   return input;
 }
 
+function hasCode(text: string | null, codes: readonly number[]): boolean {
+  if (text === null) return false;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (codes.includes(code)) return true;
+  }
+  return false;
+}
+
 function reviewOf(text: string, confidence: number, pages: { page: number; confidence: number }[]) {
   return {
     kind: 'review' as const,
@@ -121,7 +130,7 @@ describe('KnowledgeUpload', () => {
 
   it('saves an empty text file and shows the server refusal', async () => {
     const user = userEvent.setup();
-    prepare.mockResolvedValue({ kind: 'direct', text: '' });
+    prepare.mockResolvedValue({ kind: 'direct', text: ' \n ' });
     create.mockRejectedValue(new ApiError(400, 'validation', 'That file is empty'));
     renderWithProviders(<KnowledgeUpload fields={fields} />);
     await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
@@ -131,6 +140,16 @@ describe('KnowledgeUpload', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
     expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[1]).not.toHaveProperty('ocrText');
+  });
+
+  it('keeps Add disabled when the title is only slashes', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: '///' }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('does not store an empty title as pasted.txt', async () => {
@@ -142,6 +161,112 @@ describe('KnowledgeUpload', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
     expect(screen.queryByText('pasted.txt')).not.toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('renders a chosen file name without control or bidi characters', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    const raw = `note${'\u202E'}${'\u007F'}${'\u0085'}.txt`;
+    await user.upload(fileInput(), new File(['x'], raw, { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'note.txt' })).toBeInTheDocument();
+    expect(screen.getByText('note.txt')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: raw })).not.toBeInTheDocument();
+    expect(hasCode(document.body.textContent, [0x7f, 0x85, 0x202e])).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('renders a dot path file name as file', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], '..', { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'file' })).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: '..' })).not.toBeInTheDocument();
+    expect(screen.queryByText('..')).not.toBeInTheDocument();
+  });
+
+  it('names a paste from a title that had bidi and control characters', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(
+      <KnowledgeUpload fields={{ ...fields, title: `Harbour${'\u202E'}${'\u007F'} note` }} />,
+    );
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Harbour note.txt')).toBeInTheDocument();
+    expect(hasCode(document.body.textContent, [0x7f, 0x202e])).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect((create.mock.calls[0]?.[0] as File).name).toBe('Harbour note.txt');
+  });
+
+  it('names a paste titled .. as file.txt', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    create.mockResolvedValue({ created: true, data: {} });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: '..' }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('file.txt')).toBeInTheDocument();
+    expect(screen.queryByText('..')).not.toBeInTheDocument();
+    expect(screen.queryByText('...txt')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not split an emoji at the end of a long paste name', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'Northwind keeps the regional proposal' });
+    const title = `${'a'.repeat(179)}\u{1F600}`;
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title }} />);
+    await user.type(screen.getByLabelText('Paste'), 'Northwind keeps the regional proposal');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const name = await screen.findByRole('progressbar');
+    expect(name).toHaveAccessibleName(`${'a'.repeat(179)}.txt`);
+    const shown = name.getAttribute('aria-label') ?? '';
+    for (const char of shown) {
+      const code = char.codePointAt(0) ?? 0;
+      expect(code < 0xd800 || code > 0xdfff).toBe(true);
+    }
+  });
+
+  it('warns when a file name is only whitespace and does not borrow the title', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    renderWithProviders(<KnowledgeUpload fields={{ ...fields, title: 'Harbour note' }} />);
+    await user.upload(fileInput(), new File(['hello'], '   ', { type: 'text/plain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file needs a name.');
+    expect(screen.queryByText('Harbour note.txt')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('uploads the sanitized name the type gate and the row both use', async () => {
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    create.mockResolvedValue({ created: true, data: {} });
+    const raw = `note.txt${'\u202E'}${'\u200B'}${'\uFE0F'}`;
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['hello'], raw, { type: 'text/plain' }));
+    expect(await screen.findByRole('progressbar', { name: 'note.txt' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(create).toHaveBeenCalledOnce();
+    expect((create.mock.calls[0]?.[0] as File).name).toBe('note.txt');
+  });
+
+  it('offers the full file name from a single line at keyboard focus', async () => {
+    const user = userEvent.setup();
+    prepare.mockReturnValue(new Promise(() => {}));
+    const name = `${'n'.repeat(80)}.txt`;
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), new File(['x'], name, { type: 'text/plain' }));
+    const label = await screen.findByText(name);
+    expect(label).toHaveAttribute('title', name);
+    expect(label).toHaveAttribute('aria-label', name);
+    expect(label.tabIndex).toBe(0);
+    expect(label.className).toContain('truncate');
   });
 
   it('names a paste from the title', async () => {
@@ -275,6 +400,8 @@ describe('KnowledgeUpload', () => {
     expect(alert).toHaveClass('text-danger');
     expect(screen.getByText('Try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    // A bar left at the saving mark reads as success next to the failure.
+    expect(screen.getByRole('progressbar', { name: 'note.txt' })).toHaveValue(0);
   });
 
   it('shows the server refusal sentences, including a legacy office file, and the next step', async () => {
@@ -288,6 +415,7 @@ describe('KnowledgeUpload', () => {
     await user.upload(fileInput(), new File([], 'empty.txt', { type: 'text/plain' }));
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That file is empty');
+    expect(screen.getByRole('progressbar', { name: 'empty.txt' })).toHaveValue(0);
     expect(screen.getByText('Choose a file that has text.')).toBeInTheDocument();
     await user.upload(fileInput(), new File(['x'], 'big.txt', { type: 'text/plain' }));
     await user.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
@@ -335,6 +463,22 @@ describe('KnowledgeUpload', () => {
     expect(create).toHaveBeenCalledOnce();
     expect(recognise).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('keeps one row per file when two files are picked together', async () => {
+    // The reducer is one file at a time. The picker allows several files, and each file is its own
+    // row that waits for Save. A file picked while a review is open still replaces that row.
+    const user = userEvent.setup();
+    prepare.mockResolvedValue({ kind: 'direct', text: 'hello' });
+    renderWithProviders(<KnowledgeUpload fields={fields} />);
+    await user.upload(fileInput(), [
+      new File(['one'], 'one.txt', { type: 'text/plain' }),
+      new File(['two'], 'two.txt', { type: 'text/plain' }),
+    ]);
+    expect(await screen.findByText('one.txt')).toBeInTheDocument();
+    expect(screen.getByText('two.txt')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(2);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('replaces the file under review instead of starting a second row', async () => {

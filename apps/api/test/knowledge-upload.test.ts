@@ -75,4 +75,43 @@ describe('knowledge upload', () => {
     expect(over.status).toBe(400);
     expect(await over.text()).toContain('too large');
   }, 120_000);
+
+  it('types a file from the sanitized name, including bidi around the extension', async () => {
+    const { app, admin } = await knowledgeApp();
+    const fields = { confidentiality: 'internal', title: 'Clean note' };
+    const kept = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(bytes, `note.txt${'\u202E'}${'\u200B'}${'\uFE0F'}`, fields),
+    });
+    expect(kept.status, await kept.clone().text()).toBe(201);
+    const keptBody = (await kept.json()) as {
+      item: { provenance: { locator: { filename: string } } };
+    };
+    expect(keptBody.item.provenance.locator.filename).toBe('note.txt');
+
+    const spoof = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(bytes, `note.txt${'\u202E'}.exe`, fields),
+    });
+    expect(spoof.status).toBe(400);
+    const spoofBody = await spoof.text();
+    expect(spoofBody).toContain('That file type is not supported');
+    expect(spoofBody).not.toContain('note.txt');
+  });
+
+  it('stores a locator filename without control or bidi characters', async () => {
+    const { app, admin } = await knowledgeApp();
+    const response = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(bytes, `note${'\u202E'}${'\u007F'}${'\u0085'}.txt`, {
+        confidentiality: 'internal',
+        title: 'Clean note',
+      }),
+    });
+    expect(response.status, await response.clone().text()).toBe(201);
+    const body = (await response.json()) as {
+      item: { provenance: { locator: { filename: string } } };
+    };
+    expect(body.item.provenance.locator.filename).toBe('note.txt');
+  });
 });

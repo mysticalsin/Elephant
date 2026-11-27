@@ -35,7 +35,7 @@ Rungs above the source height are not produced. A 730x500 source and an 854x480 
 
 ## Live High profile
 
-`test_live_ladder_encode_is_h264_high` encodes with `transcode_hls` and reads the profile from that segment. It is skipped only when `ffmpeg` or `ffprobe` is not on PATH. Both were present here.
+`test_live_ladder_encode_is_h264_high` encodes with `transcode_hls` and reads the profile from that segment. The skip is `pytest.mark.skipif`, and it still skips only when `ffmpeg` or `ffprobe` is not on PATH. Both were present here.
 
 Mutant: `-profile:v high` was changed to `baseline` in `services/media/vision_media/transcode.py`, the test was run, and the file was restored. The ladder was not committed as baseline.
 

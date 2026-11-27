@@ -65,6 +65,10 @@ A new staff user who is not the bootstrap admin gets the Manager role. `apps/api
 
 A video whose audience is internal is visible in the Library to every signed-in member. On a video, internal is the field `video_rights.audience` with value `internal`. The Library listing has no audience filter.
 
+A published read requires the `video.read_published` gate. `apps/api/src/routes/library.ts` line 28 checks that permission and refuses the request without it.
+
+An internal video is never shown externally. `packages/core/src/rooms.ts` line 80 blocks audience `internal` with `internal_only`, so that story does not go on a screening link.
+
 ## Delivery
 
 - Gates before a behaviour change is called done: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`. UI behaviour also needs an end-to-end check. This spec-only change runs the four commands and does not change product behaviour.
@@ -79,7 +83,7 @@ Buyer questions, calculator entries, calculator-open marks, and champion-brief t
 
 The code is the authority for behaviour that already shipped. A spec that describes that behaviour quotes it. It does not replace it with a rule the tests do not enforce.
 
-**Version**: 1.0.4 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-19
+**Version**: 1.0.5 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-20
 
 ## Sync Impact Report
 
@@ -90,3 +94,5 @@ Spec Kit v1.4.0 was not previously installed in this repository. This run create
 2026-11-19: Amended for the retention-run audit. The daily job writes one audit row. That insert is the statement the cap had left unused, so the worst case is 900 rather than under 900.
 
 2026-11-19: Amended to record the access defaults Tony set the same day. A new non-bootstrap staff user is a Manager, and a video with audience `internal` stays in the Library for every signed-in member. Docs and tests only. No product behaviour change.
+
+2026-11-20: Amended to record two limits the code already enforces. A published read requires the `video.read_published` gate, and an internal video is never shown externally. The Manager default and the Library visibility of internal videos are unchanged. Docs and tests only. No product behaviour change.

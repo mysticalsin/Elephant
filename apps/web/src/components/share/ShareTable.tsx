@@ -105,7 +105,9 @@ export function ShareTable({
               }}
               className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-accent/50"
             >
-              <th scope="row" className="max-w-0 px-4 py-4 text-left font-normal">
+              {/* max-w-0 lets a long name truncate. From md up, min-w-48 stops Chrome
+                  collapsing two short names ("Problem room one", "Problem room two") to one stub. */}
+              <th scope="row" className="max-w-0 px-4 py-4 text-left font-normal md:min-w-48">
                 <Link
                   to={`/screenings/${s.id}`}
                   className="block truncate text-base font-medium text-heading no-underline hover:underline"

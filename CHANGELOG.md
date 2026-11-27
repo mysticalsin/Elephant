@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The problem-room spec signs in a new staff member before each repeat, so creating a screening still returns 201 after the spec runs more than 30 times. The production limit stays 30 screenings an hour per person.
+- On a wide screen, each screening in the list keeps its own name. "Problem room one" and "Problem room two" no longer collapse to the same cut-off stub. A very long name still ends in an ellipsis.
 - File names count toward the declared zip size cap. An invalid UTF-8 file name is refused, and a file name longer than 1024 bytes is refused.
 - A Word file is parsed from a zip rebuilt out of the bytes the capped reader already accepted. A later end record in the comment, or bytes between the directory and the end record, cannot make the Word parser read a different document. The separate ZIP64 marker checks were removed: an offset of 0xffffffff is already not the walk end, and a directory of that size already runs past the end record.
 - A Word file whose central directory does not match the local entries already read under the size cap, or that points past those entries, is refused with "That file could not be read". The Word parser is not given that file.

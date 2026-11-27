@@ -268,9 +268,13 @@ function readWatched(): Record<string, Watched> {
 /**
  * How far this browser tab got in each video, for the playlist ticks. Kept in the tab's session storage only: it
  * is a convenience, the sender's numbers come from the server. Works in memory when storage is blocked.
+ * `forget` drops the ticks when the viewer refuses, which is also when the stored copy is removed.
  */
 export function useWatched() {
   const [watched, setWatched] = useState<Record<string, Watched>>(readWatched);
+  const forget = useCallback(() => {
+    setWatched((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+  }, []);
   const record = useCallback(
     (videoId: string, positionMs: number, durationMs: number | null, done: boolean) => {
       setWatched((prev) => {
@@ -292,5 +296,5 @@ export function useWatched() {
     },
     [],
   );
-  return { watched, record };
+  return { watched, record, forget };
 }

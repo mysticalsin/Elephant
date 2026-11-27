@@ -8,6 +8,7 @@ import {
   type McpProbeResult,
   type McpTransport,
 } from '@vision/core';
+import { pinnedFetch, type PinnedFetchReason } from '../net/pinned-fetch.js';
 
 const PROTOCOL = '2024-11-05';
 
@@ -87,6 +88,13 @@ function toolNames(body: string, contentType: string): string[] | null {
   return names;
 }
 
+function errorClassFor(reason: PinnedFetchReason): McpErrorClass {
+  if (reason === 'timeout') return 'timeout';
+  if (reason === 'off_allowlist') return 'off_allowlist';
+  if (reason === 'too_big' || reason === 'redirect') return 'bad_response';
+  return 'unreachable';
+}
+
 async function rpc(
   fetchImpl: typeof fetch,
   url: string,
@@ -95,29 +103,29 @@ async function rpc(
   allowlist: readonly string[],
   message: Record<string, unknown>,
 ): Promise<RpcOk | RpcFail> {
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    redirect: 'manual',
-    signal,
-    headers: {
-      Accept: 'application/json, text/event-stream',
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'MCP-Protocol-Version': PROTOCOL,
+  const fetched = await pinnedFetch(
+    url,
+    {
+      allowlist,
+      token,
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+        'MCP-Protocol-Version': PROTOCOL,
+      },
+      body: JSON.stringify(message),
+      signal,
+      timeoutMs: MCP_TEST_TIMEOUT_MS,
+      maxBytes: MCP_RESPONSE_MAX_BYTES,
     },
-    body: JSON.stringify(message),
-  });
+    fetchImpl,
+  );
+  if (!fetched.ok) return { ok: false, errorClass: errorClassFor(fetched.reason) };
+  const response = fetched.response;
+  // pinnedFetch follows the hops it accepts. A redirect that still arrives is not chased here.
   if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get('location');
-    let next: URL | null;
-    try {
-      next = location ? new URL(location, url) : null;
-    } catch {
-      next = null;
-    }
-    const allowed =
-      next !== null && next.origin === new URL(url).origin && allowlist.includes(next.origin);
-    if (!allowed) return { ok: false, errorClass: 'off_allowlist' };
+    await response.body?.cancel();
     return { ok: false, errorClass: 'bad_response' };
   }
   if (response.status === 401) {

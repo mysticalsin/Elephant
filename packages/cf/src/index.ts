@@ -22,3 +22,5 @@ export { openCredential, sealCredential } from './connections/seal.js';
 export { extractDocument, parseDocument, MAX_KNOWLEDGE_BYTES } from './knowledge/parse.js';
 export { readUpload, type UploadDraft } from './knowledge/upload.js';
 export { FakeMcpTransport, FetchMcpTransport } from './connections/transport.js';
+export { PINNED_FETCH_MAX_REDIRECTS, pinnedFetch } from './net/pinned-fetch.js';
+export type { PinnedFetchInit, PinnedFetchReason, PinnedFetchResult } from './net/pinned-fetch.js';

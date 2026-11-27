@@ -105,6 +105,38 @@ describe('FetchMcpTransport', () => {
     expect(noted).toMatchObject({ outcome: 'failed', errorClass: 'off_allowlist' });
   });
 
+  it('follows a same-host redirect and keeps the bearer on that host', async () => {
+    const urls: string[] = [];
+    const authorizations: Array<string | null> = [];
+    const mcp = transport(async (input, init) => {
+      urls.push(String(input));
+      authorizations.push(new Headers(init?.headers).get('authorization'));
+      expect(init?.redirect).toBe('manual');
+      if (urls.length === 1) {
+        return new Response(null, { status: 307, headers: { Location: '/v2' } });
+      }
+      if (urls.length === 2) return new Response('{}', { status: 200 });
+      return new Response(JSON.stringify({ result: { tools: [{ name: 'search' }] } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const result = await mcp.probe({
+      serverUrl: ALLOWED,
+      token: TOKEN,
+      allowlist: ['https://wiki.example.com'],
+    });
+    expect(urls.slice(0, 2)).toEqual([
+      'https://wiki.example.com/mcp',
+      'https://wiki.example.com/v2',
+    ]);
+    expect(authorizations[0]).toBe(`Bearer ${TOKEN}`);
+    expect(authorizations[1]).toBe(`Bearer ${TOKEN}`);
+    expect(urls.some((url) => url.includes('169.254') || url.includes('evil.example'))).toBe(false);
+    expect(result).toMatchObject({ outcome: 'success', tools: ['search'] });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
   it('caps tool names and drops any name that contains the bearer token', async () => {
     const long = 'n'.repeat(200);
     const names = [`search-${TOKEN}`, ...Array.from({ length: 80 }, (_, i) => `${long}-${i}`)];

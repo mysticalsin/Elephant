@@ -2,15 +2,30 @@ import '../zod-jitless.js';
 import { z } from 'zod';
 import { IdSchema } from './common.js';
 
-export const PatchVideoBody = z.object({
-  title: z.string().trim().min(1).max(200).optional(),
-  description: z.string().max(5000).nullable().optional(),
-  serviceLineId: IdSchema.nullable().optional(),
-  offerId: IdSchema.nullable().optional(),
-  useCaseIds: z.array(IdSchema).max(20).optional(),
-  language: z.string().trim().min(1).max(10).nullable().optional(),
-  ownerUserId: IdSchema.nullable().optional(),
-});
+/** Shown when a use-case save lost the compare-and-swap. */
+export const USE_CASE_SAVE_CONFLICT = 'Someone else changed this, reload';
+
+export const PatchVideoBody = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    description: z.string().max(5000).nullable().optional(),
+    serviceLineId: IdSchema.nullable().optional(),
+    offerId: IdSchema.nullable().optional(),
+    useCaseIds: z.array(IdSchema).max(20).optional(),
+    language: z.string().trim().min(1).max(10).nullable().optional(),
+    ownerUserId: IdSchema.nullable().optional(),
+    /** `videos.updated_at` from the read. Required when `useCaseIds` is sent. */
+    expectedUpdatedAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.useCaseIds !== undefined && body.expectedUpdatedAt === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expectedUpdatedAt'],
+        message: 'Send the updatedAt you read with the use cases',
+      });
+    }
+  });
 export type PatchVideoBody = z.infer<typeof PatchVideoBody>;
 
 export const VideoSectionSchema = z.enum(['customers', 'anonymised']);

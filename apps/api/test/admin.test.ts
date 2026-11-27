@@ -1048,11 +1048,13 @@ describe('videos', () => {
       serviceLineId: '01JSEED00000000000000DATA0',
       offerId: offer,
       useCaseIds: [uc, uc, uc2],
+      expectedUpdatedAt: START,
       language: 'fr',
       ownerUserId: ctx.member.user.id,
     });
     expect(ok.status).toBe(200);
-    expect((await json(ok)).video).toMatchObject({
+    const saved = await json<{ video: { updatedAt: number } }>(ok);
+    expect(saved.video).toMatchObject({
       title: 'Better title',
       description: 'About',
       offerId: offer,
@@ -1064,7 +1066,9 @@ describe('videos', () => {
         .map((r) => r.term_id)
         .sort(),
     ).toEqual([uc, uc2].sort());
-    await patch({ useCaseIds: [uc] });
+    const replaced = await patch({ useCaseIds: [uc], expectedUpdatedAt: saved.video.updatedAt });
+    expect(replaced.status).toBe(200);
+    const afterCases = (await json<{ video: { updatedAt: number } }>(replaced)).video.updatedAt;
     expect(await rows('SELECT term_id FROM video_use_cases')).toEqual([{ term_id: uc }]);
     await patch({ description: null });
     expect(await one('SELECT description FROM videos')).toEqual({ description: null });
@@ -1072,10 +1076,85 @@ describe('videos', () => {
     expect((await patch({})).status).toBe(400);
     expect((await patch({ title: '' })).status).toBe(400);
     expect((await patch({ offerId: uc })).status).toBe(400); // wrong kind
-    expect((await patch({ useCaseIds: [inactive] })).status).toBe(400); // inactive
+    expect((await patch({ useCaseIds: [inactive], expectedUpdatedAt: afterCases })).status).toBe(
+      400,
+    ); // inactive
     expect((await patch({ serviceLineId: newId(START) })).status).toBe(400); // unknown
     expect((await patch({ ownerUserId: newId(START) })).status).toBe(400);
     expect(await audits('video.update')).toHaveLength(3);
+  });
+
+  it('gives one of two use-case patches the 409 and keeps the winner set', async () => {
+    const ctx = await setup();
+    const { videoId } = await seedVideo(ctx);
+    const finance = newId(START);
+    const people = newId(START + 1);
+    await db.insert(schema.taxonomyTerms).values([
+      { id: finance, kind: 'use_case', name: 'Finance', slug: 'finance-cas', createdAt: START },
+      { id: people, kind: 'use_case', name: 'People', slug: 'people-cas', createdAt: START },
+    ]);
+    const detail = await call(ctx.app, 'GET', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+    });
+    const seen = (await json<{ video: { updatedAt: number } }>(detail)).video.updatedAt;
+    const patch = (ids: string[]) =>
+      call(ctx.app, 'PATCH', `/api/admin/videos/${videoId}`, {
+        cookie: ctx.admin.cookie,
+        json: { useCaseIds: ids, expectedUpdatedAt: seen },
+      });
+    const [left, right] = await Promise.all([patch([finance]), patch([people])]);
+    const statuses = [left.status, right.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+    const loser = left.status === 409 ? left : right;
+    const winner = left.status === 200 ? [finance] : [people];
+    expect(await json(loser)).toMatchObject({
+      error: { code: 'conflict', message: 'Someone else changed this, reload' },
+    });
+    expect(
+      (
+        await rows<{ term_id: string }>(
+          'SELECT term_id FROM video_use_cases WHERE video_id = ?',
+          videoId,
+        )
+      )
+        .map((r) => r.term_id)
+        .sort(),
+    ).toEqual(winner);
+    expect(await audits('video.update')).toHaveLength(1);
+  });
+
+  it('keeps a title patch working and refuses use cases read before that title change', async () => {
+    let now = START;
+    const ctx = await setup({ clock: { now: () => now } });
+    const { videoId } = await seedVideo(ctx);
+    const finance = newId(START);
+    await db
+      .insert(schema.taxonomyTerms)
+      .values([
+        { id: finance, kind: 'use_case', name: 'Finance', slug: 'finance-title', createdAt: START },
+      ]);
+    const detail = await call(ctx.app, 'GET', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+    });
+    const seen = (await json<{ video: { updatedAt: number } }>(detail)).video.updatedAt;
+    now = START + 5_000;
+    const title = await call(ctx.app, 'PATCH', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+      json: { title: 'Renamed story' },
+    });
+    expect(title.status).toBe(200);
+    const stale = await call(ctx.app, 'PATCH', `/api/admin/videos/${videoId}`, {
+      cookie: ctx.admin.cookie,
+      json: { useCaseIds: [finance], expectedUpdatedAt: seen },
+    });
+    expect(stale.status).toBe(409);
+    expect(await json(stale)).toMatchObject({
+      error: { message: 'Someone else changed this, reload' },
+    });
+    expect(await rows('SELECT term_id FROM video_use_cases WHERE video_id = ?', videoId)).toEqual(
+      [],
+    );
+    expect((await json<{ video: { title: string } }>(title)).video.title).toBe('Renamed story');
   });
 });
 

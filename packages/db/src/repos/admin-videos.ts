@@ -293,7 +293,23 @@ export interface VideoUpdate {
   ownerUserId?: string | null;
   /** Replaces the whole set when present. */
   useCaseIds?: string[];
+  /**
+   * `videos.updated_at` from the read. Required with `useCaseIds`: the set is replaced only while
+   * that value still matches.
+   */
+  expectedUpdatedAt?: number;
 }
+
+/** Moves `updated_at` to `at` when the clock is ahead, and never backwards. */
+const forwardUpdatedAt = (at: number) =>
+  sql`CASE WHEN ${at} > updated_at THEN ${at} ELSE updated_at END`;
+
+/**
+ * Same as `forwardUpdatedAt`, except a clock that has not moved still steps by 1. Two use-case
+ * saves that read the same timestamp cannot both match.
+ */
+const bumpedUpdatedAt = (at: number) =>
+  sql`CASE WHEN ${at} > updated_at THEN ${at} ELSE updated_at + 1 END`;
 
 export async function update(
   db: Db,
@@ -301,24 +317,52 @@ export async function update(
   changes: VideoUpdate,
   at: number,
   audit: AuditEntry,
-): Promise<void> {
-  const { useCaseIds, ...columns } = changes;
+): Promise<boolean> {
+  const { useCaseIds, expectedUpdatedAt, ...columns } = changes;
+  if (useCaseIds === undefined) {
+    const statements = [
+      db
+        .update(videos)
+        .set({ ...columns, updatedAt: forwardUpdatedAt(at) })
+        .where(and(eq(videos.id, videoId), ne(videos.status, 'deleted'))),
+      auditInsert(db, audit),
+    ] as const;
+    await db.batch([statements[0], statements[1]]);
+    return true;
+  }
+  if (expectedUpdatedAt === undefined) return false;
+
+  // Held for the whole batch: the use-case writes run before `updated_at` moves, so they see the
+  // value the client read. A batch that loses the compare writes nothing, including the audit row.
+  const guard = sql`EXISTS (SELECT 1 FROM videos WHERE id = ${videoId} AND updated_at = ${expectedUpdatedAt} AND status != 'deleted')`;
+  const inserts = chunks(useCaseIds, USE_CASE_ROWS_PER_INSERT).map((part) => {
+    const rows = sql.join(
+      part.map((termId) => sql`SELECT ${videoId} AS video_id, ${termId} AS term_id`),
+      sql` UNION ALL `,
+    );
+    return db
+      .insert(videoUseCases)
+      .select(sql`SELECT video_id, term_id FROM (${rows}) WHERE ${guard}`);
+  });
   const statements = [
+    db.delete(videoUseCases).where(and(eq(videoUseCases.videoId, videoId), guard)),
+    ...inserts,
+    auditInsertIf(db, audit, guard),
     db
       .update(videos)
-      .set({ ...columns, updatedAt: at })
-      .where(and(eq(videos.id, videoId), ne(videos.status, 'deleted'))),
-    ...(useCaseIds === undefined
-      ? []
-      : [
-          db.delete(videoUseCases).where(eq(videoUseCases.videoId, videoId)),
-          ...chunks(useCaseIds, USE_CASE_ROWS_PER_INSERT).map((part) =>
-            db.insert(videoUseCases).values(part.map((termId) => ({ videoId, termId }))),
-          ),
-        ]),
-    auditInsert(db, audit),
-  ] as const;
-  await db.batch([statements[0], ...statements.slice(1)]);
+      .set({ ...columns, updatedAt: bumpedUpdatedAt(at) })
+      .where(
+        and(
+          eq(videos.id, videoId),
+          ne(videos.status, 'deleted'),
+          eq(videos.updatedAt, expectedUpdatedAt),
+        ),
+      )
+      .returning({ id: videos.id }),
+  ] as unknown as Parameters<Db['batch']>[0];
+  const results = await db.batch(statements);
+  const moved = results[results.length - 1] as { id: string }[];
+  return moved.length > 0;
 }
 
 // ---------------------------------------------------------------- analysis edits

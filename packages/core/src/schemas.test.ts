@@ -140,10 +140,23 @@ describe('PatchVideoBody', () => {
       serviceLineId: null,
       offerId: ID,
       useCaseIds: [ID],
+      expectedUpdatedAt: 1_700_000_000_000,
       ownerUserId: null,
       language: 'en',
     });
     expect(r.serviceLineId).toBeNull();
+    expect(r.expectedUpdatedAt).toBe(1_700_000_000_000);
+  });
+
+  it('asks for the updatedAt the client read when the patch replaces use cases', () => {
+    expect(PatchVideoBody.safeParse({ useCaseIds: [ID] }).success).toBe(false);
+    expect(PatchVideoBody.safeParse({ useCaseIds: [ID], expectedUpdatedAt: 1.5 }).success).toBe(
+      false,
+    );
+    expect(
+      PatchVideoBody.safeParse({ useCaseIds: [ID], expectedUpdatedAt: 1_700_000_000_000 }).success,
+    ).toBe(true);
+    expect(PatchVideoBody.safeParse({ title: 'T' }).success).toBe(true);
   });
 
   it('enforces length limits', () => {

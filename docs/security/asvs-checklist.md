@@ -162,7 +162,7 @@ Vision has no passwords. Staff and customers prove an email address with a one-t
 | 13.1.1 | One encoding and parser for all components | Pass | JSON everywhere. |
 | 13.1.3 | API URLs do not expose secrets | Accepted | Share token (path) and playback grant (path, 5 minutes) are bearer links by design. Risk R-06. |
 | 13.1.4 | Authorisation at URI and resource level | Pass | Role guard plus per-resource checks (`C2.*`, `D1.*`). |
-| 13.1.5 | Unexpected content types rejected | Accepted | JSON routes parse the body whatever its `Content-Type`; a cross-site request still needs the custom header (preflight). `J1.d`: never a 5xx. Risk R-14. |
+| 13.1.5 | Unexpected content types rejected | Fixed | `parseJson` and a non-empty `parseOptionalJson` accept only `application/json` (parameters allowed). A wrong or missing type is 400 and is not parsed. An empty optional body still needs no type. A cross-site post is still 403 before the body is read. `J1.d` stays under 500. |
 | 13.2.1 | HTTP methods valid for the action | Pass | `G1.d`, `E2.e`, `A5`. |
 | 13.2.2 | Schema validation of JSON | Pass | Zod, and bodies over 64 KiB are refused with 413 before parsing (F-01; `J1.a`, `security.test.ts`). |
 | 13.2.3 | CSRF protection for RESTful services | Pass | `G1.a` to `G1.f`. |

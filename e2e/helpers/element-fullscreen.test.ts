@@ -1,11 +1,15 @@
-import { webkit } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 import { elementFullscreenShimInstalled, installElementFullscreenShim } from './element-fullscreen';
 
+// Playwright reads PLAYWRIGHT_BROWSERS_PATH when it loads. Set the repo cache first.
+// A static import would resolve ~/.cache/ms-playwright before this assignment.
+// If WebKit is not installed, launch throws and these tests fail. They do not skip.
 process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= new URL(
   '../../.cache/ms-playwright',
   import.meta.url,
 ).pathname;
+
+const { webkit } = await import('@playwright/test');
 
 /**
  * The stand-in must not replace a fullscreen the browser already granted.

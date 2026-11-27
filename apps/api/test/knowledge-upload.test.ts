@@ -53,4 +53,26 @@ describe('knowledge upload', () => {
       `knowledge/local/${created.item.id}/text.md`,
     ]);
   });
+
+  it('accepts a text file at 25 MiB and one byte under, and refuses one byte over', async () => {
+    const limit = 25 * 1024 * 1024;
+    const { app, admin } = await knowledgeApp();
+    const fields = { confidentiality: 'internal', title: 'Sized note' };
+    const under = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(new Uint8Array(limit - 1).fill(0x61), 'under.txt', fields),
+    });
+    expect(under.status, await under.clone().text()).toBe(201);
+    const at = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(new Uint8Array(limit).fill(0x62), 'at.txt', fields),
+    });
+    expect(at.status, await at.clone().text()).toBe(201);
+    const over = await call(app, 'POST', '/api/admin/knowledge/items', {
+      cookie: admin.cookie,
+      body: knowledgeForm(new Uint8Array(limit + 1).fill(0x63), 'over.txt', fields),
+    });
+    expect(over.status).toBe(400);
+    expect(await over.text()).toContain('too large');
+  }, 120_000);
 });

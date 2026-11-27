@@ -17,6 +17,30 @@ import { auditInsert, type AuditEntry } from './audit.js';
 export type KnowledgeRow = typeof sourceItems.$inferSelect;
 
 const SOURCE_NAME = 'Upload';
+/** Rows per insert. Eight columns stay under the bound-parameter ceiling. */
+const CHUNK_INSERT_ROWS = 8;
+
+function chunkInserts(
+  db: Db,
+  rows: {
+    id: string;
+    tenantId: string;
+    itemId: string;
+    versionId: string;
+    ordinal: number;
+    heading: string | null;
+    text: string;
+    tokenCount: number;
+  }[],
+) {
+  const statements = [];
+  for (let index = 0; index < rows.length; index += CHUNK_INSERT_ROWS) {
+    statements.push(
+      db.insert(knowledgeChunks).values(rows.slice(index, index + CHUNK_INSERT_ROWS)),
+    );
+  }
+  return statements;
+}
 
 /** Who is asking. An admin sees every item in the tenant. Anyone else does not see `internal` items they do not own. */
 export interface KnowledgeScope {
@@ -208,8 +232,9 @@ export async function insertKnowledgeItem(
         retrievedAt: item.provenance.retrievedAt,
         retrievedBy: input.actorId,
       }),
-      ...chunks.map((chunk) =>
-        db.insert(knowledgeChunks).values({
+      ...chunkInserts(
+        db,
+        chunks.map((chunk) => ({
           id: chunk.id,
           tenantId: item.provenance.tenantId,
           itemId: input.id,
@@ -218,7 +243,7 @@ export async function insertKnowledgeItem(
           heading: chunk.heading,
           text: chunk.text,
           tokenCount: chunk.tokens,
-        }),
+        })),
       ),
       auditInsert(db, audit),
     ]);
@@ -358,8 +383,9 @@ export async function replaceKnowledgeText(
   }
   await db.batch([
     db.delete(knowledgeChunks).where(eq(knowledgeChunks.itemId, existing.id)),
-    ...chunks.map((chunk) =>
-      db.insert(knowledgeChunks).values({
+    ...chunkInserts(
+      db,
+      chunks.map((chunk) => ({
         id: chunk.id,
         tenantId: existing.tenantId,
         itemId: existing.id,
@@ -368,7 +394,7 @@ export async function replaceKnowledgeText(
         heading: chunk.heading,
         text: chunk.text,
         tokenCount: chunk.tokens,
-      }),
+      })),
     ),
     db
       .update(sourceItems)

@@ -42,7 +42,15 @@ describe('knowledge multipart uploads in the worker', () => {
     const { app, admin } = await knowledgeApp();
     const res = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: admin.cookie,
-      body: knowledgeForm(fixture(), name, { title: `Fixture ${label}` }, type),
+      body: knowledgeForm(
+        fixture(),
+        name,
+        {
+          title: `Fixture ${label}`,
+          confidentiality: 'internal',
+        },
+        type,
+      ),
     });
     expect(res.status, await res.clone().text()).toBe(201);
     const body = (await res.json()) as { item: { id: string } };

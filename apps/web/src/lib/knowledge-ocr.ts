@@ -31,6 +31,8 @@ export interface ReviewedText {
 
 export interface DirectFile {
   kind: 'direct';
+  /** Plain text or a PDF text layer. Null when the server has to read the bytes. */
+  text: string | null;
 }
 
 export type PreparedFile = ReviewedText | DirectFile;
@@ -302,6 +304,16 @@ async function pdfText(file: File): Promise<string | null> {
   }
 }
 
+function isPlainText(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return (
+    file.type === 'text/plain' ||
+    file.type === 'text/markdown' ||
+    name.endsWith('.txt') ||
+    name.endsWith('.md')
+  );
+}
+
 /** Text layer first. Images, and PDF pages without one, come back for review. */
 export async function prepareKnowledgeFile(
   file: File,
@@ -315,10 +327,12 @@ export async function prepareKnowledgeFile(
       throw new PrepareError('That file could not be read');
     }
   }
-  if (!isPdfFile(file)) return { kind: 'direct' };
+  if (!isPdfFile(file)) {
+    return { kind: 'direct', text: isPlainText(file) ? await file.text() : null };
+  }
   const text = await pdfText(file);
-  if (text !== null && textLayerUsable(text)) return { kind: 'direct' };
-  if (text === null) return { kind: 'direct' };
+  if (text !== null && textLayerUsable(text)) return { kind: 'direct', text };
+  if (text === null) return { kind: 'direct', text: null };
   return recogniseDocument(file, onProgress);
 }
 

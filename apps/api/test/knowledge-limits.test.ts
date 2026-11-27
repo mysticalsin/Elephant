@@ -58,13 +58,15 @@ describe('knowledge upload limits in the worker', () => {
     expect(region.status).toBe(400);
   });
 
-  it('rejects a text that would become too many chunks', async () => {
+  it('stores a long text that fits the byte limit', async () => {
     const { app, admin } = await knowledgeApp();
     const res = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: admin.cookie,
-      body: knowledgeForm(new TextEncoder().encode(`${'harbour '.repeat(80_000)}\n`), 'big.txt'),
+      body: knowledgeForm(new TextEncoder().encode(`${'harbour '.repeat(80_000)}\n`), 'big.txt', {
+        confidentiality: 'internal',
+      }),
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(201);
   });
 
   it('rejects a zip whose uncompressed size is far above the compressed size', async () => {
@@ -113,14 +115,14 @@ describe('knowledge upload limits in the worker', () => {
     const app = (await import('../src/app.js')).createApp({ ...first.deps, storage: failing });
     const created = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: first.admin.cookie,
-      body: knowledgeForm(phrase, 'note.txt'),
+      body: knowledgeForm(phrase, 'note.txt', { confidentiality: 'internal' }),
     });
     expect(created.status).toBeGreaterThanOrEqual(500);
     expect(await count('SELECT count(*) AS n FROM source_items')).toBe(0);
 
     const retry = await call(first.app, 'POST', '/api/admin/knowledge/items', {
       cookie: first.admin.cookie,
-      body: knowledgeForm(phrase, 'note.txt'),
+      body: knowledgeForm(phrase, 'note.txt', { confidentiality: 'internal' }),
     });
     expect(retry.status).toBe(201);
     const id = ((await retry.json()) as { item: { id: string } }).item.id;
@@ -168,7 +170,7 @@ describe('knowledge upload limits in the worker', () => {
     const app = (await import('../src/app.js')).createApp({ ...first.deps, storage });
     const created = await call(app, 'POST', '/api/admin/knowledge/items', {
       cookie: first.admin.cookie,
-      body: knowledgeForm(phrase, 'note.txt'),
+      body: knowledgeForm(phrase, 'note.txt', { confidentiality: 'internal' }),
     });
     expect(created.status).toBeGreaterThanOrEqual(500);
     expect(keys.length).toBeGreaterThan(0);

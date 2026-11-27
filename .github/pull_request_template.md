@@ -12,8 +12,9 @@
 
 ## Checklist
 
-- [ ] The branch is named `feat/`, `fix/` or `docs/` and the PR targets `main`
+- [ ] The branch is named `feat/`, `fix/`, `docs/`, `security/` or `test/` and the PR targets `main`
 - [ ] `npm run typecheck`, `npm run lint` and `npm test` pass
+- [ ] `npm run format:check` passes
 - [ ] UI change: `npm run e2e` passes (Chromium and WebKit)
 - [ ] Media service change: `uv run pytest` passes in `services/media`
 - [ ] No secrets, real customer names or real personal data in the diff, screenshots or test data

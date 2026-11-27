@@ -4,6 +4,8 @@ import {
   composePage,
   landingChoice,
   landingOpenEvent,
+  meetingSource,
+  newsSource,
   playableVideoSrc,
   publicHttpsUrl,
   storySource,
@@ -23,6 +25,8 @@ import { postLandingOpen, writeTrackingCookie } from '@/lib/landing-track';
 import '@/styles/landings.css';
 
 const defaultSource = storySource(null);
+const defaultMeeting = meetingSource(null);
+const defaultNews = newsSource(null);
 const NO_VIDEOS: readonly ChosenVideo[] = [];
 
 type Ready = { status: 'ready'; landing: ComposedPage };
@@ -264,8 +268,8 @@ export function CustomerLanding({
   slug,
   source = defaultSource,
   page: given,
-  meeting = null,
-  news = null,
+  meeting = defaultMeeting,
+  news = defaultNews,
   bid = null,
   videos = NO_VIDEOS,
   anonymized = false,

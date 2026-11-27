@@ -5,6 +5,8 @@ import {
   answerPendingMessage,
   assembleProposal,
   composePage,
+  meetingSource,
+  newsSource,
   type AnswerBlock,
   type ChosenVideo,
 } from '@vision/core';
@@ -99,6 +101,8 @@ export function AnswerScreen({
       }));
     const page = composePage({
       customer: draft.bid.id,
+      meeting: meetingSource(null),
+      news: newsSource(null),
       bid: assembleProposal({
         title: draft.bid.title,
         company: draft.bid.company,

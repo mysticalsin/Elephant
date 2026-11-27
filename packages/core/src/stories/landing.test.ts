@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assembleProposal } from '../bids/assemble.js';
+import { meetingBrief, type BriefQuestion } from '../rooms.js';
 import {
   acceptLandingOpen,
   composePage,
@@ -8,6 +9,8 @@ import {
   landingChoice,
   landingOpenEvent,
   localSampleSource,
+  meetingSource,
+  newsSource,
   playableVideoSrc,
   storySource,
   trackingCookieAssignment,
@@ -209,5 +212,172 @@ describe('composePage', () => {
       'https://cdn.example/chosen.mp4',
     );
     expect(playableVideoSrc('/landings/amaris.mp4')).toBe('/landings/amaris.mp4');
+  });
+
+  it('adds nothing from a meeting or news source that is not connected', () => {
+    expect(meetingSource(null).lines()).toBeNull();
+    expect(newsSource(null).items()).toBeNull();
+    expect(meetingSource({ questions: () => null }).lines()).toBeNull();
+    expect(newsSource({ confirmed: () => null }).items()).toBeNull();
+    const plain = composePage({ customer: 'Amaris', story: storySource(null) });
+    const page = composePage({
+      customer: 'Amaris',
+      story: storySource(null),
+      meeting: meetingSource(null),
+      news: newsSource(null),
+    });
+    expect(page?.origin).toBe('local-sample');
+    expect(page?.name).toBe('Amaris');
+    expect(page?.sections).toEqual(plain?.sections);
+    expect(page?.videos).toEqual(plain?.videos);
+    expect(page?.sections.some((section) => section.kind === 'meeting')).toBe(false);
+    expect(page?.sections.some((section) => section.kind === 'news')).toBe(false);
+    expect(
+      composePage({
+        customer: 'amaris',
+        meeting: meetingSource({ questions: () => [] }),
+        news: newsSource({ confirmed: () => [] }),
+      }),
+    ).toBeNull();
+  });
+
+  it('adds meeting lines from meetingBrief and a confirmed news link', () => {
+    const questions: BriefQuestion[] = [
+      {
+        id: 'c',
+        askedBy: 'c@buyer.example',
+        videoTitle: null,
+        body: 'Question c\nwith a line break',
+        status: 'open',
+        answer: null,
+        createdAt: 3,
+      },
+      {
+        id: 'a',
+        askedBy: 'a@buyer.example',
+        videoTitle: null,
+        body: 'Question a',
+        status: 'open',
+        answer: null,
+        createdAt: 1,
+      },
+      {
+        id: 'b',
+        askedBy: 'b@buyer.example',
+        videoTitle: 'Invoice matching',
+        body: 'Question b',
+        status: 'answered',
+        answer: 'Answer b',
+        createdAt: 2,
+      },
+      {
+        id: 'd',
+        askedBy: 'd@buyer.example',
+        videoTitle: null,
+        body: 'Question d',
+        status: 'resolved',
+        answer: 'Answer d',
+        createdAt: 4,
+      },
+    ];
+    const brief = meetingBrief(questions);
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      meeting: meetingSource({ questions: () => questions }),
+      news: newsSource({
+        confirmed: () => [
+          {
+            title: 'Harbour note',
+            url: 'https://news.example/harbour',
+            published: '2026-11-01',
+          },
+          { title: 'Dropped', url: 'http://news.example/nope', published: '2026-11-02' },
+          { title: 'Script', url: 'javascript:alert(1)', published: '2026-11-03' },
+          { title: '   ', url: 'https://news.example/blank', published: '2026-11-04' },
+        ],
+      }),
+    });
+    const meeting = page?.sections.filter((section) => section.kind === 'meeting') ?? [];
+    expect(meeting.map((section) => section.body)).toEqual([
+      'a@buyer.example: Question a',
+      'c@buyer.example: Question c with a line break',
+      'b@buyer.example (Invoice matching): Question b Answer: Answer b',
+    ]);
+    expect(brief.open.map((question) => question.id)).toEqual(['a', 'c']);
+    expect(meeting.every((section) => section.heading === 'Meeting')).toBe(true);
+    expect(meeting.some((section) => section.body.includes('Question d'))).toBe(false);
+    const news = page?.sections.filter((section) => section.kind === 'news') ?? [];
+    expect(news).toEqual([
+      {
+        id: 'news-1',
+        kind: 'news',
+        heading: 'Harbour note',
+        body: '2026-11-01',
+        url: 'https://news.example/harbour',
+      },
+    ]);
+    const hidden = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      anonymized: true,
+      meeting: meetingSource({
+        questions: () => [
+          {
+            id: 'n',
+            askedBy: 'ada@buyer.example',
+            videoTitle: null,
+            body: 'Amaris asked for the film',
+            status: 'open',
+            answer: null,
+            createdAt: 1,
+          },
+          {
+            id: 'k',
+            askedBy: 'ada@buyer.example',
+            videoTitle: null,
+            body: 'Where is the film kept?',
+            status: 'open',
+            answer: null,
+            createdAt: 2,
+          },
+        ],
+      }),
+      news: newsSource({
+        confirmed: () => [
+          {
+            title: 'Amaris in the press',
+            url: 'https://news.example/press',
+            published: '2026-11-01',
+          },
+          {
+            title: 'A public note',
+            url: 'https://news.example/amaris-note',
+            published: '2026-11-02',
+          },
+          {
+            title: 'Warehouse note',
+            url: 'https://news.example/warehouse',
+            published: '2026-11-03',
+          },
+        ],
+      }),
+    });
+    expect(hidden?.name).toBe('');
+    expect(
+      hidden?.sections.some((section) =>
+        /amaris/i.test(`${section.heading} ${section.body} ${section.url ?? ''}`),
+      ),
+    ).toBe(false);
+    expect(hidden?.sections.find((section) => section.kind === 'meeting')?.body).toBe(
+      'ada@buyer.example: Where is the film kept?',
+    );
+    expect(hidden?.sections.find((section) => section.kind === 'news')).toEqual({
+      id: 'news-3',
+      kind: 'news',
+      heading: 'Warehouse note',
+      body: '2026-11-03',
+      url: 'https://news.example/warehouse',
+    });
   });
 });

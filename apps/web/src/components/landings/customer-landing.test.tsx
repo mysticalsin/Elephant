@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   composePage,
   LANDING_TRACK_COOKIE,
+  meetingSource,
+  newsSource,
   storySource,
   type SpotlightRevClient,
 } from '@vision/core';
@@ -38,6 +40,8 @@ describe('branded customer page', () => {
       '03',
     ]);
     expect(screen.queryByText('05')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Meeting' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Harbour note' })).not.toBeInTheDocument();
   });
 
   it('renders a Montu story and an embedded video', () => {
@@ -101,6 +105,45 @@ describe('branded customer page', () => {
     expect(screen.getByText('Chosen film')).toBeVisible();
     expect(screen.queryByText('Insecure film')).not.toBeInTheDocument();
     expect(screen.queryByText('Script film')).not.toBeInTheDocument();
+  });
+
+  it('shows a connected meeting line and a confirmed news link, and does not embed the article', () => {
+    const page = composePage({
+      customer: 'amaris',
+      story: storySource(null),
+      meeting: meetingSource({
+        questions: () => [
+          {
+            id: 'q1',
+            askedBy: 'ada@buyer.example',
+            videoTitle: null,
+            body: 'Where is the film kept?',
+            status: 'open',
+            answer: null,
+            createdAt: 1,
+          },
+        ],
+      }),
+      news: newsSource({
+        confirmed: () => [
+          {
+            title: 'Harbour note',
+            url: 'https://news.example/harbour',
+            published: '2026-11-01',
+          },
+        ],
+      }),
+    });
+    expect(page).not.toBeNull();
+    if (!page) return;
+    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Meeting' })).toBeVisible();
+    expect(screen.getByText('ada@buyer.example: Where is the film kept?')).toBeVisible();
+    const link = screen.getByRole('link', { name: 'Harbour note' });
+    expect(link).toHaveAttribute('href', 'https://news.example/harbour');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.getByText('2026-11-01')).toBeVisible();
   });
 });
 

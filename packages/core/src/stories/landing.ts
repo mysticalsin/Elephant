@@ -1,10 +1,13 @@
 /**
  * Customer landing pages. Stories come from Spotlight Rev when a client is connected.
- * This environment has no Spotlight Rev client and no credentials. Pass a client in;
- * otherwise the local sample (Amaris and Montu) is used.
+ * Meeting lines come from `meetingBrief` when a screening is attached. News is a
+ * headline the operator already confirmed. This environment has no Spotlight Rev,
+ * meeting, or news credential. Pass a client in. Otherwise stories are the local
+ * sample (Amaris and Montu), and meeting and news add nothing.
  */
 
 import type { ProposalDocument } from '../bids/assemble.js';
+import { meetingBrief, type BriefQuestion, type MeetingBrief } from '../rooms.js';
 
 export const LANDING_TRACK_COOKIE = 'vision_landing_track';
 export const LANDING_REFUSAL_KEY = 'vision-landing-refused';
@@ -423,6 +426,99 @@ export function spotlightRevSource(client: SpotlightRevClient): SuccessStorySour
 /** Spotlight Rev when a client is connected. The local Amaris and Montu sample otherwise. */
 export function storySource(client: SpotlightRevClient | null): SuccessStorySource {
   return client ? spotlightRevSource(client) : localSampleSource;
+}
+
+/**
+ * A meeting tool the operator connected. Nothing in this repo constructs one,
+ * and this type holds no host and no token.
+ */
+export interface MeetingClient {
+  /**
+   * Questions on the screening the operator attached.
+   * Null when that screening is not attached.
+   */
+  questions(): readonly BriefQuestion[] | null;
+}
+
+/**
+ * A news source the operator connected. `confirmed` is the list they already
+ * accepted. This type does not fetch, and it holds no credential.
+ */
+export interface NewsClient {
+  /** Null when the source is not connected. */
+  confirmed(): readonly NewsItem[] | null;
+}
+
+const disconnectedMeeting: MeetingSource = {
+  lines() {
+    return null;
+  },
+};
+
+const disconnectedNews: NewsSource = {
+  items() {
+    return null;
+  },
+};
+
+function plain(value: string): string {
+  return stripControls(value.replace(/\s+/g, ' ')).trim();
+}
+
+/** One unresolved line, in the same order `meetingBrief` already grouped. Resolved items are omitted. */
+function meetingLine(question: BriefQuestion): string {
+  const body = plain(question.body);
+  if (body === '') return '';
+  const who = plain(question.askedBy);
+  const film = plain(question.videoTitle ?? '');
+  const speaker = who === '' ? '' : film === '' ? who : `${who} (${film})`;
+  const asked = speaker === '' ? body : `${speaker}: ${body}`;
+  if (question.status !== 'answered') return asked;
+  const answer = plain(question.answer ?? '');
+  return answer === '' ? asked : `${asked} Answer: ${answer}`;
+}
+
+function linesFromBrief(brief: MeetingBrief): string[] {
+  const lines: string[] = [];
+  for (const question of [...brief.open, ...brief.awaitingConfirmation]) {
+    const line = meetingLine(question);
+    if (line !== '') lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Meeting lines when a client is connected. A null client is not connected:
+ * `lines()` is null, and `composePage` adds no meeting section.
+ */
+export function meetingSource(client: MeetingClient | null): MeetingSource {
+  if (!client) return disconnectedMeeting;
+  return {
+    lines() {
+      const questions = client.questions();
+      if (questions === null) return null;
+      return linesFromBrief(meetingBrief(questions));
+    },
+  };
+}
+
+/**
+ * Confirmed headlines when a client is connected. A null client is not connected:
+ * `items()` is null, and `composePage` adds no news section. This does not fetch.
+ */
+export function newsSource(client: NewsClient | null): NewsSource {
+  if (!client) return disconnectedNews;
+  return {
+    items() {
+      const confirmed = client.confirmed();
+      if (confirmed === null) return null;
+      return confirmed.map((item) => ({
+        title: item.title,
+        url: item.url,
+        published: item.published,
+      }));
+    },
+  };
 }
 
 function containsToken(text: string, tokens: readonly string[]): boolean {

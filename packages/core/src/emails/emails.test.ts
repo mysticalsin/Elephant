@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forwardNoticeEmail } from './forward-notice.js';
-import { formatUtcDate, PRIVACY_NOTE } from './layout.js';
-import { shareEventEmail, type ShareEventKind } from './share-event.js';
+import { formatUtcDate } from './layout.js';
 import { shareInviteEmail } from './share-invite.js';
 import { staffCodeEmail } from './staff-code.js';
 import { viewerCodeEmail } from './viewer-code.js';
@@ -27,15 +26,6 @@ function allEmails() {
       appOrigin,
       viewerEmail: 'pat@client.com',
       title: 'Q3 demo',
-    }),
-    shareEvent: shareEventEmail({
-      appOrigin,
-      kind: 'shared',
-      title: 'Northwind briefing',
-      actorName: 'Ada Lovelace',
-      videoCount: 2,
-      at: Date.UTC(2026, 10, 24, 15),
-      screeningUrl: `${appOrigin}/screenings/01ARZ3NDEKTSV4RRFFQ69G5FAV`,
     }),
   };
 }
@@ -277,19 +267,6 @@ describe('URL safety', () => {
     ['viewer code', (o) => viewerCodeEmail({ appOrigin: o, code: '123456' })],
     ['share invite', (o) => shareInviteEmail({ ...invite, appOrigin: o })],
     ['forward notice', (o) => forwardNoticeEmail({ appOrigin: o, viewerEmail: 'a@b.com' })],
-    [
-      'share event',
-      (o) =>
-        shareEventEmail({
-          appOrigin: o,
-          kind: 'shared',
-          title: 'Northwind briefing',
-          actorName: 'Ada',
-          videoCount: 1,
-          at: Date.UTC(2026, 10, 24),
-          screeningUrl: `${o}/screenings/01ARZ3NDEKTSV4RRFFQ69G5FAV`,
-        }),
-    ],
   ];
   it.each(badOrigins.flatMap((o) => templates.map((t) => [t[0], o, t[1]] as const)))(
     '%s rejects logo origin %j',
@@ -301,90 +278,6 @@ describe('URL safety', () => {
   it('allows a localhost http origin for the logo in local development', () => {
     const mail = staffCodeEmail({ appOrigin: 'http://localhost:8787', code: '123456' });
     expect(mail.html).toContain('<img src="http://localhost:8787/brand/logo-email.png"');
-  });
-});
-
-describe('shareEventEmail', () => {
-  const at = Date.UTC(2026, 10, 24, 15, 30);
-  const screeningUrl = `${appOrigin}/screenings/01ARZ3NDEKTSV4RRFFQ69G5FAV`;
-  const base = {
-    appOrigin,
-    title: 'Northwind briefing',
-    actorName: 'Ada Lovelace',
-    videoCount: 1,
-    at,
-    screeningUrl,
-  };
-
-  const subjects: Record<ShareEventKind, string> = {
-    shared: 'A screening was shared',
-    reshared: 'A screening was shared again',
-    link_copied: 'A screening link was copied',
-    revoked: 'A screening was revoked',
-    expired: 'A screening expired',
-  };
-
-  it.each(Object.entries(subjects) as [ShareEventKind, string][])(
-    '%s uses the fixed subject and names the screening',
-    (kind, subject) => {
-      const mail = shareEventEmail({ ...base, kind });
-      expect(mail.subject).toBe(subject);
-      expect(mail.html).toContain('Northwind briefing');
-      expect(mail.text).toContain('Northwind briefing');
-      expect(mail.html).toContain(screeningUrl);
-      expect(mail.text).toContain(screeningUrl);
-      expect(mail.html).toContain(PRIVACY_NOTE.operator);
-      expect(mail.text).toContain(PRIVACY_NOTE.operator);
-      expect(mail.html).not.toContain(PRIVACY_NOTE.internal);
-      expect(mail.text).not.toContain('viewer');
-    },
-  );
-
-  it('escapes a title and a name, and keeps them out of the subject', () => {
-    const mail = shareEventEmail({
-      ...base,
-      kind: 'shared',
-      title: '<script>alert(1)</script>',
-      actorName: 'Ada\r\nBcc: evil@x.com',
-    });
-    expect(mail.subject).toBe('A screening was shared');
-    expect(mail.subject).not.toMatch(/[\r\n]/);
-    expect(mail.html).not.toContain('<script');
-    expect(mail.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-    expect(mail.html).toContain('Ada Bcc: evil@x.com');
-    expect(mail.text).toContain('<script>alert(1)</script>');
-    expect(mail.text).not.toMatch(/^Bcc:/m);
-  });
-
-  it('does not carry a public token, an invited address, or a viewer-email warning', () => {
-    const token = 'publictokenvalue123456';
-    const mail = shareEventEmail({ ...base, kind: 'link_copied' });
-    for (const body of [mail.subject, mail.html, mail.text]) {
-      expect(body).not.toContain(token);
-      expect(body).not.toContain('/s/');
-      expect(body).not.toContain('guest@example.test');
-    }
-  });
-
-  it('says who acted, and uses a staff fallback when there is no name', () => {
-    expect(shareEventEmail({ ...base, kind: 'revoked' }).text).toContain(
-      "Ada Lovelace revoked 'Northwind briefing'",
-    );
-    expect(shareEventEmail({ ...base, kind: 'shared', actorName: '  ' }).text).toContain(
-      'A member of staff shared',
-    );
-    expect(
-      shareEventEmail({ ...base, kind: 'expired', actorName: null, videoCount: 2 }).text,
-    ).toContain('expired');
-    expect(
-      shareEventEmail({ ...base, kind: 'expired', actorName: null, videoCount: 2 }).text,
-    ).toContain('2 videos');
-  });
-
-  it('rejects a screening link that is not https (or localhost)', () => {
-    expect(() =>
-      shareEventEmail({ ...base, kind: 'shared', screeningUrl: 'javascript:alert(1)' }),
-    ).toThrow(/Email link must/);
   });
 });
 

@@ -98,6 +98,50 @@ def test_a_non_default_port_is_refused(monkeypatch):
     assert specs == []
 
 
+def test_a_browser_punycode_origin_matches_a_unicode_allow_list(monkeypatch):
+    client, specs = _client(monkeypatch, "https://münchen.example")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://xn--mnchen-3ya.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 202
+    assert len(specs) == 1
+
+
+def test_a_browser_punycode_origin_matches_a_unicode_allow_list_with_a_default_port(monkeypatch):
+    client, specs = _client(monkeypatch, "https://münchen.example:443")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://xn--mnchen-3ya.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 202
+    assert len(specs) == 1
+
+
+def test_an_old_idna_spelling_is_not_the_browser_origin(monkeypatch):
+    client, specs = _client(monkeypatch, "https://straße.example")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://strasse.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 422
+    assert specs == []
+
+
+def test_a_sharp_s_allow_list_matches_the_browser_punycode(monkeypatch):
+    client, specs = _client(monkeypatch, "https://straße.example")
+    response = client.post(
+        "/jobs",
+        json={**BODY, "storageBaseUrl": "https://xn--strae-oqa.example/internal/storage"},
+        headers=AUTH,
+    )
+    assert response.status_code == 202
+    assert len(specs) == 1
+
+
 def test_without_an_allow_list_any_http_origin_is_still_accepted(monkeypatch):
     client, specs = _client(monkeypatch, None)
     response = client.post(

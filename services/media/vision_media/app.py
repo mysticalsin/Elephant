@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import logging
 import os
 import re
 from typing import Annotated
 from urllib.parse import urlsplit
 
+import idna
 from fastapi import Depends, FastAPI, Header, HTTPException, Path
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
 
@@ -25,13 +27,28 @@ def _safe_key(value: str) -> str:
     return value
 
 
+def _browser_host(host: str) -> str:
+    """The host spelling a browser origin uses. A trailing dot stays a different name."""
+    trailing_dot = host.endswith(".")
+    body = host[:-1] if trailing_dot else host
+    try:
+        ipaddress.ip_address(body)
+        encoded = body
+    except ValueError:
+        try:
+            encoded = idna.encode(body, uts46=True).decode("ascii")
+        except idna.IDNAError:
+            encoded = body
+    return f"{encoded}." if trailing_dot else encoded
+
+
 def _origin(value: str) -> str | None:
     """scheme://host[:port], with the default port omitted. Not an origin when the value is not http(s)."""
     parts = urlsplit(value.strip())
     host = parts.hostname
     if parts.scheme not in ("http", "https") or not host:
         return None
-    host = host.lower()
+    host = _browser_host(host.lower())
     if ":" in host:
         host = f"[{host}]"
     port = parts.port

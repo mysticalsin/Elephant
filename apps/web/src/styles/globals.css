@@ -227,6 +227,19 @@ html.dark {
   color-scheme: dark;
 }
 
+/*
+ * `scrollbar-gutter: stable` reserves a strip that html paints with the page
+ * background. Sign-in and the other full-page dark surfaces sit in the content
+ * box, so the light colour (#f4f1f6) showed as a pale bar down the right edge
+ * in Chrome. These pages do not need a reserved gutter: drop it, and if a
+ * gutter is still reserved, paint it with the hero's right-hand purple rather
+ * than the light page colour. The staff theme stays on `html`.
+ */
+html:has(.vx-full-surface) {
+  scrollbar-gutter: auto;
+  background-color: #2b0058;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -278,7 +278,9 @@ async function pageImages(file: File): Promise<Blob[]> {
   const blobs: Blob[] = [];
   for (let page = 1; page <= pageCount; page += 1) {
     const png = await renderPageAsImage(data.slice(), page, { width: 1400 });
-    blobs.push(new Blob([png], { type: 'image/png' }));
+    // unpdf 2.2 returns a Uint8Array, which may be a view. Copy it so the blob is those
+    // bytes and the part is a Uint8Array<ArrayBuffer>, which Blob accepts.
+    blobs.push(new Blob([png.slice()], { type: 'image/png' }));
   }
   return blobs;
 }

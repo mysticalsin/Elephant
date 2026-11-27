@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Vision: secure enterprise video library.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "workspaces": [
     "apps/*",

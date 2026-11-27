@@ -96,7 +96,7 @@ and who forwarded it.
 
 25
 00:01:20,400 --> 00:01:23,802
-Start at vision.tony-walteur.workers.dev,
+Start at the Vision link you were given,
 
 26
 00:01:23,802 --> 00:01:26,757

@@ -1,220 +1,160 @@
-<p align="center"><img src="docs/readme/banner.png" alt="Vision, Mantu's secure library for customer videos" width="100%"></p>
+# Vision
 
-<p align="center">
-  <b>Mantu's private library for finished customer videos.</b><br>
-  Staff find the right story in seconds. Anyone can send it to a customer as a branded screening link: email code for every viewer, no download, a moving watermark, and a record of who watched.
-</p>
+Share a customer story in a private room, keep the knowledge behind a bid beside it, and see who watched only after they allow it.
 
-<p align="center">
-  <img alt="status" src="https://img.shields.io/badge/status-live-2ea043">
-  <img alt="sign-in" src="https://img.shields.io/badge/sign--in-Cloudflare%20Access-6600AE">
-  <img alt="tests" src="https://img.shields.io/badge/tests-2064%20passing-2ea043">
-  <img alt="security" src="https://img.shields.io/badge/security-pentested-6600AE">
-  <img alt="data" src="https://img.shields.io/badge/data-EU-6600AE">
-</p>
+Vision is a video library with screening rooms, analytics, Knowledge, and admin. Signed-in staff use one web app. A viewer opens one link, confirms their email, and watches. Nothing about how they watched is stored until they choose Allow.
 
-<p align="center">
-  <a href="docs/readme/vision-by-mantu.mp4"><b>Watch the explainer (90 s)</b></a> &nbsp;·&nbsp;
-  <a href="docs/readme/vision-teaser.gif">10-second teaser</a> &nbsp;·&nbsp;
-  <a href="https://vision.tony-walteur.workers.dev"><b>Open Vision</b></a> (sign-in required)
-</p>
+The people and the customer companies in these loops are fictional: Casey Lane, Avery Cole, and Northwind Freight. Mantu, on the wordmark and in the analytics heading, is this app's own name. No token is in these pictures.
 
----
+## Library
 
-## Vision in action
+A published story is the front of the library. Open it for the summary, the chapters, and the transcript.
 
-<p align="center"><img src="docs/readme/viewer-room.gif" alt="A customer opens a screening link, enters the code sent to their email, and watches with their address moving over the picture" width="760"></p>
+![The library features a Northwind Freight story, then opens the summary and chapters](docs/media/library.gif)
 
-One real flow. An admin uploads "How Northwind Freight cut invoice matching from days to minutes", reviews the one customer name Vision found in it, and publishes. A member searches for it, adds it and a cloud migration story to a reel, and creates a screening for two people at the customer, confirming that the stories may name Northwind. The customer opens the link, gets a six-digit code at their own address, and watches with that address floating over the picture. The sender then sees the opens, the watch time per video, and that one colleague received the link forwarded.
+## Screening room
 
-## How it works, in seven steps
+A viewer who has confirmed their email gets the room. Allow and No, thanks carry the same weight. Until they choose, watch analytics are not stored. After Allow, the choice becomes Withdraw. The viewer's address moves over the picture when the sender left the watermark on.
 
-|       | Step                 | What happens                                                                                                                                                                                                      |
-| ----- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | **Upload**           | An admin drops a finished video (up to 10 GiB). It goes to storage in 50 MiB parts through the Worker.                                                                                                            |
-| **2** | **AI understanding** | A media container makes HLS renditions, keyframes and audio chunks and reads on-screen text. Whisper transcribes, a language model writes the summary and chapters, and embeddings make it searchable by meaning. |
-| **3** | **Review**           | Every organisation name found in the speech or on screen needs an admin decision: confirm it as a customer or dismiss it. Doubt blocks publishing to Anonymised.                                                  |
-| **4** | **Publish**          | The reviewed version goes live in Customers or Anonymised. Only the published version plays.                                                                                                                      |
-| **5** | **Share**            | A member picks videos, recipients and expiry. Vision gives one link. A video that names a customer asks the sender to confirm first.                                                                              |
-| **6** | **Watch**            | Each viewer confirms their email with a code. Playback uses short-lived signed grants, there is no download, and the viewer's address moves over the picture.                                                     |
-| **7** | **Track and expire** | Opens, plays, watch time, completion and forwards appear on the screening. It expires on its date or when the sender revokes it. A daily job purges old data.                                                     |
+![A viewer allows watch tracking in a Northwind Freight screening room](docs/media/screening-room.gif)
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/readme/admin-videos.jpg" alt="Admin video list with states"><br><sub><b>1 · Upload</b>: every video and its state, from processing to published</sub></td>
-    <td width="50%"><img src="docs/readme/video-page.jpg" alt="Video page with transcript, summary and chapters"><br><sub><b>2 · AI understanding</b>: transcript, summary and chapters written for the video</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/review-detections.jpg" alt="Review screen with a detected customer name"><br><sub><b>3 · Review</b>: a detected name waits for a decision before publishing</sub></td>
-    <td><img src="docs/readme/library-light.jpg" alt="The library with a featured video and rails by service line"><br><sub><b>4 · Publish</b>: the video joins the library, with its own poster</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/share-builder.jpg" alt="Share builder with videos, recipients, message and expiry"><br><sub><b>5 · Share</b>: videos, recipients, expiry and watermark, one link</sub></td>
-    <td><img src="docs/readme/viewer-room.jpg" alt="Screening room with the viewer's email as a watermark"><br><sub><b>6 · Watch</b>: the room, with the viewer's address over the picture</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/screening-detail.jpg" alt="Screening detail with opens, plays, watch time and viewers"><br><sub><b>7 · Track</b>: opens, plays, watch time and forwards per viewer</sub></td>
-    <td align="center"><img src="docs/readme/mobile-viewer-room.jpg" alt="Screening room on a phone" width="230"><br><sub>Works on a phone too</sub></td>
-  </tr>
-</table>
+## Knowledge
 
-All screenshots are from the app with fictional demo data (Northwind Freight, Helios Energy, Atlas Retail Bank, Verdant Foods).
+Knowledge is its own section. Staff who hold it upload a file or paste text, then search. A hit is the passage, with the item it came from.
 
-<details>
-<summary><b>More screens</b>: dark theme, search, customers, named-customer alert, admin pages</summary>
-<br>
-<table>
-  <tr>
-    <td width="50%"><img src="docs/readme/library-dark.jpg" alt="The library in dark theme"><br><sub>The library in dark theme</sub></td>
-    <td width="50%"><img src="docs/readme/search.jpg" alt="Search results with highlighted words"><br><sub>Search by what is said, shown or written</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/named-customer-alert.jpg" alt="Dialog asking the sender to confirm customers may be shown"><br><sub>Named-customer alert before a screening is created</sub></td>
-    <td><img src="docs/readme/customer-page.jpg" alt="A customer page with its videos"><br><sub>One customer, all their videos</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/viewer-landing.jpg" alt="Viewer landing page"><br><sub>Viewer landing: who shared what, and until when</sub></td>
-    <td><img src="docs/readme/viewer-verify-code.jpg" alt="Viewer entering the email code"><br><sub>Viewer email code</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/admin-dashboard.jpg" alt="Admin dashboard"><br><sub>Admin dashboard</sub></td>
-    <td><img src="docs/readme/analytics.jpg" alt="Analytics"><br><sub>Analytics across all screenings</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/audit-log.jpg" alt="Audit log"><br><sub>Audit log</sub></td>
-    <td><img src="docs/readme/admin-settings.jpg" alt="Settings with customers and aliases"><br><sub>Settings: customers and their aliases</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/admin-users.jpg" alt="Users and roles"><br><sub>Users and roles</sub></td>
-    <td><img src="docs/readme/admin-all-screenings.jpg" alt="All screenings with revoke"><br><sub>All screenings, with revoke</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/readme/screenings-list.jpg" alt="My screenings"><br><sub>My screenings</sub></td>
-    <td align="center"><img src="docs/readme/mobile-library.jpg" alt="The library on a phone" width="230"><br><sub>The library on a phone</sub></td>
-  </tr>
-</table>
-</details>
+![A search for eleven minutes returns the Northwind Freight invoice note](docs/media/knowledge.gif)
 
-## One screening, end to end
+## Analytics
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant S as Sender (staff)
-    participant W as Worker
-    participant A as Cloudflare Access
-    participant V as Viewer (browser)
-    participant R as R2 storage
+Analytics counts published videos, screenings, viewers, opens, plays, and watch time for a window of 30, 90, or 365 days. Each figure says whether it is a snapshot at the request, a total inside the window, or a first verification.
 
-    S->>W: create screening (videos, recipients, expiry)
-    W-->>S: link /s/token
-    Note over W: 128-bit token, only its hash is stored.<br/>A sealed copy lets the sender copy the link again.
-    S-->>V: invitation (email when a mailer is on, otherwise the sender copies the link)
-    V->>W: open /s/token (landing page, no session)
-    V->>A: email code (one-time PIN)
-    A-->>W: signed token back to /auth/s/token
-    Note over W: verify the token, invited or forwarded address, start a viewer session.<br/>A new address that was not invited is recorded as a forward.
-    V->>W: ask for a playback grant
-    W-->>V: signed grant (5 minutes by default)
-    V->>W: GET master.m3u8 with the grant
-    W->>R: read manifest
-    Note over W: share, video, published version and viewer are re-checked on every manifest
-    W-->>V: manifest rewritten so segment URLs carry the grant
-    V->>W: GET segments (signature and expiry only)
-    Note over V: the viewer's email moves over the picture
-    loop every 10 s while playing
-        V->>W: events: open, play, progress, complete
-    end
-    S->>W: revoke, or the expiry passes
-    W-->>V: next manifest refused, playback ends when its grant expires
-    Note over W: daily 03:00 UTC: retention purge
-```
+![Analytics for the last 30 days. The heading says screenings are used across Mantu, the app's own name, then the videos played most in that window](docs/media/analytics.gif)
 
-Tracking is reported by the viewer's player, so the numbers are indicative, not evidence.
+## Admin, access, and the bid pipeline
 
-## Architecture
+The dashboard counts what is in review, processing, failed, published, and live as a screening. Access lists the roles and the sections each one grants. Bid Pipeline is one of those sections: the seeded Bid manager, Bid contributor, Pricing approver, Reviewer, and Director roles each hold a different slice of it. The Bid Pipeline page is the entry the app ships for someone who holds `bid`.
 
-<p align="center"><img src="docs/readme/architecture.png" alt="Architecture: browsers, Cloudflare Access, one Worker, D1, R2, Vectorize, Workflows, a media container and Workers AI" width="100%"></p>
+![The dashboard, the roles that grant Bid Pipeline, and the Bid Pipeline page](docs/media/admin.gif)
+
+## How it works
+
+The browser talks only to the API. The web app is the staff and viewer UI. Domain rules sit behind the API and do not import a platform. The database and object storage are ports those rules call. The media service prepares a video and writes the results back through the API.
 
 ```mermaid
 flowchart LR
-    U([Staff or viewer<br/>browser]) -->|HTTPS| ACC[Cloudflare Access<br/>email one-time PIN]
-    U -->|session cookie or share token| W
-    ACC -->|signed token| W[Worker<br/>apps/api/src/worker.ts<br/>apps/api/src/app.ts]
-    W --> RT[Routes<br/>apps/api/src/routes/*<br/>shares.ts · public-share.ts · playback.ts<br/>admin-review.ts · library.ts]
-    RT --> MW[Middleware<br/>csrf.ts · session.ts · auth.ts<br/>security-headers.ts]
-    RT --> CORE[Domain logic<br/>packages/core/src<br/>pipeline.ts · detection/ · shares.ts<br/>playback-grant.ts · retention.ts · audit.ts]
-    CORE --> DB[(D1, eu<br/>packages/db<br/>migrations/*.sql)]
-    CORE --> R2[(R2, eu<br/>packages/cf/src/storage/r2.ts)]
-    CORE --> VEC[(Vectorize<br/>packages/cf/src/search)]
-    CORE -->|start| WF[Workflow<br/>packages/cf/src/workflow<br/>process-video.ts]
-    WF --> AI{{Workers AI<br/>packages/cf/src/ai<br/>Whisper · Kimi · bge-m3}}
-    WF -->|start, status| MC[Media container<br/>services/media/vision_media<br/>ffmpeg · keyframes · OCR]
-    MC -->|"/internal/storage/* with scoped token"| W
-    W -.->|off today| MAIL[Email Service<br/>packages/cf/src/mailer]
+  subgraph clients [Browser]
+    Staff[Staff]
+    Viewer[Viewer]
+  end
+
+  Web["Web app<br/>apps/web"]
+  API["API<br/>apps/api"]
+  Core["Domain rules<br/>packages/core"]
+  DB[("Database<br/>packages/db")]
+  Store[("Object storage<br/>storage port")]
+  Media["Media service<br/>services/media"]
+
+  Staff --> Web
+  Viewer --> Web
+  Web --> API
+  API --> Core
+  Core --> DB
+  Core --> Store
+  API -->|start one job| Media
+  Media -->|read and write that job| API
 ```
 
-**Rules that never bend:**
+What the code does with a story:
 
-- Customer detection fails closed. Any hit, or any uncertainty, blocks publishing to Anonymised until an admin has decided each name. Detections on a live version are locked.
-- Every viewer confirms their email with a code, on every screening. A link that is unknown, revoked or expired answers the same way.
-- Playback uses signed grants that last 5 minutes by default. No storage URL is ever exposed, and manifests re-check the database each time.
-- No download, and a moving watermark with the viewer's address (on by default; the sender can switch it off per screening).
-- Roles are enforced on the server: `/api/admin/*` needs the admin role before any handler runs. Anything not allowed is denied.
-- Data lives in the EU: D1 and R2 use the `eu` jurisdiction, and the media container is constrained to EU regions.
-- A daily job at 03:00 UTC purges data past its retention period ([rules](docs/gdpr/retention.md)).
-- Every admin and sharing action is written to the audit log. Privacy requests log a hash of the address, never the address.
+1. A staff member signs in. The web app, `apps/web`, calls the API, `apps/api`. The API is a Hono app (`apps/api/src/app.ts`) and also serves the built web app.
+2. An upload is stored through the storage port. The API then starts a prepare job. The media service (`services/media`, `vision_media/app.py`) probes the file, builds a stream, and reads on-screen text. It has no storage credentials of its own: it reads and writes `/internal/storage` with a token scoped to that job (`apps/api/src/routes/internal-storage.ts`).
+3. Domain rules in `packages/core` turn the result into a transcript, a summary, chapters, and organisation names. A name has to be confirmed or dismissed before the story can be published. The library and a screening play the published version. An admin can preview another processed version of a video that has not been deleted; that grant is honoured only while the admin account is active (`authorizeManifest` and `authorizeAdminPreview` in `apps/api/src/routes/playback.ts`).
+4. A screening is one link, a list of videos, the recipients, and an expiry (`packages/core/src/schemas/share.ts`). The database stores `token_hash`, a hash of the token, and `token_enc`. `token_enc` is the raw token sealed with AES-GCM, `base64url(iv).base64url(ciphertext)` with a fresh 12-byte IV, so the creator can copy the link again (`encryptShareToken` in `packages/core/src/shares.ts`). `token_enc` is null on older rows (`packages/db/src/schema.ts`).
+5. The viewer confirms their email with a six-digit code. Playback then uses a signed grant. The default grant lasts 300 seconds (`PLAYBACK_GRANT_TTL_SECONDS`). The player never receives a storage URL.
+6. Watch events are accepted only after the viewer has allowed analytics for the current wording (`analyticsAllowed` in `packages/core/src/rooms.ts`). The database row is written by `packages/db`.
 
-<p align="center"><img src="docs/readme/security-model.png" alt="Nine security layers: sign-in, roles, viewer verification, signed playback grants, watermark, streaming only, CSP and CSRF, audit, retention" width="100%"></p>
+Local development does not start the media service. `npm run dev` uses the stand-in that copies a fixed ten-second fixture into storage (`FakeMediaJobs`) and a stand-in that writes a fixed transcript. The featured story in these loops shows the poster stored for that story.
 
-The pipeline that turns an upload into a reviewed, searchable video:
+## Security and privacy
 
-<p align="center"><img src="docs/readme/pipeline.png" alt="AI pipeline: upload, media container, transcribe, analyse, detect names, index, admin review, publish" width="100%"></p>
+This is what the running code enforces.
 
-## What's in this repository
+**Sign-in.** Staff pages render only for a signed-in user (`RequireUser` in `apps/web`). The API rejects a staff call that has no session with "Sign in required". Sign-in is a six-digit code emailed to the address. The address named `BOOTSTRAP_ADMIN_EMAIL` becomes the admin on first sign-in. Any other address must be on an allowed domain. A viewer is not a staff user: they confirm the email for that one screening, and the session works only for that screening.
 
-| Folder                                                              | What it holds                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`apps/api/`](apps/api)                                             | The Worker: Hono app (`src/app.ts`), entry and Workflow exports (`src/worker.ts`), configuration (`src/config.ts`), routes for library, shares, public screenings, playback, uploads, review and admin (`src/routes/`), CSRF, sessions and security headers (`src/middleware/`), `wrangler.jsonc`, the admin sign-in link script. |
-| [`apps/web/`](apps/web)                                             | The React app: library, video page, search, share builder and screening detail (`src/routes/`), the viewer screening room (`src/routes/viewer/`), the admin portal (`src/routes/admin/`).                                                                                                                                         |
-| [`packages/core/`](packages/core)                                   | Domain logic with no platform imports: the processing pipeline (`pipeline.ts`), customer detection (`detection/`), OTP, sessions, shares, playback grants, tracking, retention, audit, authorisation and the ports (`ports.ts`).                                                                                                  |
-| [`packages/db/`](packages/db)                                       | Drizzle schema, repositories and the D1 migrations (`migrations/`).                                                                                                                                                                                                                                                               |
-| [`packages/cf/`](packages/cf)                                       | Cloudflare adapters: R2, Vectorize, Workers AI, Workflows, the media container, the Access token verifier, mailers.                                                                                                                                                                                                               |
-| [`services/media/`](services/media)                                 | The Python media container: probe, HLS transcode, audio chunks, keyframes, OCR (`vision_media/`), with its own tests.                                                                                                                                                                                                             |
-| [`e2e/`](e2e)                                                       | Playwright tests for Chromium and WebKit, each browser with its own server and database.                                                                                                                                                                                                                                          |
-| [`scripts/`](scripts)                                               | `e2e-server.mjs`, `provision.sh`, `security/` (attack tests, Semgrep, ZAP) and `showcase/` (the demo library and the pictures on this page).                                                                                                                                                                                      |
-| [`docs/`](docs)                                                     | [Architecture](docs/architecture.md), [design spec](docs/specs/2026-10-31-vision-design.md), [deploy](docs/deploy-cloudflare.md), [runbook](docs/runbook.md), [security reports](docs/security/pentest-report.md), [GDPR documents](docs/gdpr/privacy-notice.md), and the images on this page (`readme/`).                        |
-| [`.github/`](.github)                                               | CI workflow, pull request and issue templates.                                                                                                                                                                                                                                                                                    |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) | How to set up and contribute, and how to report a vulnerability.                                                                                                                                                                                                                                                                  |
+**Roles.** A role is a set of sections, fixed in `packages/core/src/access/roles.ts`. Admin holds every section. A new staff user who is not the bootstrap admin gets Manager, which is videos and shares. Knowledge, Bid Pipeline, Access, and Platform are separate sections, and a person can hold more than one role. The API checks the section before the handler. `/api/admin/knowledge` requires `knowledge`, `/api/admin/access` requires `access.admin`, and the other `/api/admin` routes require `platform.admin`. Bid Pipeline routes do not exist for someone without `bid` (the response is 404). A path whose section they do not hold is refused (403).
 
-**Size:** about 33,000 lines of application code (TypeScript and Python) and 28,000 lines of tests. 1,602 unit and integration tests (api 651, web 252, core 450, cf 91, db 83, media 75) and 462 end-to-end tests.
+**Tenant and region.** Knowledge rows are stored and read with a tenant id. An upload uses the fixed id `local` (`UPLOAD_TENANT_ID` in `packages/core/src/knowledge/source.ts`). This tree does not partition the rest of the database by tenant. Separately, a person's region scope is computed from location, team, and Power BI signals (`packages/core/src/access/scope.ts`). Admin sees every region. With no signal provider, everyone else sees none. A missing or conflicting signal leaves an empty scope and one review. The Director role does not itself widen the region set.
 
-## Status
+**Consent before tracking.** Which videos a viewer opened, and how far they watched, is stored only after they press Allow for the current wording. No choice, No thanks, or an older wording stores nothing, and the API still answers the same way. No thanks also deletes watch events already stored for that viewer. Confirming the email, and the fact of the visit, is kept either way. Questions still work without Allow.
 
-|     | What                                                                                                                  | Evidence                                                                                              |
-| --- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| ✅  | Live on Cloudflare behind Access email-code sign-in                                                                   | <https://vision.tony-walteur.workers.dev>, [deployment record](docs/deployment-record.md), 4 Nov 2026 |
-| ✅  | Upload, container processing, Whisper transcript, summary, chapters, embeddings, review, HLS playback through a grant | [deployment record](docs/deployment-record.md), verification of 4 Nov 2026                            |
-| ✅  | Full suite: 462 end-to-end tests (Chromium and WebKit) and 1,602 unit and integration tests pass                      | local runs, 4 Nov 2026                                                                                |
-| ✅  | Penetration test: no critical or high finding; 14 findings fixed in code, each with a regression test                 | [pentest report](docs/security/pentest-report.md), 4 Nov 2026                                         |
-| ⚠️  | Invitation emails are off until a custom domain exists (`MAILER=disabled`): the sender copies the link                | [custom domain and email](docs/custom-domain-and-email.md)                                            |
-| ⚠️  | Residual R-25: code-request timing back to back differs by 1 to 2 ms. Accepted, bounded by a test                     | [pentest report, section 7](docs/security/pentest-report.md#7-residual-risks-and-accepted-risks)      |
-| ✅  | Live security checks after the final deploy: 50 of 50 pass, plain HTTP redirected to HTTPS                            | `npm run security:attack -- --only=headers --live`, 4 Nov 2026                                        |
-| ⏳  | Viewer sign-in smoke test on the live site, by Tony                                                                   | not done yet                                                                                          |
-| ⏳  | Microsoft Entra ID sign-in and the Azure adapters: designed, not built                                                | [entra-id.md](docs/entra-id.md), [deploy-azure.md](docs/deploy-azure.md)                              |
+A daily job deletes buyer-room rows older than 90 days (`BUYER_RETENTION_MS`). The schedule in the API configuration is 03:00 UTC. The local dev configuration leaves that schedule empty. Knowledge stays until someone who may delete it deletes it.
 
-## Run it
+## Getting started
+
+You need Node 22 and npm. The media service is not required for this loop.
+
+`npm test` includes a root check that launches WebKit. `npm install` does not download that browser, so install it before `npm test`.
 
 ```bash
 npm install
-npm run build && npm run dev   # http://localhost:8787, fake AI and media, codes in the dev outbox
-npm test                       # unit and integration tests, every workspace
-npm run e2e                    # Chromium and WebKit. On Linux, install WebKit's codecs first (see CONTRIBUTING.md)
-npm run deploy                 # admins only: builds the web app and deploys to Cloudflare
+npx playwright install webkit
+cd apps/api
+{
+  for n in OTP_PEPPER SESSION_PEPPER PLAYBACK_SECRET MEDIA_SECRET MEDIA_TOKEN_SECRET SHARE_LINK_KEY MCP_CREDENTIAL_KEY; do
+    echo "$n=$(openssl rand -base64 48)"
+  done
+  echo "BOOTSTRAP_ADMIN_EMAIL=casey.lane@example.test"
+} > .dev.vars.dev
+npx wrangler d1 migrations apply DB --local --env dev
+cd ../..
+npm run dev
 ```
 
-First-time setup (secrets file, local database, sign-in), security tests, the media service and how the pictures on this page are made: see [CONTRIBUTING.md](CONTRIBUTING.md). Deploying, rolling back and operating it: [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md) and the [runbook](docs/runbook.md). Found a vulnerability? [SECURITY.md](SECURITY.md).
+`npm run dev` builds the web app, then starts the API on <http://localhost:8787>. Wrangler is the local server. Its dev environment keeps the database on this machine and uses the media and AI stand-ins, so this does not need an account. `.dev.vars.dev` is git-ignored. Use your own bootstrap address if you prefer. That address is the one the server will create as admin.
 
----
+Open <http://localhost:8787>, enter the bootstrap address, and read the six-digit code from <http://localhost:8787/api/dev/outbox?to=casey.lane@example.test>. Use a browser that will store a `Secure` cookie on `http://localhost` (Chrome and Firefox do). The dev outbox exists only in local development.
 
-<sub>Private Mantu project, internal to Mantu Group. Proprietary. Screenshots use fictional demo data only; never put real customer names or personal data in this repository.</sub>
+These commands were run on this branch, from a clean local database, and the server answered on port 8787.
+
+## Tests
+
+From the repository root, after the WebKit install in Getting started:
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+```
+
+`npm test` runs the workspace unit and integration tests. The media service has its own suite. From `services/media`, with [uv](https://docs.astral.sh/uv/) and Python 3.12:
+
+```bash
+uv run pytest
+```
+
+On a clean clone, `npm install`, then `npx playwright install webkit`, then `npm test` exited 0. The root check was 31 passed. The workspace tests were api 923, web 407, cf 143, core 622, and db 111. `uv run pytest` in `services/media` passed 81. The end-to-end browser suite is described in [CONTRIBUTING.md](CONTRIBUTING.md) and was not part of this change.
+
+## Layout
+
+| Path             | What it is                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| `apps/web`       | React app: library, screenings, Knowledge, Bid Pipeline, the viewer room, and admin.          |
+| `apps/api`       | HTTP API, sessions, and the scheduled purge. Serves the built web app.                        |
+| `packages/core`  | Domain rules: pipeline, shares, consent, roles, region scope, retention. No platform imports. |
+| `packages/db`    | Schema, repositories, and migrations.                                                         |
+| `packages/cf`    | Adapters the API wires in, including storage and the media stand-in.                          |
+| `services/media` | Media service: probe, transcode, keyframes, on-screen text.                                   |
+| `e2e`            | Playwright tests.                                                                             |
+| `specs`          | Feature specs.                                                                                |
+| `.specify`       | Constitution, the current feature pointer, and spec templates.                                |
+| `docs/media`     | The loops on this page.                                                                       |
+
+## Contributing
+
+Read the [constitution](.specify/memory/constitution.md) before a behaviour change. It is the authority for the specs, and the code is the authority for behaviour that has already shipped.
+
+Every change starts with the spec-kit flow: constitution, specify, clarify, plan, tasks, and analyze. The specify CLI is not a dependency. The current feature directory is the `feature_directory` in [`.specify/feature.json`](.specify/feature.json). The template is [`.specify/templates/spec-template.md`](.specify/templates/spec-template.md). A feature lands under [`specs/`](specs).
+
+Branch and review rules, and the pull request template, are in [CONTRIBUTING.md](CONTRIBUTING.md). Use fictional names in fixtures, examples, and pictures. Do not commit a secret.
+
+Pictures on this page: fictional data only. Do not put a real customer, a real address, or a token in this repository.

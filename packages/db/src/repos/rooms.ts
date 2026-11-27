@@ -167,23 +167,48 @@ export async function questionsOfShare(db: Db, shareId: string, limit: number) {
     .limit(limit);
 }
 
+interface AnswerQuestionInput {
+  shareId: string;
+  questionId: string;
+  answer: string;
+  by: string;
+  at: number;
+  audit: AuditEntry;
+}
+
+type LoadedQuestion = {
+  status: (typeof shareQuestions.$inferSelect)['status'];
+  viewerId: string;
+};
+
 /**
- * Records (or replaces) the answer while the question is not resolved; the audit row commits with it.
- * False when the question is not on this link or the buyer already confirmed it resolved.
+ * Records (or replaces) the answer when the row still has the status that was loaded.
+ * With no `loadedStatus`, that is the status read here. With `loadedStatus`, that is the
+ * status the caller already showed, and a newer status is left untouched.
+ * The audit row commits with the update. False when the question is missing, already
+ * resolved, or its status is not the one this call matched.
  */
 export async function answerQuestion(
   db: Db,
-  input: {
-    shareId: string;
-    questionId: string;
-    answer: string;
-    by: string;
-    at: number;
-    audit: AuditEntry;
-  },
+  input: AnswerQuestionInput,
+  loadedStatus?: LoadedQuestion['status'],
 ): Promise<boolean> {
   const existing = await questionRow(db, input.shareId, input.questionId);
   if (!existing) return false;
+  const snapshot =
+    loadedStatus === undefined ? existing : { status: loadedStatus, viewerId: existing.viewerId };
+  return answerLoadedQuestion(db, input, snapshot);
+}
+
+/**
+ * Applies an answer from a row already loaded. The update matches `existing.status`,
+ * so a row that changed after the read is left untouched.
+ */
+export async function answerLoadedQuestion(
+  db: Db,
+  input: AnswerQuestionInput,
+  existing: LoadedQuestion,
+): Promise<boolean> {
   const current = loadQuestionThread(existing.status);
   const decision = transitionQuestionThread(current, { type: 'answer' });
   if (!decision.ok) {
@@ -193,7 +218,7 @@ export async function answerQuestion(
   const where = and(
     eq(shareQuestions.id, input.questionId),
     eq(shareQuestions.shareId, input.shareId),
-    sql`${shareQuestions.status} != 'resolved'`,
+    eq(shareQuestions.status, existing.status),
   );
   const a = input.audit;
   const [updated] = await db.batch([

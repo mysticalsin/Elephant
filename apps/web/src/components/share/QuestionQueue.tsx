@@ -1,5 +1,5 @@
 import { ClipboardCopy, MessageCircleQuestion } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -17,10 +17,30 @@ const STATUS_TEXT: Record<ShareQuestion['status'], string> = {
 function AnswerForm({ shareId, question }: { shareId: string; question: ShareQuestion }) {
   const answer = useAnswerQuestion(shareId);
   const [text, setText] = useState(question.answer ?? '');
+  const [conflict, setConflict] = useState(false);
+  const loadedAtSubmit = useRef<{
+    status: ShareQuestion['status'];
+    answer: string | null;
+  } | null>(null);
   const fieldId = useId();
+
+  // A refused write reloads the row. Show that answer instead of the one that was rejected.
+  useEffect(() => {
+    const loaded = loadedAtSubmit.current;
+    if (!answer.isError || !loaded) return;
+    if (question.status === loaded.status && question.answer === loaded.answer) return;
+    loadedAtSubmit.current = { status: question.status, answer: question.answer };
+    setConflict(true);
+    setText(question.answer ?? '');
+  }, [answer.isError, question.status, question.answer]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (text.trim()) answer.mutate({ questionId: question.id, answer: text.trim() });
+    const next = text.trim();
+    if (!next || question.status === 'resolved') return;
+    setConflict(false);
+    loadedAtSubmit.current = { status: question.status, answer: question.answer };
+    answer.mutate({ questionId: question.id, answer: next, status: question.status });
   };
   return (
     <form onSubmit={submit} className="grid gap-2">
@@ -45,7 +65,9 @@ function AnswerForm({ shareId, question }: { shareId: string; question: ShareQue
       </div>
       {answer.isError ? (
         <p role="alert" className="text-sm text-danger">
-          The answer was not saved. Try again.
+          {conflict
+            ? 'The answer was not saved. The question changed, so the answer on screen is the one that was kept.'
+            : 'The answer was not saved. Try again.'}
         </p>
       ) : null}
     </form>

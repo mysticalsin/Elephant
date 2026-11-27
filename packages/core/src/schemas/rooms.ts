@@ -14,6 +14,7 @@ import {
   DOMAIN_LOCK_MAX,
   normalizeRightsGate,
   QUESTION_MAX,
+  QUESTION_STATUSES,
   RIGHTS_AUDIENCES,
   RIGHTS_CHANNELS,
   RIGHTS_GATES,
@@ -92,6 +93,8 @@ export type ViewerQuestionBody = z.infer<typeof ViewerQuestionBody>;
 
 export const AnswerQuestionBody = z.object({
   answer: z.string().trim().min(1, 'Write an answer').max(ANSWER_MAX),
+  /** Status the caller loaded. Omitted, the write reads the row and matches that. */
+  status: z.enum(QUESTION_STATUSES).optional(),
 });
 export type AnswerQuestionBody = z.infer<typeof AnswerQuestionBody>;
 

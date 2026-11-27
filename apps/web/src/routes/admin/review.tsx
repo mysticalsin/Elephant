@@ -270,29 +270,10 @@ function ReviewView({ data }: { data: ReviewData }) {
             ? 'This version is live.'
             : pending > 0
               ? `${pending} customer ${pending === 1 ? 'name needs' : 'names need'} your decision before this can be published.`
-              : 'Every detection is decided. Choose where it belongs and publish.'}
-          {locked ? null : (
-            <>
-              {' '}
-              <button
-                type="button"
-                onClick={() => {
-                  const target = document.getElementById('publish');
-                  if (!(target instanceof HTMLElement)) return;
-                  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  // Chrome's focus() scroll cancels a smooth scrollIntoView and skips scroll-margin.
-                  target.focus({ preventScroll: true });
-                  target.scrollIntoView?.({
-                    block: 'start',
-                    behavior: reduce ? 'auto' : 'smooth',
-                  });
-                }}
-                className="font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Go to publish
-              </button>
-            </>
-          )}
+              : 'Every detection is decided. Choose where it belongs and publish.'}{' '}
+          <a href="#publish" className="font-medium text-link underline-offset-4 hover:underline">
+            Go to publish
+          </a>
         </p>
       </header>
 
@@ -342,7 +323,7 @@ function ReviewView({ data }: { data: ReviewData }) {
               locked={locked}
             />
           </Card>
-          <div id="publish" tabIndex={-1} className="scroll-mt-24 outline-none">
+          <div id="publish" className="scroll-mt-24">
             <PublishPanel video={video} version={version} detections={detections} />
           </div>
         </div>

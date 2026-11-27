@@ -272,11 +272,12 @@ function ReviewView({ data }: { data: ReviewData }) {
                   const target = document.getElementById('publish');
                   if (!(target instanceof HTMLElement)) return;
                   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  // Chrome's focus() scroll cancels a smooth scrollIntoView and skips scroll-margin.
+                  target.focus({ preventScroll: true });
                   target.scrollIntoView?.({
                     block: 'start',
                     behavior: reduce ? 'auto' : 'smooth',
                   });
-                  target.focus();
                 }}
                 className="font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >

@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { json, renderRoutes, stubApi } from '../../../test/helpers';
 import ReviewPage from './review';
 
@@ -92,10 +92,23 @@ describe('review publish banner', () => {
       'Every detection is decided. Choose where it belongs and publish.',
     );
 
-    await user.click(jump);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    try {
+      await user.click(jump);
 
-    const panel = document.getElementById('publish');
-    expect(panel).toHaveFocus();
+      const panel = document.getElementById('publish');
+      expect(panel).toHaveFocus();
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    } finally {
+      focus.mockRestore();
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
   });
 
   it('does not offer publish on a live version', async () => {

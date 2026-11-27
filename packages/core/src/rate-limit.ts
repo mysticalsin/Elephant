@@ -149,3 +149,31 @@ export function enforceShareCreateLimit(limiter: RateLimiter, userId: string): P
 export function enforceSearchLimit(limiter: RateLimiter, userId: string): Promise<void> {
   return enforceUserLimit(limiter, `search:user:${userId}`, SEARCH_PER_MINUTE, 60_000);
 }
+
+/** Counts one connection test. Same count and window as a library search; throws `rate_limited` beyond it. */
+export function enforceConnectionTestLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `connections:test:${userId}`, SEARCH_PER_MINUTE, 60_000);
+}
+
+/** Counts one knowledge upload. Same count and window as a library search; throws `rate_limited` beyond it. */
+export function enforceKnowledgeUploadLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `knowledge:upload:${userId}`, SEARCH_PER_MINUTE, 60_000);
+}
+
+/** Counts one privacy export. Same count and window as creating a screening; throws `rate_limited` beyond it. */
+export function enforcePrivacyExportLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `privacy:export:${userId}`, SHARE_CREATE_PER_HOUR, HOUR_MS);
+}
+
+/** Counts one privacy erase. Same count and window as creating a screening; throws `rate_limited` beyond it. */
+export function enforcePrivacyEraseLimit(limiter: RateLimiter, userId: string): Promise<void> {
+  return enforceUserLimit(limiter, `privacy:erase:${userId}`, SHARE_CREATE_PER_HOUR, HOUR_MS);
+}
+
+/**
+ * Counts one playback-grant mint for `subject` (`user:{id}` or `viewer:{id}`).
+ * Same count and window as a library search; throws `rate_limited` beyond it.
+ */
+export function enforcePlaybackGrantLimit(limiter: RateLimiter, subject: string): Promise<void> {
+  return enforceUserLimit(limiter, `playback:grant:${subject}`, SEARCH_PER_MINUTE, 60_000);
+}

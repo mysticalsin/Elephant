@@ -1,3 +1,4 @@
+import { SEARCH_PER_MINUTE } from '@vision/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GrantManager,
@@ -14,6 +15,22 @@ const grantOf = (name: string, ttlMs: number, at = Date.now()): Grant => ({
   exp: at + ttlMs,
   base: `/api/play/${name}/`,
 });
+
+/** Highest count the fixed-window limiter would record for hits at `times`. */
+function fixedWindowPeak(times: number[], windowMs: number): number {
+  let peak = 0;
+  let windowStart = times[0] ?? 0;
+  let count = 0;
+  for (const at of times) {
+    if (at - windowStart >= windowMs) {
+      windowStart = at;
+      count = 0;
+    }
+    count += 1;
+    peak = Math.max(peak, count);
+  }
+  return peak;
+}
 
 describe('swapGrant', () => {
   it('replaces the grant path segment and keeps the rest of the URL', () => {
@@ -91,6 +108,38 @@ describe('GrantManager', () => {
     expect(getGrant).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(100);
     expect(getGrant).toHaveBeenCalledTimes(2);
+    manager.destroy();
+  });
+
+  it('mints 31 grants in a 2-hour playback, one per minute at most, under the search budget', async () => {
+    const twoHours = 2 * 60 * 60 * 1000;
+    const times: number[] = [];
+    const getGrant = vi.fn(async () => {
+      const at = Date.now();
+      times.push(at);
+      return { ...grantOf(`g${times.length}`, 300_000, at), now: at };
+    });
+    const manager = new GrantManager({ getGrant });
+    await manager.start();
+    await vi.advanceTimersByTimeAsync(twoHours);
+    manager.destroy();
+
+    // Production TTL is 300s. The player refreshes 60s early, so a new grant is minted every 240s.
+    // Advancing exactly two hours also fires the refresh scheduled on the two-hour mark.
+    expect(refreshDelayMs(300_000, 0)).toBe(240_000);
+    expect(times).toHaveLength(31);
+    expect(times.slice(1).map((at, i) => at - times[i]!)).toEqual(Array(30).fill(240_000));
+    expect(fixedWindowPeak(times, 60_000)).toBe(1);
+    expect(31).toBeLessThan(SEARCH_PER_MINUTE);
+  });
+
+  it('mints one native grant for a 2-hour video and does not refresh it', async () => {
+    const getGrant = vi.fn(async () => grantOf('native', 4 * 60 * 60 * 1000));
+    const manager = new GrantManager({ getGrant }, { native: true });
+    await manager.start();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+    expect(getGrant).toHaveBeenCalledTimes(1);
+    expect(getGrant).toHaveBeenCalledWith({ native: true });
     manager.destroy();
   });
 

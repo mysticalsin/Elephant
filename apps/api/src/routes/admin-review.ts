@@ -1,6 +1,7 @@
 import {
   AppError,
   assertCan,
+  enforcePlaybackGrantLimit,
   frameKey,
   normalizeOrg,
   PlaybackGrantBody,
@@ -131,6 +132,7 @@ export function adminReviewRoutes(deps: AppDeps): Hono<AppEnv> {
    */
   app.post('/api/admin/versions/:versionId/playback-grant', async (c) => {
     const version = await versionOf(c);
+    await enforcePlaybackGrantLimit(deps.rateLimiter, `user:${currentUser(c).id}`);
     if (!version.hlsPrefix) throw new AppError('not_found', 'This version has not been processed');
     const body = await parseOptionalJson(c, PlaybackGrantBody);
     const ttlSeconds = body.native

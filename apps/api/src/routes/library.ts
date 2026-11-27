@@ -1,6 +1,7 @@
 import {
   AppError,
   assertCan,
+  enforcePlaybackGrantLimit,
   enforceSearchLimit,
   ftsMatchQuery,
   LibraryQuery,
@@ -159,6 +160,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/videos/:id/playback-grant', async (c) => {
     const user = currentUser(c);
+    await enforcePlaybackGrantLimit(deps.rateLimiter, `user:${user.id}`);
     const found = await library.findPublished(db, idParam(c, 'id'));
     if (!found?.version.hlsPrefix) throw new AppError('not_found', 'Video not found');
     const body = await parseOptionalJson(c, PlaybackGrantBody);

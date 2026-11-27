@@ -5,8 +5,13 @@ import {
   OTP_IP_LIMIT,
   OTP_RATE_WINDOW_MS,
   OTP_VERIFY_IP_LIMIT,
+  enforceConnectionTestLimit,
+  enforceKnowledgeUploadLimit,
   enforceOtpRequestLimits,
   enforceOtpVerifyLimit,
+  enforcePlaybackGrantLimit,
+  enforcePrivacyEraseLimit,
+  enforcePrivacyExportLimit,
   enforceSearchLimit,
   enforceShareCreateLimit,
   SEARCH_PER_MINUTE,
@@ -209,12 +214,38 @@ describe('per-user limits', () => {
 
   it('throws rate_limited with the retry delay when denied', async () => {
     const { l } = recording(false);
-    for (const enforce of [enforceShareCreateLimit, enforceSearchLimit]) {
+    for (const enforce of [
+      enforceShareCreateLimit,
+      enforceSearchLimit,
+      enforceConnectionTestLimit,
+      enforceKnowledgeUploadLimit,
+      enforcePrivacyExportLimit,
+      enforcePrivacyEraseLimit,
+      enforcePlaybackGrantLimit,
+    ]) {
       await expect(enforce(l, 'U1')).rejects.toMatchObject({
         code: 'rate_limited',
         status: 429,
         details: { retryAfterMs: 4321 },
       });
     }
+  });
+
+  it('uses the search budget for tests, uploads and grants, and the screening budget for privacy', async () => {
+    const { l, seen } = recording(true);
+    await enforceConnectionTestLimit(l, 'U1');
+    await enforceKnowledgeUploadLimit(l, 'U1');
+    await enforcePrivacyExportLimit(l, 'U1');
+    await enforcePrivacyEraseLimit(l, 'U1');
+    await enforcePlaybackGrantLimit(l, 'user:U1');
+    await enforcePlaybackGrantLimit(l, 'viewer:V1');
+    expect(seen).toEqual([
+      { key: 'connections:test:U1', limit: SEARCH_PER_MINUTE, windowMs: 60_000 },
+      { key: 'knowledge:upload:U1', limit: SEARCH_PER_MINUTE, windowMs: 60_000 },
+      { key: 'privacy:export:U1', limit: SHARE_CREATE_PER_HOUR, windowMs: 3_600_000 },
+      { key: 'privacy:erase:U1', limit: SHARE_CREATE_PER_HOUR, windowMs: 3_600_000 },
+      { key: 'playback:grant:user:U1', limit: SEARCH_PER_MINUTE, windowMs: 60_000 },
+      { key: 'playback:grant:viewer:V1', limit: SEARCH_PER_MINUTE, windowMs: 60_000 },
+    ]);
   });
 });

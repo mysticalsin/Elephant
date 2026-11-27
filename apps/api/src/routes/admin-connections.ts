@@ -2,6 +2,7 @@ import {
   AllowlistBody,
   AppError,
   assertCan,
+  enforceConnectionTestLimit,
   capToolNames,
   checkAllowlistOrigin,
   checkServerUrl,
@@ -374,6 +375,7 @@ export function adminConnectionRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.post('/api/admin/connections/:id/test', async (c) => {
     const user = actor(c);
+    await enforceConnectionTestLimit(deps.rateLimiter, user.id);
     const id = idParam(c, 'id');
     const current = await connections.findConnectionRecord(db, id);
     if (!current) throw new AppError('not_found', 'Connection not found');

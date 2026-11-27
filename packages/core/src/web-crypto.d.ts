@@ -24,6 +24,11 @@ declare const crypto: {
     ): Promise<ArrayBuffer>;
     sign(algorithm: string, key: unknown, data: Uint8Array): Promise<ArrayBuffer>;
     digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>;
+    deriveBits(
+      algorithm: { name: string; hash?: string; salt: ArrayBuffer; iterations: number },
+      key: unknown,
+      length: number,
+    ): Promise<ArrayBuffer>;
   };
 };
 

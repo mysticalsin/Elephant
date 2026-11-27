@@ -27,6 +27,7 @@ import { authRoutes } from './routes/auth.js';
 import { devRoutes } from './routes/dev.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
 import { landingOpenRoutes } from './routes/landing-opens.js';
+import { landingPageRoutes } from './routes/landing-pages.js';
 import { libraryRoutes } from './routes/library.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
@@ -117,6 +118,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', playbackRoutes(deps));
   app.route('/', publicShareRoutes(deps));
   app.route('/', landingOpenRoutes(deps));
+  app.route('/', landingPageRoutes(deps));
   app.route('/', internalStorageRoutes(deps));
   if (deps.config.environment === 'development' || deps.config.environment === 'e2e') {
     app.route('/', devRoutes(deps));

@@ -3,3 +3,4 @@ export { forwardNoticeEmail } from './forward-notice.js';
 export { shareInviteEmail, type ShareInviteInput } from './share-invite.js';
 export { staffCodeEmail } from './staff-code.js';
 export { viewerCodeEmail } from './viewer-code.js';
+export { landingCodeEmail } from './landing-code.js';

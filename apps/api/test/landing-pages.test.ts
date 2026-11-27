@@ -1,0 +1,137 @@
+import { env } from 'cloudflare:test';
+import { parseDocument } from '@vision/cf';
+import { devOutbox } from '@vision/db';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { call, signedIn, testApp, testDeps } from './helpers.js';
+
+const deps = testDeps();
+const app = testApp(deps);
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const NOW = 1_700_000_000_000;
+
+function codeFrom(text: string): string {
+  const line = text.split('\n').find((item) => /^\d{6}$/.test(item.trim()));
+  if (!line) throw new Error('missing code');
+  return line.trim();
+}
+
+describe('landing page studio', () => {
+  beforeEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM landing_doc_sessions'),
+      env.DB.prepare('DELETE FROM landing_doc_codes'),
+      env.DB.prepare('DELETE FROM landing_doc_opens'),
+      env.DB.prepare('DELETE FROM landing_doc_recipients'),
+      env.DB.prepare('DELETE FROM landing_doc_shares'),
+      env.DB.prepare('DELETE FROM dev_outbox'),
+    ]);
+  });
+
+  it('shares one link, records a view only after the code, and keeps the proposal signed in', async () => {
+    const admin = await signedIn(deps, 'admin');
+    const member = await signedIn(deps, 'member');
+    const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
+
+    expect(
+      (
+        await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+          json: { recipientEmails: ['ada@example.com'], expiresAt },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+          cookie: member.cookie,
+          json: { recipientEmails: ['ada@example.com'], expiresAt },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call(app, 'GET', '/api/landing-pages/amaris/docx')).status).toBe(401);
+
+    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+      cookie: admin.cookie,
+      json: {
+        recipientEmails: ['Ada@Example.com'],
+        expiresAt,
+        downloadAllowed: false,
+        watermarkEnabled: false,
+        anonymized: false,
+      },
+    });
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { id: string; url: string };
+    const token = body.url.split('/d/')[1] ?? '';
+    expect(token).not.toBe('');
+
+    const live = await call(app, 'GET', `/api/public/d/${token}`);
+    expect(live.status).toBe(200);
+    expect(await live.json()).toMatchObject({
+      title: 'The film stays in the room.',
+      page: 'amaris',
+      passwordRequired: false,
+    });
+
+    const unknown = await call(app, 'GET', '/api/public/d/not-a-token');
+    expect(unknown.status).toBe(404);
+    await call(app, 'POST', `/api/landing-pages/shares/${body.id}/revoke`, {
+      cookie: admin.cookie,
+    });
+    const revoked = await call(app, 'GET', `/api/public/d/${token}`);
+    expect(revoked.status).toBe(404);
+    expect(await revoked.json()).toEqual(await unknown.json());
+
+    const again = await call(app, 'POST', '/api/landing-pages/montu/shares', {
+      cookie: admin.cookie,
+      json: { recipientEmails: ['ada@example.com'], expiresAt, downloadAllowed: false },
+    });
+    const second = (await again.json()) as { url: string };
+    const montu = second.url.split('/d/')[1] ?? '';
+    const asked = await call(app, 'POST', `/api/public/d/${montu}/otp/request`, {
+      json: { email: 'ada@example.com' },
+    });
+    expect(asked.status).toBe(202);
+    const messages = await devOutbox.listLatest(deps.db, 5, { to: 'ada@example.com' });
+    const code = codeFrom(messages[0]?.text ?? '');
+    const verified = await call(app, 'POST', `/api/public/d/${montu}/otp/verify`, {
+      json: { email: 'ada@example.com', code },
+    });
+    expect(verified.status).toBe(200);
+    const cookie = (verified.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const view = await call(app, 'GET', `/api/public/d/${montu}/view`, { cookie });
+    expect(view.status).toBe(200);
+    const viewed = (await view.json()) as {
+      page: { name: string; anonymized: boolean };
+      download: boolean;
+    };
+    expect(viewed.page.name).toBe('Montu');
+    expect(viewed.page.anonymized).toBe(false);
+    expect(viewed.download).toBe(false);
+    const blocked = await call(app, 'GET', `/api/public/d/${montu}/docx`, { cookie });
+    expect(blocked.status).toBe(403);
+
+    const plain = await call(app, 'GET', `/api/public/d/${montu}/view`);
+    expect(plain.status).toBe(401);
+    const file = await call(app, 'GET', '/api/landing-pages/amaris/docx', { cookie: admin.cookie });
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toBe(DOCX);
+    expect(await parseDocument(new Uint8Array(await file.arrayBuffer()), DOCX)).toContain(
+      'The film stays in the room.',
+    );
+    const listed = await call(app, 'GET', '/api/landing-pages/montu/shares', {
+      cookie: admin.cookie,
+    });
+    const shares = (await listed.json()) as { shares: { id: string; opens: number }[] };
+    expect(shares.shares[0]?.opens).toBe(1);
+    const reveal = await call(
+      app,
+      'GET',
+      `/api/landing-pages/shares/${shares.shares[0]?.id}/link`,
+      {
+        cookie: admin.cookie,
+      },
+    );
+    expect(reveal.status).toBe(200);
+    expect(((await reveal.json()) as { url: string }).url).toContain(`/d/${montu}`);
+  });
+});

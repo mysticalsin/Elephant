@@ -1282,3 +1282,91 @@ export const landingOpens = sqliteTable(
     check('landing_opens_opened_at_check', sql`${t.openedAt} > 0`),
   ],
 );
+
+/**
+ * A landing page shared as one document link. Migration 0019.
+ * The raw token is not stored. Download and watermark start off.
+ */
+export const landingDocShares = sqliteTable(
+  'landing_doc_shares',
+  {
+    id: id(),
+    pageId: text('page_id').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    tokenEnc: text('token_enc').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    passwordHash: text('password_hash'),
+    downloadAllowed: integer('download_allowed', { mode: 'boolean' }).notNull().default(false),
+    watermarkEnabled: integer('watermark_enabled', { mode: 'boolean' }).notNull().default(false),
+    film: text('film'),
+    anonymized: integer('anonymized', { mode: 'boolean' }).notNull().default(false),
+    revokedAt: integer('revoked_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('landing_doc_shares_token_hash').on(t.tokenHash),
+    index('idx_landing_doc_shares_page').on(t.pageId, t.createdAt),
+  ],
+);
+
+export const landingDocRecipients = sqliteTable(
+  'landing_doc_recipients',
+  {
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.shareId, t.email] })],
+);
+
+export const landingDocOpens = sqliteTable(
+  'landing_doc_opens',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    forwarded: integer('forwarded', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('landing_doc_opens_share_email').on(t.shareId, t.email)],
+);
+
+export const landingDocCodes = sqliteTable(
+  'landing_doc_codes',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+    consumedAt: integer('consumed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_landing_doc_codes_share').on(t.shareId, t.email, t.createdAt)],
+);
+
+export const landingDocSessions = sqliteTable(
+  'landing_doc_sessions',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => landingDocShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    passwordOk: integer('password_ok', { mode: 'boolean' }).notNull().default(false),
+    passwordAttempts: integer('password_attempts').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('landing_doc_sessions_token_hash').on(t.tokenHash)],
+);

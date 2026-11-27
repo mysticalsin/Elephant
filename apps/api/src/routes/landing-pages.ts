@@ -1,0 +1,484 @@
+import { proposalDocx, proposalPptx } from '@vision/cf/bids/office';
+import {
+  AppError,
+  EmailSchema,
+  LANDING_CODE_ATTEMPTS,
+  constantTimeEqual,
+  MailerDisabledError,
+  OTP_TTL_MS,
+  composePage,
+  decryptShareToken,
+  encryptShareToken,
+  enforceOtpVerifyLimit,
+  enforceViewerOtpRequestLimits,
+  generateCode,
+  hasSection,
+  landingCodeEmail,
+  landingCodeHash,
+  landingDocCookieAssignment,
+  landingDocSessionMs,
+  landingDocTokenFromCookie,
+  landingFilmValue,
+  landingOfficeDocument,
+  landingPasswordPolicy,
+  landingRecipients,
+  landingShareExpiryAllowed,
+  landingShareLive,
+  landingStudioChoice,
+  hashLandingPassword,
+  meetingSource,
+  newId,
+  newShareToken,
+  newsSource,
+  sha256Hex,
+  storySource,
+  verifyLandingPassword,
+  type ComposedPage,
+} from '@vision/core';
+import { landingSharesRepo, recordAudit } from '@vision/db';
+import { Hono, type Context } from 'hono';
+import type { AppDeps } from '../deps.js';
+import { auditFor } from '../admin-audit.js';
+import { currentUser, requireUser } from '../middleware/auth.js';
+import type { AppEnv } from '../types.js';
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const CODE_MESSAGE = 'That code is invalid or expired';
+const PASSWORD_MESSAGE = 'That password is not right';
+
+function notFound(): never {
+  throw new AppError('not_found', 'Not found');
+}
+
+function secure(c: Context<AppEnv>): boolean {
+  return new URL(c.req.url).protocol === 'https:';
+}
+
+function pageOf(pageId: string, film: string | null, anonymized: boolean): ComposedPage | null {
+  const choice = landingStudioChoice(film, anonymized ? '1' : null);
+  return composePage({
+    customer: pageId,
+    story: storySource(null),
+    meeting: meetingSource(null),
+    news: newsSource(null),
+    ...(choice.video ? { videos: [choice.video] } : {}),
+    anonymized,
+  });
+}
+
+function fileResponse(bytes: Uint8Array, type: string, filename: string): Response {
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+async function liveByToken(deps: AppDeps, token: string) {
+  const share = await landingSharesRepo.findByTokenHash(deps.db, await sha256Hex(token));
+  if (!landingShareLive(share, deps.clock.now())) return null;
+  return share;
+}
+
+/**
+ * The landing page studio. The public page stays open. A proposal and a
+ * personalized presentation stay behind a sign-in. A shared document is one
+ * link, copied here. Nothing is emailed as an invitation, and nothing calls ManDoc.
+ */
+export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.use('/api/landing-pages', requireUser);
+  app.use('/api/landing-pages/*', requireUser);
+  app.use('/api/landing-pages', async (c, next) => {
+    if (!hasSection(currentUser(c).sections, 'bid')) notFound();
+    await next();
+  });
+  app.use('/api/landing-pages/*', async (c, next) => {
+    if (!hasSection(currentUser(c).sections, 'bid')) notFound();
+    await next();
+  });
+
+  function localPage(customer: string) {
+    const story = storySource(null).peek(customer);
+    if (!story || (story.slug !== 'amaris' && story.slug !== 'montu')) notFound();
+    return story;
+  }
+
+  async function sendOffice(c: Context<AppEnv>, format: 'docx' | 'pptx') {
+    const story = localPage(c.req.param('customer') ?? '');
+    const choice = landingStudioChoice(c.req.query('film'), c.req.query('anon'));
+    if (choice.rejected) throw new AppError('validation', 'That film cannot be used.');
+    const page = pageOf(story.slug, landingFilmValue(choice.video), choice.anonymized);
+    if (!page) notFound();
+    const document = landingOfficeDocument(page, null);
+    const bytes =
+      format === 'docx' ? await proposalDocx(document, []) : await proposalPptx(document, []);
+    const at = deps.clock.now();
+    await recordAudit(
+      deps.db,
+      auditFor(deps, c, {
+        action: 'landing.share',
+        targetType: 'landing_page',
+        targetId: story.slug,
+        metadata: { format, bytes: bytes.byteLength },
+        at,
+      }),
+    );
+    return fileResponse(bytes, format === 'docx' ? DOCX : PPTX, `${story.slug}-landing.${format}`);
+  }
+
+  app.get('/api/landing-pages/:customer/docx', (c) => sendOffice(c, 'docx'));
+  app.get('/api/landing-pages/:customer/pptx', (c) => sendOffice(c, 'pptx'));
+
+  app.get('/api/landing-pages/:customer/shares', async (c) => {
+    const story = localPage(c.req.param('customer') ?? '');
+    const rows = await landingSharesRepo.listByPage(deps.db, story.slug);
+    const shares = [];
+    for (const share of rows) {
+      shares.push({
+        id: share.id,
+        expiresAt: share.expiresAt,
+        revokedAt: share.revokedAt,
+        downloadAllowed: share.downloadAllowed,
+        watermarkEnabled: share.watermarkEnabled,
+        anonymized: share.anonymized,
+        recipients: await landingSharesRepo.recipientsOf(deps.db, share.id),
+        opens: await landingSharesRepo.countOpens(deps.db, share.id),
+      });
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.json({ shares });
+  });
+
+  app.post('/api/landing-pages/:customer/shares', async (c) => {
+    const story = localPage(c.req.param('customer') ?? '');
+    let body: {
+      recipientEmails?: unknown;
+      expiresAt?: unknown;
+      password?: unknown;
+      downloadAllowed?: unknown;
+      watermarkEnabled?: unknown;
+      film?: unknown;
+      anonymized?: unknown;
+    };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      throw new AppError('validation', 'Request body must be valid JSON');
+    }
+    if (
+      !Array.isArray(body.recipientEmails) ||
+      body.recipientEmails.some((item) => typeof item !== 'string')
+    ) {
+      throw new AppError('validation', 'Add at least one recipient');
+    }
+    const recipients = landingRecipients(body.recipientEmails);
+    if (!recipients) throw new AppError('validation', 'Add at least one recipient');
+    if (
+      typeof body.expiresAt !== 'number' ||
+      !landingShareExpiryAllowed(body.expiresAt, deps.clock.now())
+    ) {
+      throw new AppError('validation', 'Choose an expiry between 5 minutes and 366 days.');
+    }
+    let passwordHash: string | null = null;
+    if (typeof body.password === 'string' && body.password !== '') {
+      if (landingPasswordPolicy(body.password) !== 'ok') {
+        throw new AppError('validation', 'Use 8 to 200 characters, or leave the password empty.');
+      }
+      passwordHash = await hashLandingPassword(body.password);
+    } else if (body.password !== undefined && body.password !== '') {
+      throw new AppError('validation', 'Use 8 to 200 characters, or leave the password empty.');
+    }
+    const downloadAllowed = body.downloadAllowed === true;
+    const watermarkEnabled = body.watermarkEnabled === true;
+    const anonymized = body.anonymized === true;
+    const filmRaw = typeof body.film === 'string' ? body.film : '';
+    const choice = landingStudioChoice(filmRaw, anonymized ? '1' : null);
+    if (choice.rejected) throw new AppError('validation', 'That film cannot be used.');
+    const film = landingFilmValue(choice.video);
+    const { token, tokenHash } = await newShareToken();
+    const now = deps.clock.now();
+    const id = newId(now);
+    await landingSharesRepo.insertShare(deps.db, {
+      id,
+      pageId: story.slug,
+      createdBy: currentUser(c).id,
+      tokenHash,
+      tokenEnc: await encryptShareToken(deps.config.secrets.shareLinkKey, token),
+      expiresAt: body.expiresAt,
+      passwordHash,
+      downloadAllowed,
+      watermarkEnabled,
+      film,
+      anonymized,
+      recipients,
+      createdAt: now,
+    });
+    await recordAudit(
+      deps.db,
+      auditFor(deps, c, {
+        action: 'landing.share',
+        targetType: 'landing_share',
+        targetId: id,
+        metadata: {
+          download: downloadAllowed,
+          watermark: watermarkEnabled,
+          recipients: recipients.length,
+        },
+        at: now,
+      }),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ id, url: `${deps.config.appOrigin}/d/${token}` }, 201);
+  });
+
+  app.get('/api/landing-pages/shares/:id/link', async (c) => {
+    const share = await landingSharesRepo.findById(deps.db, c.req.param('id') ?? '');
+    if (!share) notFound();
+    const token = await decryptShareToken(deps.config.secrets.shareLinkKey, share.tokenEnc);
+    if (!token) notFound();
+    const at = deps.clock.now();
+    await recordAudit(
+      deps.db,
+      auditFor(deps, c, {
+        action: 'landing.link_view',
+        targetType: 'landing_share',
+        targetId: share.id,
+        metadata: {},
+        at,
+      }),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ url: `${deps.config.appOrigin}/d/${token}` });
+  });
+
+  app.post('/api/landing-pages/shares/:id/revoke', async (c) => {
+    const id = c.req.param('id') ?? '';
+    const share = await landingSharesRepo.findById(deps.db, id);
+    if (!share) notFound();
+    const at = deps.clock.now();
+    await landingSharesRepo.revoke(deps.db, id, at);
+    await recordAudit(
+      deps.db,
+      auditFor(deps, c, {
+        action: 'landing.revoke',
+        targetType: 'landing_share',
+        targetId: id,
+        metadata: {},
+        at,
+      }),
+    );
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/public/d/:token', async (c) => {
+    const share = await liveByToken(deps, c.req.param('token') ?? '');
+    if (!share) notFound();
+    const page = pageOf(share.pageId, share.film, share.anonymized);
+    if (!page) notFound();
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      title: page.headline || page.name || 'Landing page',
+      page: share.pageId,
+      passwordRequired: share.passwordHash !== null,
+      signIn: deps.config.auth.provider,
+    });
+  });
+
+  app.post('/api/public/d/:token/otp/request', async (c) => {
+    if (deps.config.auth.provider === 'cloudflare-access') notFound();
+    let emailRaw: unknown;
+    try {
+      emailRaw = ((await c.req.json()) as { email?: unknown }).email;
+    } catch {
+      throw new AppError('validation', 'Request body must be valid JSON');
+    }
+    const parsed = EmailSchema.safeParse(emailRaw);
+    if (!parsed.success) throw new AppError('validation', 'Enter an email address');
+    const email = parsed.data;
+    const token = c.req.param('token') ?? '';
+    const tokenHash = await sha256Hex(token);
+    const share = await landingSharesRepo.findByTokenHash(deps.db, tokenHash);
+    const live = landingShareLive(share, deps.clock.now()) ? share : null;
+    await enforceViewerOtpRequestLimits(deps.rateLimiter, {
+      shareKey: live?.id ?? `x:${tokenHash}`,
+      email,
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    if (live) {
+      const now = deps.clock.now();
+      const code = generateCode();
+      await landingSharesRepo.replaceCode(deps.db, {
+        id: newId(now),
+        shareId: live.id,
+        email,
+        codeHash: await landingCodeHash(deps.config.secrets.otpPepper, live.id, email, code),
+        expiresAt: now + OTP_TTL_MS,
+        createdAt: now,
+      });
+      try {
+        await deps.mailer.send({
+          to: email,
+          ...landingCodeEmail({ appOrigin: deps.config.appOrigin, code }),
+        });
+      } catch (err) {
+        if (!(err instanceof MailerDisabledError)) throw err;
+      }
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true }, 202);
+  });
+
+  app.post('/api/public/d/:token/otp/verify', async (c) => {
+    if (deps.config.auth.provider === 'cloudflare-access') notFound();
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+    let body: { email?: unknown; code?: unknown };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      throw new AppError('validation', 'Request body must be valid JSON');
+    }
+    const parsed = EmailSchema.safeParse(body.email);
+    const code = typeof body.code === 'string' ? body.code : '';
+    const share = await liveByToken(deps, c.req.param('token') ?? '');
+    if (!share) notFound();
+    if (!parsed.success || !/^\d{6}$/.test(code)) throw new AppError('validation', CODE_MESSAGE);
+    const row = await landingSharesRepo.latestCode(deps.db, share.id, parsed.data);
+    const now = deps.clock.now();
+    if (!row || row.expiresAt <= now || row.attempts >= LANDING_CODE_ATTEMPTS) {
+      throw new AppError('validation', CODE_MESSAGE);
+    }
+    const bumped = await landingSharesRepo.bumpCodeAttempt(deps.db, row.id);
+    const expected = await landingCodeHash(
+      deps.config.secrets.otpPepper,
+      share.id,
+      parsed.data,
+      code,
+    );
+    if (
+      !bumped ||
+      bumped.attempts > LANDING_CODE_ATTEMPTS ||
+      !constantTimeEqual(bumped.codeHash, expected)
+    ) {
+      throw new AppError('validation', CODE_MESSAGE);
+    }
+    await landingSharesRepo.consumeCode(deps.db, row.id, now);
+    const { token, tokenHash } = await newShareToken();
+    const sessionMs = landingDocSessionMs(share.expiresAt, now);
+    await landingSharesRepo.insertSession(deps.db, {
+      id: newId(now),
+      shareId: share.id,
+      email: parsed.data,
+      tokenHash,
+      passwordOk: share.passwordHash === null,
+      expiresAt: now + sessionMs,
+      createdAt: now,
+    });
+    c.header(
+      'Set-Cookie',
+      landingDocCookieAssignment(token, Math.floor(sessionMs / 1000), secure(c)),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true, passwordRequired: share.passwordHash !== null });
+  });
+
+  app.post('/api/public/d/:token/password', async (c) => {
+    const share = await liveByToken(deps, c.req.param('token') ?? '');
+    if (!share || !share.passwordHash) notFound();
+    const session = await sessionFor(c, share.id);
+    if (!session) notFound();
+    if (session.passwordAttempts >= LANDING_CODE_ATTEMPTS) notFound();
+    let password: unknown;
+    try {
+      password = ((await c.req.json()) as { password?: unknown }).password;
+    } catch {
+      throw new AppError('validation', 'Request body must be valid JSON');
+    }
+    const attempts = await landingSharesRepo.bumpPasswordAttempt(deps.db, session.id);
+    if (
+      typeof password !== 'string' ||
+      !(await verifyLandingPassword(password, share.passwordHash))
+    ) {
+      if (attempts >= LANDING_CODE_ATTEMPTS) notFound();
+      throw new AppError('validation', PASSWORD_MESSAGE);
+    }
+    await landingSharesRepo.markPasswordOk(deps.db, session.id);
+    return c.json({ ok: true });
+  });
+
+  async function sessionFor(c: Context<AppEnv>, shareId: string) {
+    const token = landingDocTokenFromCookie(c.req.header('Cookie') ?? '');
+    if (!token) return null;
+    const session = await landingSharesRepo.findSession(deps.db, await sha256Hex(token));
+    if (!session || session.shareId !== shareId || session.expiresAt <= deps.clock.now())
+      return null;
+    return session;
+  }
+
+  async function ready(c: Context<AppEnv>) {
+    const share = await liveByToken(deps, c.req.param('token') ?? '');
+    if (!share) notFound();
+    const session = await sessionFor(c, share.id);
+    if (!session) throw new AppError('unauthenticated', 'Sign in required');
+    if (!session.passwordOk) throw new AppError('forbidden', 'Password required');
+    const page = pageOf(share.pageId, share.film, share.anonymized);
+    if (!page) notFound();
+    const recipients = await landingSharesRepo.recipientsOf(deps.db, share.id);
+    const forwarded = !recipients.includes(session.email);
+    const now = deps.clock.now();
+    const open = await landingSharesRepo.recordOpen(deps.db, {
+      id: newId(now),
+      shareId: share.id,
+      email: session.email,
+      forwarded,
+      createdAt: now,
+    });
+    if (open === 'new' && forwarded) {
+      await recordAudit(deps.db, {
+        actorType: 'viewer',
+        action: 'landing.forward',
+        targetType: 'landing_share',
+        targetId: share.id,
+        metadata: { forwarded: true },
+        ipPrefix: c.var.ipPrefix,
+        at: now,
+      });
+    }
+    return { share, session, page };
+  }
+
+  app.get('/api/public/d/:token/view', async (c) => {
+    const { share, session, page } = await ready(c);
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      page,
+      download: share.downloadAllowed,
+      watermark: share.watermarkEnabled ? session.email : null,
+    });
+  });
+
+  app.get('/api/public/d/:token/:format{docx|pptx}', async (c) => {
+    const { share, session, page } = await ready(c);
+    if (!share.downloadAllowed) throw new AppError('forbidden', 'Download is off');
+    const format = c.req.param('format') === 'pptx' ? 'pptx' : 'docx';
+    const watermark = share.watermarkEnabled ? session.email : null;
+    const document = landingOfficeDocument(page, watermark);
+    const bytes =
+      format === 'docx' ? await proposalDocx(document, []) : await proposalPptx(document, []);
+    return fileResponse(
+      bytes,
+      format === 'docx' ? DOCX : PPTX,
+      `${share.pageId}-landing.${format}`,
+    );
+  });
+
+  return app;
+}

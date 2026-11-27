@@ -107,6 +107,15 @@
   font-size: 0.95rem;
 }
 
+.story-flag {
+  margin: 0;
+  color: var(--story-accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .story-hero {
   display: grid;
   gap: 1.75rem;

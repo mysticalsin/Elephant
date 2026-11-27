@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LandingStudio } from '@/components/landings/LandingStudio';
 import { rebindDeletedBidCache, useBids } from '@/lib/bids';
 
 /** Bid Pipeline. A person without `bid` does not reach this page. */
@@ -46,34 +47,7 @@ export default function BidsPage() {
         }
       />
       <div data-testid="bids-page" className="grid min-w-0 max-w-3xl gap-8">
-        <section className="grid min-w-0 gap-3" aria-labelledby="customer-pages">
-          <h2 id="customer-pages" className="text-xl text-heading">
-            Customer pages
-          </h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            A page for the customer, with the work already done and a film on the page.
-          </p>
-          <ul className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <li className="min-w-0">
-              <Link
-                to="/for/amaris"
-                className="flex min-h-16 items-center justify-between gap-4 rounded-3xl border border-border bg-card px-5 py-4 text-heading shadow-(--shadow-card) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <span className="text-lg font-medium">Amaris</span>
-                <span className="text-sm text-muted-foreground">Open the page</span>
-              </Link>
-            </li>
-            <li className="min-w-0">
-              <Link
-                to="/for/montu"
-                className="flex min-h-16 items-center justify-between gap-4 rounded-3xl border border-border bg-card px-5 py-4 text-heading shadow-(--shadow-card) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <span className="text-lg font-medium">Montu</span>
-                <span className="text-sm text-muted-foreground">Open the page</span>
-              </Link>
-            </li>
-          </ul>
-        </section>
+        <LandingStudio />
         {pending ? (
           <div role="status" className="grid gap-4">
             <span className="sr-only">Loading</span>

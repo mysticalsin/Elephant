@@ -153,6 +153,7 @@ function StoryPage({
   onAccept,
   onRefuse,
   onSaveName,
+  watermark,
 }: {
   page: ComposedPage;
   choice: LandingChoice;
@@ -162,6 +163,7 @@ function StoryPage({
   onAccept: () => void;
   onRefuse: () => void;
   onSaveName: (name: string) => void;
+  watermark: string | null;
 }) {
   const work = page.sections.filter((section) => section.kind === 'work');
   const story = page.sections.find((section) => section.kind === 'story');
@@ -192,6 +194,7 @@ function StoryPage({
         <div className="story-wrap story-bar-inner">
           <p className="story-mark">{page.name || 'Vision'}</p>
           <p className="story-prepared">Prepared with Vision</p>
+          <p className="story-flag">{page.anonymized ? 'Anonymized' : 'Not anonymized'}</p>
         </div>
       </header>
       <main id="story">
@@ -228,6 +231,7 @@ function StoryPage({
           <Prose key={section.id} section={section} />
         ))}
         {note ? <p className="story-wrap story-note">{note}</p> : null}
+        {watermark ? <p className="story-wrap story-note">Watermark {watermark}</p> : null}
         {saved ? (
           <p className="story-wrap story-note" role="status">
             Recorded.
@@ -274,6 +278,7 @@ export function CustomerLanding({
   videos = NO_VIDEOS,
   anonymized = false,
   visitorLabel = '',
+  watermark = null,
   onTrack = postLandingOpen,
 }: {
   slug: string;
@@ -286,6 +291,8 @@ export function CustomerLanding({
   anonymized?: boolean;
   /** The recipient named on the link. Empty until the visitor types one. */
   visitorLabel?: string;
+  /** Set when the sender turned the watermark on. The viewer's address, not the customer. */
+  watermark?: string | null;
   onTrack?: (event: LandingOpen) => void | Promise<void>;
 }) {
   const [state, setState] = useState<LoadState>(() => {
@@ -424,6 +431,7 @@ export function CustomerLanding({
       onAccept={accept}
       onRefuse={refuse}
       onSaveName={publish}
+      watermark={watermark}
     />
   );
 }

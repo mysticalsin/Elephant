@@ -21,6 +21,7 @@
     "dev": "npm run dev -w @vision/api",
     "e2e": "node --import tsx e2e/preflight.ts && playwright test",
     "e2e:ci": "node --import tsx e2e/preflight.ts && CI=1 playwright test --retries=0 --workers=2",
+    "e2e:full": "node scripts/full-app-e2e.mjs",
     "security:attack": "node --import tsx scripts/security/attack-tests.ts",
     "security:semgrep": "scripts/security/semgrep.sh",
     "deploy": "npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy",

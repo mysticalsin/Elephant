@@ -21,7 +21,7 @@ export default tseslint.config(
   },
   js.configs.recommended,
   // Plain scripts: Node tooling, and the one classic script the browser loads (apps/web/public).
-  { files: ['scripts/**/*.mjs'], languageOptions: { globals: globals.node } },
+  { files: ['scripts/**/*.mjs', 'e2e/**/*.mjs'], languageOptions: { globals: globals.node } },
   { files: ['services/media/qa-odd-upload.mjs'], languageOptions: { globals: globals.node } },
   { files: ['apps/web/public/**/*.js'], languageOptions: { globals: globals.browser } },
   ...tseslint.configs.recommended,

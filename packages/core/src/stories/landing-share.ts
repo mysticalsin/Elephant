@@ -131,6 +131,15 @@ export function landingRecipients(emails: readonly string[]): string[] | null {
   return out.length >= 1 && out.length <= 50 ? out : null;
 }
 
+/** The films staff can pick. Each company page offers more than one. */
+export function landingFilmChoices(slug: string): readonly { src: string; label: string }[] {
+  const mantu = { src: '/landings/mantu.mp4', label: 'Operations review' };
+  const amaris = { src: '/landings/amaris.mp4', label: 'Talk to Data' };
+  if (slug === 'mantu') return [mantu, amaris];
+  if (slug === 'amaris') return [amaris, mantu];
+  return [];
+}
+
 /**
  * An operator-picked film: an https address, or a same-origin Vision asset path.
  * Anything else is dropped. The local sample film stays on the page either way.
@@ -186,7 +195,11 @@ function readableFilm(film: string): string {
 export function landingFilmNamesCustomer(film: string, name: string, slug: string): boolean {
   const hay = `${film}\n${readableFilm(film)}`.toLowerCase();
   if (hay.trim() === '') return false;
-  return [name, slug].some((token) => {
+  const tokens = [name, slug];
+  if (name.trim().toLowerCase() === 'mantu' || slug.trim().toLowerCase() === 'mantu') {
+    tokens.push('montu');
+  }
+  return tokens.some((token) => {
     const needle = token.trim().toLowerCase();
     return needle.length >= 3 && hay.includes(needle);
   });
@@ -285,7 +298,7 @@ export function landingOfficeDocument(
     title,
     companyLabel: company,
     sections,
-    images: page.anonymized || canonicalLandingSlug(page.slug) !== 'montu' ? [] : [LANDING_MARK],
+    images: page.anonymized || canonicalLandingSlug(page.slug) !== 'mantu' ? [] : [LANDING_MARK],
     videos: landingDocumentVideos(page),
     ...(theme ? { theme } : {}),
   };
@@ -294,14 +307,14 @@ export function landingOfficeDocument(
 /** A film that lives on our own page. An outside address is not fetched. */
 export function localLandingFilm(src: string): string | null {
   const value = citedFilmSrc(src);
-  if (!value || !/^\/landings\/(?:amaris|montu)\.mp4$/.test(value)) return null;
+  if (!value || !/^\/landings\/(?:amaris|mantu)\.mp4$/.test(value)) return null;
   return value;
 }
 
 /** The still beside a local landing film. An outside address is not a still. */
 export function localLandingStill(src: string): string | null {
   const value = citedFilmSrc(src);
-  if (!value || !/^\/landings\/(?:amaris|montu)\.jpg$/.test(value)) return null;
+  if (!value || !/^\/landings\/(?:amaris|mantu)\.jpg$/.test(value)) return null;
   return value;
 }
 

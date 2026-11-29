@@ -2,6 +2,7 @@ import {
   landingDocumentSentence,
   landingPasswordPolicy,
   landingShareExpiryAllowed,
+  landingFilmChoices,
   landingFilmNamesCustomer,
   landingStudioChoice,
   landingStudioSearch,
@@ -248,6 +249,21 @@ function LandingPage({ page }: { page: StudioPage }) {
         </Button>
       </div>
       <div className="max-w-2xl">
+        <Label htmlFor={`film-choice-${slug}`}>Choose a film</Label>
+        <select
+          id={`film-choice-${slug}`}
+          aria-label={`${name} Choose a film`}
+          className="mb-4 h-12 w-full rounded-xl border border-input bg-card px-4 text-base text-foreground"
+          value={landingFilmChoices(slug).some((item) => item.src === film) ? film : ''}
+          onChange={(event) => setFilm(event.target.value)}
+        >
+          <option value="">Local sample film</option>
+          {landingFilmChoices(slug).map((item) => (
+            <option key={item.src} value={item.src}>
+              {item.label}
+            </option>
+          ))}
+        </select>
         <Label htmlFor={`film-${slug}`}>Chosen video</Label>
         <Input
           id={`film-${slug}`}
@@ -526,10 +542,10 @@ function DocumentSend({ page }: { page: StudioPage }) {
 /** Two parts on Bid Pipeline: public landing pages, and one copied link per document. */
 export function LandingStudio() {
   const amaris = useStudioPage('amaris', 'Amaris');
-  const montu = useStudioPage('montu', 'Mantu');
+  const mantu = useStudioPage('mantu', 'Mantu');
   const pages: StudioPage[] = [
     { slug: 'amaris', name: 'Amaris', ...amaris },
-    { ...montu, slug: 'montu', name: 'Mantu' },
+    { ...mantu, slug: 'mantu', name: 'Mantu' },
   ];
 
   return (
@@ -540,7 +556,7 @@ export function LandingStudio() {
             Landing pages
           </h2>
           <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-            Amaris and Mantu are public. A visitor opens a page with no sign-in.
+            Mantu is the company. Amaris is part of Mantu. A visitor opens a page with no sign-in.
           </p>
         </div>
         <div className="grid min-w-0">

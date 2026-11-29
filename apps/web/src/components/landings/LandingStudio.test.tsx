@@ -52,7 +52,7 @@ describe('landing page studio', () => {
     );
     expect(within(landing).getByRole('link', { name: 'Open Mantu' })).toHaveAttribute(
       'href',
-      '/for/montu',
+      '/for/mantu',
     );
     expect(within(landing).queryByRole('link', { name: 'Open Montu' })).not.toBeInTheDocument();
     expect(within(documents).getByRole('button', { name: 'Create the Mantu link' })).toBeVisible();
@@ -95,7 +95,7 @@ describe('landing page studio', () => {
     );
     expect(within(documents).getByRole('link', { name: 'Mantu PowerPoint' })).toHaveAttribute(
       'href',
-      '/api/landing-pages/montu/pptx',
+      '/api/landing-pages/mantu/pptx',
     );
     expect(within(documents).getByRole('link', { name: 'Amaris Word proposal' })).toHaveAttribute(
       'href',
@@ -103,7 +103,7 @@ describe('landing page studio', () => {
     );
     expect(within(documents).getByRole('link', { name: 'Mantu Plain text' })).toHaveAttribute(
       'href',
-      '/api/landing-pages/montu/txt',
+      '/api/landing-pages/mantu/txt',
     );
     expect(within(documents).getByRole('link', { name: 'Amaris Pack' })).toHaveAttribute(
       'href',
@@ -111,7 +111,7 @@ describe('landing page studio', () => {
     );
     expect(within(documents).getByRole('link', { name: 'Mantu Pack' })).toHaveAttribute(
       'href',
-      '/api/landing-pages/montu/pack',
+      '/api/landing-pages/mantu/pack',
     );
     expect(
       within(documents).queryByRole('link', { name: 'Montu PowerPoint' }),
@@ -142,6 +142,27 @@ describe('landing page studio', () => {
     expect(
       within(documents).queryByRole('checkbox', { name: 'Montu Download' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('plays the film staff pick from the list', async () => {
+    const user = userEvent.setup();
+    renderStudio();
+    const landing = screen.getByRole('region', { name: 'Landing pages' });
+    const choice = within(landing).getByLabelText('Mantu Choose a film');
+    expect(within(choice).getAllByRole('option').length).toBeGreaterThan(2);
+    await user.selectOptions(choice, '/landings/amaris.mp4');
+    expect(within(landing).getByLabelText('Mantu Chosen video')).toHaveValue(
+      '/landings/amaris.mp4',
+    );
+    expect(within(landing).getByRole('link', { name: 'Open Mantu' })).toHaveAttribute(
+      'href',
+      '/for/mantu?film=%2Flandings%2Famaris.mp4',
+    );
+    await user.selectOptions(choice, '');
+    expect(within(landing).getByRole('link', { name: 'Open Mantu' })).toHaveAttribute(
+      'href',
+      '/for/mantu',
+    );
   });
 
   it('does not create a link when the chosen film cannot be used', async () => {
@@ -720,7 +741,7 @@ describe('landing page studio', () => {
         const path = String(input).split('?')[0] ?? '';
         if (path.endsWith('/shares')) {
           return json({
-            shares: path.includes('/montu/')
+            shares: path.includes('/mantu/')
               ? [
                   {
                     id: 'share-bea',

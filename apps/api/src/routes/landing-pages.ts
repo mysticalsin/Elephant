@@ -8,6 +8,8 @@ import {
   OTP_TTL_MS,
   composeLanding,
   composePage,
+  landingSurface,
+  runDesignFactory,
   decryptShareToken,
   encryptShareToken,
   enforceOtpVerifyLimit,
@@ -114,7 +116,7 @@ export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
 
   function localPage(customer: string) {
     const story = storySource(null).peek(customer);
-    if (!story || (story.slug !== 'amaris' && story.slug !== 'montu')) notFound();
+    if (!story || (story.slug !== 'amaris' && story.slug !== 'mantu')) notFound();
     return story;
   }
 
@@ -201,9 +203,21 @@ export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/api/landing-pages/:customer/pack', (c) => {
     const story = localPage(c.req.param('customer') ?? '');
-    const pack = composeLanding({ customer: story.slug, reducedMotion: false });
+    const request = { customer: story.slug, reducedMotion: false };
+    const pack = composeLanding(request);
+    const factory = runDesignFactory({
+      ...request,
+      read: (width) => ({ observed: landingSurface(request, width), captured: true }),
+      controls: ['Accept', 'Refuse'],
+      consoleErrors: [],
+      performanceMs: 1,
+    });
     c.header('Cache-Control', 'no-store');
-    return c.json({ artifacts: pack.artifacts, passed: reviewLandingPack(pack).passed });
+    return c.json({
+      artifacts: pack.artifacts,
+      passed: reviewLandingPack(pack).passed && factory.passed,
+      page: factory.page,
+    });
   });
 
   app.get('/api/landing-pages/:customer/shares', async (c) => {

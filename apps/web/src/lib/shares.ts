@@ -13,7 +13,7 @@ import {
   type RightsBlock,
   type RightsStatus,
 } from '@vision/core';
-import { api, ApiError } from './api';
+import { api, ApiError, isClientError } from './api';
 
 // ------------------------------------------------------------------ types (mirror apps/api/src/routes/shares.ts)
 
@@ -161,7 +161,7 @@ export const useShare = (id: string) =>
   useQuery({
     queryKey: [...SHARES_KEY, 'detail', id],
     queryFn: ({ signal }) => api<ShareDetail>(`/api/shares/${encodeURIComponent(id)}`, { signal }),
-    retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+    retry: (count, error) => !isClientError(error) && count < 2,
   });
 
 export function useCreateShare() {
@@ -394,8 +394,12 @@ export function customDateBounds(now: number = Date.now()): { min: string; max: 
 export function endOfDay(value: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;
-  const at = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 0);
-  return Number.isNaN(at.getTime()) ? null : at.getTime();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const at = new Date(year, month - 1, day, 23, 59, 59, 0);
+  if (at.getFullYear() !== year || at.getMonth() !== month - 1 || at.getDate() !== day) return null;
+  return at.getTime();
 }
 
 /** True when `value` is a date between `min` and `max` (inclusive, `YYYY-MM-DD` compares as text). */

@@ -35,6 +35,14 @@ function networkError(): ApiError {
 }
 
 /**
+ * A refusal from the server (4xx). A dropped connection is status 0, and a 5xx is the server
+ * failing: neither means the resource is gone.
+ */
+export function isClientError(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}
+
+/**
  * Aborts `signal` when the deadline passes, or sooner when `caller` aborts. The timer is cleared
  * by `clear`. The deadline does not abort `caller`: a caller abort stays the caller's own error,
  * and a query client that passed the signal must not treat the deadline as a cancellation.
@@ -62,6 +70,15 @@ export function armRequestDeadline(caller: AbortSignal | undefined): {
   };
 }
 
+/** A database or stack message is not a sentence the UI may show. */
+export function messageForUi(message: unknown): string {
+  if (typeof message !== 'string' || message.trim() === '') return GENERIC_MESSAGE;
+  if (/[\r\n]/.test(message) || /failed query:|sqlite|syntax error/i.test(message)) {
+    return GENERIC_MESSAGE;
+  }
+  return message;
+}
+
 function errorFrom(status: number, payload: unknown): ApiError {
   const error = (payload as { error?: unknown } | undefined)?.error;
   if (error && typeof error === 'object') {
@@ -69,7 +86,7 @@ function errorFrom(status: number, payload: unknown): ApiError {
     return new ApiError(
       status,
       typeof code === 'string' ? code : `http_${status}`,
-      typeof message === 'string' && message ? message : GENERIC_MESSAGE,
+      messageForUi(message),
       details,
     );
   }

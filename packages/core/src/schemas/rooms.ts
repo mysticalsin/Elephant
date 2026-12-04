@@ -81,9 +81,35 @@ export const PutVideoRightsBody = z
       .array(z.enum(RIGHTS_CHANNELS))
       .max(RIGHTS_CHANNELS.length)
       .transform((c) => [...new Set(c)]),
-    evidenceSource: optionalText(500),
+    /** The permission source shown on the rights form. Drop control and format characters. */
+    evidenceSource: z
+      .string()
+      .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+      .pipe(
+        z
+          .string()
+          .trim()
+          .max(500)
+          .transform((value) => (value === '' ? null : value)),
+      )
+      .nullable(),
     evidenceDate: calendarDate.nullable(),
-    caveats: optionalText(2000),
+    /** Shown when a story is picked for a screening. Keep tab and line breaks. */
+    caveats: z
+      .string()
+      .transform((value) =>
+        value.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>
+          char === '\t' || char === '\n' || char === '\r' ? char : '',
+        ),
+      )
+      .pipe(
+        z
+          .string()
+          .trim()
+          .max(2000)
+          .transform((value) => (value === '' ? null : value)),
+      )
+      .nullable(),
     approvedVersionId: IdSchema.nullable(),
     reviewDueAt: calendarDate.nullable(),
     expiresAt: calendarDate.nullable(),
@@ -105,31 +131,68 @@ export const PutRoomSettingsBody = z.object({
 });
 export type PutRoomSettingsBody = z.infer<typeof PutRoomSettingsBody>;
 
+/** Control and bidi characters are not part of what someone wrote. Line breaks stay. */
+function withoutFormat(value: string): string {
+  let out = '';
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 0x09 || code === 0x0a || code === 0x0d) {
+      out += char;
+      continue;
+    }
+    if (code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || /\p{Cf}/u.test(char)) {
+      continue;
+    }
+    out += char;
+  }
+  return out.trim();
+}
+
+const written = (max: number, empty: string) =>
+  z.string().trim().max(max).transform(withoutFormat).pipe(z.string().min(1, empty));
+
 export const ViewerQuestionBody = z.object({
-  body: z.string().trim().min(1, 'Write your question').max(QUESTION_MAX),
+  body: written(QUESTION_MAX, 'Write your question'),
   videoId: IdSchema.optional(),
 });
 export type ViewerQuestionBody = z.infer<typeof ViewerQuestionBody>;
 
 export const AnswerQuestionBody = z.object({
-  answer: z.string().trim().min(1, 'Write an answer').max(ANSWER_MAX),
+  answer: written(ANSWER_MAX, 'Write an answer'),
   /** Status the caller loaded. Omitted, the write reads the row and matches that. */
   status: z.enum(QUESTION_STATUSES).optional(),
 });
 export type AnswerQuestionBody = z.infer<typeof AnswerQuestionBody>;
 
-const TemplateAssumption = z.object({
-  id: z.string().trim().min(1).max(ASSUMPTION_ID_MAX),
-  name: z.string().trim().min(1).max(ASSUMPTION_NAME_MAX),
-  unit: z.string().trim().min(1).max(ASSUMPTION_UNIT_MAX),
-  min: z.number().finite(),
-  max: z.number().finite(),
-});
+const TemplateAssumption = z
+  .object({
+    id: z.string().trim().min(1).max(ASSUMPTION_ID_MAX),
+    /** Shown next to the viewer's number. Drop control and format characters, including bidi marks. */
+    name: z
+      .string()
+      .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+      .pipe(z.string().trim().min(1).max(ASSUMPTION_NAME_MAX)),
+    /** Shown after the viewer's number. Drop control and format characters, including bidi marks. */
+    unit: z
+      .string()
+      .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+      .pipe(z.string().trim().min(1).max(ASSUMPTION_UNIT_MAX)),
+    min: z.number().finite(),
+    max: z.number().finite(),
+  })
+  .refine((item) => item.min <= item.max, {
+    message: 'The minimum must not be above the maximum',
+    path: ['max'],
+  });
 
 /** One screening's problem. The list and each text field are capped. */
 export const ProblemTemplateBody = z.object({
   name: z.string().trim().min(1).max(TEMPLATE_NAME_MAX),
-  statement: z.string().trim().min(1).max(TEMPLATE_STATEMENT_MAX),
+  /** Shown to the viewer. Drop control and format characters, including bidi marks. */
+  statement: z
+    .string()
+    .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+    .pipe(z.string().trim().min(1).max(TEMPLATE_STATEMENT_MAX)),
   assumptions: z.array(TemplateAssumption).min(1).max(TEMPLATE_ASSUMPTIONS_MAX),
 });
 export type ProblemTemplateBody = z.infer<typeof ProblemTemplateBody>;

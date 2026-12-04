@@ -5,6 +5,7 @@
 
 import { DATA_SOURCES, type DataSource } from '../connections/permissions.js';
 import { AppError } from '../errors.js';
+import { visibleText } from './filename.js';
 import { OCR_LANGUAGE_SET } from './ocr-languages.js';
 import { ocrFacts, type OcrFacts, type OcrPageFact } from './ocr.js';
 import { RIGHTS_AUDIENCES, RIGHTS_CHANNELS, RIGHTS_STATUSES, type RightsFacts } from '../rooms.js';
@@ -48,6 +49,12 @@ function nonEmpty(value: unknown, max: number): string | null {
   const trimmed = value.trim();
   if (trimmed === '' || trimmed.length > max) return null;
   return trimmed;
+}
+
+/** Control and format characters, including bidi marks that reverse the author label. */
+function withoutFormat(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return value.replace(/[\p{Cc}\p{Cf}]/gu, '');
 }
 
 function readAdapter(value: unknown): KnowledgeAdapter {
@@ -190,12 +197,36 @@ function readRights(value: unknown): RightsFacts | null {
   };
 }
 
+function credentialQuery(search: string): boolean {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  if (raw === '') return false;
+  for (const part of raw.split('&')) {
+    const eq = part.indexOf('=');
+    const key = eq === -1 ? part : part.slice(0, eq);
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(key.replaceAll('+', ' '));
+    } catch {
+      decoded = key;
+    }
+    if (
+      /^(?:access_token|token|key|secret|password|passwd|credential|credentials|sig|signature|auth|jwt|api_key|apikey)$/i.test(
+        decoded,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function readOptionalUrl(value: unknown): string | null {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value !== 'string' || value.length > 2000) return null;
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (url.username !== '' || url.password !== '' || credentialQuery(url.search)) return null;
     return url.toString();
   } catch {
     return null;
@@ -225,8 +256,9 @@ export function validateProvenance(input: unknown): Provenance {
 
   const tenantId = nonEmpty(input.tenantId, 64);
   if (tenantId === null) throw new AppError('validation', 'Provenance needs a source');
-  const title = nonEmpty(input.title, 300);
-  if (title === null) throw new AppError('validation', 'Provenance needs a title');
+  const rawTitle = nonEmpty(input.title, 300);
+  const title = rawTitle === null ? null : visibleText(rawTitle);
+  if (title === null || title === '') throw new AppError('validation', 'Provenance needs a title');
   const retrievedBy = nonEmpty(input.retrievedBy, 64);
   if (retrievedBy === null) throw new AppError('validation', 'Provenance needs a retrieval time');
 
@@ -246,7 +278,9 @@ export function validateProvenance(input: unknown): Provenance {
     throw new AppError('validation', 'That address is not available');
   }
   const author =
-    input.author === null || input.author === undefined ? null : nonEmpty(input.author, 200);
+    input.author === null || input.author === undefined
+      ? null
+      : nonEmpty(withoutFormat(input.author), 200);
   if (
     input.author !== null &&
     input.author !== undefined &&
@@ -265,7 +299,7 @@ export function validateProvenance(input: unknown): Provenance {
   const region =
     input.region === null || input.region === undefined || input.region === ''
       ? null
-      : nonEmpty(input.region, 80);
+      : nonEmpty(withoutFormat(input.region), 80);
   if (
     input.region !== null &&
     input.region !== undefined &&
@@ -311,7 +345,7 @@ function readLabel(value: unknown): DataSource {
 function readOptionalText(value: unknown, max: number): string | null {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value !== 'string') throw new AppError('validation', 'That field must be text');
-  const trimmed = value.trim();
+  const trimmed = String(withoutFormat(value)).trim();
   if (trimmed === '') return null;
   if (trimmed.length > max) throw new AppError('validation', 'That field is too long');
   return trimmed;

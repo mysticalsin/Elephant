@@ -184,6 +184,23 @@ describe('PutVideoRightsBody', () => {
     expect(parsed.caveats).toBeNull();
   });
 
+  it('drops bidi marks from caveats shown on a screening', () => {
+    const parsed = PutVideoRightsBody.parse({
+      ...base,
+      caveats: 'Figures\u202e are illustrative',
+    });
+    expect(parsed.caveats).toBe('Figures are illustrative');
+    expect(PutVideoRightsBody.parse({ ...base, caveats: null }).caveats).toBeNull();
+  });
+
+  it('drops bidi marks from the permission source', () => {
+    const parsed = PutVideoRightsBody.parse({
+      ...base,
+      evidenceSource: 'Signed\u202e release',
+    });
+    expect(parsed.evidenceSource).toBe('Signed release');
+  });
+
   it('refuses a cleared story without its permission source or audience', () => {
     expect(PutVideoRightsBody.safeParse({ ...base, evidenceSource: ' ' }).success).toBe(false);
     expect(PutVideoRightsBody.safeParse({ ...base, audience: null }).success).toBe(false);

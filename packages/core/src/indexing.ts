@@ -1,6 +1,16 @@
 import type { TranscriptSegment } from './ai/types.js';
 import type { NewChunk, OcrLine } from './ports.js';
 
+/** A transcript line shown beside the player. Drop control and format characters, including bidi marks. */
+export function visibleLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}]/gu, '');
+}
+
+/** On-screen text shown in search and as a detection. Drop control and format characters, including bidi marks. */
+export function visibleScreenText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+}
+
 /** Target span of one transcript chunk. A window closes at the first segment boundary at or past it. */
 export const TRANSCRIPT_WINDOW_MS = 60_000;
 /** Texts sent to the embedding model per call. */

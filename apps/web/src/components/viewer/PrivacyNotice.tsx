@@ -44,7 +44,7 @@ export function PrivacyNoticeShort({
         <a
           href={fullHref}
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           className="text-white underline underline-offset-4 hover:text-yellow"
         >
           Read the full privacy notice
@@ -185,7 +185,7 @@ export function PrivacyNoticeFull({
             <>
               Write to{' '}
               <a
-                href={`mailto:${contact}`}
+                href={`mailto:${encodeURIComponent(contact)}`}
                 className="text-white underline underline-offset-4 hover:text-yellow"
               >
                 {contact}

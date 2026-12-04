@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CreateCustomerBody,
+  CreateRoleBody,
   CreateShareBody,
+  PatchAnalysisBody,
+  PatchConnectionBody,
+  ProblemTemplateBody,
+  PutMappingBody,
   RequestOtpBody,
+  ResolveDetectionBody,
+  UpdateRoleBody,
   VerifyOtpBody,
   ViewerEventBody,
   CreateTaxonomyTermBody,
   PatchVideoBody,
+  ViewerQuestionBody,
+  AnswerQuestionBody,
   createShareBodySchema,
 } from './index.js';
 import { normalizeEmail } from './ids.js';
@@ -98,6 +108,11 @@ describe('CreateShareBody', () => {
     expect(r.error?.issues[0]?.path).toEqual(['expiry', 'at']);
   });
 
+  it('drops bidi marks from a screening message and keeps line breaks', () => {
+    const parsed = schema.parse(share({ message: 'Hello\u202e there\nSoon' }));
+    expect(parsed.message).toBe('Hello there\nSoon');
+  });
+
   it('enforces message (2000) and title (200) limits', () => {
     expect(schema.safeParse(share({ message: 'x'.repeat(2000) })).success).toBe(true);
     expect(schema.safeParse(share({ message: 'x'.repeat(2001) })).success).toBe(false);
@@ -159,6 +174,12 @@ describe('PatchVideoBody', () => {
     expect(PatchVideoBody.safeParse({ title: 'T' }).success).toBe(true);
   });
 
+  it('drops bidi marks from a video title', () => {
+    expect(PatchVideoBody.parse({ title: 'Invoice\u202e matching' }).title).toBe(
+      'Invoice matching',
+    );
+  });
+
   it('enforces length limits', () => {
     expect(PatchVideoBody.safeParse({ title: 'x'.repeat(201) }).success).toBe(false);
     expect(PatchVideoBody.safeParse({ description: 'x'.repeat(5001) }).success).toBe(false);
@@ -177,6 +198,15 @@ describe('CreateTaxonomyTermBody', () => {
     expect(CreateTaxonomyTermBody.safeParse({ kind: 'offer', name: 'x'.repeat(81) }).success).toBe(
       false,
     );
+  });
+});
+
+describe('PatchAnalysisBody', () => {
+  it('drops bidi marks from an edited summary and keeps line breaks', () => {
+    expect(PatchAnalysisBody.parse({ summary: 'See\u202e the point\nNext' }).summary).toBe(
+      'See the point\nNext',
+    );
+    expect(PatchAnalysisBody.parse({ summary: null }).summary).toBeNull();
   });
 });
 
@@ -203,5 +233,74 @@ describe('ViewerEventBody', () => {
 
   it('rejects unknown event types', () => {
     expect(ViewerEventBody.safeParse(ev({ type: 'seek' })).success).toBe(false);
+  });
+});
+
+describe('question text', () => {
+  it('drops a bidi mark from a question and an answer', () => {
+    expect(ViewerQuestionBody.parse({ body: `Where${'\u202E'} is it` }).body).toBe('Where is it');
+    expect(AnswerQuestionBody.parse({ answer: `Here${'\u202E'}` }).answer).toBe('Here');
+  });
+
+  it('rejects a question that is only a bidi mark', () => {
+    expect(ViewerQuestionBody.safeParse({ body: '\u202E' }).success).toBe(false);
+  });
+});
+
+describe('bidi sanitization across schemas', () => {
+  it('drops bidi marks from customer names and confirmed detections', () => {
+    expect(CreateCustomerBody.parse({ name: 'Ada\u202e Lovelace' }).name).toBe('Ada Lovelace');
+    expect(
+      ResolveDetectionBody.parse({ action: 'confirm', newCustomerName: 'Ada\u202e Lovelace' }),
+    ).toEqual({ action: 'confirm', newCustomerName: 'Ada Lovelace' });
+  });
+
+  it('drops bidi marks from a screening title', () => {
+    expect(schema.parse(share({ title: 'Q3\u202e demo' })).title).toBe('Q3 demo');
+  });
+
+  it('drops bidi marks from a video description and keeps line breaks', () => {
+    expect(PatchVideoBody.parse({ description: 'See\u202e the cut\nNext' }).description).toBe(
+      'See the cut\nNext',
+    );
+    expect(PatchVideoBody.parse({ description: null }).description).toBeNull();
+  });
+
+  it('drops bidi marks from an edited chapter title', () => {
+    expect(
+      PatchAnalysisBody.parse({ chapters: [{ startMs: 0, title: 'Intro\u202e' }] }).chapters?.[0]
+        ?.title,
+    ).toBe('Intro');
+  });
+
+  it('drops bidi marks from role names, connection names/descriptions, and taxonomy terms', () => {
+    expect(CreateRoleBody.parse({ name: 'Editors\u202e', reason: 'Needed' }).name).toBe('Editors');
+    expect(UpdateRoleBody.parse({ name: 'Editors\u202e', reason: 'Needed' }).name).toBe('Editors');
+    expect(PatchConnectionBody.parse({ name: 'Outline\u202e' }).name).toBe('Outline');
+    expect(PatchConnectionBody.parse({ description: 'Notes\u202e for the team' }).description).toBe(
+      'Notes for the team',
+    );
+    expect(CreateTaxonomyTermBody.parse({ kind: 'service_line', name: 'Cloud\u202e' }).name).toBe(
+      'Cloud',
+    );
+  });
+
+  it('drops bidi marks from problem statements, assumption names/units, and access mappings', () => {
+    const template = ProblemTemplateBody.parse({
+      name: 'Invoices',
+      statement: 'Invoices\u202e wait',
+      assumptions: [{ id: 'days', name: 'Days\u202e', unit: 'days\u202e', min: 0, max: 10 }],
+    });
+    expect(template.statement).toBe('Invoices wait');
+    expect(template.assumptions[0]?.name).toBe('Days');
+    expect(template.assumptions[0]?.unit).toBe('days');
+
+    const mapping = PutMappingBody.parse({
+      directorGroup: 'Directors\u202e',
+      reason: 'Needed',
+      entries: [{ kind: 'team', value: 'Finance\u202e', region: 'EU\u202e' }],
+    });
+    expect(mapping.directorGroup).toBe('Directors');
+    expect(mapping.entries[0]).toEqual({ kind: 'team', value: 'Finance', region: 'EU' });
   });
 });

@@ -1,9 +1,27 @@
 import '../zod-jitless.js';
 import { z } from 'zod';
+import { clipFilename } from '../knowledge/filename.js';
+import { TERM_NAME_MAX } from '../schemas/taxonomy.js';
 import type { Analysis, AnalysisVocab, NewTermKind } from './types.js';
 
 export const SUMMARY_MAX = 600;
 export const TITLE_MAX = 200;
+/** The editor saves at most this many chapters (`PatchAnalysisBody`). */
+export const ANALYSIS_CHAPTER_MAX = 60;
+/** A chapter title an edit can save (`PatchAnalysisBody`). */
+export const CHAPTER_TITLE_MAX = 120;
+
+/** Keep tab and line breaks. Drop other control and format characters, including bidi marks. */
+function plainProse(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>
+    char === '\t' || char === '\n' || char === '\r' ? char : '',
+  );
+}
+
+/** Drop control and format characters, including bidi marks, from a heading or label. */
+function plainHeading(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+}
 
 /** What the model is asked to return, validated before anything is trusted. */
 export const rawAnalysisSchema = z.object({
@@ -40,7 +58,7 @@ function matchVocab(value: string, allowed: string[]): string | undefined {
 /**
  * Turns the model's validated answer into an `Analysis`: vocab values that are not in the vocabulary become
  * null (or are dropped from `useCases`) and are reported in `newTermSuggestions`; chapters are sorted, deduped
- * by start and clipped to the video; organisations are merged case-insensitively keeping the earliest mention (customer flag: any duplicate).
+ * by start, clipped to the video, and kept to the first 60 (what an edit can save); organisations are merged case-insensitively keeping the earliest mention (customer flag: any duplicate).
  */
 export function normalizeAnalysis(
   raw: RawAnalysis,
@@ -49,8 +67,12 @@ export function normalizeAnalysis(
 ): Analysis {
   const suggestions: Analysis['newTermSuggestions'] = [];
   const suggest = (kind: NewTermKind, name: string) => {
-    if (!suggestions.some((s) => s.kind === kind && s.name.toLowerCase() === name.toLowerCase())) {
-      suggestions.push({ kind, name });
+    const clipped = clipFilename(name.trim(), TERM_NAME_MAX);
+    if (clipped === '') return;
+    if (
+      !suggestions.some((s) => s.kind === kind && s.name.toLowerCase() === clipped.toLowerCase())
+    ) {
+      suggestions.push({ kind, name: clipped });
     }
   };
 
@@ -75,20 +97,25 @@ export function normalizeAnalysis(
   for (const c of [...raw.chapters].sort((a, b) => a.startMs - b.startMs)) {
     if (c.startMs < 0 || c.startMs > durationMs) continue;
     if (chapters.some((x) => x.startMs === c.startMs)) continue;
-    chapters.push({ startMs: c.startMs, title: c.title });
+    if (chapters.length >= ANALYSIS_CHAPTER_MAX) break;
+    const title = clipFilename(plainHeading(c.title), CHAPTER_TITLE_MAX);
+    if (title === '') continue;
+    chapters.push({ startMs: c.startMs, title });
   }
 
   const organizations: Analysis['organizations'] = [];
   for (const o of [...raw.organizations].sort((a, b) => a.ms - b.ms)) {
-    const seen = organizations.find((x) => x.name.toLowerCase() === o.name.toLowerCase());
+    const name = plainHeading(o.name);
+    if (name === '') continue;
+    const seen = organizations.find((x) => x.name.toLowerCase() === name.toLowerCase());
     // Earliest mention wins; customer detection fails closed (any duplicate flagged as customer counts).
     if (seen) seen.isLikelyCustomer ||= o.isLikelyCustomer;
-    else organizations.push({ ...o });
+    else organizations.push({ ...o, name });
   }
 
   return {
-    title: raw.title,
-    summary: raw.summary,
+    title: plainHeading(raw.title),
+    summary: plainProse(raw.summary),
     chapters,
     language: raw.language.toLowerCase(),
     serviceLine,

@@ -9,6 +9,7 @@ import { parseMonths } from '@/components/admin/settings/RetentionTab';
 import { positionChanges } from '@/components/admin/settings/TaxonomyTab';
 import { confirmsEmail, normalisedEmail } from '@/routes/admin/privacy';
 import { copyFor, matchesUser } from '@/routes/admin/users';
+import { localDayStart } from './portal';
 import { isErasedViewer } from './shares';
 
 describe('positionChanges', () => {
@@ -174,6 +175,15 @@ describe('describeNotification', () => {
     expect(forwarded.text).toContain('pat@client.com');
   });
 
+  it('encodes an id before putting it in the path', () => {
+    expect(
+      describeNotification({ kind: 'version_failed', payload: { videoId: 'a/b?c#d' } }).to,
+    ).toBe('/admin/videos/a%2Fb%3Fc%23d');
+    expect(describeNotification({ kind: 'share_flagged', payload: { shareId: 's/1?x' } }).to).toBe(
+      '/screenings/s%2F1%3Fx',
+    );
+  });
+
   it('still shows a kind it does not know, without a link', () => {
     expect(describeNotification({ kind: 'something_new', payload: null })).toEqual({
       text: 'You have a new notification.',
@@ -187,5 +197,15 @@ describe('isErasedViewer', () => {
     expect(isErasedViewer('erased')).toBe(true);
     expect(isErasedViewer('erased:01J0')).toBe(true);
     expect(isErasedViewer('pat@client.com')).toBe(false);
+  });
+});
+
+describe('localDayStart', () => {
+  it('keeps local midnight of a real day and drops a day that does not exist', () => {
+    expect(localDayStart('2026-12-01')).toBe(new Date(2026, 11, 1).getTime());
+    expect(localDayStart('2024-02-29')).toBe(new Date(2024, 1, 29).getTime());
+    expect(localDayStart('2026-02-31')).toBeNull();
+    expect(localDayStart('2026-02-29')).toBeNull();
+    expect(localDayStart('2026-13-01')).toBeNull();
   });
 });

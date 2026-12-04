@@ -1,10 +1,16 @@
 import '../zod-jitless.js';
 import { z } from 'zod';
+import { ANALYSIS_CHAPTER_MAX, CHAPTER_TITLE_MAX } from '../ai/analysis-schema.js';
 import { MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from '../audit.js';
 import { EmailSchema, IdSchema } from './common.js';
 
 export const MAX_ALIASES = 20;
-const customerName = z.string().trim().min(1).max(120);
+
+/** Drop control and format characters so a stored name cannot reverse the label. */
+const customerName = z
+  .string()
+  .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+  .pipe(z.string().trim().min(1).max(120));
 
 const aliases = z
   .array(customerName)
@@ -97,15 +103,27 @@ export type PrivacyEraseBody = z.infer<typeof PrivacyEraseBody>;
 /** An admin's edit of what the AI wrote: the summary and/or the chapter list (at least one). */
 export const PatchAnalysisBody = z
   .object({
-    summary: z.string().max(5000).nullable().optional(),
+    summary: z
+      .string()
+      .transform((value) =>
+        value.replace(/[\p{Cc}\p{Cf}]/gu, (char) =>
+          char === '\t' || char === '\n' || char === '\r' ? char : '',
+        ),
+      )
+      .pipe(z.string().max(5000))
+      .nullable()
+      .optional(),
     chapters: z
       .array(
         z.object({
           startMs: z.number().int().min(0).max(86_400_000),
-          title: z.string().trim().min(1).max(120),
+          title: z
+            .string()
+            .transform((value) => value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+            .pipe(z.string().trim().min(1).max(CHAPTER_TITLE_MAX)),
         }),
       )
-      .max(60)
+      .max(ANALYSIS_CHAPTER_MAX)
       .optional(),
   })
   .refine((b) => b.summary !== undefined || b.chapters !== undefined, {

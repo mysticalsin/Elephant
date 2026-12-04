@@ -43,6 +43,13 @@ const item = (provenance: unknown) => ({
 });
 
 describe('knowledge port', () => {
+  it('drops bidi and control characters from the stored title', () => {
+    const source = uploadKnowledgeSource();
+    const provenance = valid();
+    provenance.title = `Harbour${'\u202E'}${'\u007F'} note`;
+    expect(feedKnowledge(source, item(provenance)).provenance.title).toBe('Harbour note');
+  });
+
   it('rejects invalid provenance at the port', () => {
     const source = uploadKnowledgeSource();
     const accepted = feedKnowledge(source, item(valid()));
@@ -101,5 +108,51 @@ describe('knowledge port', () => {
       script: null,
       pages: [{ page: 1, confidence: 40 }],
     });
+  });
+
+  it('stores an author without bidi or other format marks', () => {
+    const source = uploadKnowledgeSource();
+    const provenance = valid();
+    provenance.author = 'Ada\u202e Lovelace';
+    const accepted = feedKnowledge(source, item(provenance));
+    expect(accepted.provenance.author).toBe('Ada Lovelace');
+  });
+
+  it('refuses a web address that carries a password or a token', () => {
+    const source = uploadKnowledgeSource();
+    for (const webUrl of [
+      'https://user:secret@example.com/doc',
+      'https://example.com/doc?token=secret',
+    ]) {
+      const provenance = valid();
+      provenance.webUrl = webUrl;
+      let caught: unknown;
+      try {
+        feedKnowledge(source, item(provenance));
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(AppError);
+      expect((caught as AppError).message).not.toContain('secret');
+    }
+    const plain = valid();
+    plain.webUrl = 'https://example.com/doc?page=1';
+    expect(feedKnowledge(source, item(plain)).provenance.webUrl).toBe(
+      'https://example.com/doc?page=1',
+    );
+  });
+
+  it('stores region, client and sector without bidi marks', () => {
+    const source = uploadKnowledgeSource();
+    const provenance = valid();
+    provenance.region = 'EU\u202e';
+    const accepted = feedKnowledge(source, {
+      ...item(provenance),
+      client: 'Acme\u202e',
+      sector: 'Trade\u202e',
+    });
+    expect(accepted.provenance.region).toBe('EU');
+    expect(accepted.client).toBe('Acme');
+    expect(accepted.sector).toBe('Trade');
   });
 });

@@ -1,11 +1,13 @@
 import { Play, Share2 } from 'lucide-react';
 import { Link } from 'react-router';
+import { canOpenScreenings } from '@/components/shell/nav';
 import { Capsule } from '@/components/ui/capsule';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useMe } from '@/lib/auth';
 import { formatDate, formatDuration } from '@/lib/format';
 import { WaveImage } from '@/components/brand/Backdrop';
-import { videoPath, useVideo, type VideoCard } from '@/lib/library';
+import { customerLine, videoPath, useVideo, type VideoCard } from '@/lib/library';
 import { Poster } from './Poster';
 import { SECTION_LABEL } from './SectionCapsule';
 
@@ -20,9 +22,10 @@ const excerpt = (text: string) => {
 
 /** The featured video (the latest published): dark Mantu gradient, poster, summary excerpt and the two main actions. */
 export function Hero({ video }: { video: VideoCard }) {
+  const me = useMe();
   const detail = useVideo(video.id);
   const summary = detail.data?.summary;
-  const customers = video.customers.map((c) => c.name).join(', ');
+  const customers = customerLine(video);
   const facts = [
     video.section ? SECTION_LABEL[video.section] : null,
     video.serviceLine?.name ?? null,
@@ -68,12 +71,14 @@ export function Hero({ video }: { video: VideoCard }) {
                 Watch<span className="sr-only">: {video.title}</span>
               </Link>
             </Button>
-            <Button asChild size="lg" variant="secondary">
-              <Link to={`/screenings/new?videos=${encodeURIComponent(video.id)}`}>
-                <Share2 aria-hidden="true" />
-                Share<span className="sr-only">: {video.title}</span>
-              </Link>
-            </Button>
+            {canOpenScreenings(me.data?.sections) ? (
+              <Button asChild size="lg" variant="secondary">
+                <Link to={`/screenings/new?videos=${encodeURIComponent(video.id)}`}>
+                  <Share2 aria-hidden="true" />
+                  Share<span className="sr-only">: {video.title}</span>
+                </Link>
+              </Button>
+            ) : null}
           </div>
         </div>
         <Link

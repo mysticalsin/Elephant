@@ -11,6 +11,7 @@ import {
   type GrantSource,
   type PlayerHandle,
 } from '@/components/player/VisionPlayer';
+import { canOpenScreenings } from '@/components/shell/nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -20,7 +21,7 @@ import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { formatDuration } from '@/lib/format';
 import { languageName } from '@/lib/language';
-import { useVideo, type VideoDetail } from '@/lib/library';
+import { customerLine, useVideo, type VideoDetail } from '@/lib/library';
 
 /** `?t=134000`: a start position in milliseconds. Anything else is ignored. */
 export function parseStartMs(value: string | null): number | undefined {
@@ -104,17 +105,17 @@ function VideoView({ video, startMs }: { video: VideoDetail; startMs: number | u
             </div>
             <h1 className="text-3xl leading-tight break-words sm:text-4xl">{video.title}</h1>
             {video.customers.length > 0 ? (
-              <p className="text-base text-muted-foreground">
-                {video.customers.map((c) => c.name).join(', ')}
-              </p>
+              <p className="text-base text-muted-foreground">{customerLine(video)}</p>
             ) : null}
             <div className="flex flex-wrap gap-3">
-              <Button asChild>
-                <Link to={`/screenings/new?videos=${encodeURIComponent(video.id)}`}>
-                  <Share2 aria-hidden="true" />
-                  Share
-                </Link>
-              </Button>
+              {canOpenScreenings(me.data?.sections) ? (
+                <Button asChild>
+                  <Link to={`/screenings/new?videos=${encodeURIComponent(video.id)}`}>
+                    <Share2 aria-hidden="true" />
+                    Share
+                  </Link>
+                </Button>
+              ) : null}
               <ReelButton videoId={video.id} title={video.title} />
             </div>
           </header>
@@ -122,7 +123,7 @@ function VideoView({ video, startMs }: { video: VideoDetail; startMs: number | u
 
         {video.summary || video.description ? (
           <section aria-labelledby="summary-title" className="grid max-w-3xl gap-3">
-            <h2 id="summary-title" className="text-xl">
+            <h2 id="summary-title" className="scroll-mb-32 text-xl">
               Summary
             </h2>
             {video.summary ? (

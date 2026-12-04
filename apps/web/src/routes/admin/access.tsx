@@ -1,8 +1,9 @@
 import { SECTIONS, sectionLabel, type Section } from '@vision/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog';
+import { ROW_DELETE_ATTR, useRowDeleteFocus } from '@/components/admin/list-focus';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -27,6 +28,13 @@ import { ApiError } from '@/lib/api';
 import { formatUtcDateTime } from '@/lib/format';
 import { errorMessage } from '@/lib/portal';
 import { onScrollRegionKeyDown } from '@/lib/scroll-region';
+
+/** Shown in the role editor. Win and loss is not granted: that page does not exist. */
+const offeredSections = SECTIONS.filter((section) => section !== 'winloss');
+
+function visibleSections(sections: readonly Section[]): Section[] {
+  return sections.filter((section) => section !== 'winloss');
+}
 
 const TABS = [
   { value: 'mapping', label: 'Mapping' },
@@ -388,6 +396,9 @@ function RolesTab() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
+  const addRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const rowFocus = useRowDeleteFocus();
 
   return (
     <div className="grid gap-6">
@@ -417,7 +428,7 @@ function RolesTab() {
           Reason
           <Input value={reason} onChange={(event) => setReason(event.target.value)} required />
         </label>
-        <Button type="submit" className="w-fit" loading={create.isPending}>
+        <Button ref={addRef} type="submit" className="w-fit" loading={create.isPending}>
           Create role
         </Button>
       </form>
@@ -441,14 +452,14 @@ function RolesTab() {
       ) : (roles.data ?? []).length === 0 ? (
         <EmptyState title="No roles" description="Create a role to grant sections." />
       ) : (
-        <ul className="grid gap-3">
+        <ul ref={listRef} className="grid gap-3">
           {(roles.data ?? []).map((role) => (
             <li key={role.id} className="rounded-3xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="font-medium">{role.name}</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {role.sections.map(sectionLabel).join(', ')}
+                    {visibleSections(role.sections).map(sectionLabel).join(', ')}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -458,7 +469,7 @@ function RolesTab() {
                     size="sm"
                     onClick={() => {
                       setEditing(role.id);
-                      setSections([...role.sections]);
+                      setSections(visibleSections(role.sections));
                       setReason('');
                     }}
                   >
@@ -469,7 +480,9 @@ function RolesTab() {
                       type="button"
                       variant="secondary"
                       size="sm"
-                      onClick={() => {
+                      {...{ [ROW_DELETE_ATTR]: '' }}
+                      onClick={(event) => {
+                        rowFocus.remember(event.currentTarget);
                         setDeleting({ id: role.id, name: role.name });
                         setDeleteReason('');
                       }}
@@ -485,7 +498,11 @@ function RolesTab() {
                   onSubmit={(event) => {
                     event.preventDefault();
                     update.mutate(
-                      { id: role.id, sections, reason },
+                      {
+                        id: role.id,
+                        sections: sections.filter((section) => section !== 'winloss'),
+                        reason,
+                      },
                       {
                         onSuccess: () => {
                           setEditing(null);
@@ -504,7 +521,7 @@ function RolesTab() {
                 >
                   <fieldset className="grid gap-2 sm:grid-cols-2">
                     <legend className="sr-only">Sections</legend>
-                    {SECTIONS.map((section) => (
+                    {offeredSections.map((section) => (
                       <label key={section} className="flex items-center gap-2 text-sm">
                         <Checkbox
                           checked={sections.includes(section)}
@@ -553,12 +570,16 @@ function RolesTab() {
         danger
         pending={remove.isPending}
         error={error}
+        onCloseAutoFocus={rowFocus.onCloseAutoFocus}
         onConfirm={() => {
           if (!deleting || deleteReason.trim() === '') return;
           remove.mutate(
             { id: deleting.id, reason: deleteReason },
             {
-              onSuccess: () => setDeleting(null),
+              onSuccess: () => {
+                rowFocus.arm(listRef.current, [addRef.current]);
+                setDeleting(null);
+              },
               onError: (err) => setError(errorMessage(err)),
             },
           );

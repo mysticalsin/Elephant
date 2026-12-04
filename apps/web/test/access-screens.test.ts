@@ -21,9 +21,23 @@ describe('access screens', () => {
 
   it('says No role when a person has none, and stacks users on a narrow screen', () => {
     const users = readFileSync(join(src, 'routes/admin/users.tsx'), 'utf8');
-    expect(users).toContain('No role');
+    const roles = readFileSync(join(src, 'lib/roles.ts'), 'utf8');
+    expect(users).toContain('assignedRoleLabel');
+    expect(roles).toContain('No role');
     expect(users).not.toContain("u.role === 'admin' ? 'Admin' : 'Manager'");
     expect(users).toContain('lg:hidden');
+  });
+
+  it('hides Win and loss until a /winloss route exists', () => {
+    const router = readFileSync(join(src, 'router.tsx'), 'utf8');
+    const access = readFileSync(join(src, 'routes/admin/access.tsx'), 'utf8');
+    const routed = /path:\s*['"]winloss['"]/.test(router);
+    if (routed) {
+      expect(access).toContain('winloss');
+    } else {
+      expect(access).toContain("section !== 'winloss'");
+      expect(access).not.toMatch(/SECTIONS\.map/);
+    }
   });
 
   it('gives Roles empty, loading, error, offline and forbidden states, and confirms a delete', () => {

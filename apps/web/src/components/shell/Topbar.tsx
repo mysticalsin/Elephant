@@ -16,6 +16,8 @@ import { SheetTrigger } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
 import { useMe, useSignOut } from '@/lib/auth';
 import { cn } from '@/lib/cn';
+import { assignedRoleLabel } from '@/lib/roles';
+import { SEARCH_SCOPE } from '@/lib/search-scope';
 import { initialsOf } from '@/lib/format';
 import { NotificationsBell } from './NotificationsBell';
 import { ThemeToggle } from './ThemeToggle';
@@ -47,8 +49,8 @@ function SearchBox() {
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search videos, people, topics"
-        aria-label="Search the library"
+        placeholder={SEARCH_SCOPE}
+        aria-label={SEARCH_SCOPE}
         className="h-11 w-full rounded-full border border-input bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground transition-[border-color] focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
       />
     </form>
@@ -89,7 +91,7 @@ function AccountMenu() {
         <DropdownMenuLabel className="grid gap-0.5">
           <span className="truncate text-sm font-medium text-foreground">{user.name}</span>
           <span className="truncate font-normal">{user.email}</span>
-          <span className="font-normal capitalize">{user.role}</span>
+          <span className="font-normal">{assignedRoleLabel(user.roles)}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onSignOut}>

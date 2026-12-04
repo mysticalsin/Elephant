@@ -100,7 +100,7 @@ describe('privacy and security page', () => {
 
     const fetchMock = stubApi(signedInAs(MEMBER));
     renderRoutes(createRoutes, ['/admin/privacy-security']);
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This section exists' })).toBeInTheDocument();
     expect(
       fetchMock.mock.calls
         .map(([input]) => String(input))
@@ -108,15 +108,37 @@ describe('privacy and security page', () => {
     ).toEqual([]);
   });
 
-  it('keeps the privacy parts inside their own strip at a phone width', async () => {
+  it('wraps the settings tabs and the privacy parts inside the page width', async () => {
     stubPrivacy();
-    renderRoutes(createRoutes, ['/admin/settings?tab=privacy']);
-    const list = await screen.findByRole('tablist', { name: 'Privacy and security' });
-    const scroller = list.parentElement;
-    expect(scroller).not.toBeNull();
-    expect(scroller?.className).toContain('overflow-x-auto');
-    expect(scroller?.className).toContain('max-w-full');
-    expect(list.className).toContain('w-max');
+    renderRoutes(createRoutes, ['/admin/settings?tab=privacy&part=staff-access']);
+    const parts = await screen.findByRole('tablist', { name: 'Privacy and security' });
+    const sections = screen.getByRole('tablist', { name: 'Settings' });
+    for (const list of [parts, sections]) {
+      expect(list.className).toContain('flex-wrap');
+      expect(list.className).toContain('max-w-full');
+      expect(list.className).not.toContain('w-max');
+      expect(list.parentElement?.className ?? '').not.toContain('overflow-x-auto');
+    }
+    for (const label of [
+      'Service lines',
+      'Offers',
+      'Use cases',
+      'Customers',
+      'Not a customer',
+      'Screening rooms',
+      'Integrations',
+      'Privacy and security',
+      'AI provider',
+      'Cookies',
+      'Video access',
+      'Staff access',
+      'Email checks',
+      'Retention',
+      'Consent records',
+      'Audit log',
+    ]) {
+      expect(screen.getByRole('tab', { name: label })).toBeVisible();
+    }
   });
 
   it('opens the old retention and domain tabs on the new parts', async () => {
@@ -172,13 +194,10 @@ describe('privacy and security page', () => {
   it('states the daily buyer purge and shows the last run or that none is recorded', async () => {
     const api = readFileSync('../../apps/api/src/routes/admin-privacy-security.ts', 'utf8');
     const page = readFileSync('src/routes/admin/privacy-security.tsx', 'utf8');
-    const notice =
-      'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).';
     expect(api).toContain('BUYER_ROOM_PURGE_NOTICE');
     expect(page).toContain('BUYER_ROOM_PURGE_NOTICE');
-    expect(notice).toBe(
-      'Buyer room data older than 90 days is purged by a daily scheduled job at 00:00 BRT (03:00 UTC).',
-    );
+    expect(BUYER_ROOM_PURGE_NOTICE).toMatch(/do not schedule/i);
+    expect(BUYER_ROOM_PURGE_NOTICE).not.toMatch(/daily scheduled job/);
     expect(api).not.toContain('Not automated yet');
     expect(page).not.toContain('Not automated yet');
 

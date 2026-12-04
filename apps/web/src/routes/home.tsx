@@ -1,14 +1,67 @@
-import { Clapperboard, TriangleAlert } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Clapperboard, ListChecks, TriangleAlert } from 'lucide-react';
 import { Link, Navigate } from 'react-router';
 import { Hero, HeroSkeleton } from '@/components/library/Hero';
 import { RailSkeleton, VideoRail } from '@/components/library/Rail';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { firstPlace } from '@/components/shell/nav';
+import { api } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { useLibraryRails, useVideoList } from '@/lib/library';
 
 const RAIL_SIZE = 12;
+
+function emptyLibraryCue(sections: readonly string[]): {
+  description: string;
+  action?: { href: string; label: string };
+} {
+  if (sections.includes('platform.admin')) {
+    return {
+      description:
+        'Upload a finished video, review what was found, then publish it to the library.',
+      action: { href: '/admin/upload', label: 'Upload a video' },
+    };
+  }
+  if (sections.includes('shares')) {
+    return {
+      description:
+        'Nothing is published yet. You can open your screenings, and videos show up here after an admin publishes them.',
+      action: { href: '/screenings', label: 'Go to my screenings' },
+    };
+  }
+  if (sections.includes('knowledge')) {
+    return {
+      description:
+        'Nothing is published yet. You can open Knowledge, and videos show up here after an admin publishes them.',
+      action: { href: '/knowledge', label: 'Open Knowledge' },
+    };
+  }
+  if (sections.includes('bid')) {
+    return {
+      description:
+        'Nothing is published yet. You can open the bid pipeline, and videos show up here after an admin publishes them.',
+      action: { href: '/bids', label: 'Open the bid pipeline' },
+    };
+  }
+  return { description: 'Nothing is published yet. Ask an admin to publish a video.' };
+}
+
+/** True when the caller can see a video that is not in the published library yet. */
+function useUnpublished(enabled: boolean) {
+  return useQuery({
+    queryKey: ['library', 'unpublished'],
+    enabled,
+    queryFn: async ({ signal }) => {
+      const [queue, processing, needsReview] = await Promise.all([
+        api<{ items: unknown[] }>('/api/admin/review-queue', { signal }),
+        api<{ items: unknown[] }>('/api/admin/videos?versionStatus=processing&limit=1', { signal }),
+        api<{ items: unknown[] }>('/api/admin/videos?status=needs_review&limit=1', { signal }),
+      ]);
+      return queue.items.length > 0 || processing.items.length > 0 || needsReview.items.length > 0;
+    },
+  });
+}
 
 /** The rails under the hero, from one payload. The featured video is not repeated in Latest. */
 function HomeRails({ featuredId }: { featuredId: string }) {
@@ -67,6 +120,9 @@ export default function HomePage() {
   const place = me.data && !library.enabled ? firstPlace(sections) : null;
   const latest = useVideoList({ limit: 1 }, library.enabled);
   const featured = latest.data?.items[0];
+  const canReview = me.data?.sections?.includes('platform.admin') === true;
+  const libraryEmpty = library.enabled && latest.isSuccess && !featured;
+  const unpublished = useUnpublished(libraryEmpty && canReview);
 
   let top;
   if (me.isPending || (library.enabled && latest.isPending)) {
@@ -82,20 +138,32 @@ export default function HomePage() {
         action={<Button onClick={() => void latest.refetch()}>Try again</Button>}
       />
     );
+  } else if (!featured && canReview && unpublished.isPending) {
+    top = <HeroSkeleton />;
+  } else if (!featured && unpublished.data) {
+    top = (
+      <EmptyState
+        icon={ListChecks}
+        title="Waiting for review"
+        description="A video is waiting for review. It appears in the library once it is published."
+        action={
+          <Button asChild>
+            <Link to="/admin/review">Review queue</Link>
+          </Button>
+        }
+      />
+    );
   } else if (!featured) {
+    const cue = emptyLibraryCue(me.data?.sections ?? []);
     top = (
       <EmptyState
         icon={Clapperboard}
         title="No videos yet"
-        description={
-          me.data?.sections?.includes('platform.admin')
-            ? 'Upload a final-cut video, review what Vision detected, then publish it to the library.'
-            : 'Videos appear here once an admin has published them.'
-        }
+        description={cue.description}
         action={
-          me.data?.sections?.includes('platform.admin') ? (
+          cue.action ? (
             <Button asChild>
-              <Link to="/admin/upload">Upload a video</Link>
+              <Link to={cue.action.href}>{cue.action.label}</Link>
             </Button>
           ) : undefined
         }

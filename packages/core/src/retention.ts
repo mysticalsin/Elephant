@@ -1,4 +1,10 @@
 import { DEFAULT_RETENTION_MONTHS, MAX_RETENTION_MONTHS, MIN_RETENTION_MONTHS } from './audit.js';
+import {
+  pendingAbort,
+  retryUploadAborts,
+  UPLOAD_ABORT_RETRY_BATCH,
+  type UploadAbortMemory,
+} from './multipart-abort.js';
 import type { Clock, Storage } from './ports.js';
 import { SESSION_IDLE_MS } from './sessions.js';
 
@@ -12,21 +18,25 @@ export const DEV_OUTBOX_RETENTION_MS = 7 * DAY_MS;
 export const READ_NOTIFICATION_RETENTION_MS = 90 * DAY_MS;
 /** An upload never completed after this long is abandoned: its row (and the filename in it) and its parts go. */
 export const ABANDONED_UPLOAD_RETENTION_MS = 7 * DAY_MS;
-/** Each abandoned upload costs a storage call, so a run handles at most 4 x 25 of them; the rest wait a day. */
-export const UPLOAD_PURGE_BATCH = 25;
+/**
+ * Each abandoned upload costs a storage call and, when the abort fails, one value in that batch's remember-insert.
+ * 20 keeps the insert within D1's 100 bound parameters. A run handles at most 4 x 20; the rest wait a day.
+ */
+export const UPLOAD_PURGE_BATCH = 20;
 export const UPLOAD_PURGE_MAX_BATCHES = 4;
 
 /** A calendar month is approximated as 30.44 days (365.25 / 12); exact month arithmetic is not worth a date library. */
 export const MONTH_MS = 30.44 * DAY_MS;
 
 /**
- * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880 (plus one settings read; the upload purge adds at most 8)
- * is 889. The buyer purge then reserves 10 (two deletes for each of four concerns, one delete for a clock
- * whose content was never saved, plus one observation), worst case 899.
- * Re-checked against main d5af913: that merge added no retention statements.
- * The purge hard stop stays 899. A live run then writes three audit statements:
- * open the row, checkpoint the counts, and set the outcome. The worst case is 902.
- * recomputeAll then runs in the same invocation and is not part of that 902.
+ * Rows per statement, and statements per job per run. 11 jobs x 80 statements = 880, plus one settings read,
+ * plus at most 8 list/delete statements for abandoned uploads, is 889 when no multipart is retried.
+ * A run that has storage also retries pending aborts: one capped drop, one lease, up to three finish
+ * statements, and one remember-insert per batch (4). That is 9 more, so the earlier jobs can reach 898.
+ * The buyer purge then reserves 10, so the hard stop is 908. A live run then writes three audit statements.
+ * The worst case with storage before scope decisions is 911 (902 without storage).
+ * Scope decisions drain after the buyer purge, at most 80 statements more, so the counted worst case is 991.
+ * recomputeAll then runs in the same invocation and is not part of that 991.
  * D1 allows 1000 queries per invocation on Workers Paid and 50 on Free
  * (https://developers.cloudflare.com/d1/platform/limits/). A db.batch() counts as one query.
  * A bigger backlog drains over the following days. Erasure is a separate request and is not under this cap.
@@ -49,9 +59,15 @@ export const BID_RETENTION = 'keep-until-deleted' as const;
 /** One run interval. A leftover older than 90 days plus this is overdue. */
 export const BUYER_OVERDUE_GRACE_MS = DAY_MS;
 /** Buyer purge starts only when the earlier jobs have issued this many statements or fewer. */
-export const BUYER_PURGE_START_AFTER = 889;
+export const BUYER_PURGE_START_AFTER = 898;
 /** Do not start a statement that would take the running total past this. */
-export const STATEMENT_HARD_STOP = 899;
+export const STATEMENT_HARD_STOP = 908;
+/**
+ * Scope decisions are deleted after 902 days (the non-storage retention worst case).
+ * The clock is `computed_at`. The table has no created column.
+ */
+export const SCOPE_DECISION_RETENTION_DAYS = 902;
+export const SCOPE_DECISION_RETENTION_MS = SCOPE_DECISION_RETENTION_DAYS * DAY_MS;
 
 /**
  * Plain Worker var `RETENTION_PURGE`. Matching trims whitespace and ignores case.
@@ -107,6 +123,7 @@ export const RETENTION_COUNT_KEYS = [
   'opens',
   'briefs',
   'clocks',
+  'scopeDecisions',
 ] as const;
 
 export type RetentionCountKey = (typeof RETENTION_COUNT_KEYS)[number];
@@ -149,6 +166,11 @@ export function retentionRunFromMetadata(metadata: unknown): RetentionRunAudit |
   const counts = {} as RetentionRunCounts;
   for (const key of RETENTION_COUNT_KEYS) {
     const value = raw[key];
+    // Rows written before scope decisions were purged have no such count.
+    if (value === undefined && key === 'scopeDecisions') {
+      counts[key] = 0;
+      continue;
+    }
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
     counts[key] = value;
   }
@@ -227,10 +249,16 @@ export interface RetentionStore {
   /** Uploads started before `before` that never completed (`completed_at` unset), at most `limit`. */
   listAbandonedUploads(
     before: number,
+    at: number,
     limit: number,
-  ): Promise<{ id: string; key: string; r2UploadId: string | null }[]>;
-  /** Deletes those uploads, only while they are still incomplete; resolves to how many were deleted. */
-  deleteAbandonedUploads(ids: readonly string[]): Promise<number>;
+  ): Promise<{ id: string; key: string; r2UploadId: string | null; createdBy: string | null }[]>;
+  /**
+   * Deletes those uploads only while they are still incomplete and not held by a live claim at `at`.
+   * Resolves to the ids removed. A dry run resolves to the ids it would remove.
+   */
+  deleteAbandonedUploads(ids: readonly string[], at: number): Promise<readonly string[]>;
+  /** Pending multipart aborts. The retry rule lives in `multipart-abort.ts`; these are its statements. */
+  uploadAborts: UploadAbortMemory;
   /**
    * One concern: two deletes in one batch (the content-free clock rows for the due keys, then those content rows).
    * Selection is inside each DELETE. Returns how many content rows and clock rows went.
@@ -243,6 +271,11 @@ export interface RetentionStore {
    * A clock that still has its content is left for that concern's delete.
    */
   purgeUnsavedClocks(before: number, limit: number): Promise<number>;
+  /**
+   * Scope decisions whose `computed_at` is strictly older than `before`.
+   * A row at `before` is kept.
+   */
+  deleteScopeDecisions(before: number, limit: number): Promise<number>;
   /** One statement. Opens the run as `running` before any live delete. */
   beginRetentionRun(audit: RetentionRunAudit): Promise<void>;
   /** One statement. The run's times, outcome, and counts. No row body, address, or id. */
@@ -279,6 +312,7 @@ export interface RetentionResult {
   shareRecipients: number;
   endedShareSessions: number;
   abandonedUploads: number;
+  scopeDecisions: number;
 }
 
 async function drain(
@@ -300,24 +334,49 @@ async function drain(
   return total;
 }
 
-/** Aborts the storage side of each abandoned upload (a failure there must not keep the row), then deletes the rows. */
+/** Deletes the rows the lease still allows, then aborts storage only for those ids. A failed abort is remembered and does not put the row back. */
 async function purgeAbandonedUploads(
   deps: RetentionDeps,
   before: number,
+  now: number,
   issued: { n: number },
 ): Promise<number> {
+  if (deps.storage && !deps.dryRun) {
+    // Count the worst case (drop, lease, and up to three finish statements) so the buyer job stays inside the hard stop.
+    issued.n += 5;
+    await retryUploadAborts(
+      { storage: deps.storage, memory: deps.store.uploadAborts, log: deps.log, now },
+      UPLOAD_ABORT_RETRY_BATCH,
+    );
+  }
   let total = 0;
   try {
     for (let i = 0; i < UPLOAD_PURGE_MAX_BATCHES; i += 1) {
       issued.n += 1;
-      const batch = await deps.store.listAbandonedUploads(before, UPLOAD_PURGE_BATCH);
-      for (const upload of batch) {
-        if (deps.dryRun || upload.r2UploadId === null) continue;
-        await deps.storage?.abortMultipart(upload.key, upload.r2UploadId).catch(() => undefined);
-      }
+      const batch = await deps.store.listAbandonedUploads(before, now, UPLOAD_PURGE_BATCH);
       if (batch.length === 0) break;
       issued.n += 1;
-      total += await deps.store.deleteAbandonedUploads(batch.map((u) => u.id));
+      const removed = await deps.store.deleteAbandonedUploads(
+        batch.map((upload) => upload.id),
+        now,
+      );
+      const removedIds = new Set(removed);
+      total += removed.length;
+      if (!deps.dryRun && deps.storage) {
+        const pending = [];
+        for (const upload of batch) {
+          if (upload.r2UploadId === null || !removedIds.has(upload.id)) continue;
+          const row = await pendingAbort(
+            { storage: deps.storage, log: deps.log, now },
+            { key: upload.key, r2UploadId: upload.r2UploadId, ownerId: upload.createdBy },
+          );
+          if (row) pending.push(row);
+        }
+        if (pending.length > 0) {
+          issued.n += 1;
+          await deps.store.uploadAborts.rememberMany(pending);
+        }
+      }
       if (batch.length < UPLOAD_PURGE_BATCH) break;
     }
   } catch (err) {
@@ -367,6 +426,7 @@ function zeroCounts(): RetentionRunCounts {
     opens: 0,
     briefs: 0,
     clocks: 0,
+    scopeDecisions: 0,
   };
 }
 
@@ -537,6 +597,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     shareRecipients: 0,
     endedShareSessions: 0,
     abandonedUploads: 0,
+    scopeDecisions: 0,
   };
   const failed: string[] = [];
   let failureClass: string | null = null;
@@ -558,6 +619,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     result.abandonedUploads = await purgeAbandonedUploads(
       deps,
       now - ABANDONED_UPLOAD_RETENTION_MS,
+      now,
       issued,
     );
   } catch (err) {
@@ -585,6 +647,20 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     noteFailure(err);
     log?.('retention.failed', { table: 'buyerRoom', error: errorClassOf(err) });
   }
+  // After the buyer reserve, so a full decision backlog does not skip those deletes.
+  // Same batch size and batch cap as the other drains. A throw keeps the committed
+  // count, logs the error class only, and the run fails with the other tables.
+  try {
+    result.scopeDecisions = await drain(
+      (limit) => store.deleteScopeDecisions(now - SCOPE_DECISION_RETENTION_MS, limit),
+      issued,
+    );
+  } catch (err) {
+    if (err instanceof CommittedBatchError) result.scopeDecisions = err.committed;
+    failed.push('scopeDecisions');
+    noteFailure(err);
+    log?.('retention.failed', { table: 'scopeDecisions', error: errorClassOf(err) });
+  }
   const outcome = failed.length > 0 ? (failureClass ?? 'Error') : 'ok';
   const counts = {
     otpChallenges: result.otpChallenges,
@@ -604,6 +680,7 @@ export async function runRetention(deps: RetentionDeps, now: number): Promise<Re
     opens: buyerCounts.opens,
     briefs: buyerCounts.briefs,
     clocks: buyerCounts.clocks,
+    scopeDecisions: result.scopeDecisions,
   };
   const recorded = {
     startedAt: now,

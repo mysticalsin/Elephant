@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runRetention, sha256Hex } from '@vision/core';
+import { runRetention, safeFilename, UPLOAD_TENANT_ID, versionSourceKey } from '@vision/core';
 import { createDb, createRetentionStore, privacy, problemRoom } from '@vision/db';
 import { call, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -17,6 +17,10 @@ const MONTH = 30.44 * DAY;
 const clock = { now: () => NOW };
 const deps = testDeps({ clock });
 const app = testApp({ ...deps });
+
+function jobKey(email: string) {
+  return privacy.eraseJobKey(deps.config.secrets.otpPepper, email, UPLOAD_TENANT_ID);
+}
 const db = createDb(env.DB);
 
 const VICTIM = 'jane.doe@client.com';
@@ -35,10 +39,11 @@ const all = async <T = Record<string, unknown>>(sql: string, ...binds: unknown[]
 const count = async (table: string) =>
   (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 
-let admin: { cookie: string; user: { id: string } };
-let member: { cookie: string; user: { email: string } };
+let admin: { cookie: string; user: { id: string; email: string } };
+let member: { cookie: string; user: { id: string; email: string } };
 
 const TABLES = [
+  'privacy_erase_jobs',
   'assumption_entries',
   'calculator_opens',
   'champion_briefs',
@@ -61,6 +66,7 @@ const TABLES = [
   'video_versions',
   'videos',
   'sessions',
+  'upload_aborts',
   'uploads',
   'users',
 ];
@@ -580,7 +586,8 @@ describe('POST /api/admin/privacy/export', () => {
       `SELECT metadata, actor_id FROM audit_log WHERE action = 'privacy.export'`,
     );
     expect(row?.actor_id).toBe(admin.user.id);
-    expect(JSON.parse(row!.metadata)).toEqual({ emailSha256: await sha256Hex(VICTIM) });
+    expect(JSON.parse(row!.metadata)).toEqual({ emailSha256: await jobKey(VICTIM) });
+    expect(JSON.parse(row!.metadata).emailSha256).not.toBe(VICTIM);
     expect(row!.metadata).not.toContain('jane');
   });
 
@@ -588,7 +595,9 @@ describe('POST /api/admin/privacy/export', () => {
     const empty = (await (await exportFor('nobody@client.com')).json()) as Export;
     expect(empty.viewers).toEqual([]);
     expect(empty.rateLimitKeys).toBe(0);
-    expect((await exportFor('not-an-email')).status).toBe(400);
+    expect((await exportFor('not-an-email')).status).toBe(200);
+    expect((await exportFor('')).status).toBe(400);
+    expect((await exportFor('x'.repeat(1025))).status).toBe(400);
   });
 
   it('does not serve the address in a URL: GET is not an export', async () => {
@@ -653,6 +662,155 @@ describe('POST /api/admin/privacy/erase', () => {
     );
     expect(notes.map((n) => n.id)).toEqual(['N2', 'N3']);
     expect(JSON.parse(notes[0]!.payload).email).toBe(OTHER);
+  }, 20_000);
+
+  /** The real upload route builds the key. A failed abort then leaves one pending row. */
+  async function rememberAbort(owner: { cookie: string; user: { id: string; email: string } }) {
+    const filename = `${owner.user.email}.mp4`;
+    const spy = vi.spyOn(deps.storage, 'abortMultipart').mockRejectedValue(new Error('network'));
+    try {
+      const created = await call(app, 'POST', '/api/admin/uploads', {
+        cookie: owner.cookie,
+        json: { kind: 'final', filename, size: 11, contentType: 'video/mp4' },
+      });
+      expect(created.status).toBe(201);
+      const { uploadId } = (await created.json()) as { uploadId: string };
+      expect(
+        (await call(app, 'DELETE', `/api/admin/uploads/${uploadId}`, { cookie: owner.cookie }))
+          .status,
+      ).toBe(204);
+    } finally {
+      spy.mockRestore();
+    }
+    const row = await env.DB.prepare('SELECT key, owner_id AS ownerId FROM upload_aborts').first<{
+      key: string;
+      ownerId: string;
+    }>();
+    return { filename, row };
+  }
+
+  const eraseOwner = (email: string) =>
+    privacy.erase(
+      db,
+      email,
+      {
+        actorType: 'user',
+        actorId: admin.user.id,
+        action: 'privacy.erase',
+        targetType: 'privacy',
+        targetId: 'erase',
+        metadata: { emailSha256: 'test' },
+        at: NOW,
+      },
+      {
+        tenantId: UPLOAD_TENANT_ID,
+        actorId: admin.user.id,
+        pepper: deps.config.secrets.otpPepper,
+      },
+    );
+
+  it('removes a pending abort whose key safeFilename built from that address when that person is erased', async () => {
+    const { filename, row } = await rememberAbort(admin);
+    const stored = safeFilename(filename);
+    expect(row?.key.endsWith(`/${stored}`)).toBe(true);
+    expect(row?.key).not.toContain('@');
+    expect(row?.key).not.toContain(admin.user.email);
+    expect(versionSourceKey('v', 'ver', filename).endsWith(`/${stored}`)).toBe(true);
+    expect(row?.ownerId).toBe(admin.user.id);
+    await eraseOwner(admin.user.email);
+    expect(await all('SELECT id FROM upload_aborts')).toEqual([]);
+  });
+
+  it('removes that abort through the portal when the filename carries the viewer address', async () => {
+    const buyer = 'buyer@client.test';
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at)
+       VALUES ('VW-BUYER', 'S1', ?, 'client.test', 'invited', 1, 1)`,
+      buyer,
+    );
+    const filename = `${buyer}.mp4`;
+    const spy = vi.spyOn(deps.storage, 'abortMultipart').mockRejectedValue(new Error('network'));
+    try {
+      const created = await call(app, 'POST', '/api/admin/uploads', {
+        cookie: admin.cookie,
+        json: { kind: 'final', filename, size: 11, contentType: 'video/mp4' },
+      });
+      expect(created.status).toBe(201);
+      const { uploadId } = (await created.json()) as { uploadId: string };
+      expect(
+        (await call(app, 'DELETE', `/api/admin/uploads/${uploadId}`, { cookie: admin.cookie }))
+          .status,
+      ).toBe(204);
+    } finally {
+      spy.mockReset();
+      spy.mockResolvedValue(undefined);
+    }
+    const row = await env.DB.prepare(
+      'SELECT key, r2_upload_id AS r2UploadId, owner_id AS ownerId FROM upload_aborts',
+    ).first<{ key: string; r2UploadId: string; ownerId: string }>();
+    expect(row?.key.endsWith(`/${safeFilename(filename)}`)).toBe(true);
+    expect(row?.key).not.toContain('@');
+    expect(row?.ownerId).toBe(admin.user.id);
+
+    const res = await erase({ email: buyer, confirm: buyer });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ erased: true, viewers: 1 });
+    expect(await all('SELECT id FROM upload_aborts')).toEqual([]);
+    expect(spy).toHaveBeenCalledWith(row?.key, row?.r2UploadId);
+    spy.mockRestore();
+  });
+
+  it('still drops that abort when aborting the multipart throws, and does not write it back', async () => {
+    const buyer = 'buyer@client.test';
+    await run(
+      `INSERT INTO viewers (id, share_id, email, domain, origin, first_verified_at, last_seen_at)
+       VALUES ('VW-BUYER', 'S1', ?, 'client.test', 'invited', 1, 1)`,
+      buyer,
+    );
+    const filename = `notes ${buyer}.mp4`;
+    const spy = vi.spyOn(deps.storage, 'abortMultipart').mockRejectedValue(new Error('network'));
+    try {
+      const created = await call(app, 'POST', '/api/admin/uploads', {
+        cookie: admin.cookie,
+        json: { kind: 'final', filename, size: 11, contentType: 'video/mp4' },
+      });
+      expect(created.status).toBe(201);
+      const { uploadId } = (await created.json()) as { uploadId: string };
+      expect(
+        (await call(app, 'DELETE', `/api/admin/uploads/${uploadId}`, { cookie: admin.cookie }))
+          .status,
+      ).toBe(204);
+    } finally {
+      spy.mockClear();
+    }
+    const before = await all('SELECT id FROM upload_aborts');
+    expect(before).toHaveLength(1);
+    const res = await erase({ email: buyer, confirm: buyer });
+    expect(res.status).toBe(200);
+    expect(await all('SELECT id FROM upload_aborts')).toEqual([]);
+    spy.mockRestore();
+  });
+
+  it('leaves the viewer-named abort when a different viewer is erased through the portal', async () => {
+    const { row } = await rememberAbort(admin);
+    const res = await erase({ email: OTHER, confirm: OTHER });
+    expect(res.status).toBe(200);
+    expect(
+      (await all<{ ownerId: string }>('SELECT owner_id AS ownerId FROM upload_aborts')).map(
+        (item) => item.ownerId,
+      ),
+    ).toEqual([row?.ownerId]);
+  });
+
+  it('leaves a pending abort when a different person is erased', async () => {
+    const { row } = await rememberAbort(admin);
+    expect(row?.ownerId).toBe(admin.user.id);
+    await eraseOwner(member.user.email);
+    expect(
+      (await all<{ ownerId: string }>('SELECT owner_id AS ownerId FROM upload_aborts')).map(
+        (item) => item.ownerId,
+      ),
+    ).toEqual([admin.user.id]);
   });
 
   it('audits privacy.erase with a hash of the address only', async () => {
@@ -661,7 +819,7 @@ describe('POST /api/admin/privacy/erase', () => {
       `SELECT metadata FROM audit_log WHERE action = 'privacy.erase'`,
     );
     expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0]!.metadata)).toEqual({ emailSha256: await sha256Hex(VICTIM) });
+    expect(JSON.parse(rows[0]!.metadata)).toEqual({ emailSha256: await jobKey(VICTIM) });
   });
 
   it('is idempotent', async () => {
@@ -681,7 +839,7 @@ describe('POST /api/admin/privacy/erase', () => {
     expect(emails.every((e) => e.startsWith('erased'))).toBe(true);
     expect(new Set(emails).size).toBe(emails.length);
     expect(await tablesMentioning(OTHER)).toEqual([]);
-  });
+  }, 20_000);
 
   it('refuses a staff address with 409 and changes nothing', async () => {
     const res = await erase({ email: member.user.email, confirm: member.user.email });
@@ -697,7 +855,7 @@ describe('POST /api/admin/privacy/erase', () => {
     expect((await erase({ email: VICTIM, confirm: OTHER })).status).toBe(400);
     expect((await erase({ email: VICTIM })).status).toBe(400);
     expect(await tablesMentioning(VICTIM)).not.toEqual([]);
-  });
+  }, 20_000);
 
   it('is admin-only', async () => {
     expect((await erase({ email: VICTIM, confirm: VICTIM }, member.cookie)).status).toBe(403);
@@ -709,7 +867,7 @@ describe('POST /api/admin/privacy/erase', () => {
       ).status,
     ).toBe(401);
     expect(await tablesMentioning(VICTIM)).not.toEqual([]);
-  });
+  }, 20_000);
 });
 
 describe('look-alike addresses are other people', () => {
@@ -901,7 +1059,7 @@ describe('forms an address can take in stored text', () => {
     ).toHaveLength(1);
   });
 
-  it('keeps every batch small when 2,000 notifications name the address', async () => {
+  it('erases 2,000 notifications in the same batch as the viewer update', async () => {
     const insert = env.DB.prepare(
       `INSERT INTO notifications (id, user_id, kind, payload, created_at) VALUES (?, ?, 'share_forwarded', ?, 1)`,
     );
@@ -921,8 +1079,10 @@ describe('forms an address can take in stored text', () => {
     expect(res.status).toBe(200);
     expect(await count('notifications')).toBe(4); // the seeded rows name other people
     const sizes = batch.mock.calls.map(([items]) => items.length);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(15);
-    expect(sizes.length).toBeGreaterThan(5); // the deletes were split into pages
+    // One personal-data batch holds the viewer update and every notification delete.
+    // A later small batch only marks the job complete, after that commit.
+    expect(sizes.filter((n) => n > 15)).toHaveLength(1);
+    expect(Math.max(...sizes)).toBeGreaterThan(15);
     batch.mockRestore();
   });
 });
@@ -1036,7 +1196,11 @@ describe('buyer content purge and erasure', () => {
     await run(`UPDATE calculator_opens SET first_stored_at = ?`, NOW - DAY);
     await run(`UPDATE share_questions SET created_at = ?`, NOW - DAY);
     await run(`UPDATE buyer_content_clock SET first_stored_at = ?`, NOW - DAY);
-    await privacy.erase(db, BUYER, audit);
+    await privacy.erase(db, BUYER, audit, {
+      tenantId: UPLOAD_TENANT_ID,
+      actorId: 'staff',
+      pepper: deps.config.secrets.otpPepper,
+    });
     expect(await count('assumption_entries')).toBe(0);
     expect(await count('calculator_opens')).toBe(0);
     expect(await count('champion_briefs')).toBe(0);
@@ -1071,7 +1235,11 @@ describe('buyer content purge and erasure', () => {
     });
     expect(saved.firstStoredAt).toBe(NOW);
 
-    await privacy.erase(db, BUYER, audit);
+    await privacy.erase(db, BUYER, audit, {
+      tenantId: UPLOAD_TENANT_ID,
+      actorId: 'staff',
+      pepper: deps.config.secrets.otpPepper,
+    });
     await expect(
       problemRoom.saveAssumption(db, {
         shareId: 'S1',

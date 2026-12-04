@@ -97,7 +97,7 @@ Replace `you@mantu.com` with your address. Use different values for every secret
 
 If wrangler says the Worker `vision` does not exist yet, it offers to create it: accept. If your wrangler version refuses, do step 5 first and set the secrets afterwards. Until every required secret exists, every request answers 500.
 
-Under Cloudflare Access sign-in `OTP_PEPPER` is still required to start (the config check does not know it is unused) but nothing reads it. See [Email-code sign-in with Cloudflare Access](#email-code-sign-in-with-cloudflare-access).
+Under Cloudflare Access sign-in `OTP_PEPPER` is still required to start. Sign-in itself does not read it (Cloudflare issues the codes). The viewer-erase job key does. The address is lowercased and normalised before the HMAC. The HMAC key is an HKDF-SHA-256 subkey of `OTP_PEPPER` (salt `vision.privacy.erase.salt.v1`, info `vision.privacy.erase.v1`), not the pepper itself. The message is `privacy.erase:` plus the tenant plus that address. The stored value is not a plain SHA-256 of the address. See [Email-code sign-in with Cloudflare Access](#email-code-sign-in-with-cloudflare-access).
 
 ### Variables (not secrets)
 
@@ -134,7 +134,7 @@ npx wrangler d1 migrations list vision --remote
 npx wrangler d1 migrations apply vision --remote
 ```
 
-Wrangler lists the unapplied files, asks you to confirm, and captures a backup first. The files live in `packages/db/migrations` (`0001_init`, `0002_fts`, `0003_seed_defaults`, `0004_share_link`, `0005_screening_rooms`, `0006_mcp_connections`, `0007_problem_room`, `0008_synthetic_origin`, `0010_access`, `0011_knowledge`, `0015_company_facts`, `0016_bids`, `0017_bid_answers`, `0018_landing_opens`, `0019_landing_doc_shares`, `0020_mantu_page`, `0021_personalized_landings`). There is no `0009`. `0003` seeds the allowed sign-in domains (`mantu.com`, `amaris.com`) and the `Data & AI` service line.
+Wrangler lists the unapplied files, asks you to confirm, and captures a backup first. The files live in `packages/db/migrations` (`0001_init`, `0002_fts`, `0003_seed_defaults`, `0004_share_link`, `0005_screening_rooms`, `0006_mcp_connections`, `0007_problem_room`, `0008_synthetic_origin`, `0010_access`, `0011_knowledge`, `0015_company_facts`, `0016_bids`, `0017_bid_answers`, `0018_landing_opens`, `0019_landing_doc_shares`, `0020_mantu_page`, `0021_personalized_landings`, `0022_query_indexes`, `0023_scope_decisions_computed_at`, `0024_privacy_erase_jobs`, `0025_upload_claim`, `0026_pending_upload_abort`, `0027_user_job_title`). There is no `0009`. `0003` seeds the allowed sign-in domains (`mantu.com`, `amaris.com`) and the `Data & AI` service line.
 
 Run migrations **before** deploying code that needs them.
 

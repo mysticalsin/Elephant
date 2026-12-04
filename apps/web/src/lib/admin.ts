@@ -220,11 +220,23 @@ export const useSummary = () =>
     refetchInterval: (q) => ((q.state.data?.counts.processing ?? 0) > 0 ? POLL_MS : false),
   });
 
-export const useReviewQueue = () =>
-  useQuery({
+/** The review queue, oldest first, one page at a time. */
+export function useReviewQueue() {
+  const query = useInfiniteQuery({
     queryKey: ['admin', 'queue'],
-    queryFn: ({ signal }) => api<{ items: QueueItem[] }>('/api/admin/review-queue', { signal }),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: '25' });
+      if (pageParam) params.set('cursor', pageParam);
+      return api<{ items: QueueItem[]; nextCursor: string | null }>(
+        `/api/admin/review-queue?${params}`,
+        { signal },
+      );
+    },
+    getNextPageParam: (last) => last.nextCursor,
   });
+  return { ...query, items: query.data?.pages.flatMap((page) => page.items) ?? [] };
+}
 
 export const useReview = (videoId: string, versionId: string | undefined) =>
   useQuery({
@@ -319,6 +331,7 @@ const ACTION_LABEL: Record<string, string> = {
   'user.role_change': 'changed a role',
   'user.disable': 'disabled an account',
   'user.enable': 'enabled an account',
+  'user.clear_personal_data': 'cleared personal data',
   'allowed_domain.create': 'allowed a sign-in domain',
   'allowed_domain.delete': 'removed a sign-in domain',
   'settings.update': 'changed a setting',

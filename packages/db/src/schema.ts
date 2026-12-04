@@ -69,6 +69,7 @@ export const users = sqliteTable('users', {
   id: id(),
   email: text('email').notNull().unique(),
   name: text('name'),
+  jobTitle: text('job_title'),
   role: text('role').$type<Role>().notNull().default('member'),
   createdAt: integer('created_at').notNull(),
   lastLoginAt: integer('last_login_at'),
@@ -332,6 +333,27 @@ export const sourceFiles = sqliteTable(
   (t) => [index('idx_source_files_video_id').on(t.videoId)],
 );
 
+/** Multipart whose upload row is gone and whose abort failed. Retention retries it. */
+export const uploadAborts = sqliteTable(
+  'upload_aborts',
+  {
+    id: id(),
+    key: text('key').notNull(),
+    r2UploadId: text('r2_upload_id').notNull().unique(),
+    /** The uploading user's id. Never an email. Null only when that upload had no creator. */
+    ownerId: text('owner_id'),
+    /** Failed retries so far. The lease that runs the retry adds one. */
+    attempts: integer('attempts').notNull().default(0),
+    /** Set while a retention run is aborting this row. Null when nobody holds it. */
+    claimedAt: integer('claimed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_upload_aborts_created_at').on(t.createdAt),
+    index('idx_upload_aborts_owner_id').on(t.ownerId),
+  ],
+);
+
 export const uploads = sqliteTable(
   'uploads',
   {
@@ -347,6 +369,8 @@ export const uploads = sqliteTable(
     parts: text('parts', { mode: 'json' }).$type<UploadPart[]>(),
     createdBy: text('created_by'),
     createdAt: integer('created_at').notNull(),
+    /** Set while a completion is in progress. Null when the upload is open or the claim was released. */
+    claimedAt: integer('claimed_at'),
     completedAt: integer('completed_at'),
     /** Set when this upload creates a story. A new version does not change the story. */
     synthetic: integer('synthetic', { mode: 'boolean' }).notNull().default(false),
@@ -583,6 +607,36 @@ export const notifications = sqliteTable(
     readAt: integer('read_at'),
   },
   (t) => [index('idx_notifications_user_id_read_at').on(t.userId, t.readAt, t.createdAt)],
+);
+
+/**
+ * One erase per tenant and address. Written before any other change. `email_sha256` holds
+ * HMAC-SHA256 under an HKDF-SHA-256 subkey of OTP_PEPPER (info `vision.privacy.erase.v1`),
+ * of `privacy.erase:` plus the tenant plus the lowercased, normalised address. It is not a
+ * plain SHA-256 of the address and not an HMAC under the raw pepper.
+ * `r2_keys` is the object list captured then, so a retry does not have to rediscover it after redaction.
+ * `attempts` counts runs; the completion audit is a separate row, written once. A finished row is deleted
+ * at 24 hours (`completed_at <= now - 24h`). An open row, or a finished row with no completed time, is
+ * deleted at 7 days.
+ */
+export const privacyEraseJobs = sqliteTable(
+  'privacy_erase_jobs',
+  {
+    tenantId: text('tenant_id').notNull(),
+    actorId: text('actor_id').notNull(),
+    emailSha256: text('email_sha256').notNull(),
+    status: text('status', { enum: ['open', 'complete'] }).notNull(),
+    r2Keys: text('r2_keys', { mode: 'json' }).$type<string[]>().notNull(),
+    vectorIds: text('vector_ids', { mode: 'json' }).$type<string[]>().notNull(),
+    viewers: integer('viewers').notNull(),
+    attempts: integer('attempts').notNull(),
+    startedAt: integer('started_at').notNull(),
+    completedAt: integer('completed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.emailSha256] }),
+    check('privacy_erase_jobs_status_check', sql`${t.status} IN ('open', 'complete')`),
+  ],
 );
 
 export const auditLog = sqliteTable(
@@ -928,7 +982,10 @@ export const scopeDecisions = sqliteTable(
     reason: text('reason'),
     computedAt: integer('computed_at').notNull(),
   },
-  (t) => [index('idx_scope_decisions_user').on(t.userId, t.computedAt)],
+  (t) => [
+    index('idx_scope_decisions_user').on(t.userId, t.computedAt),
+    index('idx_scope_decisions_computed_at').on(t.computedAt),
+  ],
 );
 
 export const scopeReviews = sqliteTable(

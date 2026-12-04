@@ -29,7 +29,11 @@ const tick = () => (clock += 1000);
 async function seedUser() {
   return (
     (await users.findByEmail(db, 'sam.staff@example.invalid')) ??
-    (await users.create(db, { email: 'sam.staff@example.invalid', role: 'admin', createdAt: tick() }))
+    (await users.create(db, {
+      email: 'sam.staff@example.invalid',
+      role: 'admin',
+      createdAt: tick(),
+    }))
   );
 }
 
@@ -304,6 +308,72 @@ describe('versions', () => {
       status: 'needs_review',
       error: null,
     });
+  });
+
+  it('does not replace a workflow id that is already stored', async () => {
+    const u = await seedUser();
+    const videoId = newId(tick());
+    const versionId = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      videoId,
+      versionId,
+      title: 'T',
+      sourceKey: 'k',
+      sourceSize: 1,
+      sourceName: 'a.mp4',
+      createdBy: u.id,
+      at: tick(),
+    });
+    await versions.setWorkflowId(db, versionId, 'wf-1');
+    await versions.setWorkflowId(db, versionId, 'wf-2');
+    expect((await versions.findById(db, versionId))?.workflowId).toBe('wf-1');
+  });
+
+  it('does not store a workflow id unless the version is processing', async () => {
+    const u = await seedUser();
+    const videoId = newId(tick());
+    const versionId = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      videoId,
+      versionId,
+      title: 'T',
+      sourceKey: 'k',
+      sourceSize: 1,
+      sourceName: 'a.mp4',
+      createdBy: u.id,
+      at: tick(),
+    });
+    for (const status of ['failed', 'needs_review', 'ready', 'uploading'] as const) {
+      await env.DB.prepare(`UPDATE video_versions SET status = ?, workflow_id = NULL WHERE id = ?`)
+        .bind(status, versionId)
+        .run();
+      await versions.setWorkflowId(db, versionId, 'wf-3');
+      expect((await versions.findById(db, versionId))?.workflowId, status).toBeNull();
+    }
+  });
+
+  it('stores a new workflow id after reprocess clears the previous one', async () => {
+    const u = await seedUser();
+    const videoId = newId(tick());
+    const versionId = newId(tick());
+    await videos.createWithFirstVersion(db, {
+      videoId,
+      versionId,
+      title: 'T',
+      sourceKey: 'k',
+      sourceSize: 1,
+      sourceName: 'a.mp4',
+      createdBy: u.id,
+      at: tick(),
+    });
+    await versions.setWorkflowId(db, versionId, 'wf-1');
+    await env.DB.prepare(
+      `UPDATE video_versions SET status = 'processing', workflow_id = NULL WHERE id = ?`,
+    )
+      .bind(versionId)
+      .run();
+    await versions.setWorkflowId(db, versionId, 'wf-2');
+    expect((await versions.findById(db, versionId))?.workflowId).toBe('wf-2');
   });
 });
 

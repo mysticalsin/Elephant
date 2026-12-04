@@ -1,4 +1,4 @@
-import { analyticsAllowed, newId } from '@vision/core';
+import { analyticsAllowed, newId, type RightsAudience } from '@vision/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
@@ -7,6 +7,7 @@ import {
   shares,
   users,
   videoAnalysis,
+  videoRights,
   videos,
   videoVersions,
   viewEvents,
@@ -33,13 +34,39 @@ export async function findShareByTokenHash(db: Db, tokenHash: string) {
       createdBy: shares.createdBy,
       senderName: sql<string>`COALESCE(${users.name}, ${users.email})`,
       senderEmail: users.email,
-      itemCount: sql<number>`(SELECT count(*) FROM share_items WHERE share_items.share_id = ${shares.id})`,
     })
     .from(shares)
     .innerJoin(users, eq(users.id, shares.createdBy))
     .where(eq(shares.tokenHash, tokenHash))
     .limit(1);
-  return row ? { ...row, itemCount: Number(row.itemCount) } : null;
+  return row ?? null;
+}
+
+/**
+ * Every story on the share, in the sender's order, with the audience recorded now. A missing rights
+ * row has a null audience. The landing count and the buyer title both use this read.
+ */
+export async function buyerShareFacts(db: Db, shareId: string) {
+  return db
+    .select({
+      title: videos.title,
+      audience: videoRights.audience,
+    })
+    .from(shareItems)
+    .innerJoin(videos, eq(videos.id, shareItems.videoId))
+    .leftJoin(videoRights, eq(videoRights.videoId, shareItems.videoId))
+    .where(eq(shareItems.shareId, shareId))
+    .orderBy(shareItems.position);
+}
+
+/** The recorded audience, or null when the story has no rights row. */
+export async function audienceOf(db: Db, videoId: string): Promise<RightsAudience | null> {
+  const [row] = await db
+    .select({ audience: videoRights.audience })
+    .from(videoRights)
+    .where(eq(videoRights.videoId, videoId))
+    .limit(1);
+  return row?.audience ?? null;
 }
 
 export interface EnsuredViewer {
@@ -219,34 +246,49 @@ export async function itemOf(db: Db, shareId: string, videoId: string) {
       durationMs: videoVersions.durationMs,
       hlsPrefix: videoVersions.hlsPrefix,
       posterKey: videoVersions.posterKey,
+      audience: videoRights.audience,
     })
     .from(shareItems)
     .innerJoin(videos, eq(videos.id, shareItems.videoId))
     .leftJoin(videoVersions, eq(videoVersions.id, videos.publishedVersionId))
+    .leftJoin(videoRights, eq(videoRights.videoId, shareItems.videoId))
     .where(and(eq(shareItems.shareId, shareId), eq(shareItems.videoId, videoId)))
     .limit(1);
   return row ?? null;
 }
 
 /**
- * What a viewer's manifest request depends on: the share's expiry state, provided the viewer belongs to the share
- * and the share still lists the video. Null when any of the three links is gone.
+ * What a viewer's playback request depends on, when the viewer belongs to the share and the share still lists the
+ * video. Null when any of those links is gone. `email` is the stored address, including an erase marker.
+ * `invited` is true when that address is on the recipient list. `domainLock` is the share's lock, or null.
  */
 export async function grantContext(
   db: Db,
   input: { shareId: string; viewerId: string; videoId: string },
 ) {
   const [row] = await db
-    .select({ expiresAt: shares.expiresAt, revokedAt: shares.revokedAt })
+    .select({
+      expiresAt: shares.expiresAt,
+      revokedAt: shares.revokedAt,
+      email: viewers.email,
+      domainLock: shares.domainLock,
+      recipientEmail: shareRecipients.email,
+    })
     .from(shares)
     .innerJoin(viewers, and(eq(viewers.id, input.viewerId), eq(viewers.shareId, shares.id)))
     .innerJoin(
       shareItems,
       and(eq(shareItems.shareId, shares.id), eq(shareItems.videoId, input.videoId)),
     )
+    .leftJoin(
+      shareRecipients,
+      and(eq(shareRecipients.shareId, shares.id), eq(shareRecipients.email, viewers.email)),
+    )
     .where(eq(shares.id, input.shareId))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const { recipientEmail, ...facts } = row;
+  return { ...facts, invited: recipientEmail !== null };
 }
 
 /** Latest current-policy receipt is allow. Same lookup the counts use; 1 is the stored allow bit. */

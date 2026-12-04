@@ -20,8 +20,12 @@ export interface Mailer {
 }
 
 export interface Workflow {
-  /** Start the processing workflow for a video version; resolves to the workflow instance id. */
-  start(versionId: string): Promise<string>;
+  /**
+   * Start the processing workflow for a video version.
+   * `instanceId` is chosen by the caller and already stored on the version.
+   * Resolves to that instance id.
+   */
+  start(versionId: string, instanceId: string): Promise<string>;
 }
 
 /** What an object store knows about an object without reading its body. */
@@ -144,12 +148,32 @@ export interface OtpStore {
   create(challenge: OtpChallenge): Promise<void>;
   /** Marks every open (unconsumed) challenge in the scope as consumed at `at`. */
   invalidateActive(scope: OtpScope, at: number): Promise<void>;
+  /**
+   * Invalidates every open challenge in the slot and inserts `challenge` as one atomic write.
+   * When this resolves, that slot has one open code: `challenge`.
+   */
+  replaceActive(challenge: OtpChallenge): Promise<void>;
   /** Newest unconsumed challenge in the scope, expired or not (the caller judges expiry). */
   findLatestActive(scope: OtpScope): Promise<OtpChallenge | null>;
+  /** Every unconsumed challenge in the scope, newest first, expired or not. */
+  findActive(scope: OtpScope): Promise<OtpChallenge[]>;
   /** Atomically adds one attempt and resolves to the new total. */
   incrementAttempts(id: string): Promise<number>;
+  /**
+   * Adds one attempt to every open, unexpired challenge in the scope, in one write.
+   * Resolves to those rows with their new totals. Empty when none were open and unexpired.
+   */
+  incrementOpenAttempts(
+    scope: OtpScope,
+    now: number,
+  ): Promise<{ id: string; attempts: number; codeHash: string }[]>;
   /** Atomically consumes an open challenge; resolves false when it was already consumed. */
   consume(id: string, at: number): Promise<boolean>;
+  /**
+   * When one of `matchedIds` is still open in the scope, consumes every open challenge there
+   * and resolves to the ids this call consumed. Otherwise resolves to an empty list.
+   */
+  consumeOpen(scope: OtpScope, matchedIds: readonly string[], at: number): Promise<string[]>;
 }
 
 /** A stored staff session. `idHash` is the HMAC of the cookie value; the cookie value itself is never stored. */
@@ -272,13 +296,20 @@ export interface NewChunk {
 }
 
 /**
+ * Outcome of one compare-and-set on a version.
+ * `missing` — no such version. `rejected` — the state machine refused the event.
+ * `lost` — the row no longer belongs to this run.
+ */
+export type PipelineWrite = { ok: true } | { ok: false; reason: 'missing' | 'rejected' | 'lost' };
+
+/**
  * Persistence for the processing pipeline (D1 now). Every write is idempotent: running it again for the same
  * version leaves the same rows.
  */
 export interface PipelineStore {
   getVersion(versionId: string): Promise<PipelineVersion | null>;
-  /** Version status `processing`, error cleared. */
-  markProcessing(versionId: string): Promise<void>;
+  /** Version status `processing`, error cleared. Applies only when `workflow_id` is `runId`. */
+  markProcessing(versionId: string, runId?: string): Promise<PipelineWrite>;
   saveMedia(versionId: string, media: PipelineMedia): Promise<void>;
   /** Creates or replaces the version's analysis row. */
   saveAnalysis(versionId: string, analysis: AnalysisRecord, at: number): Promise<void>;
@@ -300,10 +331,14 @@ export interface PipelineStore {
   /**
    * Version `needs_review`; the video too unless it is published, archived or deleted. Notifies every active
    * admin (`version_ready`, payload {videoId, versionId}) once per version.
+   * Only the run whose id is already stored on the version can write this.
    */
-  markReady(versionId: string, at: number): Promise<void>;
-  /** Version `failed` with `error`; notifies every active admin (`version_failed`) once per version. */
-  markFailed(versionId: string, error: string, at: number): Promise<void>;
+  markReady(versionId: string, at: number, runId?: string): Promise<PipelineWrite>;
+  /**
+   * Version `failed` with `error`; notifies every active admin (`version_failed`) once per version.
+   * Only the run whose id is already stored on the version can write this.
+   */
+  markFailed(versionId: string, error: string, at: number, runId?: string): Promise<PipelineWrite>;
 }
 
 /** Verifies a Cloudflare Access assertion (a signed JWT) for one application audience. */

@@ -1,5 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, lte, notExists, sql, type SQL } from 'drizzle-orm';
 import {
+  AppError,
   MAX_EXCEPTION_DAYS,
   ROLE_IDS,
   SECTIONS,
@@ -588,7 +589,7 @@ export async function latestMapping(db: Db): Promise<RegionMapping> {
     region: row.region,
   }));
   const director = entries.find((entry) => entry.kind === 'team' && entry.region === 'all');
-  return { version, directorGroup: director?.value ?? '', entries };
+  return mappingForPage(version, director?.value ?? '', entries);
 }
 
 export async function saveMapping(
@@ -601,17 +602,45 @@ export async function saveMapping(
   const group = directorGroup.trim();
   const stored = entries.filter((entry) => !(entry.kind === 'team' && entry.region === 'all'));
   if (group !== '') stored.push({ kind: 'team', value: group, region: 'all' });
-  if (stored.length > 0) {
-    await db.insert(accessRegionMap).values(
-      stored.map((entry) => ({
-        mappingVersion: version,
-        kind: entry.kind,
-        value: entry.value,
-        region: entry.region,
-      })),
-    );
+  // An empty save used to return version + 1 and write no rows, so the previous map stayed in force.
+  if (stored.length === 0) {
+    throw new AppError('validation', 'A region map needs at least one entry');
   }
-  return { version, directorGroup: group, entries: stored };
+  await db.insert(accessRegionMap).values(
+    stored.map((entry) => ({
+      mappingVersion: version,
+      kind: entry.kind,
+      value: entry.value,
+      region: entry.region,
+    })),
+  );
+  return mappingForPage(version, group, stored);
+}
+
+/**
+ * The director group is stored as a team row with region `all`.
+ * The Access page shows that value in its own field, so the same row is not also a table entry.
+ * Scope still reads `directorGroup`. One stored row is hidden, and any other entry stays.
+ */
+function mappingForPage(
+  version: number,
+  directorGroup: string,
+  entries: readonly MappingEntry[],
+): RegionMapping {
+  const group = directorGroup.trim();
+  let hidden = false;
+  return {
+    version,
+    directorGroup: group,
+    entries: entries.filter((entry) => {
+      if (hidden || group === '') return true;
+      const storedDirector =
+        entry.kind === 'team' && entry.region === 'all' && entry.value === group;
+      if (!storedDirector) return true;
+      hidden = true;
+      return false;
+    }),
+  };
 }
 
 export interface StoredScope {

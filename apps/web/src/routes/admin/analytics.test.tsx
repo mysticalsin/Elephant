@@ -67,6 +67,50 @@ describe('admin analytics labels', () => {
     expect(note).toHaveTextContent('viewing events');
     expect(note).toHaveTextContent('snapshot at the request time');
   });
+
+  it('shows the whole unnamed-member id, and still truncates a long video title', async () => {
+    installAnalytics(() =>
+      json({
+        ...payload,
+        topByPlays: [
+          {
+            videoId: 'v1',
+            title: 'A very long video title that should still truncate',
+            plays: 4,
+            watchedMs: 1000,
+          },
+        ],
+        topSharers: [
+          {
+            userId: '01UNNAMEDSTAFF0000000000A1',
+            name: 'Unnamed member 000000A1',
+            screenings: 2,
+          },
+          {
+            userId: '01BLANKNAMEDSTAFF0000000B2',
+            name: 'Unnamed member 000000B2',
+            screenings: 1,
+          },
+        ],
+      }),
+    );
+    renderRoutes([{ path: '/admin/analytics', element: <AnalyticsPage /> }], ['/admin/analytics']);
+    const sharers = await screen.findByRole('region', { name: 'Top sharers' });
+    const names = [...sharers.querySelectorAll('span.min-w-0')];
+    expect(names.map((name) => name.textContent)).toEqual([
+      '1.Unnamed member 000000A1',
+      '2.Unnamed member 000000B2',
+    ]);
+    for (const name of names) {
+      expect(name.className).not.toContain('truncate');
+      expect(name.className).toContain('break-words');
+    }
+    expect(sharers.textContent ?? '').not.toContain('@');
+    const played = screen.getByRole('region', { name: 'Most played videos' });
+    const title = played.querySelector('span.min-w-0');
+    expect(title?.textContent).toContain('A very long video title');
+    expect(title?.className).toContain('truncate');
+  });
 });
 
 const emptyPayload = {
@@ -234,5 +278,47 @@ describe('admin analytics states', () => {
     await user.click(screen.getByRole('button', { name: '30 days' }));
     expect(await screen.findByTestId('analytics-range')).toHaveTextContent('30 × 24 hours, UTC.');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('replaces an unknown days query so the address matches the 30 day window it requests', async () => {
+    const urls: string[] = [];
+    installAnalytics((url) => {
+      urls.push(url);
+      return json(payload);
+    });
+    const { router } = renderRoutes(
+      [{ path: '/admin/analytics', element: <AnalyticsPage /> }],
+      ['/admin/analytics?days=7&from=mail'],
+    );
+
+    const range = await screen.findByTestId('analytics-range');
+    expect(range).toHaveAttribute('id', 'analytics-range');
+    expect(range).toHaveTextContent('30 × 24 hours, UTC.');
+    await waitFor(() => expect(router.state.location.search).not.toContain('days=7'));
+    expect(router.state.location.search).toContain('from=mail');
+    expect(router.state.location.search).not.toContain('days=');
+    expect(urls.some((url) => url.includes('days=30'))).toBe(true);
+    expect(urls.some((url) => url.includes('days=7'))).toBe(false);
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group', { name: 'Period' })).toHaveAttribute(
+      'aria-describedby',
+      'analytics-range',
+    );
+  });
+
+  it('keeps a known period in the address and requests that window', async () => {
+    const urls: string[] = [];
+    installAnalytics((url) => {
+      urls.push(url);
+      return json({ ...payload, days: 90 });
+    });
+    const { router } = renderRoutes(
+      [{ path: '/admin/analytics', element: <AnalyticsPage /> }],
+      ['/admin/analytics?days=90'],
+    );
+    await screen.findByTestId('analytics-range');
+    expect(router.state.location.search).toContain('days=90');
+    expect(urls.some((url) => url.includes('days=90'))).toBe(true);
+    expect(screen.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

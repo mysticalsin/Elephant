@@ -48,11 +48,23 @@ export interface PipelineDeps {
   mediaProvider?: MediaProviderFlag;
   /** Server-side diagnostics only; never shown to users. */
   log?: (event: string, data: Record<string, unknown>) => void;
+  /**
+   * Workflow instance id of this run. Ready and failure writes carry it so a late step from an
+   * older instance cannot finish a version a newer run has claimed.
+   */
+  runId?: string;
 }
 
 /** A failure the pipeline recognises. Its message is short, non-sensitive and safe to show to admins. */
 export class PipelineError extends Error {
   override readonly name = 'PipelineError';
+  /** Safe error class token from the failing step, when known. Never a raw error message. */
+  readonly errorClass?: string;
+
+  constructor(message: string, errorClass?: string) {
+    super(message);
+    if (errorClass !== undefined) this.errorClass = errorClass;
+  }
 }
 
 /** Thrown inside a step when retrying cannot help (bad input, invalid media output): the runner does not retry it. */
@@ -77,10 +89,21 @@ export function evenlySpaced(total: number, count: number): number[] {
 }
 
 /**
+ * A class token. Anything else could be a message, and a message can carry a document, a URL or an address.
+ */
+const ERROR_CLASS = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+function stepErrorClass(error: unknown): string {
+  const name = error instanceof Error ? error.name : '';
+  return ERROR_CLASS.test(name) ? name : 'Error';
+}
+
+/**
  * The whole processing orchestration for one video version: media job, transcription, analysis, customer
  * detection, indexing, hand-over to review. Every step is idempotent (re-running it leaves the same rows),
  * so the runner may retry any step and a restarted workflow may repeat finished ones.
  * Throws PipelineError (never a raw error) when the pipeline cannot finish; the caller then runs `failPipeline`.
+ * The log line names the step and the error class. It does not keep the message.
  */
 export async function runPipeline(
   deps: PipelineDeps,
@@ -102,12 +125,14 @@ export async function runPipeline(
     await runSteps(deps, versionId, step);
   } catch (error) {
     if (error instanceof PipelineError) throw error;
+    const errorClass = stepErrorClass(error);
     deps.log?.('pipeline.step_failed', {
       versionId,
       step: current,
-      code: error instanceof Error ? error.name : 'unknown',
+      error: errorClass,
     });
-    throw new PipelineError(`Processing failed in step ${current}`, { cause: error });
+    // The message stays off this error. The workflow rethrows it, and a cause would keep the raw text.
+    throw new PipelineError(`Processing failed in step ${current}`, errorClass);
   }
 }
 
@@ -125,7 +150,10 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
       applyTransition(loadVersionProcessing(found.status), starting, deps.log);
       throw new NonRetryableStepError('Video version is not waiting to be processed');
     }
-    await store.markProcessing(versionId);
+    const started = await store.markProcessing(versionId, deps.runId);
+    if (!started.ok) {
+      throw new NonRetryableStepError('Video version is not waiting to be processed');
+    }
     return { videoId: found.videoId, sourceKey: found.sourceKey };
   });
   const { videoId } = version;
@@ -319,17 +347,22 @@ async function runSteps(deps: PipelineDeps, versionId: string, step: StepRunner)
     return { chunks: chunks.length };
   });
 
-  await step.do('ready', () => store.markReady(versionId, deps.clock.now()));
+  await step.do('ready', async () => {
+    const written = await store.markReady(versionId, deps.clock.now(), deps.runId);
+    if (!written.ok) {
+      throw new NonRetryableStepError('Video version is not waiting to be processed');
+    }
+  });
 }
 
 /** Marks the version failed (short, non-sensitive message) and notifies admins. Safe to run more than once. */
 export async function failPipeline(
-  deps: Pick<PipelineDeps, 'clock' | 'store'>,
+  deps: Pick<PipelineDeps, 'clock' | 'store' | 'runId'>,
   versionId: string,
   error: unknown,
 ): Promise<void> {
   const message = error instanceof PipelineError ? error.message : 'Processing failed';
-  await deps.store.markFailed(versionId, message, deps.clock.now());
+  await deps.store.markFailed(versionId, message, deps.clock.now(), deps.runId);
 }
 
 function languageOf(chunkLanguages: string[], fallback: string): string {

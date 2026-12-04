@@ -14,11 +14,12 @@ import {
   transitionBrief,
   type RoomAssumption,
 } from '@vision/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { Db } from '../client.js';
 import {
   assumptionEntries,
   buyerContentClock,
+  calculatorOpens,
   championBriefs,
   problemTemplates,
   proofBindings,
@@ -176,6 +177,16 @@ export async function saveRoomAssumption(
   if (!item || input.unit !== item.unit)
     throw new AppError('validation', 'assumption out of range');
   return saveAssumption(db, { ...input, min: item.min, max: item.max });
+}
+
+/** True when this buyer already has a calculator open on this link. A repeat post must not write another. */
+export async function hasOpen(db: Db, shareId: string, viewerId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ shareId: calculatorOpens.shareId })
+    .from(calculatorOpens)
+    .where(and(eq(calculatorOpens.shareId, shareId), eq(calculatorOpens.viewerId, viewerId)))
+    .limit(1);
+  return row !== undefined;
 }
 
 export async function markOpen(
@@ -354,9 +365,17 @@ export async function bindProof(
     .where(eq(proofBindings.templateId, template.id))
     .limit(1);
   if (existing && existing.videoId !== input.videoId) {
-    throw new AppError('conflict', 'a proof is already bound');
-  }
-  if (existing) {
+    const [bound] = await db
+      .select({ status: videos.status })
+      .from(videos)
+      .where(eq(videos.id, existing.videoId))
+      .limit(1);
+    // A tombstone is not a proof. The binding is dropped so another story can take its place.
+    if (bound && bound.status !== 'deleted') {
+      throw new AppError('conflict', 'a proof is already bound');
+    }
+    await db.delete(proofBindings).where(eq(proofBindings.id, existing.id));
+  } else if (existing) {
     if (input.audit) await auditInsert(db, input.audit);
     return;
   }
@@ -386,7 +405,7 @@ export async function roomFor(
         .select({ videoId: proofBindings.videoId, synthetic: videos.synthetic })
         .from(proofBindings)
         .innerJoin(videos, eq(videos.id, proofBindings.videoId))
-        .where(eq(proofBindings.templateId, template.id))
+        .where(and(eq(proofBindings.templateId, template.id), ne(videos.status, 'deleted')))
         .limit(1)
     : [];
   const rights = binding ? await rightsOf(db, binding.videoId) : null;

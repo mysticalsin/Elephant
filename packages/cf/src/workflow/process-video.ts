@@ -55,7 +55,14 @@ const PIPELINE_STEP = /^Processing failed in step ([A-Za-z0-9_-]+)$/;
 function failureForWorkflow(error: unknown): Error {
   if (error instanceof PipelineError) {
     const step = PIPELINE_STEP.exec(error.message)?.[1];
-    if (step) return workflowStepFailure(step, error.cause == null ? error : error.cause);
+    if (step) {
+      if (error.errorClass && ERROR_CLASS.test(error.errorClass)) {
+        const failure = new Error(`${step}: ${error.errorClass}`);
+        failure.name = error.errorClass;
+        return failure;
+      }
+      return workflowStepFailure(step, error.cause == null ? error : error.cause);
+    }
     if (error.cause == null) {
       const clean = new Error(error.message);
       clean.name = 'PipelineError';
@@ -102,7 +109,7 @@ export abstract class ProcessVideoWorkflowBase<Env> extends WorkflowEntrypoint<
 
   override async run(event: Readonly<WorkflowEvent<ProcessVideoParams>>, step: WorkflowStep) {
     const { versionId } = event.payload;
-    const deps = this.createDeps(this.env);
+    const deps = { ...this.createDeps(this.env), runId: event.instanceId };
     const runner = workflowStepRunner(step);
     try {
       await runPipeline(deps, versionId, runner);

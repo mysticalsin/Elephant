@@ -146,6 +146,13 @@ function NameForm({ error, onSave }: { error: boolean; onSave: (name: string) =>
   );
 }
 
+function splitLastWord(text: string): { lead: string; last: string } {
+  const trimmed = text.trim();
+  const split = trimmed.lastIndexOf(' ');
+  if (split <= 0) return { lead: '', last: trimmed };
+  return { lead: trimmed.slice(0, split), last: trimmed.slice(split + 1) };
+}
+
 function Films({ videos }: { videos: readonly PageVideo[] }) {
   const playable = videos.flatMap((video) => {
     const src = playableVideoSrc(video.src);
@@ -289,7 +296,14 @@ function StoryPage({
             ) : page.name ? (
               <p className="story-kicker">Work with {page.name}</p>
             ) : null}
-            {page.headline ? <h1 className="story-title">{page.headline}</h1> : null}
+            {page.headline ? (
+              <h1 className="story-title">
+                {splitLastWord(page.headline).lead ? (
+                  <>{splitLastWord(page.headline).lead} </>
+                ) : null}
+                <span className="story-title-mark">{splitLastWord(page.headline).last}</span>
+              </h1>
+            ) : null}
             {page.lede ? <p className="story-lede">{page.lede}</p> : null}
           </div>
           <div className="story-stage">

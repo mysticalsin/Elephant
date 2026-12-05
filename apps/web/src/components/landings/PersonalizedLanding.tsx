@@ -85,6 +85,13 @@ function actionStatusMeta(status: LandingActionItem['status']): {
   return { label: 'Next step', tone: 'next' };
 }
 
+function splitLastWord(text: string): { lead: string; last: string } {
+  const trimmed = text.trim();
+  const split = trimmed.lastIndexOf(' ');
+  if (split <= 0) return { lead: '', last: trimmed };
+  return { lead: trimmed.slice(0, split), last: trimmed.slice(split + 1) };
+}
+
 function ScrollProgressHairline() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -706,7 +713,12 @@ export function PersonalizedLanding({
                   ) : null}
                 </div>
 
-                <h1 className="plp-title">{spec.headline}</h1>
+                <h1 className="plp-title">
+                  {splitLastWord(spec.headline).lead ? (
+                    <>{splitLastWord(spec.headline).lead} </>
+                  ) : null}
+                  <span className="plp-title-mark">{splitLastWord(spec.headline).last}</span>
+                </h1>
 
                 {spec.lede ? <p className="plp-lede">{spec.lede}</p> : null}
 

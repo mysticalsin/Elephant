@@ -6,6 +6,7 @@ const TOKEN = 'A'.repeat(43);
 /** Every URL whose path carries a secret, or whose subresources must not repeat one. */
 const SENSITIVE = [
   { name: 'share page', path: `/s/${TOKEN}`, confirm: false },
+  { name: 'document file', path: `/files/${TOKEN}`, confirm: false },
   { name: 'access share', path: `/auth/s/${TOKEN}`, confirm: false },
   { name: 'public api', path: `/api/public/s/${TOKEN}`, confirm: false },
   { name: 'asset', path: '/assets/app.js', confirm: false },

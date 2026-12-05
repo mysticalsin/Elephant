@@ -29,6 +29,7 @@ export const ADMIN_NAV = [
   'Anonymised',
   'Search',
   'My screenings',
+  'Documents',
   'Bid Pipeline',
   'Landing page studio',
   'Company facts',
@@ -45,7 +46,14 @@ export const ADMIN_NAV = [
   'Privacy',
   'Access',
 ];
-export const MANAGER_NAV = ['Library', 'Customers', 'Anonymised', 'Search', 'My screenings'];
+export const MANAGER_NAV = [
+  'Library',
+  'Customers',
+  'Anonymised',
+  'Search',
+  'My screenings',
+  'Documents',
+];
 export const MEMBER_NAV = ['Library', 'Customers', 'Anonymised', 'Search'];
 
 export interface AnalyticsTotals {

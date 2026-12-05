@@ -36,6 +36,8 @@ function allowsDirectUploadConnect(path: string): boolean {
     lower.startsWith('/for/') ||
     lower === '/d' ||
     lower.startsWith('/d/') ||
+    lower === '/files' ||
+    lower.startsWith('/files/') ||
     lower === '/auth/s' ||
     lower.startsWith('/auth/s/') ||
     lower === '/api/public' ||

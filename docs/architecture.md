@@ -182,6 +182,12 @@ Two providers, chosen by `AUTH_PROVIDER` (`apps/api/src/config.ts`):
 
 In both cases sessions are Vision's. The first admin, or anyone locked out, can use a one-off admin link: see [runbook.md](runbook.md#admin-sign-in-link).
 
+### Document shares
+
+A signed-in person with the shares section uploads an office file (PowerPoint, Word, Excel, PDF, and the other types in `packages/core/src/documents.ts`) up to 3 GiB. The bytes use the same multipart path as video: 8 MiB parts, direct to R2 when `R2_ACCESS_KEY_ID` is set, otherwise one part at a time through the Worker. The object key is `documents/<id>/original/<safe name>` in the existing `BUCKET`. No new binding.
+
+The link is `/files/<token>`. `access_mode` is the screening pair from migration `0029`: `public` downloads with the token alone, `email` uses the same code check (`issueOtp` / `verifyOtp`, or Cloudflare Access on `/auth/s/d/:token`, which sits under the existing `auth/s/*` policy). The owner flips the mode with `PATCH /api/documents/:id`. Email confirmation is stored in `document_viewers`, not in the screening `viewers` table, so a document session cannot open a screening. Migration `0030_document_shares`.
+
 ### Daily retention
 
 The cron trigger (`0 3 * * *`, UTC) runs `runRetention` from `packages/core/src/retention.ts`. Exact rules: [gdpr/retention.md](gdpr/retention.md).
@@ -202,7 +208,7 @@ Summary only. The penetration test report is [security/pentest-report.md](securi
 | CSRF | Every non-safe `/api/*` request needs `X-Vision-Request: 1` and an `Origin` equal to the request's own origin, on top of `SameSite=Lax`. The check runs before routing. | `middleware/csrf.ts` |
 | Request size and TLS | JSON bodies over 64 KiB are refused with 413 before parsing (`/api/*`; upload parts and internal storage have their own limits). In production the Worker redirects plain-http reads to https and refuses plain-http writes. API answers default to `Cache-Control: no-store`. | `app.ts`, `https.ts`, `middleware/security-headers.ts` |
 | CSP and headers | `default-src 'self'`, `script-src 'self'` (no inline script, no JavaScript eval), `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`. The knowledge page and the Tesseract worker add `'wasm-unsafe-eval'` so that core can compile. Public share pages do not. Also HSTS (2 years), `X-Content-Type-Options`, `X-Frame-Options: DENY`, COOP, Permissions-Policy. Two other relaxations the UI stack needs: `style-src-attr 'unsafe-inline'` and `worker-src 'self' blob:`. | `middleware/security-headers.ts` |
-| Referrer | `no-referrer` on `/s/*`, `/api/public/*` and `/assets/*`, so share tokens never leak. | `paths.ts` |
+| Referrer | `no-referrer` on `/s/*`, `/files/*`, `/api/public/*` and `/assets/*`, so share tokens never leak. | `paths.ts` |
 | Share tokens | 128-bit random. Only the SHA-256 is used for lookup. A second copy is sealed with AES-GCM under a key derived from `SHARE_LINK_KEY`, so the creator can copy the link again (`GET /api/shares/:id/link`, audited as `share.link_view`). | `core/src/shares.ts` |
 | Playback grants | `base64url(claims).HMAC-SHA256`, key `PLAYBACK_SECRET`. Claims: subject, video, version, share, expiry. Default 300 s (`PLAYBACK_GRANT_TTL_SECONDS`, 30 to 3600 s outside e2e). No storage URL is ever exposed. | `core/src/playback-grant.ts` |
 | Media tokens | Worker mints one per job, signed with `MEDIA_TOKEN_SECRET`, valid 6 hours. Scope: read the job's source, read and write under the job's output prefix. The container authenticates to the Worker with that token and never sees the signing key. The Worker authenticates to the container with `X-Media-Secret` (`MEDIA_SECRET`). Keys are checked for traversal (`..`, `//`, backslash, control characters). | `core/src/media-token.ts`, `routes/internal-storage.ts` |
@@ -221,6 +227,7 @@ Migrations are in `packages/db/migrations` (`0001_init.sql`, `0002_fts.sql`, `00
 - Library: `videos`, `video_versions`, `video_analysis`, `detections`, `taxonomy_terms`, `customers`, `ignored_orgs`, `video_customers`, `video_use_cases`, `source_files`, `uploads`.
 - Search: `search_chunks` with the FTS5 table `search_fts`, plus vectors in Vectorize.
 - Sharing and tracking: `shares`, `share_items`, `share_recipients`, `viewers`, `viewer_sessions`, `view_events`, `view_stats`.
+- Documents: `documents`, `document_shares`, `document_viewers`, `document_viewer_sessions`, `document_otp_challenges` (migration `0030`).
 - Platform: `notifications`, `audit_log`, `settings`, `dev_outbox`.
 
 All SQL sits behind repositories in `packages/db`. That keeps the later Postgres move contained: see [deploy-azure.md](deploy-azure.md).

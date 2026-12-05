@@ -3,6 +3,7 @@ import { forwardNoticeEmail } from './forward-notice.js';
 import { assertSafeUrl, formatUtcDate } from './layout.js';
 import { shareInviteEmail } from './share-invite.js';
 import { staffCodeEmail } from './staff-code.js';
+import { documentCodeEmail } from './document-code.js';
 import { viewerCodeEmail } from './viewer-code.js';
 
 const appOrigin = 'https://vision.example.com';
@@ -21,6 +22,7 @@ function allEmails() {
   return {
     staff: staffCodeEmail({ appOrigin, code: '042917' }),
     viewer: viewerCodeEmail({ appOrigin, code: '042917', title: 'Q3 demo' }),
+    document: documentCodeEmail({ appOrigin, code: '042917', title: 'Q3 deck' }),
     invite: shareInviteEmail(invite),
     forward: forwardNoticeEmail({
       appOrigin,
@@ -283,6 +285,7 @@ describe('URL safety', () => {
   const templates: [string, (appOrigin: string) => unknown][] = [
     ['staff code', (o) => staffCodeEmail({ appOrigin: o, code: '123456' })],
     ['viewer code', (o) => viewerCodeEmail({ appOrigin: o, code: '123456' })],
+    ['document code', (o) => documentCodeEmail({ appOrigin: o, code: '123456' })],
     ['share invite', (o) => shareInviteEmail({ ...invite, appOrigin: o })],
     ['forward notice', (o) => forwardNoticeEmail({ appOrigin: o, viewerEmail: 'a@b.com' })],
   ];

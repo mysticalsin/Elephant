@@ -47,6 +47,9 @@ const STAFF_PAGE: Record<string, () => Promise<{ default: ComponentType }>> = {
   screenings: () => import('@/routes/screenings'),
   'screenings/new': () => import('@/routes/screening-new'),
   'screenings/:id': () => import('@/routes/screening-detail'),
+  documents: () => import('@/routes/documents'),
+  'documents/new': () => import('@/routes/document-new'),
+  'documents/:id': () => import('@/routes/document-detail'),
 };
 
 /**
@@ -181,6 +184,13 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
   {
     path: '/d/:token',
     lazy: () => loadDefault(() => import('@/routes/doc-share')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/files/:token',
+    caseSensitive: true,
+    lazy: () => loadDefault(() => import('@/routes/file-share')),
     HydrateFallback: Splash,
     errorElement: <RouteError />,
   },

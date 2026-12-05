@@ -9,8 +9,8 @@
   margin: -1.25rem -1rem 0;
   padding: 1.25rem 1rem 2.5rem;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--muted) 55%, transparent), transparent 11rem),
-    var(--background);
+    radial-gradient(42% 28% at 100% 0%, rgb(255 221 119 / 0.18), transparent 60%),
+    radial-gradient(36% 24% at 0% 12%, rgb(102 0 174 / 0.1), transparent 62%), var(--background);
 }
 
 @media (min-width: 640px) {
@@ -67,11 +67,16 @@
 }
 
 .studio-kicker {
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 0.72rem;
+  display: inline-flex;
+  width: fit-content;
+  margin: 0 0 0.65rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: #ffdd77;
+  color: #0e0e10;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -589,9 +594,7 @@
   display: flex;
   justify-content: center;
   padding: 1.1rem;
-  background:
-    radial-gradient(90% 60% at 50% 0%, rgb(255 221 119 / 0.08), transparent 55%),
-    #0e0e10;
+  background: radial-gradient(90% 60% at 50% 0%, rgb(255 221 119 / 0.08), transparent 55%), #0e0e10;
   overflow-x: clip;
 }
 

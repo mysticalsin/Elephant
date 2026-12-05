@@ -305,8 +305,20 @@ function StoryPage({
               </h1>
             ) : null}
             {page.lede ? <p className="story-lede">{page.lede}</p> : null}
+            <div className="story-hero-actions">
+              {page.videos.length > 0 ? (
+                <a className="story-cta" href="#story-film">
+                  Watch the film
+                </a>
+              ) : null}
+              {story || outcome ? (
+                <a className="story-cta story-cta-ghost" href="#story-close">
+                  The story
+                </a>
+              ) : null}
+            </div>
           </div>
-          <div className="story-stage">
+          <div className="story-stage" id="story-film">
             <Films videos={page.videos} />
           </div>
           {work.length > 0 ? (
@@ -334,6 +346,7 @@ function StoryPage({
         {story || outcome ? (
           <section
             className="story-wrap story-section"
+            id="story-close"
             data-region="story"
             aria-labelledby="story-heading"
           >

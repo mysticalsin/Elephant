@@ -279,7 +279,7 @@ describe('bid answers', () => {
       await screen.findByRole('heading', { level: 1, name: 'TEST Harbour bid' }),
     ).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Buyer' })).toBeVisible();
-    expect(screen.getByText('TEST Harbour')).toBeVisible();
+    expect(screen.getByText('TEST Harbour', { selector: '.story-prose' })).toBeVisible();
     expect(document.querySelector('video')).toHaveAttribute(
       'src',
       `/api/bids/${BID}/assets/${videoId}`,

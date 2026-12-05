@@ -3723,3 +3723,257 @@
     animation: none;
   }
 }
+
+/* ============================================================================
+ * Experience floor. The first screen is only atmosphere and type.
+ * The film is the next full beat, not a card under the headline.
+ * ============================================================================ */
+
+.story-page[data-customer='mantu']:has(.story-film) {
+  background: #05071a;
+}
+
+.story-page[data-customer='amaris']:has(.story-film) {
+  background: #0e0e10;
+}
+
+.story-page .story-hero.story-wrap:has(.story-film) {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.story-page .story-hero:has(.story-film)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 0;
+  height: 100svh;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 36% at 82% 28%, rgb(127 0 218 / 0.55), transparent 70%),
+    radial-gradient(36% 32% at 12% 78%, rgb(255 199 9 / 0.16), transparent 68%),
+    radial-gradient(80% 70% at 50% 100%, rgb(39 38 116 / 0.45), transparent 70%);
+}
+
+.story-page[data-customer='amaris'] .story-hero:has(.story-film)::before {
+  background:
+    radial-gradient(48% 42% at 88% 18%, rgb(81 95 197 / 0.45), transparent 70%),
+    radial-gradient(40% 36% at 8% 80%, rgb(255 221 119 / 0.12), transparent 68%), #0e0e10;
+}
+
+.story-page .story-hero:has(.story-film) {
+  position: relative;
+}
+
+.story-page .story-hero:has(.story-film) .story-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: min(76rem, calc(100% - 2.5rem));
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: 6.5rem 0 3.5rem;
+  pointer-events: auto;
+}
+
+.story-page .story-hero:has(.story-film) .story-stage {
+  position: relative;
+  z-index: 1;
+  top: auto;
+  right: auto;
+  left: auto;
+  width: min(76rem, calc(100% - 2.5rem));
+  height: auto;
+  margin: 0 auto;
+  padding: 0 0 4.5rem;
+}
+
+.story-page .story-hero:has(.story-film) .story-stage::before,
+.story-page .story-hero:has(.story-film) .story-stage::after {
+  inset: auto;
+  width: min(28rem, 70vw);
+  height: min(28rem, 70vw);
+  top: -18%;
+  right: -8%;
+  left: auto;
+  border-color: rgb(219 100 255 / 0.45);
+}
+
+.story-page .story-hero:has(.story-film) .story-films,
+.story-page .story-hero:has(.story-film) .story-film,
+.story-page .story-hero:has(.story-film) .story-film video {
+  height: auto;
+  min-height: 0;
+}
+
+.story-page .story-hero:has(.story-film) .story-films {
+  overflow: hidden;
+  border-radius: 28px;
+  background: #070608;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 40px 120px -36px rgb(127 0 218 / 0.65);
+}
+
+.story-page .story-hero:has(.story-film) .story-film video {
+  position: static;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.story-page .story-hero:has(.story-film) .story-shade {
+  display: none;
+}
+
+.story-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.75rem;
+}
+
+.story-page a.story-cta:link,
+.story-page a.story-cta:visited {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0.8rem 1.35rem;
+  border-radius: 999px;
+  background: #ffdd77;
+  color: #0e0e10;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.story-page[data-customer='mantu'] a.story-cta:link,
+.story-page[data-customer='mantu'] a.story-cta:visited {
+  background: linear-gradient(100deg, #ffc709, #ffdd77);
+}
+
+.story-page a.story-cta-ghost:link,
+.story-page a.story-cta-ghost:visited,
+.story-page[data-customer='mantu'] a.story-cta-ghost:link,
+.story-page[data-customer='mantu'] a.story-cta-ghost:visited,
+.story-page[data-customer='amaris'] a.story-cta-ghost:link,
+.story-page[data-customer='amaris'] a.story-cta-ghost:visited {
+  background: transparent;
+  color: #fff;
+  border: 1.5px solid rgb(255 255 255 / 0.5);
+}
+
+.story-page .story-hero:has(.story-film) .story-work-block {
+  width: 100%;
+  margin: 0;
+  padding: clamp(4.5rem, 10vw, 8rem) max(1.25rem, calc((100% - 76rem) / 2));
+  background: #f7f5f8;
+  color: #17121a;
+}
+
+.story-page .story-hero:has(.story-film) .story-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  border: 0;
+}
+
+.story-page .story-hero:has(.story-film) .story-work li {
+  display: block;
+  margin: 0;
+  padding: 1.35rem 1.3rem 1.45rem;
+  border: 0;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 16px 40px -28px rgb(23 18 26 / 0.45);
+}
+
+.story-page .story-hero:has(.story-film) .story-index {
+  display: block;
+  margin-bottom: 0.65rem;
+  font-size: clamp(28px, 3vw, 40px);
+}
+
+@media (min-width: 800px) {
+  .story-page .story-hero:has(.story-film) .story-work {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 980px) {
+  .story-page .story-hero.story-wrap:has(.story-film) {
+    display: block;
+    grid-template-columns: none;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .story-page .story-hero:has(.story-film) .story-copy,
+  .story-page .story-hero:has(.story-film) .story-stage {
+    width: min(76rem, calc(100% - 3rem));
+    margin-inline: auto;
+  }
+
+  .story-page .story-hero:has(.story-film) .story-work-block {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+.plp-page[data-mode='public'] .plp-hero-band {
+  align-items: flex-end;
+  min-height: 100svh;
+}
+
+.plp-page[data-mode='public'] .plp-hero:has(.plp-hero-stage) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: calc(100svh - 5rem);
+}
+
+.plp-page[data-mode='public'] .plp-hero-stage {
+  width: min(76rem, 100%);
+  margin-top: 2.5rem;
+}
+
+.plp-page[data-mode='public'] .plp-theater-screen {
+  border-radius: 28px;
+  box-shadow: 0 40px 120px -36px rgb(127 0 218 / 0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-page[data-motion='on']:has(.story-film)::before,
+  .story-page[data-motion='on'] .story-hero:has(.story-film)::before {
+    animation: wash-drift 18s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes wash-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  to {
+    transform: translate3d(-2%, 1.5%, 0) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-page .story-hero::before,
+  .story-page .story-cta {
+    animation: none;
+    transform: none;
+  }
+}

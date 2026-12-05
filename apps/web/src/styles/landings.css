@@ -3977,3 +3977,310 @@
     transform: none;
   }
 }
+
+/* Mock system. Tokens from the approved Mantu and Amaris landings. */
+
+.story-page:has(.story-film) {
+  background: #0a0a12;
+  color: #fff;
+}
+
+.story-page:has(.story-film) .story-bar {
+  position: absolute;
+  background: rgb(10 10 18 / 0.72);
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(16px);
+}
+
+.story-page .story-hero:has(.story-film) {
+  min-height: 100svh;
+  background: #0a0a12;
+}
+
+.story-page .story-hero:has(.story-film)::before {
+  background:
+    radial-gradient(ellipse 80% 60% at 70% 20%, rgb(139 92 246 / 0.28), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 18% 82%, rgb(236 72 153 / 0.16), transparent 55%), #0a0a12;
+  animation: float-glow 8s ease-in-out infinite;
+}
+
+.story-page[data-customer='amaris'] .story-hero:has(.story-film)::before {
+  background:
+    radial-gradient(ellipse 70% 55% at 78% 16%, rgb(28 37 103 / 0.7), transparent 62%),
+    radial-gradient(ellipse 40% 30% at 20% 80%, rgb(245 197 66 / 0.08), transparent 70%), #0a0a12;
+}
+
+.story-page .story-hero:has(.story-film) .story-kicker,
+.story-page[data-customer='mantu'] .story-hero:has(.story-film) .story-kicker,
+.story-page[data-customer='amaris'] .story-hero:has(.story-film) .story-kicker {
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid rgb(245 197 66 / 0.45);
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgb(245 197 66 / 0.16), rgb(236 72 153 / 0.1));
+  color: #f5c542;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.story-page .story-hero:has(.story-film) .story-kicker::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f5c542;
+}
+
+.story-page .story-hero:has(.story-film) .story-title,
+.story-page[data-customer='mantu'] .story-hero:has(.story-film) .story-title,
+.story-page[data-customer='amaris'] .story-hero:has(.story-film) .story-title {
+  max-width: 14ch;
+  font-size: clamp(2.75rem, 8vw, 7.5rem);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.03em;
+}
+
+.story-page[data-customer='mantu'] .story-title-mark,
+.plp-page[data-customer='mantu'] .plp-title-mark {
+  background: linear-gradient(135deg, #f5c542 0%, #ec4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.story-page[data-customer='amaris'] .story-title-mark {
+  padding: 0 0.12em;
+  border: 2px solid #f5c542;
+  border-radius: 0.7em;
+  color: transparent;
+  -webkit-text-stroke: 2px #f5c542;
+  paint-order: stroke fill;
+}
+
+.story-page .story-hero:has(.story-film) .story-lede {
+  max-width: 34rem;
+  color: rgb(255 255 255 / 0.72);
+  font-size: clamp(1rem, 0.5vw + 0.875rem, 1.125rem);
+  line-height: 1.7;
+}
+
+.story-page a.story-cta:link,
+.story-page a.story-cta:visited,
+.story-page[data-customer='mantu'] a.story-cta:link,
+.story-page[data-customer='mantu'] a.story-cta:visited {
+  min-height: 3.4rem;
+  padding: 1rem 1.7rem;
+  border-radius: 999px;
+  background: #f5c542;
+  color: #0a0a12;
+  box-shadow: none;
+}
+
+.story-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 1.75rem;
+  counter-reset: story-pill;
+}
+
+.story-pills a::before {
+  content: counter(story-pill, decimal-leading-zero);
+  margin-right: 0.35rem;
+  color: #f5c542;
+  font-weight: 600;
+  counter-increment: story-pill;
+}
+
+.story-page a.story-pills a,
+.story-pills a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  color: rgb(255 255 255 / 0.72);
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+
+.story-pills a span {
+  color: #f5c542;
+  font-weight: 600;
+}
+
+.story-orbit {
+  position: absolute;
+  top: 16%;
+  right: 2%;
+  z-index: 0;
+  width: min(28rem, 38vw);
+  height: min(28rem, 38vw);
+  pointer-events: none;
+}
+
+.story-orbit span {
+  position: absolute;
+  border: 1px solid rgb(139 92 246 / 0.35);
+  border-radius: 50%;
+}
+
+.story-orbit span:nth-child(1) {
+  inset: 0;
+}
+
+.story-orbit span:nth-child(2) {
+  inset: 15%;
+}
+
+.story-orbit span:nth-child(3) {
+  inset: 30%;
+}
+
+.story-orbit b {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 50%;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.story-orbit b[data-tone='scope'] {
+  top: 12%;
+  right: 22%;
+  background: linear-gradient(135deg, #8b5cf6, #5b21b6);
+}
+
+.story-orbit b[data-tone='proof'] {
+  top: 46%;
+  right: 42%;
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+}
+
+.story-orbit b[data-tone='film'] {
+  right: 4%;
+  bottom: 16%;
+  background: linear-gradient(135deg, #f5c542, #d4a84b);
+  color: #0a0a12;
+}
+
+.story-constellation {
+  position: absolute;
+  inset: 8% 6% auto auto;
+  z-index: 0;
+  width: min(36rem, 48vw);
+  height: 18rem;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 40%, #f5c542 0 2px, transparent 3px),
+    radial-gradient(circle at 55% 20%, #f5c542 0 2px, transparent 3px),
+    radial-gradient(circle at 80% 55%, #f5c542 0 2px, transparent 3px),
+    linear-gradient(115deg, transparent 18%, rgb(245 197 66 / 0.35) 19%, transparent 20%),
+    linear-gradient(150deg, transparent 48%, rgb(245 197 66 / 0.28) 49%, transparent 50%);
+  opacity: 0.7;
+}
+
+.story-page .story-hero:has(.story-film) .story-stage {
+  width: min(68.75rem, calc(100% - 2.5rem));
+  padding: 5rem 0 5.5rem;
+}
+
+.story-page .story-hero:has(.story-film) .story-films {
+  border-radius: 16px;
+  background: #0d0d1a;
+  box-shadow:
+    0 0 0 1px rgb(245 197 66 / 0.3),
+    0 0 60px rgb(139 92 246 / 0.2),
+    0 25px 80px rgb(0 0 0 / 0.5);
+}
+
+.story-page .story-hero:has(.story-film) .story-film figcaption,
+.story-page:not([data-customer='amaris']):not([data-customer='mantu'])
+  .story-hero:has(.story-film)
+  .story-film
+  figcaption {
+  background: #0d1117;
+  color: rgb(255 255 255 / 0.72);
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.story-page .story-hero:has(.story-film) .story-work-block {
+  background: #fff;
+  color: #1a1a2e;
+}
+
+.story-page .story-hero:has(.story-film) .story-work-block h2 {
+  color: #1a1a2e;
+  font-size: clamp(1.75rem, 2.5vw + 1rem, 3.5rem);
+}
+
+.story-page .story-hero:has(.story-film) .story-work li {
+  border-radius: 16px;
+  background: #fafafa;
+  box-shadow: 0 18px 40px -28px rgb(26 26 46 / 0.35);
+}
+
+.story-page .story-section[data-region='story'] {
+  background: #06060c;
+}
+
+@media (max-width: 1024px) {
+  .story-orbit,
+  .story-constellation {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .story-page .story-hero:has(.story-film) .story-hero-actions {
+    flex-direction: column;
+  }
+
+  .story-page a.story-cta:link,
+  .story-page a.story-cta:visited,
+  .story-page[data-customer='mantu'] a.story-cta:link,
+  .story-page[data-customer='mantu'] a.story-cta:visited,
+  .story-page a.story-cta-ghost:link,
+  .story-page a.story-cta-ghost:visited {
+    width: 100%;
+  }
+}
+
+@keyframes float-glow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  50% {
+    transform: translate3d(-12px, 10px, 0) scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-page .story-hero::before,
+  .story-orbit span {
+    animation: none;
+  }
+}
+
+.story-page a.story-cta-ghost:link,
+.story-page a.story-cta-ghost:visited,
+.story-page[data-customer='mantu'] a.story-cta-ghost:link,
+.story-page[data-customer='mantu'] a.story-cta-ghost:visited,
+.story-page[data-customer='amaris'] a.story-cta-ghost:link,
+.story-page[data-customer='amaris'] a.story-cta-ghost:visited {
+  background: transparent;
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  box-shadow: none;
+}

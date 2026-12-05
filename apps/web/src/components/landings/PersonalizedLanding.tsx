@@ -85,11 +85,13 @@ function actionStatusMeta(status: LandingActionItem['status']): {
   return { label: 'Next step', tone: 'next' };
 }
 
-function splitLastWord(text: string): { lead: string; last: string } {
-  const trimmed = text.trim();
-  const split = trimmed.lastIndexOf(' ');
-  if (split <= 0) return { lead: '', last: trimmed };
-  return { lead: trimmed.slice(0, split), last: trimmed.slice(split + 1) };
+function splitAccent(text: string, words: number): { lead: string; last: string } {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length <= words) return { lead: '', last: text.trim() };
+  return {
+    lead: parts.slice(0, -words).join(' '),
+    last: parts.slice(-words).join(' '),
+  };
 }
 
 function ScrollProgressHairline() {
@@ -714,10 +716,12 @@ export function PersonalizedLanding({
                 </div>
 
                 <h1 className="plp-title">
-                  {splitLastWord(spec.headline).lead ? (
-                    <>{splitLastWord(spec.headline).lead} </>
+                  {splitAccent(spec.headline, isAmaris ? 1 : 2).lead ? (
+                    <>{splitAccent(spec.headline, isAmaris ? 1 : 2).lead} </>
                   ) : null}
-                  <span className="plp-title-mark">{splitLastWord(spec.headline).last}</span>
+                  <span className="plp-title-mark">
+                    {splitAccent(spec.headline, isAmaris ? 1 : 2).last}
+                  </span>
                 </h1>
 
                 {spec.lede ? <p className="plp-lede">{spec.lede}</p> : null}

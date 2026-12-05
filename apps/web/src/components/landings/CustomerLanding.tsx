@@ -146,11 +146,13 @@ function NameForm({ error, onSave }: { error: boolean; onSave: (name: string) =>
   );
 }
 
-function splitLastWord(text: string): { lead: string; last: string } {
-  const trimmed = text.trim();
-  const split = trimmed.lastIndexOf(' ');
-  if (split <= 0) return { lead: '', last: trimmed };
-  return { lead: trimmed.slice(0, split), last: trimmed.slice(split + 1) };
+function splitAccent(text: string, words: number): { lead: string; last: string } {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length <= words) return { lead: '', last: text.trim() };
+  return {
+    lead: parts.slice(0, -words).join(' '),
+    last: parts.slice(-words).join(' '),
+  };
 }
 
 function Films({ videos }: { videos: readonly PageVideo[] }) {
@@ -298,10 +300,12 @@ function StoryPage({
             ) : null}
             {page.headline ? (
               <h1 className="story-title">
-                {splitLastWord(page.headline).lead ? (
-                  <>{splitLastWord(page.headline).lead} </>
+                {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead ? (
+                  <>{splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead} </>
                 ) : null}
-                <span className="story-title-mark">{splitLastWord(page.headline).last}</span>
+                <span className="story-title-mark">
+                  {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).last}
+                </span>
               </h1>
             ) : null}
             {page.lede ? <p className="story-lede">{page.lede}</p> : null}
@@ -311,18 +315,44 @@ function StoryPage({
                   Watch the film
                 </a>
               ) : null}
-              {story || outcome ? (
+              {work.length > 0 ? (
+                <a className="story-cta story-cta-ghost" href="#story-scope">
+                  Read the scope
+                </a>
+              ) : story || outcome ? (
                 <a className="story-cta story-cta-ghost" href="#story-close">
                   The story
                 </a>
               ) : null}
             </div>
+            <nav className="story-pills" aria-label="On this page">
+              {page.videos.length > 0 ? <a href="#story-film">The film</a> : null}
+              {work.length > 0 ? <a href="#story-scope">Written scope</a> : null}
+              {story || outcome ? <a href="#story-close">The approach</a> : null}
+            </nav>
           </div>
+          {brand === 'mantu' ? (
+            <div className="story-orbit" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <b data-tone="scope">Scope</b>
+              <b data-tone="proof">Proof</b>
+              <b data-tone="film">Film</b>
+            </div>
+          ) : (
+            <div className="story-constellation" aria-hidden="true" />
+          )}
           <div className="story-stage" id="story-film">
             <Films videos={page.videos} />
           </div>
           {work.length > 0 ? (
-            <section className="story-work-block" data-region="work" aria-labelledby="work-heading">
+            <section
+              className="story-work-block"
+              id="story-scope"
+              data-region="work"
+              aria-labelledby="work-heading"
+            >
               <h2 id="work-heading">
                 {brand === 'amaris'
                   ? 'Part of Mantu'

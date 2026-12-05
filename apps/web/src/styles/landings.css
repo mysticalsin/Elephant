@@ -2505,13 +2505,16 @@
   border-radius: 0;
 }
 
-.story-page .story-film figcaption,
-.story-page:not([data-customer='amaris']):not([data-customer='mantu']) .story-film figcaption {
+.story-page .story-film figcaption {
   padding: 0.9rem 1.05rem 1rem;
-  background: color-mix(in srgb, var(--story-paper) 92%, #000);
-  color: var(--story-ink);
+  background: transparent;
   font-size: 0.88rem;
   letter-spacing: -0.01em;
+}
+
+/* The plate is always the dark film ground. Default ink is for the paper, so the caption uses the light accent ink. */
+.story-page:not([data-customer='amaris']):not([data-customer='mantu']) .story-film figcaption {
+  color: var(--story-accent-ink);
 }
 
 .story-work-block h2 {

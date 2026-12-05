@@ -5,6 +5,7 @@ import {
   ChartColumn,
   Clapperboard,
   FileText,
+  Files,
   Film,
   KeyRound,
   LayoutDashboard,
@@ -62,6 +63,13 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: MonitorPlay,
     section: 'shares',
     routes: ['screenings/new', 'screenings/:id'],
+  },
+  {
+    to: '/documents',
+    label: 'Documents',
+    icon: Files,
+    section: 'shares',
+    routes: ['documents/new', 'documents/:id'],
   },
 ];
 

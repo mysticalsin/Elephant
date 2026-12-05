@@ -17,6 +17,7 @@ const PATH_DECODE_BOUND = 4;
 const SENSITIVE_PREFIXES = [
   '/s',
   '/d',
+  '/files',
   '/auth/s',
   '/api/public',
   '/assets',

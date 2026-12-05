@@ -74,6 +74,9 @@ const OPEN_HEADING: Record<string, string> = {
   screenings: 'My screenings',
   'screenings/new': 'New screening',
   'screenings/:id': 'Screening not found',
+  documents: 'Documents',
+  'documents/new': 'New document',
+  'documents/:id': 'Document not found',
 };
 
 describe('staff route gates', () => {
@@ -88,6 +91,9 @@ describe('staff route gates', () => {
       'screenings',
       'screenings/new',
       'screenings/:id',
+      'documents',
+      'documents/new',
+      'documents/:id',
     ]);
     for (const item of STAFF_NAV) {
       if (item.to === '/') {

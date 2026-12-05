@@ -1568,3 +1568,112 @@ export const personalizedLandingVideos = sqliteTable(
     check('personalized_landing_videos_featured_check', sql`${t.featured} IN (0, 1)`),
   ],
 );
+
+// ---------------------------------------------------------------- documents (heavy file shares)
+
+export const documents = sqliteTable(
+  'documents',
+  {
+    id: id(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    title: text('title').notNull(),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    r2Key: text('r2_key').notNull(),
+    r2UploadId: text('r2_upload_id'),
+    partSize: integer('part_size').notNull(),
+    parts: text('parts', { mode: 'json' }).$type<UploadPart[]>(),
+    status: text('status', { enum: ['uploading', 'ready', 'aborted'] }).notNull(),
+    accessMode: text('access_mode', { enum: ['email', 'public'] })
+      .notNull()
+      .default('email'),
+    expiresAt: integer('expires_at'),
+    message: text('message'),
+    claimedAt: integer('claimed_at'),
+    createdAt: integer('created_at').notNull(),
+    completedAt: integer('completed_at'),
+    deletedAt: integer('deleted_at'),
+  },
+  (t) => [
+    index('idx_documents_owner_created').on(t.createdBy, t.createdAt),
+    check('documents_status_check', sql`${t.status} IN ('uploading', 'ready', 'aborted')`),
+    check('documents_access_mode_check', sql`${t.accessMode} IN ('email', 'public')`),
+  ],
+);
+
+export const documentShares = sqliteTable(
+  'document_shares',
+  {
+    id: id(),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    tokenHash: text('token_hash').notNull().unique(),
+    tokenEnc: text('token_enc').notNull(),
+    accessMode: text('access_mode', { enum: ['email', 'public'] })
+      .notNull()
+      .default('email'),
+    expiresAt: integer('expires_at'),
+    revokedAt: integer('revoked_at'),
+    message: text('message'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('document_shares_document_id').on(t.documentId),
+    index('idx_document_shares_owner_created').on(t.createdBy, t.createdAt),
+    check('document_shares_access_mode_check', sql`${t.accessMode} IN ('email', 'public')`),
+  ],
+);
+
+export const documentViewers = sqliteTable(
+  'document_viewers',
+  {
+    id: id(),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => documentShares.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    domain: text('domain').notNull(),
+    firstVerifiedAt: integer('first_verified_at').notNull(),
+    lastSeenAt: integer('last_seen_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_document_viewers_share_email').on(t.shareId, t.email)],
+);
+
+export const documentViewerSessions = sqliteTable(
+  'document_viewer_sessions',
+  {
+    idHash: text('id_hash').primaryKey(),
+    viewerId: text('viewer_id')
+      .notNull()
+      .references(() => documentViewers.id, { onDelete: 'cascade' }),
+    shareId: text('share_id')
+      .notNull()
+      .references(() => documentShares.id, { onDelete: 'cascade' }),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_document_viewer_sessions_share').on(t.shareId, t.expiresAt)],
+);
+
+export const documentOtpChallenges = sqliteTable(
+  'document_otp_challenges',
+  {
+    id: id(),
+    purpose: text('purpose', { enum: OTP_PURPOSES }).notNull(),
+    email: text('email').notNull(),
+    shareId: text('share_id').references(() => documentShares.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+    consumedAt: integer('consumed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_document_otp_share').on(t.shareId, t.email, t.createdAt)],
+);

@@ -16,6 +16,7 @@ describe('navFor', () => {
       'Anonymised',
       'Search',
       'My screenings',
+      'Documents',
     ]);
     expect(nav.admin).toEqual([]);
   });

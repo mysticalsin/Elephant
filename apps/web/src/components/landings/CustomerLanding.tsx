@@ -268,13 +268,15 @@ function StoryPage({
       </a>
       <header className="story-bar">
         <div className="story-wrap story-bar-inner">
-          <p className="story-mark" translate="no">
-            {brand === 'mantu' ? (
-              <img className="story-mark-img" src={MANTU_MARK} alt="" width={525} height={342} />
-            ) : null}
-            {page.name || 'Vision'}
-          </p>
-          <p className="story-prepared">Prepared with Vision</p>
+          <div className="story-brandline">
+            <p className="story-mark" translate="no">
+              {brand === 'mantu' ? (
+                <img className="story-mark-img" src={MANTU_MARK} alt="" width={525} height={342} />
+              ) : null}
+              {page.name || 'Vision'}
+            </p>
+            <p className="story-prepared">Prepared with Vision</p>
+          </div>
           <p className="story-flag">{page.anonymized ? 'Anonymized' : 'Not anonymized'}</p>
         </div>
       </header>

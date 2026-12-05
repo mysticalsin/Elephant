@@ -44,6 +44,8 @@ export interface NewShare {
   namedAckAt?: number | null;
   /** Exact viewer domains; null or omitted = no lock. */
   domainLock?: string[] | null;
+  /** `email` (default) or `public`. Omitted rows stay email-gated. */
+  accessMode?: 'email' | 'public';
   createdAt: number;
 }
 
@@ -57,6 +59,7 @@ export async function create(db: Db, input: NewShare): Promise<Share> {
     expiresAt: input.expiresAt,
     namedAckAt: input.namedAckAt ?? null,
     domainLock: input.domainLock ?? null,
+    accessMode: input.accessMode ?? 'email',
     createdAt: input.createdAt,
     ...(input.watermark === undefined ? {} : { watermark: input.watermark }),
   };
@@ -117,6 +120,7 @@ export async function createScreening(db: Db, input: NewScreening): Promise<stri
       expiresAt: input.expiresAt,
       namedAckAt: input.namedAckAt ?? null,
       domainLock: input.domainLock ?? null,
+      accessMode: input.accessMode ?? 'email',
       createdAt: input.createdAt,
       ...(input.watermark === undefined ? {} : { watermark: input.watermark }),
     }),
@@ -167,6 +171,7 @@ const publicShareColumns = {
   watermark: shares.watermark,
   namedAckAt: shares.namedAckAt,
   domainLock: shares.domainLock,
+  accessMode: shares.accessMode,
 };
 
 export type ShareStatusFilter = 'active' | 'expired' | 'revoked';
@@ -460,6 +465,31 @@ export async function setExpiry(
     db
       .update(shares)
       .set({ expiresAt: input.expiresAt })
+      .where(and(eq(shares.id, input.shareId), isNull(shares.revokedAt)))
+      .returning({ id: shares.id }),
+  ]);
+  return updated.length > 0;
+}
+
+/**
+ * Sets who can open a share that is not revoked, with its audit row, atomically.
+ * False when the share is revoked or gone. `domainLock` is stored as given: public passes null.
+ */
+export async function setAccess(
+  db: Db,
+  input: {
+    shareId: string;
+    accessMode: 'email' | 'public';
+    domainLock: string[] | null;
+    audit: AuditEntry;
+  },
+): Promise<boolean> {
+  const notRevoked = sql`EXISTS (SELECT 1 FROM shares WHERE id = ${input.shareId} AND revoked_at IS NULL)`;
+  const [, updated] = await db.batch([
+    auditInsertIf(db, input.audit, notRevoked),
+    db
+      .update(shares)
+      .set({ accessMode: input.accessMode, domainLock: input.domainLock })
       .where(and(eq(shares.id, input.shareId), isNull(shares.revokedAt)))
       .returning({ id: shares.id }),
   ]);

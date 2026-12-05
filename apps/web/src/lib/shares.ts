@@ -92,7 +92,9 @@ export interface ShareDetail {
     flaggedAt: number | null;
     watermark: boolean;
     namedAckAt: number | null;
-    /** Exact viewer domains; null = anyone with the link. */
+    /** `public` watches with the link alone. Absent means the email gate. */
+    accessMode?: 'email' | 'public';
+    /** Exact viewer domains; null = no organisation lock. */
     domainLock?: string[] | null;
     status: ShareStatus;
   };
@@ -115,6 +117,8 @@ export interface CreateShareInput {
   expiry: ExpiryInput;
   watermark: boolean;
   acknowledgeNamedCustomers?: true;
+  /** `email` confirms an address. `public` does not. Omitted stays email-gated. */
+  access?: 'email' | 'public';
   domainLock?: string[];
 }
 
@@ -170,6 +174,18 @@ export function useCreateShare() {
   return useMutation({
     mutationFn: (input: CreateShareInput) =>
       api<CreatedShare>('/api/shares', { method: 'POST', body: input }),
+    onSuccess: () => client.invalidateQueries({ queryKey: SHARES_KEY }),
+  });
+}
+
+export function useSetShareAccess(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (access: 'email' | 'public') =>
+      api<{ id: string; accessMode: 'email' | 'public'; domainLock: string[] | null }>(
+        `/api/shares/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: { access } },
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: SHARES_KEY }),
   });
 }

@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router';
 import { CopyShareLink } from '@/components/share/CopyLink';
 import { ProblemStaff } from '@/components/share/ProblemStaff';
 import { QuestionQueue } from '@/components/share/QuestionQueue';
-import { ExtendMenu, RevokeButton } from '@/components/share/ShareActions';
+import { AccessModeButton, ExtendMenu, RevokeButton } from '@/components/share/ShareActions';
 import { ShareStats } from '@/components/share/ShareStats';
 import { RoomMetric } from '@/components/share/RoomMetric';
 import { FlaggedBadge, StatusBadge } from '@/components/share/StatusBadge';
@@ -140,9 +140,11 @@ function DetailView({ data }: { data: ShareDetail }) {
               {' · '}Created <When ms={share.createdAt} /> by{' '}
               {share.createdBy.name ?? 'a colleague'}
               {' · '}Watermark {share.watermark ? 'on' : 'off'}
-              {share.domainLock && share.domainLock.length > 0
-                ? ` · Limited to ${share.domainLock.join(', ')} and invited people`
-                : null}
+              {share.accessMode === 'public'
+                ? ' · Fully public. No email.'
+                : share.domainLock && share.domainLock.length > 0
+                  ? ` · Email required · Limited to ${share.domainLock.join(', ')} and invited people`
+                  : ' · Email required'}
             </p>
           </div>
           {share.expiresAt === null && live ? (
@@ -155,6 +157,11 @@ function DetailView({ data }: { data: ShareDetail }) {
         {live ? (
           <div className="flex shrink-0 flex-wrap items-center gap-3">
             <CopyShareLink shareId={share.id} />
+            <AccessModeButton
+              shareId={share.id}
+              accessMode={share.accessMode}
+              domainLock={share.domainLock}
+            />
             <ExtendMenu shareId={share.id} expiresAt={share.expiresAt} />
             <RevokeButton shareId={share.id} onRevoked={() => heading.current?.focus()} />
           </div>

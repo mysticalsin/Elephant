@@ -42,6 +42,12 @@ export const CreateShareBody = z.object({
   title: shareTitle.optional(),
   watermark: z.boolean().default(true),
   acknowledgeNamedCustomers: z.boolean().optional(),
+  /**
+   * `email` (default): the viewer confirms an address before they can watch.
+   * `public`: anyone with the link can watch. No email, no code.
+   * A public link cannot also carry a domain lock.
+   */
+  access: z.enum(['email', 'public']).default('email'),
   /** Exact viewer domains; invited recipients may open it whatever their domain. Absent or empty: no lock. */
   domainLock: DomainLockSchema.optional(),
 });
@@ -57,11 +63,31 @@ export function createShareBodySchema(now: number) {
         message: 'Expiry date must be in the future',
       });
     }
+    if (body.access === 'public' && body.domainLock && body.domainLock.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['domainLock'],
+        message: 'A fully public link cannot be limited to organisations',
+      });
+    }
   });
 }
 
-/** Change the expiry of an existing share (also lifts it again after it ran out). Validate the date with `resolveExpiry`. */
-export const PatchShareBody = z.object({ expiry: ShareExpiry });
+/**
+ * Change an existing screening. Send `expiry`, `access`, or both.
+ * `access: 'public'` cannot keep an organisation lock: the route clears that lock.
+ * `access: 'email'` puts the email gate back and leaves any remaining lock as it is.
+ */
+export const PatchShareBody = z
+  .object({
+    expiry: ShareExpiry.optional(),
+    access: z.enum(['email', 'public']).optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.expiry === undefined && body.access === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Nothing to change' });
+    }
+  });
 export type PatchShareBody = z.infer<typeof PatchShareBody>;
 
 export const ShareListQuery = z.object({

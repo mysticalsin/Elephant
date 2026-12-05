@@ -1564,7 +1564,8 @@ export function landingFactoryRoutes(
     });
     const finalSpec = {
       ...polished.spec,
-      skillId: activeSkill.id,
+      // Anonymized pages are public JSON. A skill id must not carry a brand name.
+      ...(input.anonymized ? {} : { skillId: activeSkill.id }),
       ...(input.heroMedia ? { heroMedia: input.heroMedia } : {}),
     };
     const finalQuality = polished.quality;

@@ -168,6 +168,7 @@ function Films({ videos }: { videos: readonly PageVideo[] }) {
             data-video-kind={video.kind}
             data-offer="film"
           />
+          <div className="story-shade" aria-hidden="true" />
           <figcaption>{video.title}</figcaption>
         </figure>
       ))}

@@ -588,10 +588,10 @@
 .studio-viewport-stage {
   display: flex;
   justify-content: center;
-  padding: 0.85rem;
+  padding: 1.1rem;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--muted) 70%, transparent), transparent 7rem),
-    var(--background);
+    radial-gradient(90% 60% at 50% 0%, rgb(255 221 119 / 0.08), transparent 55%),
+    #0e0e10;
   overflow-x: clip;
 }
 

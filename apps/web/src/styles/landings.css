@@ -2992,3 +2992,510 @@
     transform: none;
   }
 }
+
+/* ============================================================================
+ * Cinematic briefing
+ * A full-viewport film, poster type, then a light chapter.
+ * Adapted from the Amaris and Mantu experience sites: Space Grotesk,
+ * a yellow used once, and room to breathe.
+ * ============================================================================ */
+
+.story-page[data-customer='mantu'],
+.story-page[data-customer='amaris'] {
+  background: #0e0e10;
+  box-shadow: none;
+}
+
+.story-page:has(.story-film) .story-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 12;
+  background: transparent;
+  border-bottom: 0;
+  color: #fff;
+}
+
+.story-page:has(.story-film) .story-mark,
+.story-page:has(.story-film) .story-prepared,
+.story-page:has(.story-film) .story-flag {
+  color: #fff;
+}
+
+.story-page:has(.story-film) .story-brandline .story-prepared {
+  border-left-color: rgb(255 255 255 / 0.35);
+}
+
+.story-page:has(.story-film) .story-flag {
+  color: rgb(255 255 255 / 0.72);
+}
+
+.story-page .story-hero.story-wrap:has(.story-film) {
+  display: block;
+  position: relative;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.story-page .story-hero:has(.story-film) .story-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  height: 100svh;
+  margin: 0;
+}
+
+.story-page .story-hero:has(.story-film) .story-film {
+  position: relative;
+}
+
+.story-page .story-hero:has(.story-film) .story-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  transform: translateZ(0);
+  background: rgb(14 14 16 / 0.97);
+}
+
+.story-page .story-hero:has(.story-film) .story-films {
+  height: 100%;
+  min-height: 100svh;
+  border: 0;
+  border-radius: 0;
+  background: #070608;
+  box-shadow: none;
+}
+
+.story-page .story-hero:has(.story-film) .story-film,
+.story-page .story-hero:has(.story-film) .story-film video {
+  height: 100%;
+  min-height: 100svh;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+.story-page .story-hero:has(.story-film) .story-film video {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+}
+
+.story-page .story-hero:has(.story-film) .story-film figcaption,
+.story-page:not([data-customer='amaris']):not([data-customer='mantu'])
+  .story-hero:has(.story-film)
+  .story-film
+  figcaption {
+  position: absolute;
+  z-index: 4;
+  right: auto;
+  top: 5.25rem;
+  bottom: auto;
+  left: max(1.25rem, calc((100% - 76rem) / 2));
+  max-width: min(36rem, calc(100% - 2.5rem));
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #f4f1ea;
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+}
+
+.story-page .story-hero:has(.story-film) .story-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 100svh;
+  width: min(76rem, calc(100% - 3rem));
+  max-width: none;
+  margin-inline: auto;
+  padding: 7rem 0 6.75rem;
+  pointer-events: none;
+}
+
+.story-page .story-hero:has(.story-film) .story-copy > * {
+  pointer-events: auto;
+}
+
+.story-page .story-hero:has(.story-film) .story-kicker {
+  display: inline-flex;
+  width: fit-content;
+  margin-bottom: 1.15rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--story-highlight, #ffdd77) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--story-highlight, #ffdd77) 14%, transparent);
+  color: var(--story-highlight, #ffdd77);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.story-page .story-hero:has(.story-film) .story-title {
+  max-width: min(12ch, 100%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  font-size: clamp(2.9rem, 8.2vw, 7.4rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 0.96;
+}
+
+.story-page .story-hero:has(.story-film) .story-title::after {
+  display: none;
+}
+
+.story-page .story-hero:has(.story-film) .story-lede {
+  max-width: 40rem;
+  margin-top: 1.35rem;
+  color: #edebf7;
+  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.story-page .story-hero:has(.story-film) .story-work-block {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  margin: 0;
+  padding: clamp(4.5rem, 10vw, 8.5rem) max(1.25rem, calc((100% - 76rem) / 2));
+  background: #f7f5f8;
+  color: #17121a;
+}
+
+.story-page .story-hero:has(.story-film) .story-work-block h2 {
+  max-width: 14ch;
+  margin: 0 0 1.75rem;
+  color: #1c2567;
+  font-size: clamp(2.4rem, 5.4vw, 4.6rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  text-transform: none;
+}
+
+.story-page[data-customer='mantu'] .story-hero:has(.story-film) .story-work-block h2 {
+  color: #2b0058;
+}
+
+.story-page .story-hero:has(.story-film) .story-work {
+  border-bottom: 0;
+}
+
+.story-page .story-hero:has(.story-film) .story-work li {
+  padding: 1.45rem 0;
+  border-top-color: #e3dfe8;
+  gap: 1.25rem;
+}
+
+.story-page .story-hero:has(.story-film) .story-work p {
+  max-width: 46rem;
+  color: #3d3a44;
+  font-size: clamp(1.05rem, 1.4vw, 1.2rem);
+  line-height: 1.45;
+}
+
+.story-page .story-hero:has(.story-film) .story-index {
+  color: #515fc5;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.story-page[data-customer='mantu'] .story-hero:has(.story-film) .story-index {
+  color: #6600ae;
+}
+
+.story-page .story-section[data-region='story'] {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(5rem, 12vw, 9rem) max(1.25rem, calc((100% - 76rem) / 2));
+  border: 0;
+  background: #0e0e10;
+  color: #fff;
+}
+
+.story-page .story-section[data-region='story'] h2 {
+  max-width: 14ch;
+  color: #fff;
+  font-size: clamp(2.5rem, 5.6vw, 4.8rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+}
+
+.story-page .story-section[data-region='story'] .story-summary {
+  max-width: 34rem;
+  margin-top: 1.25rem;
+  color: #edebf7;
+  font-size: clamp(1.25rem, 2vw, 1.85rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.story-page .story-section[data-region='story'] .story-outcome {
+  max-width: 36rem;
+  margin-top: 2rem;
+  padding-left: 1.15rem;
+  border-left: 3px solid var(--story-highlight, #ffdd77);
+  color: #fff;
+  font-size: clamp(1.15rem, 1.6vw, 1.4rem);
+  line-height: 1.45;
+}
+
+.story-note {
+  width: min(76rem, calc(100% - 3rem));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-page[data-motion='on'] .story-hero:has(.story-film) .story-title {
+    animation: cine-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  .story-page[data-motion='on'] .story-hero:has(.story-film) .story-lede,
+  .story-page[data-motion='on'] .story-hero:has(.story-film) .story-kicker {
+    animation: cine-rise 0.9s cubic-bezier(0.23, 1, 0.32, 1) 0.12s both;
+  }
+}
+
+@keyframes cine-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Personalized briefings: the same poster, then the film as a stage. */
+
+.plp-page[data-mode='public'] {
+  background: #0e0e10;
+  box-shadow: none;
+}
+
+.plp-page[data-mode='public'] .plp-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: transparent;
+  border-bottom: 0;
+  color: #fff;
+}
+
+.plp-page[data-mode='public'] .plp-brand-name,
+.plp-page[data-mode='public'] .plp-prepared,
+.plp-page[data-mode='public'] .plp-recipient-name {
+  color: #fff;
+}
+
+.plp-page[data-mode='public'] .plp-flag {
+  color: rgb(255 255 255 / 0.72);
+}
+
+.plp-page[data-mode='public'] .plp-hero-band {
+  display: flex;
+  align-items: flex-end;
+  min-height: 100svh;
+  padding-bottom: clamp(3rem, 8vh, 5.5rem);
+  border-bottom: 0;
+}
+
+.plp-page[data-mode='public'] .plp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 2.25rem;
+  width: min(76rem, calc(100% - 3rem));
+  padding: 6.5rem 0 0;
+}
+
+.plp-page[data-mode='public'] .plp-title {
+  max-width: min(11ch, 100%);
+  border: 0;
+  padding: 0;
+  color: #fff;
+  font-size: clamp(3rem, 8vw, 7.25rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 0.96;
+}
+
+.plp-page[data-mode='public'] .plp-title::after,
+.plp-page[data-mode='preview'] .plp-title::after {
+  display: none;
+}
+
+.plp-page[data-mode='public'] .plp-eyebrow {
+  display: inline-flex;
+  width: fit-content;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--plp-highlight) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--plp-highlight) 14%, transparent);
+  color: var(--plp-highlight);
+  letter-spacing: 0.1em;
+}
+
+.plp-page[data-mode='public'] .plp-lede {
+  max-width: 40rem;
+  color: #edebf7;
+  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
+}
+
+.plp-page a.plp-cta:link,
+.plp-page a.plp-cta:visited {
+  min-height: 3.25rem;
+  padding: 0.85rem 1.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--plp-highlight);
+  color: #17121a;
+  font-weight: 600;
+}
+
+.plp-page[data-mode='public'] .plp-theater-screen {
+  border: 0;
+  border-radius: 1.75rem;
+  box-shadow: 0 40px 90px -36px rgb(0 0 0 / 0.65);
+  overflow: hidden;
+}
+
+.plp-page[data-mode='public'] .plp-metric-value {
+  font-size: clamp(3.2rem, 7vw, 6.5rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.9;
+}
+
+.plp-page[data-mode='public'] .plp-section-title,
+.plp-page[data-mode='public'] .plp-story-title {
+  font-size: clamp(2.2rem, 4.8vw, 4.2rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+}
+
+.plp-page[data-mode='public'] .plp-work-section,
+.plp-page[data-mode='public'] .plp-dossier-section {
+  width: 100%;
+  max-width: none;
+  margin-top: 2rem;
+  padding: clamp(4rem, 9vw, 7rem) max(1.25rem, calc((100% - 76rem) / 2));
+  background: #f7f5f8;
+  color: #17121a;
+}
+
+.plp-page[data-mode='public'] .plp-work-section .plp-section-title,
+.plp-page[data-mode='public'] .plp-work-section .plp-work-copy,
+.plp-page[data-mode='public'] .plp-dossier-section .plp-section-title,
+.plp-page[data-mode='public'] .plp-dossier-section .plp-dossier-heading,
+.plp-page[data-mode='public'] .plp-dossier-section .plp-dossier-body {
+  color: #17121a;
+}
+
+.plp-page[data-mode='public'] .plp-work-section .plp-section-kicker,
+.plp-page[data-mode='public'] .plp-dossier-section .plp-section-kicker {
+  color: #6600ae;
+}
+
+.plp-page[data-customer='amaris'][data-mode='public'] .plp-work-section .plp-section-kicker,
+.plp-page[data-customer='amaris'][data-mode='public'] .plp-dossier-section .plp-section-kicker {
+  color: #1c2567;
+}
+
+.plp-page[data-mode='public'] .plp-work-item,
+.plp-page[data-mode='public'] .plp-dossier-card {
+  border-top-color: #e3dfe8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-page .story-title,
+  .story-page .story-lede,
+  .story-page .story-kicker {
+    animation: none;
+    transform: none;
+  }
+}
+
+/* The sample films carry their own titles. The poster type gets the first screen.
+   The film is the next beat, a stage you can actually watch. */
+
+.story-page .story-hero:has(.story-film) {
+  background: #0e0e10;
+}
+
+.story-page .story-hero:has(.story-film) .story-copy {
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 8.5rem 0 2.75rem;
+  pointer-events: auto;
+}
+
+.story-page .story-hero:has(.story-film) .story-stage {
+  position: relative;
+  top: auto;
+  right: auto;
+  left: auto;
+  height: auto;
+  width: min(76rem, calc(100% - 3rem));
+  margin: 0 auto 5rem;
+}
+
+.story-page .story-hero:has(.story-film) .story-films,
+.story-page .story-hero:has(.story-film) .story-film,
+.story-page .story-hero:has(.story-film) .story-film video {
+  height: auto;
+  min-height: 0;
+}
+
+.story-page .story-hero:has(.story-film) .story-films {
+  overflow: hidden;
+  border-radius: 1.75rem;
+  background: #070608;
+  box-shadow: 0 50px 100px -40px rgb(0 0 0 / 0.7);
+}
+
+.story-page .story-hero:has(.story-film) .story-film video {
+  position: static;
+  z-index: auto;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.story-page .story-hero:has(.story-film) .story-shade {
+  display: none;
+}
+
+.story-page .story-hero:has(.story-film) .story-film figcaption,
+.story-page:not([data-customer='amaris']):not([data-customer='mantu'])
+  .story-hero:has(.story-film)
+  .story-film
+  figcaption {
+  position: static;
+  z-index: auto;
+  display: block;
+  max-width: none;
+  padding: 0.95rem 1.2rem 1.05rem;
+  color: #f4f1ea;
+}

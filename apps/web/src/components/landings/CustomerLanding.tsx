@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LANDING_REFUSAL_KEY,
-  MANTU_MARK,
   composeLanding,
+  landingWordmark,
   composePage,
   landingBrandSlug,
   landingChoice,
@@ -234,6 +234,7 @@ function StoryPage({
     (section) => section.kind !== 'work' && section.kind !== 'story' && section.kind !== 'outcome',
   );
   const brand = landingBrandSlug(page);
+  const wordmark = page.anonymized ? null : landingWordmark(brand);
   const reduced = useReducedMotion();
   const pack = brand ? composeLanding({ customer: brand, reducedMotion: reduced }) : null;
   const note = landingSourceNote(page.origin) || null;
@@ -280,10 +281,15 @@ function StoryPage({
         <div className="story-wrap story-bar-inner">
           <div className="story-brandline">
             <p className="story-mark" translate="no">
-              {brand === 'mantu' ? (
-                <img className="story-mark-img" src={MANTU_MARK} alt="" width={525} height={342} />
-              ) : null}
-              {page.name || 'Vision'}
+              {wordmark ? (
+                <img
+                  className="story-mark-img story-wordmark"
+                  src={wordmark}
+                  alt={brand === 'amaris' ? 'Amaris Consulting' : 'Mantu'}
+                />
+              ) : (
+                page.name || 'Vision'
+              )}
             </p>
             <p className="story-prepared">Prepared with Vision</p>
           </div>
@@ -291,7 +297,8 @@ function StoryPage({
         </div>
       </header>
       <main id="story">
-        <section className="story-wrap story-hero">
+        <section className="story-hero">
+          <div className="story-wrap story-hero-grid">
           <div className="story-copy">
             {brand === 'amaris' ? (
               <p className="story-kicker">Part of Mantu</p>
@@ -331,22 +338,25 @@ function StoryPage({
               {story || outcome ? <a href="#story-close">The approach</a> : null}
             </nav>
           </div>
-          {brand === 'mantu' ? (
+          {brand === 'mantu' && !page.anonymized ? (
             <div className="story-orbit" aria-hidden="true">
               <span />
               <span />
               <span />
-              <b data-tone="scope">Scope</b>
-              <b data-tone="proof">Proof</b>
-              <b data-tone="film">Film</b>
+              <i>your operations review</i>
+              <b data-tone="insights">Insights</b>
+              <b data-tone="metrics">Metrics</b>
+              <b data-tone="outcomes">Outcomes</b>
             </div>
-          ) : (
-            <div className="story-constellation" aria-hidden="true" />
-          )}
-          <div className="story-stage" id="story-film">
-            <Films videos={page.videos} />
+          ) : null}
           </div>
-          {work.length > 0 ? (
+        </section>
+        {page.videos.length > 0 ? (
+          <section className="story-film-band" id="story-film" aria-label="Film">
+            <Films videos={page.videos} />
+          </section>
+        ) : null}
+        {work.length > 0 ? (
             <section
               className="story-work-block"
               id="story-scope"
@@ -372,7 +382,6 @@ function StoryPage({
               </ol>
             </section>
           ) : null}
-        </section>
         {story || outcome ? (
           <section
             className="story-wrap story-section"
@@ -408,6 +417,10 @@ function StoryPage({
             Recorded.
           </p>
         ) : null}
+        <footer className="story-foot">
+          {wordmark ? <img className="story-wordmark" src={wordmark} alt="" /> : null}
+          <p>Prepared with Vision</p>
+        </footer>
       </main>
       {choice === 'pending' ? <CookieNotice onAccept={onAccept} onRefuse={onRefuse} /> : null}
       {askName ? <NameForm error={saveError} onSave={onSaveName} /> : null}

@@ -84,4 +84,6 @@ export * from './stories/landing-share.js';
 export * from './stories/landing-blueprint.js';
 export * from './stories/design-skills.js';
 export * from './stories/landing-design-engine.js';
+export * from './stories/landing-skills.js';
+export * from './stories/higgsfield.js';
 export * from './stories/web-rea.js';

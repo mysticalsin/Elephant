@@ -176,8 +176,21 @@ function unnamed(customer: string, reducedMotion: boolean): LandingShown {
   };
 }
 
-/** The supplied Mantu symbol. It is not redrawn, and Amaris does not use it. */
+/** The supplied Mantu symbol. It is not redrawn, and documents still use it. */
 export const MANTU_MARK = '/brand/symbol-white.png';
+
+/** Official Mantu wordmark from Merci Second Brain. Dark heroes use the white raster. */
+export const MANTU_WORDMARK = '/brand/mantu-white.png';
+
+/** Official Amaris Consulting lockup. It already includes Part of Mantu. */
+export const AMARIS_WORDMARK = '/brand/amaris-white.png';
+
+/** The wordmark a branded landing shows. Anonymized pages pass null and show none. */
+export function landingWordmark(slug: string | null | undefined): string | null {
+  if (slug === 'mantu') return MANTU_WORDMARK;
+  if (slug === 'amaris') return AMARIS_WORDMARK;
+  return null;
+}
 
 /** Mantu shows the supplied symbol. Amaris shows no mark. */
 export function markHolds(slug: string, src: string | null): boolean {

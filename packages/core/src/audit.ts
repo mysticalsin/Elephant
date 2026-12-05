@@ -92,6 +92,8 @@ export const AUDIT_ACTIONS = [
   'landing.link_view',
   'landing.forward',
   'landing.generate',
+  'landing.skill',
+  'landing.higgsfield',
   'landing.publish',
   'landing.archive',
   'landing.update',

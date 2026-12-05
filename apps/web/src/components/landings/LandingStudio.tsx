@@ -39,6 +39,7 @@ import {
   SavedLandingsRail,
   type SavedLandingSummary,
 } from '@/components/landings/SavedLandingsRail';
+import { StudioCraft, type HeroMedia } from '@/components/landings/StudioCraft';
 import { StudioModelPanel, type StudioModelStatus } from '@/components/landings/StudioModelPanel';
 import {
   StudioPreviewStage,
@@ -693,6 +694,7 @@ function DocumentSend({ page }: { page: StudioPage }) {
 function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
   // Core briefing inputs
   const [customer, setCustomer] = useState<LandingCustomer>('mantu');
+  const [heroMedia, setHeroMedia] = useState<HeroMedia | null>(null);
   const [recipientCompany, setRecipientCompany] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [context, setContext] = useState('');
@@ -1045,6 +1047,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
         formData.set('includeCompanyFacts', String(includeCompanyFacts));
         if (news.length > 0) formData.set('news', JSON.stringify(news));
         if (validVideoIds.length > 0) formData.set('videoIds', JSON.stringify(validVideoIds));
+        if (heroMedia) formData.set('heroMedia', JSON.stringify(heroMedia));
         formData.set('autoMatchVideos', 'false');
         formData.set('save', 'true');
         for (const item of files) {
@@ -1072,6 +1075,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
             includeCompanyFacts,
             ...(news.length > 0 ? { news } : {}),
             ...(validVideoIds.length > 0 ? { videoIds: validVideoIds } : {}),
+            ...(heroMedia ? { heroMedia } : {}),
             autoMatchVideos: false,
             save: true,
           },
@@ -1251,6 +1255,8 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
           onStatusChange={(next) => setSources((prev) => ({ ...prev, model: next }))}
         />
       </div>
+
+      <StudioCraft onHeroMedia={setHeroMedia} />
 
       <div className={fullStage ? 'studio-workbench' : 'grid min-w-0 gap-6'}>
         {/* Left Controls Pane */}

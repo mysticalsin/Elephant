@@ -187,7 +187,7 @@ describe('PersonalizedLanding', () => {
 
     const mantuMark = mantuView.container.querySelector('.plp-mark-img');
     expect(mantuMark).not.toBeNull();
-    expect(mantuMark).toHaveAttribute('src', '/brand/symbol-white.png');
+    expect(mantuMark).toHaveAttribute('src', '/brand/mantu-white.png');
 
     const mantuWork = mantuView.container.querySelector('[data-region="work"]');
     expect(mantuWork?.querySelectorAll('.plp-work-index')).toHaveLength(0);
@@ -204,7 +204,10 @@ describe('PersonalizedLanding', () => {
     expect(amarisRoot).toHaveAttribute('data-accent', '#1C2567');
     expect(amarisRoot).toHaveAttribute('data-highlight', '#FFDD77');
     expect(amarisRoot).toHaveAttribute('data-font', 'Space Grotesk');
-    expect(amarisView.container.querySelector('.plp-mark-img')).toBeNull();
+    expect(amarisView.container.querySelector('.plp-mark-img')).toHaveAttribute(
+      'src',
+      '/brand/amaris-white.png',
+    );
     expect(screen.getAllByText('Part of Mantu').length).toBeGreaterThan(0);
 
     const amarisWork = amarisView.container.querySelector('[data-region="work"]');

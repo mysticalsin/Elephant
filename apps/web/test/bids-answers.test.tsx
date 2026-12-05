@@ -290,7 +290,7 @@ describe('bid answers', () => {
     expect(story).toHaveAttribute('data-customer', 'mantu');
     expect(story?.querySelector('.story-mark-img')).toHaveAttribute(
       'src',
-      '/brand/symbol-white.png',
+      '/brand/mantu-white.png',
     );
     expect(screen.getByRole('link', { name: 'PowerPoint' })).toHaveAttribute(
       'href',

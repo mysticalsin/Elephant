@@ -1,7 +1,7 @@
 import {
   LANDING_REFUSAL_KEY,
-  MANTU_MARK,
   landingChoice,
+  landingWordmark,
   landingOpenEvent,
   publicHttpsUrl,
   type LandingActionItem,
@@ -376,7 +376,8 @@ export function PersonalizedLanding({
 
   const effectiveSlug = slug?.trim() || (spec.anonymized ? 'briefing' : spec.customer);
   const brandCustomer = spec.anonymized ? null : spec.customer;
-  const showMantuMark = brandCustomer === 'mantu';
+  const wordmark = spec.anonymized ? null : landingWordmark(spec.customer);
+  const heroMediaUrl = spec.heroMedia ? publicHttpsUrl(spec.heroMedia.url) : null;
   const isAmaris = brandCustomer === 'amaris';
   const showWorkNumbers = isAmaris;
   const displayBrandName = spec.anonymized ? 'Vision' : spec.customerName || 'Vision';
@@ -665,8 +666,12 @@ export function PersonalizedLanding({
         <header className="plp-bar">
           <div className="plp-wrap plp-bar-inner">
             <div className="plp-lockup" translate="no">
-              {showMantuMark ? (
-                <img className="plp-mark-img" src={MANTU_MARK} alt="" width={525} height={342} />
+              {wordmark ? (
+                <img
+                  className="plp-mark-img plp-wordmark"
+                  src={wordmark}
+                  alt={isAmaris ? 'Amaris Consulting' : 'Mantu'}
+                />
               ) : null}
               <span className="plp-brand-name">{displayBrandName}</span>
               {isAmaris ? <span className="plp-brand-affiliation">Part of Mantu</span> : null}
@@ -725,6 +730,16 @@ export function PersonalizedLanding({
                 </h1>
 
                 {spec.lede ? <p className="plp-lede">{spec.lede}</p> : null}
+
+                {heroMediaUrl && spec.heroMedia ? (
+                  <figure className="plp-hero-media">
+                    {spec.heroMedia.kind === 'video' ? (
+                      <video controls playsInline preload="metadata" src={heroMediaUrl} />
+                    ) : (
+                      <img src={heroMediaUrl} alt="" />
+                    )}
+                  </figure>
+                ) : null}
 
                 {displayRecipientName ? (
                   <p className="plp-greeting">{`Prepared for ${displayRecipientName}`}</p>

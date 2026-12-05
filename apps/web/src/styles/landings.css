@@ -4284,3 +4284,446 @@
   border: 1px solid rgb(255 255 255 / 0.16);
   box-shadow: none;
 }
+
+/* v2 cinematic craft: Merci wash for Mantu, Beyond the Data photo for Amaris. */
+
+.story-page[data-customer='mantu'],
+.story-page[data-customer='amaris'] {
+  background: #05071a;
+  color: #fff;
+}
+
+.story-wordmark,
+.story-page .story-mark-img.story-wordmark,
+.plp-wordmark {
+  display: block;
+  width: auto;
+  height: 1.9rem;
+  max-width: 11rem;
+}
+
+.story-page[data-customer='amaris'] .story-wordmark,
+.story-page[data-customer='amaris'] .story-mark-img.story-wordmark,
+.plp-page[data-customer='amaris'] .plp-wordmark {
+  height: 2.35rem;
+  max-width: 16rem;
+}
+
+.story-page[data-customer='mantu'] .story-hero,
+.story-page[data-customer='amaris'] .story-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 100svh;
+  padding: 7.5rem 0 4.5rem;
+  overflow: hidden;
+}
+
+.story-page[data-customer='mantu'] .story-hero {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 80%, rgb(102 0 174 / 0.4), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 30%, rgb(219 100 255 / 0.25), transparent 50%),
+    radial-gradient(ellipse 50% 40% at 50% 50%, rgb(28 37 103 / 0.6), transparent 60%),
+    #05071a;
+}
+
+.story-page[data-customer='amaris'] .story-hero::before {
+  content: '';
+  position: absolute;
+  inset: -2rem;
+  background:
+    linear-gradient(135deg, rgb(13 13 18 / 0.82), rgb(13 13 18 / 0.55) 50%, rgb(13 13 18 / 0.78)),
+    url('/landings/amaris.jpg') center / cover;
+  filter: blur(10px);
+  transform: scale(1.06);
+}
+
+.story-page[data-customer='mantu'] .story-hero-grid,
+.story-page[data-customer='amaris'] .story-hero-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(16rem, 0.85fr);
+  gap: 3rem;
+  align-items: center;
+  width: min(77.5rem, 100%);
+}
+
+.story-page[data-customer='amaris'] .story-hero-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.story-page[data-customer='mantu'] .story-kicker,
+.story-page[data-customer='amaris'] .story-kicker {
+  display: inline-flex;
+  width: fit-content;
+  margin: 0 0 1.5rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid #d4a853;
+  border-radius: 999px;
+  background: rgb(212 168 83 / 0.1);
+  color: #d4a853;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.story-page[data-customer='amaris'] .story-kicker {
+  border-color: #e5b94e;
+  color: #e5b94e;
+  background: rgb(229 185 78 / 0.1);
+}
+
+.story-page[data-customer='mantu'] .story-title,
+.story-page[data-customer='amaris'] .story-title {
+  max-width: 11ch;
+  font-size: clamp(2.75rem, 8vw, 7.5rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+}
+
+.story-page[data-customer='mantu'] .story-title-mark {
+  background: linear-gradient(135deg, #d4a853 0%, #db64ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.story-page[data-customer='amaris'] .story-title-mark {
+  display: inline-block;
+  margin-top: 0.08em;
+  padding: 0.02em 0.18em 0.08em;
+  border: 1.5px solid #e5b94e;
+  border-radius: 0.7em;
+  color: #e5b94e;
+  -webkit-text-fill-color: #e5b94e;
+  -webkit-text-stroke: 0;
+}
+
+.story-page[data-customer='mantu'] .story-lede,
+.story-page[data-customer='amaris'] .story-lede {
+  max-width: 36rem;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 1.2rem;
+  line-height: 1.6;
+}
+
+.story-page[data-customer='mantu'] a.story-cta:link,
+.story-page[data-customer='mantu'] a.story-cta:visited {
+  border-radius: 999px;
+  background: #d4a853;
+  color: #05071a;
+}
+
+.story-page[data-customer='amaris'] a.story-cta:link,
+.story-page[data-customer='amaris'] a.story-cta:visited {
+  border-radius: 999px;
+  background: #e5b94e;
+  color: #0d0d12;
+}
+
+.story-page[data-customer='mantu'] .story-pills,
+.story-page[data-customer='amaris'] .story-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.75rem;
+}
+
+.story-page[data-customer='mantu'] .story-pills a,
+.story-page[data-customer='amaris'] .story-pills a {
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 999px;
+  color: rgb(255 255 255 / 0.82);
+  padding: 0.4rem 0.85rem;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.story-page[data-customer='mantu'] .story-orbit {
+  position: relative;
+  width: min(22rem, 70vw);
+  height: min(22rem, 70vw);
+  margin-inline: auto;
+}
+
+.story-page[data-customer='mantu'] .story-orbit span {
+  position: absolute;
+  inset: 12%;
+  border: 1px solid rgb(212 168 83 / 0.45);
+  border-radius: 50%;
+}
+
+.story-page[data-customer='mantu'] .story-orbit span:nth-child(2) {
+  inset: 24%;
+}
+
+.story-page[data-customer='mantu'] .story-orbit span:nth-child(3) {
+  inset: 36%;
+}
+
+.story-page[data-customer='mantu'] .story-orbit i,
+.story-page[data-customer='mantu'] .story-orbit b {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(20 16 40 / 0.85);
+  color: #fff;
+  font-size: 0.78rem;
+  font-style: normal;
+  font-weight: 500;
+  text-align: center;
+}
+
+.story-page[data-customer='mantu'] .story-orbit i {
+  inset: 38%;
+  background: radial-gradient(circle at 40% 30%, #f0b7c8, #d4a853 42%, #db64ff);
+  color: #1a1020;
+  font-size: 0.85rem;
+  line-height: 1.15;
+  padding: 0.6rem;
+}
+
+.story-page[data-customer='mantu'] .story-orbit b[data-tone='insights'] {
+  top: 46%;
+  left: 0;
+  padding: 0.35rem 0.7rem;
+}
+
+.story-page[data-customer='mantu'] .story-orbit b[data-tone='metrics'] {
+  top: 18%;
+  right: 0;
+  padding: 0.35rem 0.7rem;
+}
+
+.story-page[data-customer='mantu'] .story-orbit b[data-tone='outcomes'] {
+  right: 4%;
+  bottom: 16%;
+  padding: 0.35rem 0.7rem;
+}
+
+.story-film-band {
+  padding: 4.5rem 1.25rem 5rem;
+  background: #05071a;
+}
+
+.story-film-band .story-films {
+  width: min(68rem, 100%);
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 1.4rem;
+  background:
+    linear-gradient(#07060c, #07060c) padding-box,
+    linear-gradient(135deg, #d4a853, #db64ff) border-box;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.35);
+}
+
+.story-film-band .story-film video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #07060c;
+  object-fit: cover;
+}
+
+.story-film-band figcaption {
+  padding: 0.85rem 1.1rem 1rem;
+  background: #0d1117;
+  color: #f4f1ea;
+}
+
+.story-page .story-work-block {
+  margin: 0;
+  padding: clamp(4.5rem, 9vw, 7rem) max(1.25rem, calc((100% - 76rem) / 2));
+  background: #f8f7fc;
+  color: #1a1a1f;
+}
+
+.story-page .story-work-block h2,
+.story-page .story-work-block p {
+  color: #1a1a1f;
+}
+
+.story-page[data-customer='mantu'] .story-section,
+.story-page[data-customer='amaris'] .story-section {
+  background: #05071a;
+  color: #fff;
+}
+
+.story-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 2rem max(1.25rem, calc((100% - 76rem) / 2)) 2.5rem;
+  background: #05071a;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.plp-page[data-customer='mantu'] .plp-hero-band,
+.plp-page[data-customer='amaris'] .plp-hero-band {
+  position: relative;
+  min-height: 100svh;
+  background:
+    radial-gradient(ellipse 70% 55% at 80% 30%, rgb(219 100 255 / 0.28), transparent 55%),
+    radial-gradient(ellipse 60% 50% at 15% 80%, rgb(102 0 174 / 0.4), transparent 60%),
+    #05071a;
+}
+
+.plp-page[data-customer='amaris'] .plp-hero-band {
+  background:
+    linear-gradient(180deg, rgb(13 13 18 / 0.72), rgb(13 13 18 / 0.88)),
+    url('/landings/amaris.jpg') center / cover;
+}
+
+.plp-page[data-customer='mantu'] .plp-title-mark,
+.plp-page[data-customer='mantu'][data-mode='preview'] .plp-title-mark,
+.plp-page[data-customer='mantu'][data-mode='public'] .plp-title-mark {
+  background: linear-gradient(135deg, #d4a853, #db64ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.plp-page[data-customer='amaris'] .plp-title-mark,
+.plp-page[data-customer='amaris'][data-mode='preview'] .plp-title-mark,
+.plp-page[data-customer='amaris'][data-mode='public'] .plp-title-mark {
+  color: #e5b94e;
+  -webkit-text-fill-color: #e5b94e;
+}
+
+.plp-hero-media {
+  margin: 1.5rem 0 0;
+  overflow: hidden;
+  border-radius: 1.25rem;
+}
+
+.plp-hero-media img,
+.plp-hero-media video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: cover;
+}
+
+@media (max-width: 900px) {
+  .story-page[data-customer='mantu'] .story-hero-grid,
+  .story-page[data-customer='amaris'] .story-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .story-page[data-customer='mantu'] .story-orbit {
+    display: none;
+  }
+
+  .story-page[data-customer='mantu'] .story-hero-actions,
+  .story-page[data-customer='amaris'] .story-hero-actions {
+    flex-direction: column;
+  }
+
+  .story-page[data-customer='mantu'] a.story-cta:link,
+  .story-page[data-customer='mantu'] a.story-cta:visited,
+  .story-page[data-customer='amaris'] a.story-cta:link,
+  .story-page[data-customer='amaris'] a.story-cta:visited,
+  .story-page[data-customer='mantu'] a.story-cta-ghost:link,
+  .story-page[data-customer='amaris'] a.story-cta-ghost:link {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-page[data-customer='amaris'] .story-hero::before,
+  .story-page[data-customer='mantu'] .story-orbit span {
+    filter: none;
+    animation: none;
+  }
+}
+
+.story-page[data-customer='mantu'],
+.story-page[data-customer='amaris'] {
+  position: relative;
+}
+
+.story-page[data-customer='mantu'] .story-bar,
+.story-page[data-customer='amaris'] .story-bar {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 0;
+  left: 0;
+  background: transparent;
+}
+
+.story-page[data-customer='mantu'] .story-hero,
+.story-page[data-customer='amaris'] .story-hero {
+  display: flex;
+  grid-template-columns: none;
+  grid-template-areas: none;
+}
+
+.story-page[data-customer='mantu'] .story-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 0.8fr);
+  grid-template-areas: none;
+  align-items: center;
+}
+
+.story-page[data-customer='mantu'] .story-copy,
+.story-page[data-customer='amaris'] .story-copy,
+.story-page[data-customer='mantu'] .story-orbit {
+  grid-area: auto;
+  grid-column: auto;
+  grid-row: auto;
+}
+
+.story-page[data-customer='mantu'] .story-copy {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.story-page[data-customer='mantu'] .story-orbit {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.story-page[data-customer='mantu'] .story-title::after,
+.story-page[data-customer='amaris'] .story-title::after {
+  content: none;
+}
+
+.story-page[data-customer='mantu'] a.story-cta-ghost:link,
+.story-page[data-customer='mantu'] a.story-cta-ghost:visited,
+.story-page[data-customer='amaris'] a.story-cta-ghost:link,
+.story-page[data-customer='amaris'] a.story-cta-ghost:visited {
+  background: transparent;
+  color: #fff;
+  border: 1.5px solid rgb(255 255 255 / 0.45);
+  box-shadow: none;
+}
+
+@media (max-width: 899px) {
+  .story-page[data-customer='mantu'] .story-hero-grid,
+  .story-page[data-customer='amaris'] .story-hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .story-page[data-customer='mantu'] .story-orbit {
+    display: none;
+  }
+
+  .story-page[data-customer='mantu'] .story-copy,
+  .story-page[data-customer='amaris'] .story-copy,
+  .story-page[data-customer='mantu'] .story-lede,
+  .story-page[data-customer='amaris'] .story-lede,
+  .story-page[data-customer='mantu'] .story-title,
+  .story-page[data-customer='amaris'] .story-title {
+    max-width: none;
+    width: auto;
+  }
+}

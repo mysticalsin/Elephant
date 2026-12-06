@@ -40,6 +40,9 @@ const envSchema = z
      * Losing it makes stored tokens unreadable. Not a token.
      */
     MCP_CREDENTIAL_KEY: z.string().optional(),
+    /** Optional Higgsfield Key ID. The secret never reaches the browser. */
+    HIGGSFIELD_KEY_ID: z.string().optional(),
+    HIGGSFIELD_KEY_SECRET: z.string().optional(),
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
     /** Optional R2 S3 credentials enabling direct browser-to-R2 presigned multipart uploads. */
     R2_ACCOUNT_ID: z
@@ -114,6 +117,9 @@ export interface AppConfig {
     /** Seals MCP connection tokens at rest (AES-GCM). Losing it makes stored tokens unreadable. */
     /** Null when the secret is absent. MCP routes then fail closed; the rest of the API still boots. */
     mcpCredentialKey: string | null;
+    /** Present together when the Worker env supplies a Higgsfield key. */
+    higgsfieldKeyId: string | null;
+    higgsfieldKeySecret: string | null;
     bootstrapAdminEmail: string;
   };
 }
@@ -138,6 +144,12 @@ function usableMcpKey(key: string | undefined, others: readonly string[]): strin
     }
   }
   return canonical;
+}
+
+function presentSecret(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 function canonicalSecret(value: string): string | null {
@@ -252,6 +264,8 @@ export function loadConfig(source: object): AppConfig {
         v.MEDIA_TOKEN_SECRET,
       ]),
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
+      higgsfieldKeyId: presentSecret(v.HIGGSFIELD_KEY_ID),
+      higgsfieldKeySecret: presentSecret(v.HIGGSFIELD_KEY_SECRET),
     },
   };
 }

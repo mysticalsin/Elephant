@@ -279,7 +279,7 @@ describe('bid answers', () => {
       await screen.findByRole('heading', { level: 1, name: 'TEST Harbour bid' }),
     ).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Buyer' })).toBeVisible();
-    expect(screen.getByText('TEST Harbour')).toBeVisible();
+    expect(screen.getByText('TEST Harbour', { selector: '.story-prose' })).toBeVisible();
     expect(document.querySelector('video')).toHaveAttribute(
       'src',
       `/api/bids/${BID}/assets/${videoId}`,
@@ -290,7 +290,7 @@ describe('bid answers', () => {
     expect(story).toHaveAttribute('data-customer', 'mantu');
     expect(story?.querySelector('.story-mark-img')).toHaveAttribute(
       'src',
-      '/brand/symbol-white.png',
+      '/brand/mantu-white.png',
     );
     expect(screen.getByRole('link', { name: 'PowerPoint' })).toHaveAttribute(
       'href',

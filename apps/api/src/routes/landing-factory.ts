@@ -3,6 +3,7 @@ import { proposalDocx, proposalPptx, type OfficeMedia } from '@vision/cf/bids/of
 import { readUpload } from '@vision/cf/knowledge/upload';
 import {
   AppError,
+  applyLandingSkill,
   buildCritiquePrompt,
   buildLandingPackForSpec,
   buildLandingPrompt,
@@ -76,6 +77,7 @@ import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv, StaffUser } from '../types.js';
 import { idParam, parseJson, parseOptionalJson } from '../validate.js';
 import { pastWorkFor, pastWorkText } from './bid-past.js';
+import { loadActiveLandingSkill, registerStudioCraft } from './studio-craft.js';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -507,6 +509,7 @@ interface ParsedGenerateRequest {
   videoIds: string[];
   autoMatchVideos: boolean;
   extraFilms: { url: string; title: string }[];
+  heroMedia: { kind: 'image' | 'video'; url: string } | null;
   files: File[];
   save: boolean;
 }
@@ -756,6 +759,7 @@ async function parseGenerateRequest(c: Context<AppEnv>): Promise<ParsedGenerateR
       recipientCompany,
       anonymized,
     );
+    const heroMedia = parseHeroMedia(formJsonField(form, 'heroMedia'));
     const save = parseBooleanValue(formText(form, 'save'), true, 'save');
     const rawFiles = [...form.getAll('files'), ...form.getAll('file')].filter(
       (entry): entry is File => entry instanceof File && entry.size > 0,
@@ -780,6 +784,7 @@ async function parseGenerateRequest(c: Context<AppEnv>): Promise<ParsedGenerateR
       videoIds,
       autoMatchVideos,
       extraFilms,
+      heroMedia,
       files: rawFiles,
       save,
     };
@@ -829,6 +834,7 @@ async function parseGenerateRequest(c: Context<AppEnv>): Promise<ParsedGenerateR
   const videoIds = parseUlidList(body.videoIds, MAX_VIDEO_IDS, 'videoIds');
   const autoMatchVideos = parseBooleanValue(body.autoMatchVideos, false, 'autoMatchVideos');
   const extraFilms = parseExtraFilms(body.extraFilms, customer, recipientCompany, anonymized);
+  const heroMedia = parseHeroMedia(body.heroMedia);
   const save = parseBooleanValue(body.save, true, 'save');
 
   return {
@@ -848,9 +854,24 @@ async function parseGenerateRequest(c: Context<AppEnv>): Promise<ParsedGenerateR
     videoIds,
     autoMatchVideos,
     extraFilms,
+    heroMedia,
     files: [],
     save,
   };
+}
+
+function parseHeroMedia(raw: unknown): { kind: 'image' | 'video'; url: string } | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AppError('validation', 'heroMedia must be an object.');
+  }
+  const record = raw as { kind?: unknown; url?: unknown };
+  const kind = record.kind === 'image' || record.kind === 'video' ? record.kind : null;
+  const url = typeof record.url === 'string' ? publicHttpsUrl(record.url) : null;
+  if (kind === null || url === null) {
+    throw new AppError('validation', 'That hero media cannot be used.');
+  }
+  return { kind, url };
 }
 
 function mergeEditableSpecFields(
@@ -1083,6 +1104,7 @@ export function landingFactoryRoutes(
   };
 
   app.use('/api/landing-pages/studio/*', requireUser, requireBidSection);
+  registerStudioCraft(app, deps);
   app.use('/api/landing-pages/personalized', requireUser, requireBidSection);
   app.use('/api/landing-pages/personalized/*', requireUser, requireBidSection);
 
@@ -1489,11 +1511,12 @@ export function landingFactoryRoutes(
     const baseline = synthesizePersonalizedLanding(synthInput);
     let currentSpec = baseline.spec;
     let engine: 'deterministic' | LandingModelProvider = 'deterministic';
+    const activeSkill = await loadActiveLandingSkill(deps);
 
     const resolvedModel = await resolveLandingModelKey(deps);
     if (resolvedModel !== null) {
       const doFetch = options.fetchModel ?? globalThis.fetch;
-      const pass1Prompt = buildLandingPrompt(synthInput);
+      const pass1Prompt = applyLandingSkill(buildLandingPrompt(synthInput), activeSkill);
       const rawPass1 = await callLandingProviderModel({
         provider: resolvedModel.provider,
         apiKey: resolvedModel.key,
@@ -1512,7 +1535,10 @@ export function landingFactoryRoutes(
             merged1.quality.findings.length > 0 ||
             merged1.quality.repairsApplied.length > 0;
           if (needsRefine) {
-            const pass2Prompt = buildCritiquePrompt(currentSpec, merged1.quality);
+            const pass2Prompt = applyLandingSkill(
+              buildCritiquePrompt(currentSpec, merged1.quality),
+              activeSkill,
+            );
             const rawPass2 = await callLandingProviderModel({
               provider: resolvedModel.provider,
               apiKey: resolvedModel.key,
@@ -1536,7 +1562,12 @@ export function landingFactoryRoutes(
       ...(input.recipientCompany ? { recipientCompany: input.recipientCompany } : {}),
       ...(input.recipientName ? { recipientName: input.recipientName } : {}),
     });
-    const finalSpec = polished.spec;
+    const finalSpec = {
+      ...polished.spec,
+      // Anonymized pages are public JSON. A skill id must not carry a brand name.
+      ...(input.anonymized ? {} : { skillId: activeSkill.id }),
+      ...(input.heroMedia ? { heroMedia: input.heroMedia } : {}),
+    };
     const finalQuality = polished.quality;
     const finalPage = specToComposedPage(finalSpec);
     const finalPack = buildLandingPackForSpec(finalSpec, finalQuality);

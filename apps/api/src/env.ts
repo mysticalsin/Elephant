@@ -40,6 +40,9 @@ export interface Env {
   /** Seals MCP connection tokens at rest (AES-GCM). The value is a Worker secret, never committed. */
   /** Absent until an admin sets it. The rest of the Worker still starts. */
   MCP_CREDENTIAL_KEY?: string;
+  /** Optional. Bids Studio can also store a sealed Higgsfield key. Never commit a real value. */
+  HIGGSFIELD_KEY_ID?: string;
+  HIGGSFIELD_KEY_SECRET?: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
   /**
    * Plain Worker var, not a binding. Unset runs the purge.

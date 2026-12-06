@@ -230,6 +230,15 @@ export interface PersonalizedLandingSpec {
   news: readonly NewsItem[];
   sources: readonly LandingSourceRef[];
   motionSpec: LandingMotionSpec;
+  /** The Vision skill that shaped this page. Absent on pages built before skills. */
+  skillId?: string;
+  /** A Higgsfield still or clip attached to the hero. */
+  heroMedia?: LandingHeroMedia;
+}
+
+export interface LandingHeroMedia {
+  kind: 'image' | 'video';
+  url: string;
 }
 
 export interface LandingInputDocument {

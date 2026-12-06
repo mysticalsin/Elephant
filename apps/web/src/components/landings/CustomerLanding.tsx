@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LANDING_REFUSAL_KEY,
-  MANTU_MARK,
   composeLanding,
+  landingWordmark,
   composePage,
   landingBrandSlug,
   landingChoice,
@@ -146,6 +146,15 @@ function NameForm({ error, onSave }: { error: boolean; onSave: (name: string) =>
   );
 }
 
+function splitAccent(text: string, words: number): { lead: string; last: string } {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length <= words) return { lead: '', last: text.trim() };
+  return {
+    lead: parts.slice(0, -words).join(' '),
+    last: parts.slice(-words).join(' '),
+  };
+}
+
 function Films({ videos }: { videos: readonly PageVideo[] }) {
   const playable = videos.flatMap((video) => {
     const src = playableVideoSrc(video.src);
@@ -168,6 +177,7 @@ function Films({ videos }: { videos: readonly PageVideo[] }) {
             data-video-kind={video.kind}
             data-offer="film"
           />
+          <div className="story-shade" aria-hidden="true" />
           <figcaption>{video.title}</figcaption>
         </figure>
       ))}
@@ -224,6 +234,7 @@ function StoryPage({
     (section) => section.kind !== 'work' && section.kind !== 'story' && section.kind !== 'outcome',
   );
   const brand = landingBrandSlug(page);
+  const wordmark = page.anonymized ? null : landingWordmark(brand);
   const reduced = useReducedMotion();
   const pack = brand ? composeLanding({ customer: brand, reducedMotion: reduced }) : null;
   const note = landingSourceNote(page.origin) || null;
@@ -268,32 +279,90 @@ function StoryPage({
       </a>
       <header className="story-bar">
         <div className="story-wrap story-bar-inner">
-          <p className="story-mark" translate="no">
-            {brand === 'mantu' ? (
-              <img className="story-mark-img" src={MANTU_MARK} alt="" width={525} height={342} />
-            ) : null}
-            {page.name || 'Vision'}
-          </p>
-          <p className="story-prepared">Prepared with Vision</p>
+          <div className="story-brandline">
+            <p className="story-mark" translate="no">
+              {wordmark ? (
+                <img
+                  className="story-mark-img story-wordmark"
+                  src={wordmark}
+                  alt={brand === 'amaris' ? 'Amaris Consulting' : 'Mantu'}
+                />
+              ) : (
+                page.name || 'Vision'
+              )}
+            </p>
+            <p className="story-prepared">Prepared with Vision</p>
+          </div>
           <p className="story-flag">{page.anonymized ? 'Anonymized' : 'Not anonymized'}</p>
         </div>
       </header>
       <main id="story">
-        <section className="story-wrap story-hero">
+        <section className="story-hero">
+          <div className="story-wrap story-hero-grid">
           <div className="story-copy">
             {brand === 'amaris' ? (
               <p className="story-kicker">Part of Mantu</p>
             ) : page.name ? (
               <p className="story-kicker">Work with {page.name}</p>
             ) : null}
-            {page.headline ? <h1 className="story-title">{page.headline}</h1> : null}
+            {page.headline ? (
+              <h1 className="story-title">
+                {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead ? (
+                  <>{splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead} </>
+                ) : null}
+                <span className="story-title-mark">
+                  {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).last}
+                </span>
+              </h1>
+            ) : null}
             {page.lede ? <p className="story-lede">{page.lede}</p> : null}
+            <div className="story-hero-actions">
+              {page.videos.length > 0 ? (
+                <a className="story-cta" href="#story-film">
+                  Watch the film
+                </a>
+              ) : null}
+              {work.length > 0 ? (
+                <a className="story-cta story-cta-ghost" href="#story-scope">
+                  Read the scope
+                </a>
+              ) : story || outcome ? (
+                <a className="story-cta story-cta-ghost" href="#story-close">
+                  The story
+                </a>
+              ) : null}
+            </div>
+            <nav className="story-pills" aria-label="On this page">
+              {page.videos.length > 0 ? <a href="#story-film">The film</a> : null}
+              {work.length > 0 ? <a href="#story-scope">Written scope</a> : null}
+              {story || outcome ? <a href="#story-close">The approach</a> : null}
+            </nav>
           </div>
-          <div className="story-stage">
+          {brand === 'mantu' && !page.anonymized ? (
+            <div className="story-orbit" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <i>your operations review</i>
+              <b data-tone="insights">Insights</b>
+              <b data-tone="metrics">Metrics</b>
+              <b data-tone="outcomes">Outcomes</b>
+            </div>
+          ) : null}
+          </div>
+        </section>
+        {page.videos.length > 0 ? (
+          <section className="story-film-band" id="story-film" aria-label="Film">
             <Films videos={page.videos} />
-          </div>
-          {work.length > 0 ? (
-            <section className="story-work-block" data-region="work" aria-labelledby="work-heading">
+          </section>
+        ) : null}
+        {work.length > 0 ? (
+            <section
+              className="story-work-block"
+              id="story-scope"
+              data-region="work"
+              aria-labelledby="work-heading"
+            >
               <h2 id="work-heading">
                 {brand === 'amaris'
                   ? 'Part of Mantu'
@@ -313,10 +382,10 @@ function StoryPage({
               </ol>
             </section>
           ) : null}
-        </section>
         {story || outcome ? (
           <section
             className="story-wrap story-section"
+            id="story-close"
             data-region="story"
             aria-labelledby="story-heading"
           >
@@ -348,6 +417,10 @@ function StoryPage({
             Recorded.
           </p>
         ) : null}
+        <footer className="story-foot">
+          {wordmark ? <img className="story-wordmark" src={wordmark} alt="" /> : null}
+          <p>Prepared with Vision</p>
+        </footer>
       </main>
       {choice === 'pending' ? <CookieNotice onAccept={onAccept} onRefuse={onRefuse} /> : null}
       {askName ? <NameForm error={saveError} onSave={onSaveName} /> : null}

@@ -40,7 +40,10 @@ describe('branded customer page', () => {
     expect(amaris).toHaveAttribute('data-accent', '#1C2567');
     expect(amaris).toHaveAttribute('data-highlight', '#FFDD77');
     expect(amaris).toHaveAttribute('data-font', 'Space Grotesk');
-    expect(document.querySelector('.story-mark-img')).toBeNull();
+    expect(document.querySelector('.story-mark-img')).toHaveAttribute(
+      'src',
+      '/brand/amaris-white.png',
+    );
     expect(document.querySelector('[data-region="film"]')).not.toBeNull();
     expect(document.querySelector('[data-region="work"]')).not.toBeNull();
     expect(document.querySelector('[data-region="story"]')).not.toBeNull();
@@ -62,7 +65,7 @@ describe('branded customer page', () => {
       screen.getByRole('heading', { name: 'The operations review, watched before the bid' }),
     ).toBeVisible();
     expect(document.querySelector('video')).toHaveAttribute('src', '/landings/mantu.mp4');
-    expect(screen.getByText('Mantu', { exact: true })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Mantu' })).toBeVisible();
     expect(screen.queryByText('Montu', { exact: true })).not.toBeInTheDocument();
     const mantu = document.querySelector('.story-page');
     expect(mantu).toHaveAttribute('data-customer', 'mantu');
@@ -72,7 +75,7 @@ describe('branded customer page', () => {
     expect(mantu).toHaveAttribute('data-motion', 'on');
     expect(document.querySelector('.story-mark-img')).toHaveAttribute(
       'src',
-      '/brand/symbol-white.png',
+      '/brand/mantu-white.png',
     );
     expect(screen.queryByText('01')).not.toBeInTheDocument();
     expect(screen.getByText('A short operations film cut for the review.')).toBeVisible();

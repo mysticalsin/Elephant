@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 /** Landing page studio. A person without `bid` does not reach this page. */
 export default function LandingStudioPage() {
   return (
-    <>
+    <div className="studio-canvas">
       <PageHeader
         title="Landing page studio"
-        description="Preview live before building. Combine Vision films, proposals, files, and meeting notes into a tailored client briefing."
+        description="Compose a briefing, watch it resolve on the stage, then publish the page a client actually opens."
         actions={
           <Button asChild variant="secondary" size="sm">
             <Link to="/bids">
@@ -20,9 +20,9 @@ export default function LandingStudioPage() {
           </Button>
         }
       />
-      <div data-testid="landing-studio-page" className="grid min-w-0 w-full gap-10">
+      <div data-testid="landing-studio-page" className="studio-page">
         <LandingStudio fullStage />
       </div>
-    </>
+    </div>
   );
 }

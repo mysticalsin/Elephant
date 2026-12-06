@@ -39,6 +39,7 @@ import {
   SavedLandingsRail,
   type SavedLandingSummary,
 } from '@/components/landings/SavedLandingsRail';
+import { StudioCraft, type HeroMedia } from '@/components/landings/StudioCraft';
 import { StudioModelPanel, type StudioModelStatus } from '@/components/landings/StudioModelPanel';
 import {
   StudioPreviewStage,
@@ -386,8 +387,8 @@ function LandingPage({ page }: { page: StudioPage }) {
     ready,
   } = page;
   return (
-    <article className="grid min-w-0 gap-8 border-t border-border py-10 first:border-t-0 first:pt-0 sm:py-12">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+    <article className="studio-record">
+      <div className="studio-record-head">
         <div className="min-w-0 max-w-xl">
           <h3 className="text-xl text-heading">{name}</h3>
           <p className="mt-2 text-base leading-relaxed text-muted-foreground">
@@ -495,8 +496,8 @@ function DocumentSend({ page }: { page: StudioPage }) {
   const packLink = studioLandingPack(slug);
 
   return (
-    <article className="grid min-w-0 gap-10 border-t border-border py-12 first:border-t-0 first:pt-0 sm:py-16">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <article className="studio-send">
+      <div className="studio-send-head">
         <h3 className="text-xl text-heading">{name}</h3>
         <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           {studioLandingDocuments(slug, search).map((file) => (
@@ -693,6 +694,7 @@ function DocumentSend({ page }: { page: StudioPage }) {
 function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
   // Core briefing inputs
   const [customer, setCustomer] = useState<LandingCustomer>('mantu');
+  const [heroMedia, setHeroMedia] = useState<HeroMedia | null>(null);
   const [recipientCompany, setRecipientCompany] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [context, setContext] = useState('');
@@ -1045,6 +1047,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
         formData.set('includeCompanyFacts', String(includeCompanyFacts));
         if (news.length > 0) formData.set('news', JSON.stringify(news));
         if (validVideoIds.length > 0) formData.set('videoIds', JSON.stringify(validVideoIds));
+        if (heroMedia) formData.set('heroMedia', JSON.stringify(heroMedia));
         formData.set('autoMatchVideos', 'false');
         formData.set('save', 'true');
         for (const item of files) {
@@ -1072,6 +1075,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
             includeCompanyFacts,
             ...(news.length > 0 ? { news } : {}),
             ...(validVideoIds.length > 0 ? { videoIds: validVideoIds } : {}),
+            ...(heroMedia ? { heroMedia } : {}),
             autoMatchVideos: false,
             save: true,
           },
@@ -1235,14 +1239,13 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
 
   return (
     <section className="studio-shell" aria-labelledby="studio-generate">
-      <div className="grid min-w-0 gap-4">
+      <div className="studio-masthead">
         <div className="max-w-2xl">
-          <h2 id="studio-generate" className="text-2xl font-semibold tracking-tight text-heading">
-            Generate a page
-          </h2>
-          <p className="mt-2 max-w-[64ch] text-base leading-relaxed text-muted-foreground">
-            Mantu is the company. Amaris is part of Mantu. Shape your briefing live on the stage,
-            attach Vision films or source files, and build a verified page. The public page stays
+          <p className="studio-kicker">Workbench</p>
+          <h2 id="studio-generate">Generate a page</h2>
+          <p className="studio-lede">
+            Mantu is the company. Amaris is part of Mantu. The stage updates as you write. Attach a
+            film or a source, then build a page you can publish. The standing public page stays
             /for/mantu. /for/montu is not a page.
           </p>
         </div>
@@ -1252,6 +1255,8 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
           onStatusChange={(next) => setSources((prev) => ({ ...prev, model: next }))}
         />
       </div>
+
+      <StudioCraft onHeroMedia={setHeroMedia} />
 
       <div className={fullStage ? 'studio-workbench' : 'grid min-w-0 gap-6'}>
         {/* Left Controls Pane */}
@@ -1453,9 +1458,9 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
           />
 
           {/* Primary Build Bar */}
-          <div className="studio-panel">
+          <div className="studio-panel studio-build-bar">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="studio-build-actions">
                 <Button type="submit" size="lg" loading={generating} className="touch-manipulation">
                   <Sparkles size={16} aria-hidden="true" />
                   <span>Generate the page</span>
@@ -1525,15 +1530,13 @@ export function LandingStudio({ fullStage = false }: LandingStudioProps) {
   ];
 
   return (
-    <section className="grid min-w-0 gap-20" aria-label="Landing page studio">
+    <section className="studio-chapters" aria-label="Landing page studio">
       <GenerateWorkbench fullStage={fullStage} />
 
-      <section className="grid min-w-0 gap-10" aria-labelledby="studio-landing-pages">
-        <div className="max-w-xl">
-          <h2 id="studio-landing-pages" className="text-2xl text-heading">
-            Landing pages
-          </h2>
-          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+      <section className="studio-library" aria-labelledby="studio-landing-pages">
+        <div className="studio-library-intro">
+          <h2 id="studio-landing-pages">Landing pages</h2>
+          <p>
             Mantu is the company. Amaris is part of Mantu. A visitor opens a page with no sign-in.
           </p>
         </div>
@@ -1544,12 +1547,10 @@ export function LandingStudio({ fullStage = false }: LandingStudioProps) {
         </div>
       </section>
 
-      <section className="grid min-w-0 gap-10" aria-labelledby="studio-documents-send">
-        <div className="max-w-xl">
-          <h2 id="studio-documents-send" className="text-2xl text-heading">
-            Documents send
-          </h2>
-          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+      <section className="studio-library" aria-labelledby="studio-documents-send">
+        <div className="studio-library-intro">
+          <h2 id="studio-documents-send">Documents send</h2>
+          <p>
             One copied link for a document. Nothing is emailed. Download and watermark start off.
             The link uses the video and the anonymized flag from Landing pages.{' '}
             {landingDocumentSentence()} need a sign-in.

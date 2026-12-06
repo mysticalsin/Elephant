@@ -38,6 +38,8 @@ describe('loadConfig', () => {
         mediaTokenSecret: 't'.repeat(32),
         shareLinkKey: 'l'.repeat(32),
         mcpCredentialKey: 'k'.repeat(32),
+        higgsfieldKeyId: null,
+        higgsfieldKeySecret: null,
         bootstrapAdminEmail: 'admin@mantu.com',
       },
     });

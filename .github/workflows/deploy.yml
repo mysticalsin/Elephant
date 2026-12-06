@@ -63,7 +63,7 @@ jobs:
           fi
 
       - name: Build web app and deploy Worker + Media container
-        run: npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy --containers-rollout=none
+        run: npm run deploy
 
       - name: Verify live deployment
         run: |

@@ -4405,7 +4405,6 @@
 .story-page[data-customer='mantu'] .story-lede,
 .story-page[data-customer='amaris'] .story-lede {
   max-width: 36rem;
-  color: rgb(255 255 255 / 0.8);
   font-size: 1.2rem;
   line-height: 1.6;
 }

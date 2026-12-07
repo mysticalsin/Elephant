@@ -76,3 +76,13 @@ export type {
   DealRoomSyncRow,
   DealRoomConciergeLogRow,
 } from './repos/deal-rooms.js';
+export * as intentRepo from './repos/intent.js';
+export type {
+  CrmConnectionRow,
+  CrmSyncRecordRow,
+  GtmAlertRuleRow,
+  GtmSignalEventRow,
+  DealOutcomeRow,
+  AccessRenewalRow,
+  AggregatedAccountSignals,
+} from './repos/intent.js';

@@ -376,6 +376,13 @@ const ACTION_LABEL: Record<string, string> = {
   'deal_room.delete': 'deleted a Deal Room',
   'deal_room.intro_upload': 'uploaded a Deal Room intro video',
   'deal_room.nda_accept': 'signed a Deal Room NDA',
+  'intent.crm.connect': 'connected a CRM integration',
+  'intent.crm.sync': 'synced a CRM deal',
+  'intent.alert_rule.create': 'created a buying-signal alert rule',
+  'intent.alert_rule.delete': 'deleted a buying-signal alert rule',
+  'intent.alert.dispatch': 'dispatched a buying-signal alert',
+  'intent.outcome.create': 'logged a deal outcome for attribution',
+  'intent.renewal.review': 'reviewed an access renewal request',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -389,6 +396,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'document.', label: 'Documents' },
   { prefix: 'deal_room.', label: 'Deal rooms' },
   { prefix: 'gtm.', label: 'GTM & Marketing' },
+  { prefix: 'intent.', label: 'Intent & RevOps' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
   { prefix: 'customer.', label: 'Customers' },

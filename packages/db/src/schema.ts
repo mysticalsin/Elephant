@@ -2171,4 +2171,142 @@ export const dealRoomConciergeLogs = sqliteTable(
   (t) => [index('idx_deal_room_concierge_room').on(t.roomId, t.createdAt)],
 );
 
+// ---------------------------------------------------------------- Wave 3: Intent, Signal Intelligence & RevOps (#19-#25)
 
+export const crmConnections = sqliteTable(
+  'crm_connections',
+  {
+    id: id(),
+    provider: text('provider', {
+      enum: ['salesforce', 'hubspot', 'attio', 'pipedrive', 'twenty'],
+    }).notNull(),
+    name: text('name').notNull(),
+    instanceUrl: text('instance_url').notNull().default(''),
+    status: text('status', { enum: ['connected', 'paused', 'error'] })
+      .notNull()
+      .default('connected'),
+    autoCreateRoomStagesJson: text('auto_create_room_stages_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('["Discovery","Proposal"]')),
+    fieldMappingsJson: text('field_mappings_json', { mode: 'json' })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    lastSyncedAt: integer('last_synced_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+);
+
+export const crmSyncRecords = sqliteTable(
+  'crm_sync_records',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => crmConnections.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['inbound', 'outbound', 'bidirectional'] })
+      .notNull()
+      .default('bidirectional'),
+    externalDealId: text('external_deal_id').notNull(),
+    accountName: text('account_name').notNull(),
+    accountDomain: text('account_domain').notNull().default(''),
+    stage: text('stage').notNull().default('Discovery'),
+    amountUsd: integer('amount_usd').notNull().default(0),
+    dealRoomId: text('deal_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    heatScore: integer('heat_score').notNull().default(0),
+    lastPushedAt: integer('last_pushed_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_crm_sync_conn_external').on(t.connectionId, t.externalDealId)],
+);
+
+export const gtmAlertRules = sqliteTable('gtm_alert_rules', {
+  id: id(),
+  name: text('name').notNull(),
+  channel: text('channel', { enum: ['slack', 'teams', 'email', 'webhook'] }).notNull(),
+  destination: text('destination').notNull(),
+  triggerKind: text('trigger_kind', {
+    enum: [
+      'buying_committee_spike',
+      'deal_heat_threshold',
+      'nda_signed',
+      'installer_download',
+      'cfo_brief_export',
+      'access_renewal',
+    ],
+  }).notNull(),
+  minHeatScore: integer('min_heat_score').notNull().default(60),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const gtmSignalEvents = sqliteTable(
+  'gtm_signal_events',
+  {
+    id: id(),
+    ruleId: text('rule_id').references(() => gtmAlertRules.id, { onDelete: 'set null' }),
+    accountDomain: text('account_domain').notNull(),
+    signalKind: text('signal_kind').notNull(),
+    summary: text('summary').notNull(),
+    heatScore: integer('heat_score').notNull().default(0),
+    payloadJson: text('payload_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    dispatchedAt: integer('dispatched_at').notNull(),
+  },
+  (t) => [index('idx_gtm_signal_events_domain').on(t.accountDomain, t.dispatchedAt)],
+);
+
+export const dealOutcomes = sqliteTable(
+  'deal_outcomes',
+  {
+    id: id(),
+    accountName: text('account_name').notNull(),
+    accountDomain: text('account_domain').notNull().default(''),
+    status: text('status', { enum: ['open', 'won', 'lost'] }).notNull().default('open'),
+    amountUsd: integer('amount_usd').notNull().default(0),
+    cycleDays: integer('cycle_days').notNull().default(30),
+    videoIdsJson: text('video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    documentIdsJson: text('document_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    dealRoomId: text('deal_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    landingId: text('landing_id').references(() => personalizedLandings.id, { onDelete: 'set null' }),
+    closedAt: integer('closed_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_deal_outcomes_status').on(t.status, t.createdAt)],
+);
+
+export const accessRenewalRequests = sqliteTable(
+  'access_renewal_requests',
+  {
+    id: id(),
+    targetKind: text('target_kind', { enum: ['screening', 'document', 'deal_room'] }).notNull(),
+    targetId: text('target_id').notNull(),
+    requesterEmail: text('requester_email').notNull(),
+    requesterName: text('requester_name').notNull().default(''),
+    note: text('note').notNull().default(''),
+    status: text('status', { enum: ['pending', 'approved', 'denied'] }).notNull().default('pending'),
+    extendedDays: integer('extended_days'),
+    reviewedBy: text('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: integer('reviewed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_access_renewal_status').on(t.status, t.createdAt)],
+);

@@ -114,6 +114,13 @@ export const AUDIT_ACTIONS = [
   'deal_room.delete',
   'deal_room.intro_upload',
   'deal_room.nda_accept',
+  'intent.crm.connect',
+  'intent.crm.sync',
+  'intent.alert_rule.create',
+  'intent.alert_rule.delete',
+  'intent.alert.dispatch',
+  'intent.outcome.create',
+  'intent.renewal.review',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

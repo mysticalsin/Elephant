@@ -96,6 +96,7 @@ const adminPages = (): RouteObject[] => [
   lazyPage('analytics', () => import('@/routes/admin/analytics')),
   lazyPage('users', () => import('@/routes/admin/users')),
   lazyPage('settings', () => import('@/routes/admin/settings')),
+  lazyPage('platform', () => import('@/routes/admin/platform')),
   {
     path: 'integrations/mcp',
     Component: () => <Navigate to="/admin/settings?tab=integrations" replace />,

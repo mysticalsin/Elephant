@@ -73,6 +73,7 @@ describe('navFor', () => {
       'Analytics',
       'Users',
       'Settings',
+      'Platform & scale',
       'Audit log',
       'Privacy',
       'Access',

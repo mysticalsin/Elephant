@@ -141,6 +141,14 @@ export const AUDIT_ACTIONS = [
   'velocity.quote.approve',
   'velocity.release.publish',
   'velocity.trust.update',
+  'platform.tenant.create',
+  'platform.domain.add',
+  'platform.webhook.create',
+  'platform.webhook.dispatch',
+  'platform.scan.run',
+  'platform.plan.update',
+  'platform.lifecycle.create',
+  'platform.studio.version',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

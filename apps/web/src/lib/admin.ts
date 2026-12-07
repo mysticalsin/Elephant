@@ -403,6 +403,14 @@ const ACTION_LABEL: Record<string, string> = {
   'velocity.quote.approve': 'reviewed a pricing quote approval',
   'velocity.release.publish': 'published a signed release build',
   'velocity.trust.update': 'updated the live Security & Trust Center',
+  'platform.tenant.create': 'provisioned a multi-tenant workspace',
+  'platform.domain.add': 'added a custom white-label domain',
+  'platform.webhook.create': 'registered a signed platform webhook',
+  'platform.webhook.dispatch': 'dispatched a signed webhook delivery',
+  'platform.scan.run': 'ran a YARA & SHA-256 file provenance scan',
+  'platform.plan.update': 'updated tenant billing quota limits',
+  'platform.lifecycle.create': 'created an automated lifecycle retention policy',
+  'platform.studio.version': 'saved a Collaborative Studio version snapshot',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -420,6 +428,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'factory.', label: 'Content factory' },
   { prefix: 'growth.', label: 'Growth loops' },
   { prefix: 'velocity.', label: 'Sales velocity' },
+  { prefix: 'platform.', label: 'Platform & scale' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
   { prefix: 'customer.', label: 'Customers' },

@@ -121,3 +121,16 @@ export type {
   TrustSubprocessorRow,
   PushSubscriptionRow,
 } from './repos/velocity.js';
+export * as platformRepo from './repos/platform.js';
+export type {
+  TenantRow,
+  TenantDomainRow,
+  PlatformWebhookRow,
+  WebhookDeliveryRow,
+  FileScanRow,
+  TenantPlanRow,
+  LifecyclePolicyRow,
+  StudioTemplateRow,
+  StudioCommentRow,
+  StudioVersionRow,
+} from './repos/platform.js';

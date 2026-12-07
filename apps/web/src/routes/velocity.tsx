@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Chrome, DollarSign, PackageCheck, ShieldCheck, Smartphone } from 'lucide-react';
+import { DollarSign, PackageCheck, Puzzle, ShieldCheck, Smartphone } from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -274,7 +274,7 @@ export default function SalesVelocityPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-border bg-card p-5 space-y-3">
             <div className="flex items-center gap-2">
-              <Chrome className="h-5 w-5 text-primary" />
+              <Puzzle className="h-5 w-5 text-primary" />
               <h2 className="text-base font-semibold">Browser Extension Companion (#44)</h2>
             </div>
             <p className="text-sm text-muted-foreground">

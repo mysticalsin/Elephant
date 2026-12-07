@@ -232,6 +232,13 @@
       "when": 1793502077555,
       "tag": "0037_elephant_velocity_trust",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1793502077556,
+      "tag": "0038_elephant_platform_moat",
+      "breakpoints": true
     }
   ]
 }

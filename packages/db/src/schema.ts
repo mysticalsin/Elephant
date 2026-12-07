@@ -2859,5 +2859,204 @@ export const pushSubscriptions = sqliteTable(
   (t) => [uniqueIndex('uq_push_sub_user_endpoint').on(t.userId, t.endpoint)],
 );
 
+// ---------------------------------------------------------------- Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)
 
+export const tenants = sqliteTable(
+  'tenants',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    plan: text('plan', { enum: ['free', 'growth', 'enterprise'] }).notNull().default('growth'),
+    status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
+    primaryDomain: text('primary_domain').notNull().default(''),
+    brandKitJson: text('brand_kit_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    pdpRulesJson: text('pdp_rules_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenants_slug').on(t.slug)],
+);
+
+export const tenantDomains = sqliteTable(
+  'tenant_domains',
+  {
+    id: id(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    hostname: text('hostname').notNull(),
+    verificationToken: text('verification_token').notNull(),
+    dnsStatus: text('dns_status', { enum: ['pending', 'verified', 'active'] })
+      .notNull()
+      .default('pending'),
+    dkimRecord: text('dkim_record').notNull().default(''),
+    spfRecord: text('spf_record').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenant_domains_hostname').on(t.hostname)],
+);
+
+export const platformWebhooks = sqliteTable('platform_webhooks', {
+  id: id(),
+  name: text('name').notNull(),
+  targetUrl: text('target_url').notNull(),
+  secretHex: text('secret_hex').notNull(),
+  eventsJson: text('events_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const webhookDeliveries = sqliteTable(
+  'webhook_deliveries',
+  {
+    id: id(),
+    webhookId: text('webhook_id')
+      .notNull()
+      .references(() => platformWebhooks.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    payloadJson: text('payload_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    signatureHeader: text('signature_header').notNull().default(''),
+    attemptCount: integer('attempt_count').notNull().default(1),
+    status: text('status', { enum: ['delivered', 'retrying', 'dead_letter'] })
+      .notNull()
+      .default('delivered'),
+    responseStatus: integer('response_status').notNull().default(200),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_webhook_deliveries_hook').on(t.webhookId, t.createdAt)],
+);
+
+export const fileScans = sqliteTable(
+  'file_scans',
+  {
+    id: id(),
+    documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+    filename: text('filename').notNull(),
+    sha256: text('sha256').notNull(),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    verdict: text('verdict', { enum: ['clean', 'suspicious', 'quarantined'] })
+      .notNull()
+      .default('clean'),
+    yaraMatchesJson: text('yara_matches_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    codeSignature: text('code_signature').notNull().default('unknown'),
+    scannerEngine: text('scanner_engine').notNull().default('elephant-yara-v1'),
+    scannedAt: integer('scanned_at').notNull(),
+  },
+  (t) => [index('idx_file_scans_doc').on(t.documentId, t.scannedAt)],
+);
+
+export const tenantPlans = sqliteTable(
+  'tenant_plans',
+  {
+    id: id(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    tier: text('tier', { enum: ['free', 'growth', 'enterprise'] }).notNull().default('growth'),
+    seatLimit: integer('seat_limit').notNull().default(25),
+    storageGbLimit: integer('storage_gb_limit').notNull().default(250),
+    roomsLimit: integer('rooms_limit').notNull().default(100),
+    stripeCustomerId: text('stripe_customer_id').notNull().default(''),
+    stripeStatus: text('stripe_status').notNull().default('active'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenant_plans_tenant').on(t.tenantId)],
+);
+
+export const lifecyclePolicies = sqliteTable('lifecycle_policies', {
+  id: id(),
+  name: text('name').notNull(),
+  targetKind: text('target_kind', { enum: ['documents', 'deal_rooms', 'videos'] })
+    .notNull()
+    .default('documents'),
+  archiveAfterDays: integer('archive_after_days').notNull().default(90),
+  deleteAfterDays: integer('delete_after_days').notNull().default(365),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  lastRunAt: integer('last_run_at'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const studioTemplates = sqliteTable(
+  'studio_templates',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    category: text('category', {
+      enum: ['enterprise_rfp', 'saas_trial', 'executive_qbr', 'abm_microsite'],
+    })
+      .notNull()
+      .default('enterprise_rfp'),
+    description: text('description').notNull().default(''),
+    blocksJson: text('blocks_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    installsCount: integer('installs_count').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_studio_templates_slug').on(t.slug)],
+);
+
+export const studioComments = sqliteTable(
+  'studio_comments',
+  {
+    id: id(),
+    targetKind: text('target_kind').notNull().default('deal_room'),
+    targetId: text('target_id').notNull(),
+    blockId: text('block_id').notNull().default('hero'),
+    authorEmail: text('author_email').notNull(),
+    body: text('body').notNull(),
+    resolved: integer('resolved', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_studio_comments_target').on(t.targetKind, t.targetId, t.createdAt)],
+);
+
+export const studioVersions = sqliteTable(
+  'studio_versions',
+  {
+    id: id(),
+    targetKind: text('target_kind').notNull().default('deal_room'),
+    targetId: text('target_id').notNull(),
+    versionNumber: integer('version_number').notNull().default(1),
+    snapshotJson: text('snapshot_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    summary: text('summary').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_studio_versions_target').on(t.targetKind, t.targetId, t.versionNumber)],
+);
 

@@ -371,6 +371,11 @@ const ACTION_LABEL: Record<string, string> = {
   'gtm.battlecard.create': 'published a competitive battlecard',
   'gtm.battlecard.update': 'updated a battlecard',
   'gtm.battlecard.delete': 'deleted a battlecard',
+  'deal_room.create': 'created a Deal Room',
+  'deal_room.update': 'updated a Deal Room',
+  'deal_room.delete': 'deleted a Deal Room',
+  'deal_room.intro_upload': 'uploaded a Deal Room intro video',
+  'deal_room.nda_accept': 'signed a Deal Room NDA',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -382,6 +387,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'source.', label: 'Source files' },
   { prefix: 'share.', label: 'Screenings' },
   { prefix: 'document.', label: 'Documents' },
+  { prefix: 'deal_room.', label: 'Deal rooms' },
   { prefix: 'gtm.', label: 'GTM & Marketing' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },

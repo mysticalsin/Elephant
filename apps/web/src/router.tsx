@@ -50,6 +50,7 @@ const STAFF_PAGE: Record<string, () => Promise<{ default: ComponentType }>> = {
   documents: () => import('@/routes/documents'),
   'documents/new': () => import('@/routes/document-new'),
   'documents/:id': () => import('@/routes/document-detail'),
+  'deal-rooms': () => import('@/routes/deal-rooms'),
 };
 
 /**
@@ -222,6 +223,13 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
   {
     path: '/vs/:slug',
     lazy: () => loadDefault(() => import('@/routes/battlecard-public')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/room/:token',
+    caseSensitive: true,
+    lazy: () => loadDefault(() => import('@/routes/deal-room-public')),
     HydrateFallback: Splash,
     errorElement: <RouteError />,
   },

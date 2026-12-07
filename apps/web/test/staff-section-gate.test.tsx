@@ -77,6 +77,7 @@ const OPEN_HEADING: Record<string, string> = {
   documents: 'Documents',
   'documents/new': 'New document',
   'documents/:id': 'Document not found',
+  'deal-rooms': 'Deal rooms',
 };
 
 describe('staff route gates', () => {
@@ -94,6 +95,7 @@ describe('staff route gates', () => {
       'documents',
       'documents/new',
       'documents/:id',
+      'deal-rooms',
     ]);
     for (const item of STAFF_NAV) {
       if (item.to === '/') {

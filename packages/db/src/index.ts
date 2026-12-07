@@ -66,3 +66,13 @@ export type {
   GtmBattlecardRow,
   CampaignFunnelCounts,
 } from './repos/gtm.js';
+export * as dealRoomsRepo from './repos/deal-rooms.js';
+export type {
+  DealRoomRow,
+  DealRoomMilestoneRow,
+  DealRoomAgreementRow,
+  DealRoomRoiRow,
+  DealRoomAnnotationRow,
+  DealRoomSyncRow,
+  DealRoomConciergeLogRow,
+} from './repos/deal-rooms.js';

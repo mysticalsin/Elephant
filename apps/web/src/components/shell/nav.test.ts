@@ -17,6 +17,7 @@ describe('navFor', () => {
       'Search',
       'My screenings',
       'Documents',
+      'Deal rooms',
     ]);
     expect(nav.admin).toEqual([]);
   });

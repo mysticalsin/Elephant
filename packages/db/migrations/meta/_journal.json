@@ -197,6 +197,13 @@
       "when": 1793502077550,
       "tag": "0032_elephant_gtm_marketing",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1793502077551,
+      "tag": "0033_elephant_deal_rooms",
+      "breakpoints": true
     }
   ]
 }

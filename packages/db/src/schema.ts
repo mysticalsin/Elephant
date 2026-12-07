@@ -1995,3 +1995,180 @@ export const gtmBattlecards = sqliteTable(
   ],
 );
 
+// ---------------------------------------------------------------- elephant deal rooms (wave 2)
+
+export const dealRooms = sqliteTable(
+  'deal_rooms',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    tokenEnc: text('token_enc').notNull(),
+    title: text('title').notNull(),
+    accountName: text('account_name').notNull(),
+    accountDomain: text('account_domain').notNull().default(''),
+    welcomeMessage: text('welcome_message').notNull().default(''),
+    accessMode: text('access_mode', { enum: ['public', 'email'] }).notNull().default('public'),
+    requireNda: integer('require_nda', { mode: 'boolean' }).notNull().default(false),
+    ndaTitle: text('nda_title').notNull().default('Mutual Confidentiality & Evaluation Agreement'),
+    ndaBody: text('nda_body').notNull().default(''),
+    ndaVersion: text('nda_version').notNull().default('v1.0'),
+    landingId: text('landing_id').references(() => personalizedLandings.id, {
+      onDelete: 'set null',
+    }),
+    bidId: text('bid_id').references(() => bids.id, { onDelete: 'set null' }),
+    shareId: text('share_id').references(() => shares.id, { onDelete: 'set null' }),
+    documentShareId: text('document_share_id').references(() => documentShares.id, {
+      onDelete: 'set null',
+    }),
+    introVideoKey: text('intro_video_key'),
+    introVideoMime: text('intro_video_mime'),
+    introCaption: text('intro_caption').notNull().default(''),
+    expiresAt: integer('expires_at'),
+    revokedAt: integer('revoked_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_deal_rooms_slug').on(t.slug),
+    uniqueIndex('uq_deal_rooms_token_hash').on(t.tokenHash),
+    index('idx_deal_rooms_owner_updated').on(t.createdBy, t.updatedAt),
+  ],
+);
+
+export const dealRoomMilestones = sqliteTable(
+  'deal_room_milestones',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    ownerSide: text('owner_side', { enum: ['seller', 'buyer', 'joint'] })
+      .notNull()
+      .default('joint'),
+    ownerName: text('owner_name').notNull().default(''),
+    dueDate: text('due_date'),
+    status: text('status', { enum: ['todo', 'in_progress', 'blocked', 'done'] })
+      .notNull()
+      .default('todo'),
+    linkedArtifactUrl: text('linked_artifact_url'),
+    position: integer('position').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('idx_deal_room_milestones_room_pos').on(t.roomId, t.position)],
+);
+
+export const dealRoomAgreements = sqliteTable(
+  'deal_room_agreements',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    signerEmail: text('signer_email').notNull(),
+    signerName: text('signer_name').notNull(),
+    ndaVersion: text('nda_version').notNull(),
+    ipPrefix: text('ip_prefix'),
+    acceptedAt: integer('accepted_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_deal_room_agreements_signer').on(t.roomId, t.signerEmail, t.ndaVersion)],
+);
+
+export const dealRoomRoiScenarios = sqliteTable(
+  'deal_room_roi_scenarios',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    authorEmail: text('author_email').notNull().default(''),
+    name: text('name').notNull(),
+    inputsJson: text('inputs_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    outputsJson: text('outputs_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('idx_deal_room_roi_room').on(t.roomId, t.updatedAt)],
+);
+
+export const dealRoomAnnotations = sqliteTable(
+  'deal_room_annotations',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    targetKind: text('target_kind', { enum: ['video', 'document', 'slide', 'milestone'] }).notNull(),
+    targetId: text('target_id').notNull().default(''),
+    anchorLabel: text('anchor_label').notNull().default(''),
+    authorEmail: text('author_email').notNull().default(''),
+    authorName: text('author_name').notNull(),
+    body: text('body').notNull(),
+    resolved: integer('resolved', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_deal_room_annotations_room').on(t.roomId, t.createdAt)],
+);
+
+export const dealRoomDwellEvents = sqliteTable(
+  'deal_room_dwell_events',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    viewerEmail: text('viewer_email').notNull().default(''),
+    documentId: text('document_id').notNull(),
+    pageNumber: integer('page_number').notNull().default(1),
+    dwellMs: integer('dwell_ms').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_deal_room_dwell_room_doc').on(t.roomId, t.documentId, t.pageNumber)],
+);
+
+export const dealRoomSyncState = sqliteTable('deal_room_sync_state', {
+  roomId: text('room_id')
+    .primaryKey()
+    .references(() => dealRooms.id, { onDelete: 'cascade' }),
+  hostEmail: text('host_email').notNull().default(''),
+  activeTab: text('active_tab').notNull().default('overview'),
+  activeVideoId: text('active_video_id'),
+  videoTimeSec: integer('video_time_sec').notNull().default(0),
+  videoPlaying: integer('video_playing', { mode: 'boolean' }).notNull().default(false),
+  activeDocId: text('active_doc_id'),
+  activeDocPage: integer('active_doc_page').notNull().default(1),
+  activeRoiScenarioId: text('active_roi_scenario_id'),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const dealRoomConciergeLogs = sqliteTable(
+  'deal_room_concierge_logs',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => dealRooms.id, { onDelete: 'cascade' }),
+    viewerEmail: text('viewer_email').notNull().default(''),
+    question: text('question').notNull(),
+    answer: text('answer').notNull(),
+    citationsJson: text('citations_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_deal_room_concierge_room').on(t.roomId, t.createdAt)],
+);
+
+

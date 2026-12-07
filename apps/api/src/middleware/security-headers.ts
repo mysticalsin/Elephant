@@ -53,6 +53,8 @@ function allowsDirectUploadConnect(path: string): boolean {
     lower.startsWith('/embed/') ||
     lower === '/go' ||
     lower.startsWith('/go/') ||
+    lower === '/room' ||
+    lower.startsWith('/room/') ||
     lower === '/auth/s' ||
     lower.startsWith('/auth/s/') ||
     lower === '/api/public' ||

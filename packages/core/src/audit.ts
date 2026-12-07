@@ -109,6 +109,11 @@ export const AUDIT_ACTIONS = [
   'gtm.battlecard.create',
   'gtm.battlecard.update',
   'gtm.battlecard.delete',
+  'deal_room.create',
+  'deal_room.update',
+  'deal_room.delete',
+  'deal_room.intro_upload',
+  'deal_room.nda_accept',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

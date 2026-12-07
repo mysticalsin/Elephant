@@ -72,6 +72,12 @@ export const STAFF_NAV: readonly NavItem[] = [
     section: 'shares',
     routes: ['documents/new', 'documents/:id'],
   },
+  {
+    to: '/deal-rooms',
+    label: 'Deal rooms',
+    icon: Briefcase,
+    section: 'shares',
+  },
 ];
 
 /**

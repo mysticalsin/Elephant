@@ -180,6 +180,24 @@ export default function DealRoomPublicPage() {
 
   const data = roomQuery.data;
 
+  const [renewalEmail, setRenewalEmail] = useState('');
+  const [renewalNote, setRenewalNote] = useState('');
+  const [renewalSent, setRenewalSent] = useState(false);
+
+  const requestRenewal = useMutation({
+    mutationFn: () =>
+      api('/api/public/access-renewals', {
+        method: 'POST',
+        body: {
+          targetKind: 'deal_room',
+          targetId: token,
+          requesterEmail: renewalEmail.trim(),
+          note: renewalNote.trim(),
+        },
+      }),
+    onSuccess: () => setRenewalSent(true),
+  });
+
   if (roomQuery.isLoading) {
     return (
       <div className="min-h-dvh flex items-center justify-center text-sm text-muted-foreground">
@@ -191,11 +209,50 @@ export default function DealRoomPublicPage() {
   if (!data) {
     return (
       <div className="min-h-dvh flex items-center justify-center p-6">
-        <div className="rounded-2xl border border-border bg-card p-8 text-center max-w-md space-y-2">
-          <h1 className="text-xl font-semibold">Deal Room unavailable</h1>
-          <p className="text-sm text-muted-foreground">
-            This room link may have expired or been revoked.
-          </p>
+        <div className="rounded-2xl border border-border bg-card p-8 max-w-md w-full space-y-4">
+          <div className="text-center space-y-1">
+            <h1 className="text-xl font-semibold">Deal Room link expired</h1>
+            <p className="text-sm text-muted-foreground">
+              Request fresh access and your account team can extend this link in one click.
+            </p>
+          </div>
+          {renewalSent ? (
+            <div className="rounded-xl bg-emerald-500/15 p-3 text-center text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              Renewal request sent — check your inbox for updated access.
+            </div>
+          ) : (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                requestRenewal.mutate();
+              }}
+            >
+              <div className="space-y-1">
+                <Label htmlFor="renew-email">Work email</Label>
+                <Input
+                  id="renew-email"
+                  type="email"
+                  required
+                  placeholder="you@company.com"
+                  value={renewalEmail}
+                  onChange={(e) => setRenewalEmail(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="renew-note">Note (optional)</Label>
+                <Input
+                  id="renew-note"
+                  placeholder="Sharing with CFO / Security team"
+                  value={renewalNote}
+                  onChange={(e) => setRenewalNote(e.target.value)}
+                />
+              </div>
+              <Button className="w-full" type="submit" disabled={requestRenewal.isPending}>
+                Request Fresh Access
+              </Button>
+            </form>
+          )}
         </div>
       </div>
     );

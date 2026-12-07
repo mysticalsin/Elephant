@@ -1,0 +1,10 @@
+-- Down migration for 0036_elephant_growth_loops.sql
+DROP TABLE IF EXISTS `executive_briefs`;
+DROP TABLE IF EXISTS `booking_links`;
+DROP TABLE IF EXISTS `event_checkins`;
+DROP TABLE IF EXISTS `event_booths`;
+DROP TABLE IF EXISTS `customer_advocates`;
+DROP TABLE IF EXISTS `partner_portals`;
+DROP TABLE IF EXISTS `sandbox_previews`;
+DROP TABLE IF EXISTS `outbound_enrollments`;
+DROP TABLE IF EXISTS `outbound_sequences`;

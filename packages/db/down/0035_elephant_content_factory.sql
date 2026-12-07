@@ -1,0 +1,12 @@
+-- Down migration for 0035_elephant_content_factory.sql
+DROP TABLE IF EXISTS `story_reels`;
+DROP TABLE IF EXISTS `knowledge_contradictions`;
+DROP TABLE IF EXISTS `call_ingest_jobs`;
+DROP TABLE IF EXISTS `rfp_rows`;
+DROP TABLE IF EXISTS `rfp_questionnaires`;
+DROP TABLE IF EXISTS `redaction_tracks`;
+DROP TABLE IF EXISTS `localized_assets`;
+DROP TABLE IF EXISTS `proof_links`;
+DROP TABLE IF EXISTS `proof_claims`;
+DROP TABLE IF EXISTS `press_kits`;
+DROP TABLE IF EXISTS `video_clips`;

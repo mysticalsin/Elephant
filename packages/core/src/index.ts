@@ -89,3 +89,8 @@ export * from './stories/higgsfield.js';
 export * from './stories/web-rea.js';
 export * from './gtm/index.js';
 export * from './deal-rooms/index.js';
+export * from './intent/index.js';
+export * from './factory/index.js';
+export * from './growth/index.js';
+export * from './velocity/index.js';
+export * from './platform/index.js';

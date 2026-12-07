@@ -2171,4 +2171,892 @@ export const dealRoomConciergeLogs = sqliteTable(
   (t) => [index('idx_deal_room_concierge_room').on(t.roomId, t.createdAt)],
 );
 
+// ---------------------------------------------------------------- Wave 3: Intent, Signal Intelligence & RevOps (#19-#25)
+
+export const crmConnections = sqliteTable(
+  'crm_connections',
+  {
+    id: id(),
+    provider: text('provider', {
+      enum: ['salesforce', 'hubspot', 'attio', 'pipedrive', 'twenty'],
+    }).notNull(),
+    name: text('name').notNull(),
+    instanceUrl: text('instance_url').notNull().default(''),
+    status: text('status', { enum: ['connected', 'paused', 'error'] })
+      .notNull()
+      .default('connected'),
+    autoCreateRoomStagesJson: text('auto_create_room_stages_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('["Discovery","Proposal"]')),
+    fieldMappingsJson: text('field_mappings_json', { mode: 'json' })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    lastSyncedAt: integer('last_synced_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+);
+
+export const crmSyncRecords = sqliteTable(
+  'crm_sync_records',
+  {
+    id: id(),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => crmConnections.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['inbound', 'outbound', 'bidirectional'] })
+      .notNull()
+      .default('bidirectional'),
+    externalDealId: text('external_deal_id').notNull(),
+    accountName: text('account_name').notNull(),
+    accountDomain: text('account_domain').notNull().default(''),
+    stage: text('stage').notNull().default('Discovery'),
+    amountUsd: integer('amount_usd').notNull().default(0),
+    dealRoomId: text('deal_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    heatScore: integer('heat_score').notNull().default(0),
+    lastPushedAt: integer('last_pushed_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_crm_sync_conn_external').on(t.connectionId, t.externalDealId)],
+);
+
+export const gtmAlertRules = sqliteTable('gtm_alert_rules', {
+  id: id(),
+  name: text('name').notNull(),
+  channel: text('channel', { enum: ['slack', 'teams', 'email', 'webhook'] }).notNull(),
+  destination: text('destination').notNull(),
+  triggerKind: text('trigger_kind', {
+    enum: [
+      'buying_committee_spike',
+      'deal_heat_threshold',
+      'nda_signed',
+      'installer_download',
+      'cfo_brief_export',
+      'access_renewal',
+    ],
+  }).notNull(),
+  minHeatScore: integer('min_heat_score').notNull().default(60),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const gtmSignalEvents = sqliteTable(
+  'gtm_signal_events',
+  {
+    id: id(),
+    ruleId: text('rule_id').references(() => gtmAlertRules.id, { onDelete: 'set null' }),
+    accountDomain: text('account_domain').notNull(),
+    signalKind: text('signal_kind').notNull(),
+    summary: text('summary').notNull(),
+    heatScore: integer('heat_score').notNull().default(0),
+    payloadJson: text('payload_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    dispatchedAt: integer('dispatched_at').notNull(),
+  },
+  (t) => [index('idx_gtm_signal_events_domain').on(t.accountDomain, t.dispatchedAt)],
+);
+
+export const dealOutcomes = sqliteTable(
+  'deal_outcomes',
+  {
+    id: id(),
+    accountName: text('account_name').notNull(),
+    accountDomain: text('account_domain').notNull().default(''),
+    status: text('status', { enum: ['open', 'won', 'lost'] }).notNull().default('open'),
+    amountUsd: integer('amount_usd').notNull().default(0),
+    cycleDays: integer('cycle_days').notNull().default(30),
+    videoIdsJson: text('video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    documentIdsJson: text('document_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    dealRoomId: text('deal_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    landingId: text('landing_id').references(() => personalizedLandings.id, { onDelete: 'set null' }),
+    closedAt: integer('closed_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_deal_outcomes_status').on(t.status, t.createdAt)],
+);
+
+export const accessRenewalRequests = sqliteTable(
+  'access_renewal_requests',
+  {
+    id: id(),
+    targetKind: text('target_kind', { enum: ['screening', 'document', 'deal_room'] }).notNull(),
+    targetId: text('target_id').notNull(),
+    requesterEmail: text('requester_email').notNull(),
+    requesterName: text('requester_name').notNull().default(''),
+    note: text('note').notNull().default(''),
+    status: text('status', { enum: ['pending', 'approved', 'denied'] }).notNull().default('pending'),
+    extendedDays: integer('extended_days'),
+    reviewedBy: text('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: integer('reviewed_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_access_renewal_status').on(t.status, t.createdAt)],
+);
+
+// ---------------------------------------------------------------- Wave 4: Content Factory & Living Proof Graph (#5, #6, #26-#33)
+
+export const videoClips = sqliteTable('video_clips', {
+  id: id(),
+  videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  aspectRatio: text('aspect_ratio', { enum: ['9:16', '1:1', '16:9'] }).notNull().default('9:16'),
+  startMs: integer('start_ms').notNull().default(0),
+  endMs: integer('end_ms').notNull().default(30_000),
+  captionsVtt: text('captions_vtt').notNull().default(''),
+  captionsSrt: text('captions_srt').notNull().default(''),
+  hookFormula: text('hook_formula').notNull().default(''),
+  linkedinPost: text('linkedin_post').notNull().default(''),
+  adCopy: text('ad_copy').notNull().default(''),
+  ffmpegCrop: text('ffmpeg_crop').notNull().default(''),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const pressKits = sqliteTable('press_kits', {
+  id: id(),
+  title: text('title').notNull(),
+  customerName: text('customer_name').notNull(),
+  industry: text('industry').notNull().default(''),
+  briefMarkdown: text('brief_markdown').notNull(),
+  carouselSlidesJson: text('carousel_slides_json', { mode: 'json' })
+    .$type<Array<{ slide: number; headline: string; body: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  coldEmailsJson: text('cold_emails_json', { mode: 'json' })
+    .$type<Array<{ step: number; subject: string; body: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  battlecardMarkdown: text('battlecard_markdown').notNull().default(''),
+  sourceVideoIdsJson: text('source_video_ids_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const proofClaims = sqliteTable(
+  'proof_claims',
+  {
+    id: id(),
+    claimText: text('claim_text').notNull(),
+    metricKey: text('metric_key').notNull(),
+    metricValue: text('metric_value').notNull(),
+    metricUnit: text('metric_unit').notNull().default(''),
+    sourceKind: text('source_kind', { enum: ['video', 'fact', 'knowledge', 'call'] })
+      .notNull()
+      .default('fact'),
+    sourceId: text('source_id').notNull().default(''),
+    sourceLocator: text('source_locator').notNull().default(''),
+    status: text('status', { enum: ['current', 'stale', 'superseded'] })
+      .notNull()
+      .default('current'),
+    supersededById: text('superseded_by_id'),
+    verifiedAt: integer('verified_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_proof_claims_metric').on(t.metricKey, t.status)],
+);
+
+export const proofLinks = sqliteTable(
+  'proof_links',
+  {
+    id: id(),
+    claimId: text('claim_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    targetKind: text('target_kind', {
+      enum: ['deal_room', 'landing', 'battlecard', 'press_kit', 'rfp_row'],
+    }).notNull(),
+    targetId: text('target_id').notNull(),
+    needsRefresh: integer('needs_refresh', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_proof_links_claim').on(t.claimId, t.needsRefresh)],
+);
+
+export const localizedAssets = sqliteTable(
+  'localized_assets',
+  {
+    id: id(),
+    sourceKind: text('source_kind', { enum: ['video', 'deal_room', 'press_kit'] }).notNull(),
+    sourceId: text('source_id').notNull(),
+    locale: text('locale', { enum: ['en', 'fr', 'de', 'es', 'ja'] }).notNull(),
+    translatedTitle: text('translated_title').notNull(),
+    translatedSummary: text('translated_summary').notNull().default(''),
+    captionsVtt: text('captions_vtt').notNull().default(''),
+    dubbingManifestJson: text('dubbing_manifest_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_localized_source_locale').on(t.sourceKind, t.sourceId, t.locale)],
+);
+
+export const redactionTracks = sqliteTable('redaction_tracks', {
+  id: id(),
+  videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+  title: text('title').notNull().default(''),
+  status: text('status', { enum: ['draft', 'approved', 'applied'] }).notNull().default('draft'),
+  blurBoxesJson: text('blur_boxes_json', { mode: 'json' })
+    .$type<unknown[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  audioBleepsJson: text('audio_bleeps_json', { mode: 'json' })
+    .$type<unknown[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  ffmpegFilterGraph: text('ffmpeg_filter_graph').notNull().default(''),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const rfpQuestionnaires = sqliteTable('rfp_questionnaires', {
+  id: id(),
+  title: text('title').notNull(),
+  accountName: text('account_name').notNull(),
+  framework: text('framework', { enum: ['bant', 'meddic', 'security', 'rfp'] })
+    .notNull()
+    .default('rfp'),
+  totalRows: integer('total_rows').notNull().default(0),
+  answeredRows: integer('answered_rows').notNull().default(0),
+  redTeamJson: text('red_team_json', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(jsonDefault('{}')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const rfpRows = sqliteTable(
+  'rfp_rows',
+  {
+    id: id(),
+    questionnaireId: text('questionnaire_id')
+      .notNull()
+      .references(() => rfpQuestionnaires.id, { onDelete: 'cascade' }),
+    rowIndex: integer('row_index').notNull(),
+    category: text('category').notNull().default('General'),
+    question: text('question').notNull(),
+    answer: text('answer').notNull().default(''),
+    confidence: text('confidence', { enum: ['high', 'medium', 'low'] }).notNull().default('low'),
+    citationsJson: text('citations_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    needsReview: integer('needs_review', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_rfp_rows_q').on(t.questionnaireId, t.rowIndex)],
+);
+
+export const callIngestJobs = sqliteTable('call_ingest_jobs', {
+  id: id(),
+  provider: text('provider', { enum: ['gong', 'zoom', 'teams', 'meet', 'manual'] })
+    .notNull()
+    .default('manual'),
+  title: text('title').notNull(),
+  accountName: text('account_name').notNull().default(''),
+  transcriptText: text('transcript_text').notNull(),
+  quotesJson: text('quotes_json', { mode: 'json' })
+    .$type<Array<{ speaker: string; quote: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  objectionsJson: text('objections_json', { mode: 'json' })
+    .$type<Array<{ category: string; text: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  competitorsJson: text('competitors_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  painPointsJson: text('pain_points_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const knowledgeContradictions = sqliteTable(
+  'knowledge_contradictions',
+  {
+    id: id(),
+    metricKey: text('metric_key').notNull(),
+    claimAId: text('claim_a_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    claimBId: text('claim_b_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    summary: text('summary').notNull(),
+    severity: text('severity', { enum: ['high', 'medium', 'low'] }).notNull().default('medium'),
+    status: text('status', { enum: ['open', 'resolved', 'dismissed'] }).notNull().default('open'),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    resolvedAt: integer('resolved_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_contradictions_status').on(t.status, t.createdAt)],
+);
+
+export const storyReels = sqliteTable(
+  'story_reels',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    persona: text('persona').notNull().default(''),
+    introText: text('intro_text').notNull().default(''),
+    outroText: text('outro_text').notNull().default(''),
+    segmentsJson: text('segments_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    totalDurationMs: integer('total_duration_ms').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_story_reels_slug').on(t.slug)],
+);
+
+// ---------------------------------------------------------------- Wave 5: Outbound, Viral PLG, Partners & Events (#34-#40)
+
+export const outboundSequences = sqliteTable('outbound_sequences', {
+  id: id(),
+  name: text('name').notNull(),
+  triggerSignal: text('trigger_signal').notNull().default('abm_visit'),
+  stepsJson: text('steps_json', { mode: 'json' })
+    .$type<Array<{ step: number; delayDays: number; subject: string; body: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  status: text('status', { enum: ['active', 'paused', 'archived'] }).notNull().default('active'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const outboundEnrollments = sqliteTable(
+  'outbound_enrollments',
+  {
+    id: id(),
+    sequenceId: text('sequence_id')
+      .notNull()
+      .references(() => outboundSequences.id, { onDelete: 'cascade' }),
+    prospectEmail: text('prospect_email').notNull(),
+    accountName: text('account_name').notNull().default(''),
+    currentStep: integer('current_step').notNull().default(1),
+    status: text('status', {
+      enum: ['active', 'paused_engaged', 'replied', 'unsubscribed', 'completed'],
+    })
+      .notNull()
+      .default('active'),
+    dealRoomId: text('deal_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    enrolledAt: integer('enrolled_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_outbound_enrollment_seq_email').on(t.sequenceId, t.prospectEmail)],
+);
+
+export const sandboxPreviews = sqliteTable(
+  'sandbox_previews',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    prospectEmail: text('prospect_email').notNull().default(''),
+    companyName: text('company_name').notNull(),
+    sourceUrl: text('source_url').notNull().default(''),
+    generatedSpecJson: text('generated_spec_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    viewsCount: integer('views_count').notNull().default(0),
+    convertedAt: integer('converted_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_sandbox_previews_slug').on(t.slug)],
+);
+
+export const partnerPortals = sqliteTable(
+  'partner_portals',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    partnerName: text('partner_name').notNull(),
+    logoUrl: text('logo_url').notNull().default(''),
+    accentColor: text('accent_color').notNull().default('#6366f1'),
+    coBrandedHeadline: text('co_branded_headline').notNull(),
+    welcomeNote: text('welcome_note').notNull().default(''),
+    allowedVideoIdsJson: text('allowed_video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    allowedDocIdsJson: text('allowed_doc_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    dealsRegistered: integer('deals_registered').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_partner_portals_slug').on(t.slug)],
+);
+
+export const customerAdvocates = sqliteTable(
+  'customer_advocates',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    company: text('company').notNull(),
+    industry: text('industry').notNull().default('Enterprise'),
+    title: text('title').notNull().default(''),
+    quoteText: text('quote_text').notNull().default(''),
+    quoteStatus: text('quote_status', { enum: ['pending', 'approved', 'declined'] })
+      .notNull()
+      .default('pending'),
+    approvalToken: text('approval_token').notNull(),
+    maxCallsPerQuarter: integer('max_calls_per_quarter').notNull().default(3),
+    callsCompleted: integer('calls_completed').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_customer_advocates_token').on(t.approvalToken)],
+);
+
+export const eventBooths = sqliteTable(
+  'event_booths',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    eventName: text('event_name').notNull(),
+    boothCode: text('booth_code').notNull().default(''),
+    headline: text('headline').notNull(),
+    followupRoomId: text('followup_room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    leadMagnetId: text('lead_magnet_id').references(() => gtmLeadMagnets.id, { onDelete: 'set null' }),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_event_booths_slug').on(t.slug)],
+);
+
+export const eventCheckins = sqliteTable(
+  'event_checkins',
+  {
+    id: id(),
+    boothId: text('booth_id')
+      .notNull()
+      .references(() => eventBooths.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    name: text('name').notNull().default(''),
+    company: text('company').notNull().default(''),
+    topicInterest: text('topic_interest').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_event_checkins_booth').on(t.boothId, t.createdAt)],
+);
+
+export const bookingLinks = sqliteTable(
+  'booking_links',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    ownerName: text('owner_name').notNull(),
+    ownerEmail: text('owner_email').notNull(),
+    provider: text('provider', { enum: ['calcom', 'calendly', 'google'] }).notNull().default('calcom'),
+    bookingUrl: text('booking_url').notNull(),
+    segmentRulesJson: text('segment_rules_json', { mode: 'json' })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    roundRobinWeight: integer('round_robin_weight').notNull().default(1),
+    bookingsCount: integer('bookings_count').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_booking_links_slug').on(t.slug)],
+);
+
+export const executiveBriefs = sqliteTable(
+  'executive_briefs',
+  {
+    id: id(),
+    token: text('token').notNull(),
+    roomId: text('room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    accountName: text('account_name').notNull(),
+    championName: text('champion_name').notNull().default(''),
+    bossTitle: text('boss_title').notNull().default('CFO / VP'),
+    headline: text('headline').notNull(),
+    roiSummary: text('roi_summary').notNull().default(''),
+    securitySummary: text('security_summary').notNull().default(''),
+    timelineSummary: text('timeline_summary').notNull().default(''),
+    viewsCount: integer('views_count').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_executive_briefs_token').on(t.token)],
+);
+
+// ---------------------------------------------------------------- Wave 6: Sales Velocity, Signed Releases, Live Trust Center & Mobile PWA (#41-#45)
+
+export const pricingQuotes = sqliteTable(
+  'pricing_quotes',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    roomId: text('room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    accountName: text('account_name').notNull(),
+    currency: text('currency').notNull().default('USD'),
+    lineItemsJson: text('line_items_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    discountPct: real('discount_pct').notNull().default(0),
+    subtotalUsd: integer('subtotal_usd').notNull().default(0),
+    totalUsd: integer('total_usd').notNull().default(0),
+    marginPct: real('margin_pct').notNull().default(80),
+    approvalStatus: text('approval_status', {
+      enum: ['draft', 'pending_approval', 'approved', 'rejected', 'accepted'],
+    })
+      .notNull()
+      .default('draft'),
+    requiresApproval: integer('requires_approval', { mode: 'boolean' }).notNull().default(false),
+    approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
+    acceptedByEmail: text('accepted_by_email'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_pricing_quotes_slug').on(t.slug)],
+);
+
+export const releaseChannels = sqliteTable(
+  'release_channels',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    productName: text('product_name').notNull(),
+    description: text('description').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_release_channels_slug').on(t.slug)],
+);
+
+export const releaseVersions = sqliteTable(
+  'release_versions',
+  {
+    id: id(),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => releaseChannels.id, { onDelete: 'cascade' }),
+    version: text('version').notNull(),
+    osTarget: text('os_target', {
+      enum: ['macos_arm64', 'macos_x64', 'windows_x64', 'linux_x64', 'firmware'],
+    })
+      .notNull()
+      .default('macos_arm64'),
+    filename: text('filename').notNull(),
+    sha256: text('sha256').notNull(),
+    signatureStatus: text('signature_status', { enum: ['verified', 'unsigned'] })
+      .notNull()
+      .default('verified'),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    changelogMd: text('changelog_md').notNull().default(''),
+    documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+    downloadsCount: integer('downloads_count').notNull().default(0),
+    publishedAt: integer('published_at').notNull(),
+  },
+  (t) => [index('idx_release_versions_channel').on(t.channelId, t.publishedAt)],
+);
+
+export const trustArtifacts = sqliteTable('trust_artifacts', {
+  id: id(),
+  category: text('category', {
+    enum: ['soc2', 'iso27001', 'gdpr', 'pentest', 'architecture', 'dpa'],
+  })
+    .notNull()
+    .default('soc2'),
+  title: text('title').notNull(),
+  summary: text('summary').notNull().default(''),
+  status: text('status', { enum: ['verified', 'in_progress', 'audited'] })
+    .notNull()
+    .default('verified'),
+  ndaRequired: integer('nda_required', { mode: 'boolean' }).notNull().default(false),
+  documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const trustSubprocessors = sqliteTable('trust_subprocessors', {
+  id: id(),
+  name: text('name').notNull(),
+  purpose: text('purpose').notNull(),
+  region: text('region').notNull().default('EU'),
+  complianceUrl: text('compliance_url').notNull().default(''),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull().default(''),
+    auth: text('auth').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_push_sub_user_endpoint').on(t.userId, t.endpoint)],
+);
+
+// ---------------------------------------------------------------- Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)
+
+export const tenants = sqliteTable(
+  'tenants',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    plan: text('plan', { enum: ['free', 'growth', 'enterprise'] }).notNull().default('growth'),
+    status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
+    primaryDomain: text('primary_domain').notNull().default(''),
+    brandKitJson: text('brand_kit_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    pdpRulesJson: text('pdp_rules_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenants_slug').on(t.slug)],
+);
+
+export const tenantDomains = sqliteTable(
+  'tenant_domains',
+  {
+    id: id(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    hostname: text('hostname').notNull(),
+    verificationToken: text('verification_token').notNull(),
+    dnsStatus: text('dns_status', { enum: ['pending', 'verified', 'active'] })
+      .notNull()
+      .default('pending'),
+    dkimRecord: text('dkim_record').notNull().default(''),
+    spfRecord: text('spf_record').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenant_domains_hostname').on(t.hostname)],
+);
+
+export const platformWebhooks = sqliteTable('platform_webhooks', {
+  id: id(),
+  name: text('name').notNull(),
+  targetUrl: text('target_url').notNull(),
+  secretHex: text('secret_hex').notNull(),
+  eventsJson: text('events_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const webhookDeliveries = sqliteTable(
+  'webhook_deliveries',
+  {
+    id: id(),
+    webhookId: text('webhook_id')
+      .notNull()
+      .references(() => platformWebhooks.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    payloadJson: text('payload_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    signatureHeader: text('signature_header').notNull().default(''),
+    attemptCount: integer('attempt_count').notNull().default(1),
+    status: text('status', { enum: ['delivered', 'retrying', 'dead_letter'] })
+      .notNull()
+      .default('delivered'),
+    responseStatus: integer('response_status').notNull().default(200),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_webhook_deliveries_hook').on(t.webhookId, t.createdAt)],
+);
+
+export const fileScans = sqliteTable(
+  'file_scans',
+  {
+    id: id(),
+    documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+    filename: text('filename').notNull(),
+    sha256: text('sha256').notNull(),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    verdict: text('verdict', { enum: ['clean', 'suspicious', 'quarantined'] })
+      .notNull()
+      .default('clean'),
+    yaraMatchesJson: text('yara_matches_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    codeSignature: text('code_signature').notNull().default('unknown'),
+    scannerEngine: text('scanner_engine').notNull().default('elephant-yara-v1'),
+    scannedAt: integer('scanned_at').notNull(),
+  },
+  (t) => [index('idx_file_scans_doc').on(t.documentId, t.scannedAt)],
+);
+
+export const tenantPlans = sqliteTable(
+  'tenant_plans',
+  {
+    id: id(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    tier: text('tier', { enum: ['free', 'growth', 'enterprise'] }).notNull().default('growth'),
+    seatLimit: integer('seat_limit').notNull().default(25),
+    storageGbLimit: integer('storage_gb_limit').notNull().default(250),
+    roomsLimit: integer('rooms_limit').notNull().default(100),
+    stripeCustomerId: text('stripe_customer_id').notNull().default(''),
+    stripeStatus: text('stripe_status').notNull().default('active'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_tenant_plans_tenant').on(t.tenantId)],
+);
+
+export const lifecyclePolicies = sqliteTable('lifecycle_policies', {
+  id: id(),
+  name: text('name').notNull(),
+  targetKind: text('target_kind', { enum: ['documents', 'deal_rooms', 'videos'] })
+    .notNull()
+    .default('documents'),
+  archiveAfterDays: integer('archive_after_days').notNull().default(90),
+  deleteAfterDays: integer('delete_after_days').notNull().default(365),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  lastRunAt: integer('last_run_at'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const studioTemplates = sqliteTable(
+  'studio_templates',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    category: text('category', {
+      enum: ['enterprise_rfp', 'saas_trial', 'executive_qbr', 'abm_microsite'],
+    })
+      .notNull()
+      .default('enterprise_rfp'),
+    description: text('description').notNull().default(''),
+    blocksJson: text('blocks_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    installsCount: integer('installs_count').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_studio_templates_slug').on(t.slug)],
+);
+
+export const studioComments = sqliteTable(
+  'studio_comments',
+  {
+    id: id(),
+    targetKind: text('target_kind').notNull().default('deal_room'),
+    targetId: text('target_id').notNull(),
+    blockId: text('block_id').notNull().default('hero'),
+    authorEmail: text('author_email').notNull(),
+    body: text('body').notNull(),
+    resolved: integer('resolved', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_studio_comments_target').on(t.targetKind, t.targetId, t.createdAt)],
+);
+
+export const studioVersions = sqliteTable(
+  'studio_versions',
+  {
+    id: id(),
+    targetKind: text('target_kind').notNull().default('deal_room'),
+    targetId: text('target_id').notNull(),
+    versionNumber: integer('version_number').notNull().default(1),
+    snapshotJson: text('snapshot_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    summary: text('summary').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_studio_versions_target').on(t.targetKind, t.targetId, t.versionNumber)],
+);
 

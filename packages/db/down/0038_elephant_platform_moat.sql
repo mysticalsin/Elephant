@@ -1,0 +1,11 @@
+-- Down migration for 0038_elephant_platform_moat.sql
+DROP TABLE IF EXISTS `studio_versions`;
+DROP TABLE IF EXISTS `studio_comments`;
+DROP TABLE IF EXISTS `studio_templates`;
+DROP TABLE IF EXISTS `lifecycle_policies`;
+DROP TABLE IF EXISTS `tenant_plans`;
+DROP TABLE IF EXISTS `file_scans`;
+DROP TABLE IF EXISTS `webhook_deliveries`;
+DROP TABLE IF EXISTS `platform_webhooks`;
+DROP TABLE IF EXISTS `tenant_domains`;
+DROP TABLE IF EXISTS `tenants`;

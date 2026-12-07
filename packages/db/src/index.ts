@@ -76,3 +76,61 @@ export type {
   DealRoomSyncRow,
   DealRoomConciergeLogRow,
 } from './repos/deal-rooms.js';
+export * as intentRepo from './repos/intent.js';
+export type {
+  CrmConnectionRow,
+  CrmSyncRecordRow,
+  GtmAlertRuleRow,
+  GtmSignalEventRow,
+  DealOutcomeRow,
+  AccessRenewalRow,
+  AggregatedAccountSignals,
+} from './repos/intent.js';
+export * as factoryRepo from './repos/factory.js';
+export type {
+  VideoClipRow,
+  PressKitRow,
+  ProofClaimRow,
+  ProofLinkRow,
+  LocalizedAssetRow,
+  RedactionTrackRow,
+  RfpQuestionnaireRow,
+  RfpRowRecord,
+  CallIngestRow,
+  ContradictionRow,
+  StoryReelRow,
+} from './repos/factory.js';
+export * as growthRepo from './repos/growth.js';
+export type {
+  OutboundSequenceRow,
+  OutboundEnrollmentRow,
+  SandboxPreviewRow,
+  PartnerPortalRow,
+  CustomerAdvocateRow,
+  EventBoothRow,
+  EventCheckinRow,
+  BookingLinkRow,
+  ExecutiveBriefRow,
+} from './repos/growth.js';
+export * as velocityRepo from './repos/velocity.js';
+export type {
+  PricingQuoteRow,
+  ReleaseChannelRow,
+  ReleaseVersionRow,
+  TrustArtifactRow,
+  TrustSubprocessorRow,
+  PushSubscriptionRow,
+} from './repos/velocity.js';
+export * as platformRepo from './repos/platform.js';
+export type {
+  TenantRow,
+  TenantDomainRow,
+  PlatformWebhookRow,
+  WebhookDeliveryRow,
+  FileScanRow,
+  TenantPlanRow,
+  LifecyclePolicyRow,
+  StudioTemplateRow,
+  StudioCommentRow,
+  StudioVersionRow,
+} from './repos/platform.js';

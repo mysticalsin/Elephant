@@ -62,7 +62,7 @@ export default function TrustCenterPage() {
           <div className="rounded-2xl border border-border bg-card p-6 space-y-3">
             <h2 className="text-lg font-semibold">Subprocessor Registry</h2>
             {!q.data?.subprocessors.length ? (
-              <p className="text-sm text-muted-foreground">Cloudflare EU Workers, D1 &amp; R2 EU jurisdiction.</p>
+              <p className="text-sm text-muted-foreground">EU edge compute, encrypted database &amp; EU-jurisdiction object storage.</p>
             ) : (
               q.data.subprocessors.map((s) => (
                 <div key={s.id} className="rounded-xl border border-border p-3 text-xs flex justify-between">

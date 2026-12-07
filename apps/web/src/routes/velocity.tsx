@@ -261,7 +261,7 @@ export default function SalesVelocityPage() {
           </div>
           <div className="rounded-xl border border-border bg-card p-5 space-y-3">
             <h2 className="text-base font-semibold">Subprocessor Registry</h2>
-            <Input placeholder="Subprocessor (e.g. Cloudflare)" value={subName} onChange={(e) => setSubName(e.target.value)} />
+            <Input placeholder="Subprocessor (e.g. EU Edge Storage)" value={subName} onChange={(e) => setSubName(e.target.value)} />
             <Input placeholder="Purpose (e.g. EU Edge Storage)" value={subPurpose} onChange={(e) => setSubPurpose(e.target.value)} />
             <Button disabled={!subName.trim() || !subPurpose.trim() || subMut.isPending} onClick={() => subMut.mutate()}>
               Add Subprocessor

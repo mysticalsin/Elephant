@@ -52,3 +52,17 @@ export type {
   PersonalizedLandingVideoRow,
   PersonalizedLandingStatus,
 } from './repos/personalized-landings.js';
+export * as gtmRepo from './repos/gtm.js';
+export type {
+  GtmCampaignRow,
+  GtmCampaignEventRow,
+  GtmAbmBatchRow,
+  GtmAbmAccountRow,
+  GtmExperimentRow,
+  GtmExperimentVariantRow,
+  GtmLeadMagnetRow,
+  GtmLeadCaptureRow,
+  GtmWidgetRow,
+  GtmBattlecardRow,
+  CampaignFunnelCounts,
+} from './repos/gtm.js';

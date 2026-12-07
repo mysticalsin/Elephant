@@ -116,6 +116,7 @@ export function screeningsHref(
 export const BID_NAV: readonly NavItem[] = [
   { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid', end: true },
   { to: '/bids/studio', label: 'Landing page studio', icon: PenLine, section: 'bid' },
+  { to: '/bids/gtm', label: 'GTM & Marketing', icon: Share2, section: 'bid' },
   { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
 ];
 

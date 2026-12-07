@@ -97,6 +97,18 @@ export const AUDIT_ACTIONS = [
   'landing.publish',
   'landing.archive',
   'landing.update',
+  'gtm.campaign.create',
+  'gtm.campaign.update',
+  'gtm.campaign.delete',
+  'gtm.abm.batch_create',
+  'gtm.experiment.create',
+  'gtm.experiment.update',
+  'gtm.lead_magnet.create',
+  'gtm.widget.create',
+  'gtm.widget.delete',
+  'gtm.battlecard.create',
+  'gtm.battlecard.update',
+  'gtm.battlecard.delete',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

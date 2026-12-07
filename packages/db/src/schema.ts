@@ -1697,3 +1697,301 @@ export const documentOtpChallenges = sqliteTable(
   },
   (t) => [index('idx_document_otp_share').on(t.shareId, t.email, t.createdAt)],
 );
+
+// ---------------------------------------------------------------- elephant gtm & marketing (wave 1)
+
+export const gtmCampaigns = sqliteTable(
+  'gtm_campaigns',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description').notNull().default(''),
+    channel: text('channel', {
+      enum: ['abm', 'outbound', 'inbound', 'events', 'partner', 'social', 'paid'],
+    })
+      .notNull()
+      .default('abm'),
+    status: text('status', { enum: ['draft', 'active', 'paused', 'archived'] })
+      .notNull()
+      .default('active'),
+    utmSource: text('utm_source').notNull().default('elephant'),
+    utmMedium: text('utm_medium').notNull().default('campaign'),
+    utmCampaign: text('utm_campaign').notNull().default(''),
+    shortCode: text('short_code').notNull(),
+    targetUrl: text('target_url').notNull(),
+    goalConversions: integer('goal_conversions').notNull().default(25),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_gtm_campaigns_slug').on(t.slug),
+    uniqueIndex('uq_gtm_campaigns_short_code').on(t.shortCode),
+    index('idx_gtm_campaigns_status_updated').on(t.status, t.updatedAt),
+  ],
+);
+
+export const gtmCampaignEvents = sqliteTable(
+  'gtm_campaign_events',
+  {
+    id: id(),
+    campaignId: text('campaign_id')
+      .notNull()
+      .references(() => gtmCampaigns.id, { onDelete: 'cascade' }),
+    eventType: text('event_type', {
+      enum: ['click', 'impression', 'otp_verified', 'watched_50', 'download', 'conversion'],
+    }).notNull(),
+    visitorDomain: text('visitor_domain'),
+    utmContent: text('utm_content'),
+    utmTerm: text('utm_term'),
+    metadataJson: text('metadata_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_gtm_campaign_events_campaign_type').on(t.campaignId, t.eventType, t.createdAt),
+  ],
+);
+
+export const gtmAbmBatches = sqliteTable(
+  'gtm_abm_batches',
+  {
+    id: id(),
+    campaignId: text('campaign_id').references(() => gtmCampaigns.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    customer: text('customer').$type<FactCompany>().notNull().default('mantu'),
+    archetype: text('archetype').notNull().default('cinematic-screening'),
+    anonymized: integer('anonymized', { mode: 'boolean' }).notNull().default(false),
+    totalAccounts: integer('total_accounts').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_gtm_abm_batches_created').on(t.createdAt)],
+);
+
+export const gtmAbmAccounts = sqliteTable(
+  'gtm_abm_accounts',
+  {
+    id: id(),
+    batchId: text('batch_id')
+      .notNull()
+      .references(() => gtmAbmBatches.id, { onDelete: 'cascade' }),
+    landingId: text('landing_id')
+      .notNull()
+      .references(() => personalizedLandings.id, { onDelete: 'cascade' }),
+    companyName: text('company_name').notNull(),
+    domain: text('domain').notNull().default(''),
+    industry: text('industry').notNull().default(''),
+    persona: text('persona').notNull().default(''),
+    painPoint: text('pain_point').notNull().default(''),
+    matchedVideoIdsJson: text('matched_video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    status: text('status', { enum: ['ready', 'published', 'archived'] })
+      .notNull()
+      .default('published'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_gtm_abm_accounts_batch').on(t.batchId, t.createdAt),
+    index('idx_gtm_abm_accounts_domain').on(t.domain),
+  ],
+);
+
+export const gtmExperiments = sqliteTable(
+  'gtm_experiments',
+  {
+    id: id(),
+    campaignId: text('campaign_id').references(() => gtmCampaigns.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    surface: text('surface', { enum: ['landing', 'lead_magnet', 'battlecard', 'cta'] })
+      .notNull()
+      .default('landing'),
+    allocationMode: text('allocation_mode', { enum: ['ab_even', 'bandit_ucb1'] })
+      .notNull()
+      .default('bandit_ucb1'),
+    status: text('status', { enum: ['draft', 'running', 'completed'] })
+      .notNull()
+      .default('running'),
+    winnerVariantId: text('winner_variant_id'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_gtm_experiments_slug').on(t.slug)],
+);
+
+export const gtmExperimentVariants = sqliteTable(
+  'gtm_experiment_variants',
+  {
+    id: id(),
+    experimentId: text('experiment_id')
+      .notNull()
+      .references(() => gtmExperiments.id, { onDelete: 'cascade' }),
+    variantKey: text('variant_key').notNull(),
+    label: text('label').notNull(),
+    weight: integer('weight').notNull().default(50),
+    configJson: text('config_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    impressions: integer('impressions').notNull().default(0),
+    conversions: integer('conversions').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_gtm_experiment_variants_key').on(t.experimentId, t.variantKey)],
+);
+
+export const gtmLeadMagnets = sqliteTable(
+  'gtm_lead_magnets',
+  {
+    id: id(),
+    campaignId: text('campaign_id').references(() => gtmCampaigns.id, { onDelete: 'set null' }),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    headline: text('headline').notNull(),
+    description: text('description').notNull().default(''),
+    documentShareId: text('document_share_id').references(() => documentShares.id, {
+      onDelete: 'set null',
+    }),
+    videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+    requireCorporateEmail: integer('require_corporate_email', { mode: 'boolean' })
+      .notNull()
+      .default(true),
+    status: text('status', { enum: ['draft', 'published', 'archived'] })
+      .notNull()
+      .default('published'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_gtm_lead_magnets_slug').on(t.slug)],
+);
+
+export const gtmLeadCaptures = sqliteTable(
+  'gtm_lead_captures',
+  {
+    id: id(),
+    leadMagnetId: text('lead_magnet_id')
+      .notNull()
+      .references(() => gtmLeadMagnets.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    domain: text('domain').notNull(),
+    company: text('company').notNull().default(''),
+    codeHash: text('code_hash'),
+    codeExpiresAt: integer('code_expires_at'),
+    verifiedAt: integer('verified_at'),
+    downloadedAt: integer('downloaded_at'),
+    utmSource: text('utm_source'),
+    utmCampaign: text('utm_campaign'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_gtm_lead_captures_magnet_email').on(t.leadMagnetId, t.email),
+    index('idx_gtm_lead_captures_magnet_created').on(t.leadMagnetId, t.createdAt),
+  ],
+);
+
+export const gtmWidgets = sqliteTable(
+  'gtm_widgets',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    kind: text('kind', {
+      enum: ['proof_carousel', 'chapter_spotlight', 'roi_calculator', 'case_study_badge'],
+    })
+      .notNull()
+      .default('proof_carousel'),
+    theme: text('theme', { enum: ['light', 'dark', 'auto'] })
+      .notNull()
+      .default('auto'),
+    accentColor: text('accent_color').notNull().default('#6366f1'),
+    videoIdsJson: text('video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    allowedOriginsJson: text('allowed_origins_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    impressions: integer('impressions').notNull().default(0),
+    clicks: integer('clicks').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('idx_gtm_widgets_updated').on(t.updatedAt)],
+);
+
+export interface BattlecardDifferentiator {
+  dimension: string;
+  ours: string;
+  theirs: string;
+  proofQuote?: string | undefined;
+  videoId?: string | undefined;
+  timestampSeconds?: number | undefined;
+}
+
+export interface BattlecardObjection {
+  objection: string;
+  response: string;
+  factId?: string | undefined;
+  videoId?: string | undefined;
+  timestampSeconds?: number | undefined;
+}
+
+export const gtmBattlecards = sqliteTable(
+  'gtm_battlecards',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    competitorName: text('competitor_name').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    visibility: text('visibility', { enum: ['internal', 'public'] })
+      .notNull()
+      .default('public'),
+    differentiatorsJson: text('differentiators_json', { mode: 'json' })
+      .$type<BattlecardDifferentiator[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    objectionsJson: text('objections_json', { mode: 'json' })
+      .$type<BattlecardObjection[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    videoIdsJson: text('video_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    factIdsJson: text('fact_ids_json', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    views: integer('views').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_gtm_battlecards_slug').on(t.slug),
+    index('idx_gtm_battlecards_updated').on(t.updatedAt),
+  ],
+);
+

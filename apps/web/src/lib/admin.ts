@@ -359,6 +359,18 @@ const ACTION_LABEL: Record<string, string> = {
   'document.revoke': 'revoked a document link',
   'document.delete': 'permanently deleted a document',
   'document.purge': 'purged document storage',
+  'gtm.campaign.create': 'launched a GTM campaign',
+  'gtm.campaign.update': 'updated a GTM campaign',
+  'gtm.campaign.delete': 'deleted a GTM campaign',
+  'gtm.abm.batch_create': 'generated an ABM microsite batch',
+  'gtm.experiment.create': 'started an A/B or bandit experiment',
+  'gtm.experiment.update': 'updated an experiment',
+  'gtm.lead_magnet.create': 'published a lead magnet',
+  'gtm.widget.create': 'created an embeddable proof widget',
+  'gtm.widget.delete': 'deleted a proof widget',
+  'gtm.battlecard.create': 'published a competitive battlecard',
+  'gtm.battlecard.update': 'updated a battlecard',
+  'gtm.battlecard.delete': 'deleted a battlecard',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -370,6 +382,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'source.', label: 'Source files' },
   { prefix: 'share.', label: 'Screenings' },
   { prefix: 'document.', label: 'Documents' },
+  { prefix: 'gtm.', label: 'GTM & Marketing' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
   { prefix: 'customer.', label: 'Customers' },

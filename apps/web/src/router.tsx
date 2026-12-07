@@ -196,6 +196,36 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/solutions',
+    lazy: () => loadDefault(() => import('@/routes/solutions-hub')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/solutions/:industry/:useCase',
+    lazy: () => loadDefault(() => import('@/routes/solutions-hub')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/m/:slug',
+    lazy: () => loadDefault(() => import('@/routes/lead-magnet')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/embed/:id',
+    lazy: () => loadDefault(() => import('@/routes/widget-embed')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/vs/:slug',
+    lazy: () => loadDefault(() => import('@/routes/battlecard-public')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [
@@ -212,6 +242,7 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
               [
                 { index: true, load: () => import('@/routes/bids') },
                 { path: 'studio', load: () => import('@/routes/landing-studio') },
+                { path: 'gtm', load: () => import('@/routes/gtm') },
                 { path: 'facts', load: () => import('@/routes/facts') },
                 { path: 'facts/new', load: () => import('@/routes/fact-new') },
                 { path: 'facts/:id', load: () => import('@/routes/fact') },

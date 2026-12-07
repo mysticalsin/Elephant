@@ -72,6 +72,12 @@ export const STAFF_NAV: readonly NavItem[] = [
     section: 'shares',
     routes: ['documents/new', 'documents/:id'],
   },
+  {
+    to: '/deal-rooms',
+    label: 'Deal rooms',
+    icon: Briefcase,
+    section: 'shares',
+  },
 ];
 
 /**
@@ -116,6 +122,7 @@ export function screeningsHref(
 export const BID_NAV: readonly NavItem[] = [
   { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid', end: true },
   { to: '/bids/studio', label: 'Landing page studio', icon: PenLine, section: 'bid' },
+  { to: '/bids/gtm', label: 'GTM & Marketing', icon: Share2, section: 'bid' },
   { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
 ];
 

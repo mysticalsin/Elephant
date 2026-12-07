@@ -25,6 +25,11 @@ const CSP_AFTER_CONNECT = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+function isWidgetEmbedPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower === '/embed' || lower.startsWith('/embed/');
+}
+
 function allowsDirectUploadConnect(path: string): boolean {
   const lower = path.toLowerCase();
   return !(
@@ -38,6 +43,18 @@ function allowsDirectUploadConnect(path: string): boolean {
     lower.startsWith('/d/') ||
     lower === '/files' ||
     lower.startsWith('/files/') ||
+    lower === '/m' ||
+    lower.startsWith('/m/') ||
+    lower === '/solutions' ||
+    lower.startsWith('/solutions/') ||
+    lower === '/vs' ||
+    lower.startsWith('/vs/') ||
+    lower === '/embed' ||
+    lower.startsWith('/embed/') ||
+    lower === '/go' ||
+    lower.startsWith('/go/') ||
+    lower === '/room' ||
+    lower.startsWith('/room/') ||
     lower === '/auth/s' ||
     lower.startsWith('/auth/s/') ||
     lower === '/api/public' ||
@@ -59,7 +76,10 @@ function contentSecurityPolicy(path: string, directUploadOrigin?: string): strin
     directUploadOrigin && allowsDirectUploadConnect(path)
       ? `connect-src 'self' ${directUploadOrigin}`
       : "connect-src 'self'";
-  return `default-src 'self'; ${script}; ${CSP_BEFORE_CONNECT}; ${connect}; ${CSP_AFTER_CONNECT}`;
+  const afterConnect = isWidgetEmbedPath(path)
+    ? "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors *"
+    : CSP_AFTER_CONNECT;
+  return `default-src 'self'; ${script}; ${CSP_BEFORE_CONNECT}; ${connect}; ${afterConnect}`;
 }
 
 const STATIC_HEADERS: Readonly<Record<string, string>> = {
@@ -118,7 +138,11 @@ export function createSecurityHeaders(directUploadOrigin?: string): MiddlewareHa
     c.res = new Response(c.res.body, c.res);
     const headers = c.res.headers;
     headers.set('Content-Security-Policy', contentSecurityPolicy(c.req.path, directUploadOrigin));
-    for (const [name, value] of Object.entries(STATIC_HEADERS)) headers.set(name, value);
+    const embed = isWidgetEmbedPath(c.req.path);
+    for (const [name, value] of Object.entries(STATIC_HEADERS)) {
+      if (embed && name === 'X-Frame-Options') continue;
+      headers.set(name, value);
+    }
     // API answers carry personal data: unless a route chose its own policy (posters, segments), nothing is cached.
     // The confirm page is excluded from caches and from link prefetchers: its URL holds the single-use token.
     // Workers assets mark the SPA shell `public, max-age=0`, which a shared cache may still store.

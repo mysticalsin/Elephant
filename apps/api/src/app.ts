@@ -34,8 +34,12 @@ import { landingPageRoutes } from './routes/landing-pages.js';
 import { libraryRoutes } from './routes/library.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
+import { dealRoomRoutes } from './routes/deal-rooms.js';
 import { documentRoutes } from './routes/documents.js';
+import { gtmRoutes } from './routes/gtm.js';
+import { publicDealRoomRoutes } from './routes/public-deal-rooms.js';
 import { publicDocumentRoutes } from './routes/public-documents.js';
+import { publicGtmRoutes } from './routes/public-gtm.js';
 import { publicShareRoutes } from './routes/public-share.js';
 import { shareRoutes } from './routes/shares.js';
 import type { AppEnv } from './types.js';
@@ -51,6 +55,7 @@ import type { AppEnv } from './types.js';
 export const MAX_JSON_BODY_BYTES = 64 * 1024;
 const UPLOAD_PART_PATH = /^\/api\/admin\/uploads\/[^/]+\/parts\/[^/]+$/;
 const DOCUMENT_PART_PATH = /^\/api\/documents\/[^/]+\/parts\/[^/]+$/;
+const DEAL_ROOM_INTRO_PATH = /^\/api\/deal-rooms\/[^/]+\/intro$/;
 const UPLOAD_COMPLETE_PATH = /^\/api\/admin\/uploads\/[^/]+\/complete$/;
 const UPLOAD_COMPLETE_BODY_BYTES = 512 * 1024;
 const KNOWLEDGE_UPLOAD_PATH = '/api/admin/knowledge/items';
@@ -98,6 +103,9 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('/api/*', (c, next) => {
     if (c.req.method === 'PUT' && UPLOAD_PART_PATH.test(c.req.path)) return next();
     if (c.req.method === 'PUT' && DOCUMENT_PART_PATH.test(c.req.path)) return next();
+    if (c.req.method === 'POST' && DEAL_ROOM_INTRO_PATH.test(c.req.path)) {
+      return knowledgeBodyLimit(c, next);
+    }
     if (c.req.method === 'POST' && UPLOAD_COMPLETE_PATH.test(c.req.path)) {
       return uploadCompleteBodyLimit(c, next);
     }
@@ -139,7 +147,11 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', libraryRoutes(deps));
   app.route('/', shareRoutes(deps));
   app.route('/', documentRoutes(deps));
+  app.route('/', dealRoomRoutes(deps));
+  app.route('/', gtmRoutes(deps));
   app.route('/', publicDocumentRoutes(deps));
+  app.route('/', publicDealRoomRoutes(deps));
+  app.route('/', publicGtmRoutes(deps));
   app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
   app.route('/', publicShareRoutes(deps));

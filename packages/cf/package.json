@@ -10,7 +10,8 @@
     "./seal": "./src/connections/seal.ts",
     "./knowledge/upload": "./src/knowledge/upload.ts",
     "./knowledge/parse": "./src/knowledge/parse.ts",
-    "./bids/office": "./src/bids/office.ts"
+    "./bids/office": "./src/bids/office.ts",
+    "./documents/office-preview": "./src/documents/office-preview.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.node.json",

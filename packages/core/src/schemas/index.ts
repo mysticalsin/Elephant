@@ -12,3 +12,5 @@ export * from './access.js';
 export * from './library.js';
 export * from './rooms.js';
 export * from './connections.js';
+export * from './gtm.js';
+export * from './deal-rooms.js';

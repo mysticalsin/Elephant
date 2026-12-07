@@ -259,6 +259,30 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/releases/:slug',
+    lazy: () => loadDefault(() => import('@/routes/releases-public')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/trust',
+    lazy: () => loadDefault(() => import('@/routes/trust-center')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/quote/:slug',
+    lazy: () => loadDefault(() => import('@/routes/quote-public')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/mobile',
+    lazy: () => loadDefault(() => import('@/routes/mobile-cockpit')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [
@@ -279,6 +303,7 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 { path: 'intent', load: () => import('@/routes/intent') },
                 { path: 'factory', load: () => import('@/routes/factory') },
                 { path: 'growth', load: () => import('@/routes/growth') },
+                { path: 'velocity', load: () => import('@/routes/velocity') },
                 { path: 'facts', load: () => import('@/routes/facts') },
                 { path: 'facts/new', load: () => import('@/routes/fact-new') },
                 { path: 'facts/:id', load: () => import('@/routes/fact') },

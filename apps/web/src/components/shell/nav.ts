@@ -15,6 +15,7 @@ import {
   ListChecks,
   Lock,
   MonitorPlay,
+  PackageCheck,
   PenLine,
   Rocket,
   ScrollText,
@@ -129,6 +130,7 @@ export const BID_NAV: readonly NavItem[] = [
   { to: '/bids/intent', label: 'Intent & RevOps', icon: Activity, section: 'bid' },
   { to: '/bids/factory', label: 'Content factory', icon: Sparkles, section: 'bid' },
   { to: '/bids/growth', label: 'Growth loops', icon: Rocket, section: 'bid' },
+  { to: '/bids/velocity', label: 'Sales velocity', icon: PackageCheck, section: 'bid' },
   { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
 ];
 

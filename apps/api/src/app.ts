@@ -46,7 +46,9 @@ import { publicGrowthRoutes } from './routes/public-growth.js';
 import { publicGtmRoutes } from './routes/public-gtm.js';
 import { publicIntentRoutes } from './routes/public-intent.js';
 import { publicShareRoutes } from './routes/public-share.js';
+import { publicVelocityRoutes } from './routes/public-velocity.js';
 import { shareRoutes } from './routes/shares.js';
+import { velocityRoutes } from './routes/velocity.js';
 import type { AppEnv } from './types.js';
 
 /**
@@ -157,11 +159,13 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', intentRoutes(deps));
   app.route('/', factoryRoutes(deps));
   app.route('/', growthRoutes(deps));
+  app.route('/', velocityRoutes(deps));
   app.route('/', publicDocumentRoutes(deps));
   app.route('/', publicDealRoomRoutes(deps));
   app.route('/', publicGtmRoutes(deps));
   app.route('/', publicIntentRoutes(deps));
   app.route('/', publicGrowthRoutes(deps));
+  app.route('/', publicVelocityRoutes(deps));
   app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
   app.route('/', publicShareRoutes(deps));

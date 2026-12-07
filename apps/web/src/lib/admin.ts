@@ -399,6 +399,10 @@ const ACTION_LABEL: Record<string, string> = {
   'growth.event.create': 'created an event QR booth',
   'growth.booking.create': 'added a smart booking route',
   'growth.brief.create': 'generated a Forward-to-My-Boss executive brief',
+  'velocity.quote.create': 'created a modular pricing quote',
+  'velocity.quote.approve': 'reviewed a pricing quote approval',
+  'velocity.release.publish': 'published a signed release build',
+  'velocity.trust.update': 'updated the live Security & Trust Center',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -415,6 +419,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'intent.', label: 'Intent & RevOps' },
   { prefix: 'factory.', label: 'Content factory' },
   { prefix: 'growth.', label: 'Growth loops' },
+  { prefix: 'velocity.', label: 'Sales velocity' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
   { prefix: 'customer.', label: 'Customers' },

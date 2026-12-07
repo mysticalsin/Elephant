@@ -2741,4 +2741,123 @@ export const executiveBriefs = sqliteTable(
   (t) => [uniqueIndex('uq_executive_briefs_token').on(t.token)],
 );
 
+// ---------------------------------------------------------------- Wave 6: Sales Velocity, Signed Releases, Live Trust Center & Mobile PWA (#41-#45)
+
+export const pricingQuotes = sqliteTable(
+  'pricing_quotes',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    roomId: text('room_id').references(() => dealRooms.id, { onDelete: 'set null' }),
+    accountName: text('account_name').notNull(),
+    currency: text('currency').notNull().default('USD'),
+    lineItemsJson: text('line_items_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    discountPct: real('discount_pct').notNull().default(0),
+    subtotalUsd: integer('subtotal_usd').notNull().default(0),
+    totalUsd: integer('total_usd').notNull().default(0),
+    marginPct: real('margin_pct').notNull().default(80),
+    approvalStatus: text('approval_status', {
+      enum: ['draft', 'pending_approval', 'approved', 'rejected', 'accepted'],
+    })
+      .notNull()
+      .default('draft'),
+    requiresApproval: integer('requires_approval', { mode: 'boolean' }).notNull().default(false),
+    approvedBy: text('approved_by').references(() => users.id, { onDelete: 'set null' }),
+    acceptedByEmail: text('accepted_by_email'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_pricing_quotes_slug').on(t.slug)],
+);
+
+export const releaseChannels = sqliteTable(
+  'release_channels',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    productName: text('product_name').notNull(),
+    description: text('description').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_release_channels_slug').on(t.slug)],
+);
+
+export const releaseVersions = sqliteTable(
+  'release_versions',
+  {
+    id: id(),
+    channelId: text('channel_id')
+      .notNull()
+      .references(() => releaseChannels.id, { onDelete: 'cascade' }),
+    version: text('version').notNull(),
+    osTarget: text('os_target', {
+      enum: ['macos_arm64', 'macos_x64', 'windows_x64', 'linux_x64', 'firmware'],
+    })
+      .notNull()
+      .default('macos_arm64'),
+    filename: text('filename').notNull(),
+    sha256: text('sha256').notNull(),
+    signatureStatus: text('signature_status', { enum: ['verified', 'unsigned'] })
+      .notNull()
+      .default('verified'),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    changelogMd: text('changelog_md').notNull().default(''),
+    documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+    downloadsCount: integer('downloads_count').notNull().default(0),
+    publishedAt: integer('published_at').notNull(),
+  },
+  (t) => [index('idx_release_versions_channel').on(t.channelId, t.publishedAt)],
+);
+
+export const trustArtifacts = sqliteTable('trust_artifacts', {
+  id: id(),
+  category: text('category', {
+    enum: ['soc2', 'iso27001', 'gdpr', 'pentest', 'architecture', 'dpa'],
+  })
+    .notNull()
+    .default('soc2'),
+  title: text('title').notNull(),
+  summary: text('summary').notNull().default(''),
+  status: text('status', { enum: ['verified', 'in_progress', 'audited'] })
+    .notNull()
+    .default('verified'),
+  ndaRequired: integer('nda_required', { mode: 'boolean' }).notNull().default(false),
+  documentId: text('document_id').references(() => documents.id, { onDelete: 'set null' }),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const trustSubprocessors = sqliteTable('trust_subprocessors', {
+  id: id(),
+  name: text('name').notNull(),
+  purpose: text('purpose').notNull(),
+  region: text('region').notNull().default('EU'),
+  complianceUrl: text('compliance_url').notNull().default(''),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull().default(''),
+    auth: text('auth').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_push_sub_user_endpoint').on(t.userId, t.endpoint)],
+);
+
+
 

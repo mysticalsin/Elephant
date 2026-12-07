@@ -112,3 +112,12 @@ export type {
   BookingLinkRow,
   ExecutiveBriefRow,
 } from './repos/growth.js';
+export * as velocityRepo from './repos/velocity.js';
+export type {
+  PricingQuoteRow,
+  ReleaseChannelRow,
+  ReleaseVersionRow,
+  TrustArtifactRow,
+  TrustSubprocessorRow,
+  PushSubscriptionRow,
+} from './repos/velocity.js';

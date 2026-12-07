@@ -137,6 +137,10 @@ export const AUDIT_ACTIONS = [
   'growth.event.create',
   'growth.booking.create',
   'growth.brief.create',
+  'velocity.quote.create',
+  'velocity.quote.approve',
+  'velocity.release.publish',
+  'velocity.trust.update',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Elephant Companion",
+  "short_name": "Elephant",
+  "version": "1.0.0",
+  "description": "Search verified proof videos, insert tracked Deal Rooms, and see live Deal Heat directly inside Gmail, Outlook, LinkedIn, and HubSpot. Ported from mysticalsin/polo.",
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "Elephant Revenue & Proof Companion"
+  },
+  "background": {
+    "service_worker": "src/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://www.linkedin.com/in/*",
+        "https://www.linkedin.com/company/*",
+        "https://app.hubspot.com/*"
+      ],
+      "js": ["src/content-script.js"],
+      "css": ["src/inject.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://www.linkedin.com/*",
+    "https://app.hubspot.com/*"
+  ]
+}

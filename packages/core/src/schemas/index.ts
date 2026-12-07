@@ -17,3 +17,4 @@ export * from './deal-rooms.js';
 export * from './intent.js';
 export * from './factory.js';
 export * from './growth.js';
+export * from './velocity.js';

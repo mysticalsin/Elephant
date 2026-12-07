@@ -130,6 +130,13 @@ export const AUDIT_ACTIONS = [
   'factory.call.ingest',
   'factory.contradiction.resolve',
   'factory.story_reel.create',
+  'growth.sequence.create',
+  'growth.sequence.enroll',
+  'growth.partner.create',
+  'growth.advocate.create',
+  'growth.event.create',
+  'growth.booking.create',
+  'growth.brief.create',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

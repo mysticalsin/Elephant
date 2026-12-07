@@ -100,3 +100,15 @@ export type {
   ContradictionRow,
   StoryReelRow,
 } from './repos/factory.js';
+export * as growthRepo from './repos/growth.js';
+export type {
+  OutboundSequenceRow,
+  OutboundEnrollmentRow,
+  SandboxPreviewRow,
+  PartnerPortalRow,
+  CustomerAdvocateRow,
+  EventBoothRow,
+  EventCheckinRow,
+  BookingLinkRow,
+  ExecutiveBriefRow,
+} from './repos/growth.js';

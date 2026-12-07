@@ -234,6 +234,31 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/try',
+    lazy: () => loadDefault(() => import('@/routes/sandbox-try')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/partner/:slug',
+    lazy: () => loadDefault(() => import('@/routes/partner-portal')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/event/:slug',
+    lazy: () => loadDefault(() => import('@/routes/event-booth')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/brief/:token',
+    caseSensitive: true,
+    lazy: () => loadDefault(() => import('@/routes/executive-brief')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [
@@ -253,6 +278,7 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 { path: 'gtm', load: () => import('@/routes/gtm') },
                 { path: 'intent', load: () => import('@/routes/intent') },
                 { path: 'factory', load: () => import('@/routes/factory') },
+                { path: 'growth', load: () => import('@/routes/growth') },
                 { path: 'facts', load: () => import('@/routes/facts') },
                 { path: 'facts/new', load: () => import('@/routes/fact-new') },
                 { path: 'facts/:id', load: () => import('@/routes/fact') },

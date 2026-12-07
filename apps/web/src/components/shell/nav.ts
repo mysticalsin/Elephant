@@ -21,6 +21,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sparkles,
   Upload,
   Users,
   type LucideIcon,
@@ -125,6 +126,7 @@ export const BID_NAV: readonly NavItem[] = [
   { to: '/bids/studio', label: 'Landing page studio', icon: PenLine, section: 'bid' },
   { to: '/bids/gtm', label: 'GTM & Marketing', icon: Share2, section: 'bid' },
   { to: '/bids/intent', label: 'Intent & RevOps', icon: Activity, section: 'bid' },
+  { to: '/bids/factory', label: 'Content factory', icon: Sparkles, section: 'bid' },
   { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
 ];
 

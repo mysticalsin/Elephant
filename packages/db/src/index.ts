@@ -86,3 +86,17 @@ export type {
   AccessRenewalRow,
   AggregatedAccountSignals,
 } from './repos/intent.js';
+export * as factoryRepo from './repos/factory.js';
+export type {
+  VideoClipRow,
+  PressKitRow,
+  ProofClaimRow,
+  ProofLinkRow,
+  LocalizedAssetRow,
+  RedactionTrackRow,
+  RfpQuestionnaireRow,
+  RfpRowRecord,
+  CallIngestRow,
+  ContradictionRow,
+  StoryReelRow,
+} from './repos/factory.js';

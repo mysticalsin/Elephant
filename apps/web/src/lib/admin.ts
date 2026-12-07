@@ -383,6 +383,15 @@ const ACTION_LABEL: Record<string, string> = {
   'intent.alert.dispatch': 'dispatched a buying-signal alert',
   'intent.outcome.create': 'logged a deal outcome for attribution',
   'intent.renewal.review': 'reviewed an access renewal request',
+  'factory.clip.create': 'atomized a social/ad clip',
+  'factory.press_kit.create': 'generated a case study press kit',
+  'factory.proof_claim.create': 'registered a Living Proof Graph claim',
+  'factory.localize.create': 'localized an asset & dubbing manifest',
+  'factory.redaction.create': 'generated a PII/logo redaction track',
+  'factory.rfp.solve': 'auto-solved an RFP/security questionnaire',
+  'factory.call.ingest': 'ingested a sales call transcript',
+  'factory.contradiction.resolve': 'resolved a knowledge contradiction',
+  'factory.story_reel.create': 'built a Smart Reel playlist',
 };
 
 /** The groups the audit log can be filtered by: a label and the action prefix it stands for. */
@@ -397,6 +406,7 @@ export const AUDIT_GROUPS: readonly { prefix: string; label: string }[] = [
   { prefix: 'deal_room.', label: 'Deal rooms' },
   { prefix: 'gtm.', label: 'GTM & Marketing' },
   { prefix: 'intent.', label: 'Intent & RevOps' },
+  { prefix: 'factory.', label: 'Content factory' },
   { prefix: 'viewer.', label: 'Viewers' },
   { prefix: 'taxonomy.', label: 'Service lines, offers and use cases' },
   { prefix: 'customer.', label: 'Customers' },

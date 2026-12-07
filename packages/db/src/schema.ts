@@ -2310,3 +2310,249 @@ export const accessRenewalRequests = sqliteTable(
   },
   (t) => [index('idx_access_renewal_status').on(t.status, t.createdAt)],
 );
+
+// ---------------------------------------------------------------- Wave 4: Content Factory & Living Proof Graph (#5, #6, #26-#33)
+
+export const videoClips = sqliteTable('video_clips', {
+  id: id(),
+  videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  aspectRatio: text('aspect_ratio', { enum: ['9:16', '1:1', '16:9'] }).notNull().default('9:16'),
+  startMs: integer('start_ms').notNull().default(0),
+  endMs: integer('end_ms').notNull().default(30_000),
+  captionsVtt: text('captions_vtt').notNull().default(''),
+  captionsSrt: text('captions_srt').notNull().default(''),
+  hookFormula: text('hook_formula').notNull().default(''),
+  linkedinPost: text('linkedin_post').notNull().default(''),
+  adCopy: text('ad_copy').notNull().default(''),
+  ffmpegCrop: text('ffmpeg_crop').notNull().default(''),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const pressKits = sqliteTable('press_kits', {
+  id: id(),
+  title: text('title').notNull(),
+  customerName: text('customer_name').notNull(),
+  industry: text('industry').notNull().default(''),
+  briefMarkdown: text('brief_markdown').notNull(),
+  carouselSlidesJson: text('carousel_slides_json', { mode: 'json' })
+    .$type<Array<{ slide: number; headline: string; body: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  coldEmailsJson: text('cold_emails_json', { mode: 'json' })
+    .$type<Array<{ step: number; subject: string; body: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  battlecardMarkdown: text('battlecard_markdown').notNull().default(''),
+  sourceVideoIdsJson: text('source_video_ids_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const proofClaims = sqliteTable(
+  'proof_claims',
+  {
+    id: id(),
+    claimText: text('claim_text').notNull(),
+    metricKey: text('metric_key').notNull(),
+    metricValue: text('metric_value').notNull(),
+    metricUnit: text('metric_unit').notNull().default(''),
+    sourceKind: text('source_kind', { enum: ['video', 'fact', 'knowledge', 'call'] })
+      .notNull()
+      .default('fact'),
+    sourceId: text('source_id').notNull().default(''),
+    sourceLocator: text('source_locator').notNull().default(''),
+    status: text('status', { enum: ['current', 'stale', 'superseded'] })
+      .notNull()
+      .default('current'),
+    supersededById: text('superseded_by_id'),
+    verifiedAt: integer('verified_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_proof_claims_metric').on(t.metricKey, t.status)],
+);
+
+export const proofLinks = sqliteTable(
+  'proof_links',
+  {
+    id: id(),
+    claimId: text('claim_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    targetKind: text('target_kind', {
+      enum: ['deal_room', 'landing', 'battlecard', 'press_kit', 'rfp_row'],
+    }).notNull(),
+    targetId: text('target_id').notNull(),
+    needsRefresh: integer('needs_refresh', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_proof_links_claim').on(t.claimId, t.needsRefresh)],
+);
+
+export const localizedAssets = sqliteTable(
+  'localized_assets',
+  {
+    id: id(),
+    sourceKind: text('source_kind', { enum: ['video', 'deal_room', 'press_kit'] }).notNull(),
+    sourceId: text('source_id').notNull(),
+    locale: text('locale', { enum: ['en', 'fr', 'de', 'es', 'ja'] }).notNull(),
+    translatedTitle: text('translated_title').notNull(),
+    translatedSummary: text('translated_summary').notNull().default(''),
+    captionsVtt: text('captions_vtt').notNull().default(''),
+    dubbingManifestJson: text('dubbing_manifest_json', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(jsonDefault('{}')),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_localized_source_locale').on(t.sourceKind, t.sourceId, t.locale)],
+);
+
+export const redactionTracks = sqliteTable('redaction_tracks', {
+  id: id(),
+  videoId: text('video_id').references(() => videos.id, { onDelete: 'set null' }),
+  title: text('title').notNull().default(''),
+  status: text('status', { enum: ['draft', 'approved', 'applied'] }).notNull().default('draft'),
+  blurBoxesJson: text('blur_boxes_json', { mode: 'json' })
+    .$type<unknown[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  audioBleepsJson: text('audio_bleeps_json', { mode: 'json' })
+    .$type<unknown[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  ffmpegFilterGraph: text('ffmpeg_filter_graph').notNull().default(''),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const rfpQuestionnaires = sqliteTable('rfp_questionnaires', {
+  id: id(),
+  title: text('title').notNull(),
+  accountName: text('account_name').notNull(),
+  framework: text('framework', { enum: ['bant', 'meddic', 'security', 'rfp'] })
+    .notNull()
+    .default('rfp'),
+  totalRows: integer('total_rows').notNull().default(0),
+  answeredRows: integer('answered_rows').notNull().default(0),
+  redTeamJson: text('red_team_json', { mode: 'json' })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(jsonDefault('{}')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const rfpRows = sqliteTable(
+  'rfp_rows',
+  {
+    id: id(),
+    questionnaireId: text('questionnaire_id')
+      .notNull()
+      .references(() => rfpQuestionnaires.id, { onDelete: 'cascade' }),
+    rowIndex: integer('row_index').notNull(),
+    category: text('category').notNull().default('General'),
+    question: text('question').notNull(),
+    answer: text('answer').notNull().default(''),
+    confidence: text('confidence', { enum: ['high', 'medium', 'low'] }).notNull().default('low'),
+    citationsJson: text('citations_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    needsReview: integer('needs_review', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_rfp_rows_q').on(t.questionnaireId, t.rowIndex)],
+);
+
+export const callIngestJobs = sqliteTable('call_ingest_jobs', {
+  id: id(),
+  provider: text('provider', { enum: ['gong', 'zoom', 'teams', 'meet', 'manual'] })
+    .notNull()
+    .default('manual'),
+  title: text('title').notNull(),
+  accountName: text('account_name').notNull().default(''),
+  transcriptText: text('transcript_text').notNull(),
+  quotesJson: text('quotes_json', { mode: 'json' })
+    .$type<Array<{ speaker: string; quote: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  objectionsJson: text('objections_json', { mode: 'json' })
+    .$type<Array<{ category: string; text: string }>>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  competitorsJson: text('competitors_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  painPointsJson: text('pain_points_json', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(jsonDefault('[]')),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const knowledgeContradictions = sqliteTable(
+  'knowledge_contradictions',
+  {
+    id: id(),
+    metricKey: text('metric_key').notNull(),
+    claimAId: text('claim_a_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    claimBId: text('claim_b_id')
+      .notNull()
+      .references(() => proofClaims.id, { onDelete: 'cascade' }),
+    summary: text('summary').notNull(),
+    severity: text('severity', { enum: ['high', 'medium', 'low'] }).notNull().default('medium'),
+    status: text('status', { enum: ['open', 'resolved', 'dismissed'] }).notNull().default('open'),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    resolvedAt: integer('resolved_at'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_contradictions_status').on(t.status, t.createdAt)],
+);
+
+export const storyReels = sqliteTable(
+  'story_reels',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    persona: text('persona').notNull().default(''),
+    introText: text('intro_text').notNull().default(''),
+    outroText: text('outro_text').notNull().default(''),
+    segmentsJson: text('segments_json', { mode: 'json' })
+      .$type<unknown[]>()
+      .notNull()
+      .default(jsonDefault('[]')),
+    totalDurationMs: integer('total_duration_ms').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('uq_story_reels_slug').on(t.slug)],
+);
+

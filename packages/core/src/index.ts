@@ -90,3 +90,4 @@ export * from './stories/web-rea.js';
 export * from './gtm/index.js';
 export * from './deal-rooms/index.js';
 export * from './intent/index.js';
+export * from './factory/index.js';

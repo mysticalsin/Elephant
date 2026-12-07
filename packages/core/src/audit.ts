@@ -121,6 +121,15 @@ export const AUDIT_ACTIONS = [
   'intent.alert.dispatch',
   'intent.outcome.create',
   'intent.renewal.review',
+  'factory.clip.create',
+  'factory.press_kit.create',
+  'factory.proof_claim.create',
+  'factory.localize.create',
+  'factory.redaction.create',
+  'factory.rfp.solve',
+  'factory.call.ingest',
+  'factory.contradiction.resolve',
+  'factory.story_reel.create',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

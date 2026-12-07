@@ -252,6 +252,7 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 { path: 'studio', load: () => import('@/routes/landing-studio') },
                 { path: 'gtm', load: () => import('@/routes/gtm') },
                 { path: 'intent', load: () => import('@/routes/intent') },
+                { path: 'factory', load: () => import('@/routes/factory') },
                 { path: 'facts', load: () => import('@/routes/facts') },
                 { path: 'facts/new', load: () => import('@/routes/fact-new') },
                 { path: 'facts/:id', load: () => import('@/routes/fact') },

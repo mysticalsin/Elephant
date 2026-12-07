@@ -36,6 +36,7 @@ import { notificationRoutes } from './routes/notifications.js';
 import { playbackRoutes } from './routes/playback.js';
 import { dealRoomRoutes } from './routes/deal-rooms.js';
 import { documentRoutes } from './routes/documents.js';
+import { factoryRoutes } from './routes/factory.js';
 import { gtmRoutes } from './routes/gtm.js';
 import { intentRoutes } from './routes/intent.js';
 import { publicDealRoomRoutes } from './routes/public-deal-rooms.js';
@@ -152,6 +153,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', dealRoomRoutes(deps));
   app.route('/', gtmRoutes(deps));
   app.route('/', intentRoutes(deps));
+  app.route('/', factoryRoutes(deps));
   app.route('/', publicDocumentRoutes(deps));
   app.route('/', publicDealRoomRoutes(deps));
   app.route('/', publicGtmRoutes(deps));

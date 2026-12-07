@@ -15,3 +15,4 @@ export * from './connections.js';
 export * from './gtm.js';
 export * from './deal-rooms.js';
 export * from './intent.js';
+export * from './factory.js';

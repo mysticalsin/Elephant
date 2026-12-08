@@ -97,7 +97,8 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: services/gtm/Cargo.toml
-          arguments: --all-features check licenses bans sources
+          arguments: --all-features
+          command-arguments: licenses bans sources
 
   media:
     name: Media service (Python 3.12)

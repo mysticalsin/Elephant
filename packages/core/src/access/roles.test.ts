@@ -15,6 +15,7 @@ const RETIRED_ID_ALLOWED = new Set([
   'packages/db/migrations/0010_access.sql',
   'packages/db/migrations/0011_knowledge.sql',
   'packages/db/down/0011_knowledge.sql',
+  'packages/db/src/migrations-bundle.ts',
   'packages/core/src/authz.ts',
   'packages/core/src/authz.test.ts',
   'packages/core/src/access/roles.test.ts',
@@ -28,7 +29,13 @@ const RETIRED_ID_ALLOWED = new Set([
 function sourceFiles(dir: string): string[] {
   const found: string[] = [];
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === 'dist' || name === '.git' || name === '.cache')
+    if (
+      name === 'node_modules' ||
+      name === 'dist' ||
+      name === '.git' ||
+      name === '.cache' ||
+      name === 'target'
+    )
       continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) found.push(...sourceFiles(path));

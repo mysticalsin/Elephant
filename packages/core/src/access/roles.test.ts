@@ -58,6 +58,13 @@ describe('seeded roles', () => {
       'bid.approve',
       'winloss',
       'knowledge',
+      'gtm.crm',
+      'gtm.outreach',
+      'gtm.inbox',
+      'gtm.agent',
+      'gtm.connections',
+      'gtm.skills',
+      'gtm.analytics',
       'access.admin',
       'platform.admin',
     ]);
@@ -140,6 +147,13 @@ describe('seeded roles', () => {
     }
     expect(sectionLabel('bid')).toBe('Bid Pipeline');
     expect(sectionLabel('knowledge')).toBe('Knowledge');
+    expect(sectionLabel('gtm.crm')).toBe('GTM CRM');
+    expect(sectionLabel('gtm.outreach')).toBe('GTM Outreach');
+    expect(sectionLabel('gtm.inbox')).toBe('GTM Inbox');
+    expect(sectionLabel('gtm.agent')).toBe('GTM Agent');
+    expect(sectionLabel('gtm.connections')).toBe('GTM Connections');
+    expect(sectionLabel('gtm.skills')).toBe('GTM Skills & Rain');
+    expect(sectionLabel('gtm.analytics')).toBe('GTM Analytics');
   });
 });
 

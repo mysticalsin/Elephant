@@ -123,15 +123,15 @@ describe('Elephant Wave 1: Deep Marketing & GTM Engine', () => {
     expect(payload.batch.totalAccounts).toBe(2);
     expect(payload.accounts).toHaveLength(2);
 
-    // Dynamic firmographic edge personalizer matches the created ABM account by domain!
+    // Security (M0): Public firmographic personalizer infers generic company metadata without leaking internal ABM targets.
     const pers = await req('/api/public/gtm/personalize?domain=northwind-freight.io');
     expect(pers.status).toBe(200);
     const { context } = (await pers.json()) as {
-      context: { matched: boolean; companyName: string; recommendedLandingSlug: string };
+      context: { matched: boolean; companyName: string; recommendedLandingSlug: string | null };
     };
     expect(context.matched).toBe(true);
     expect(context.companyName).toBe('Northwind Freight');
-    expect(context.recommendedLandingSlug).toBe(payload.accounts[0]?.landingSlug);
+    expect(context.recommendedLandingSlug).toBeNull();
   });
 
   it('runs UCB1 multi-armed bandit experiment assignment, conversion tracking & winner promotion (#7)', async () => {

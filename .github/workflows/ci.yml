@@ -28,11 +28,76 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - name: Verify @vision/gtm-contract OpenAPI TypeScript sync
+        run: node scripts/gen-gtm-contract.mjs --check
       - name: Install WebKit for the root checks
         run: npx playwright install --with-deps webkit
         env:
           PLAYWRIGHT_BROWSERS_PATH: .cache/ms-playwright
       - run: npm test
+
+  gtm-rust:
+    name: GTM Core (Rust + Postgres 16 RLS + OpenAPI + Supply Chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: elephant_gtm
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d elephant_gtm"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: services/gtm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/gtm -> target
+      - name: Bootstrap least-privilege Postgres 16 roles & apply RLS migrations
+        working-directory: .
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: |
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE elephant_migrator LOGIN PASSWORD 'elephant_migrator_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_app LOGIN PASSWORD 'elephant_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_queue_broker LOGIN PASSWORD 'elephant_broker_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_enrichment_writer LOGIN PASSWORD 'elephant_enrich_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          SQL
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0001_gtm_core_rls.sql
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0002_beacon_memory_traces.sql
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0003_broker_queue_policy.sql
+      - name: Clippy pedantic (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run unit, fuzz, WASM sandbox, RLS attack, E2E & perf tests
+        env:
+          GTM_TEST_DATABASE_URL: postgres://elephant_app:elephant_app_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_BROKER_DATABASE_URL: postgres://elephant_queue_broker:elephant_broker_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_BROKER_URL: postgres://elephant_queue_broker:elephant_broker_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_ENRICHMENT_DATABASE_URL: postgres://elephant_enrichment_writer:elephant_enrich_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_ENRICHMENT_URL: postgres://elephant_enrichment_writer:elephant_enrich_dev@127.0.0.1:5439/elephant_gtm
+        run: cargo test --workspace -- --test-threads=1
+      - name: Verify Rust OpenAPI 3.1 contract drift
+        run: |
+          cargo run -p gtm-openapi -- --out /tmp/openapi.ci.json
+          diff -u ../../packages/gtm-contract/openapi.json /tmp/openapi.ci.json
+      - name: Install & run cargo-deny (license & supply-chain gate)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: services/gtm/Cargo.toml
+          arguments: --all-features check licenses bans sources
 
   media:
     name: Media service (Python 3.12)

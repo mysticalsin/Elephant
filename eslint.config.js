@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/.cache/**',
       '**/.venv/**',
       '**/.wrangler/**',
+      'services/gtm/target/**',
       '.superpowers/**',
       // MPEG-TS segments are named *.ts; they are media, not TypeScript.
       'packages/cf/fixtures/**',

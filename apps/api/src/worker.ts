@@ -160,6 +160,21 @@ function buildApp(env: Env): Hono<AppEnv> {
       search: createSearch(env, config),
       mcp: createMcp(config),
       ...(env.RETENTION_PURGE !== undefined ? { retentionPurge: env.RETENTION_PURGE } : {}),
+      ...(env.GTM_CORE_URL !== undefined ||
+      env.GTM_EDGE_HMAC_SECRET !== undefined ||
+      env.GTM_EDGE_HMAC_KID !== undefined ||
+      env.GTM_TENANT_ID !== undefined
+        ? {
+            gtmV2Proxy: {
+              ...(env.GTM_CORE_URL !== undefined ? { coreUrl: env.GTM_CORE_URL } : {}),
+              ...(env.GTM_EDGE_HMAC_SECRET !== undefined
+                ? { hmacSecret: env.GTM_EDGE_HMAC_SECRET }
+                : {}),
+              ...(env.GTM_EDGE_HMAC_KID !== undefined ? { hmacKid: env.GTM_EDGE_HMAC_KID } : {}),
+              ...(env.GTM_TENANT_ID !== undefined ? { tenantId: env.GTM_TENANT_ID } : {}),
+            },
+          }
+        : {}),
       landingMark: () => readLandingMark((url) => env.ASSETS.fetch(url)),
       landingAsset: (path) => readLandingAsset((url) => env.ASSETS.fetch(url), path),
       ...(config.auth.provider === 'cloudflare-access'

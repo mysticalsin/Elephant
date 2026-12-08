@@ -1,6 +1,7 @@
 import { hasSection, sectionLabel, type Section } from '@vision/core';
 import {
   Activity,
+  Bot,
   Briefcase,
   Building2,
   ChartColumn,
@@ -9,6 +10,8 @@ import {
   Files,
   Film,
   HardDrive,
+  Inbox,
+  Kanban,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -18,9 +21,11 @@ import {
   MonitorPlay,
   PackageCheck,
   PenLine,
+  Plug,
   Rocket,
   ScrollText,
   Search,
+  Send,
   Settings,
   Share2,
   ShieldCheck,
@@ -135,6 +140,20 @@ export const BID_NAV: readonly NavItem[] = [
   { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
 ];
 
+export const GTM_NAV: readonly NavItem[] = [
+  { to: '/gtm/crm', label: 'CRM & Pipeline', icon: Kanban, section: 'gtm.crm' },
+  {
+    to: '/gtm/connections',
+    label: 'Connections & Booking',
+    icon: Plug,
+    section: 'gtm.connections',
+  },
+  { to: '/gtm/skills', label: 'Skills & Rain', icon: Sparkles, section: 'gtm.skills' },
+  { to: '/gtm/outbound', label: 'Outbound & Approvals', icon: Send, section: 'gtm.outreach' },
+  { to: '/gtm/inbox', label: 'Unified Inbox', icon: Inbox, section: 'gtm.inbox' },
+  { to: '/gtm/agent', label: 'GTM Agent & Lenses', icon: Bot, section: 'gtm.agent' },
+];
+
 export const KNOWLEDGE_NAV: readonly NavItem[] = [
   { to: '/knowledge', label: sectionLabel('knowledge'), icon: Library, section: 'knowledge' },
 ];
@@ -164,7 +183,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
 export function navFor(sections: readonly string[]): { primary: NavItem[]; admin: NavItem[] } {
   const allow = (item: NavItem) => hasSection(sections, item.section);
   return {
-    primary: [...STAFF_NAV, ...BID_NAV, ...KNOWLEDGE_NAV].filter(allow),
+    primary: [...STAFF_NAV, ...BID_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV].filter(allow),
     admin: ADMIN_NAV.filter(allow),
   };
 }

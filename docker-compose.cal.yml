@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: LicenseRef-Elephant-Proprietary
+# Provenance: clean-room (ADR-004: isolated self-hosted calcom/cal.diy service, never merged into Elephant)
+# NOTE: Uses pre-built pinned images, dedicated encrypted Postgres, and TLS-fronted Redis
+# to work around Cal.diy BullModule's unconditional ?tls=true in production without forking Cal.diy.
+
+services:
+  cal-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - cal_private
+    environment:
+      POSTGRES_USER: cal_user
+      POSTGRES_PASSWORD: ${CAL_PG_PASSWORD:?set CAL_PG_PASSWORD}
+      POSTGRES_DB: cal_diy
+    volumes:
+      - cal_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cal_user -d cal_diy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  cal-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - cal_private
+    command:
+      - redis-server
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /tls/redis.crt
+      - --tls-key-file
+      - /tls/redis.key
+      - --tls-ca-cert-file
+      - /tls/ca.crt
+      - --tls-auth-clients
+      - "no"
+    volumes:
+      - ./infra/cal-tls:/tls:ro
+
+  cal-web:
+    image: calcom/cal.com:v4.7.10
+    restart: unless-stopped
+    networks:
+      - cal_private
+    depends_on:
+      cal-postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      DATABASE_DIRECT_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      NEXT_PUBLIC_WEBAPP_URL: ${CAL_PUBLIC_URL:-http://127.0.0.1:3030}
+      NEXTAUTH_URL: ${CAL_PUBLIC_URL:-http://127.0.0.1:3030}
+      NEXTAUTH_SECRET: ${CAL_NEXTAUTH_SECRET:?set CAL_NEXTAUTH_SECRET}
+      CALENDSO_ENCRYPTION_KEY: ${CAL_ENCRYPTION_KEY:?set 32-char CAL_ENCRYPTION_KEY}
+      CRON_API_KEY: ${CAL_CRON_API_KEY:?set CAL_CRON_API_KEY}
+      NEXT_PUBLIC_DISABLE_SIGNUP: "true"
+      CALCOM_TELEMETRY_DISABLED: "1"
+      # Parent-App Credential Sync (Elephant M2 Connections Hub owns all OAuth flows)
+      CALCOM_CREDENTIAL_SYNC_ENDPOINT: ${ELEPHANT_CREDENTIAL_SYNC_URL:-http://host.docker.internal:8090/v1/internal/cal-credential-sync}
+      CALCOM_CREDENTIAL_SYNC_SECRET: ${CAL_CREDENTIAL_SYNC_SECRET:?set CAL_CREDENTIAL_SYNC_SECRET}
+      CALCOM_APP_CREDENTIAL_ENCRYPTION_KEY: ${CAL_APP_CRED_KEY:?set 24-byte-b64 CAL_APP_CRED_KEY}
+      GOOGLE_API_CREDENTIALS: ${GOOGLE_API_CREDENTIALS:-}
+      MS_GRAPH_CLIENT_ID: ${MS_GRAPH_CLIENT_ID:-}
+      MS_GRAPH_CLIENT_SECRET: ${MS_GRAPH_CLIENT_SECRET:-}
+      ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID:-}
+      ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET:-}
+    ports:
+      - "127.0.0.1:3030:3000"
+
+  cal-api-v2:
+    image: calcom/cal-api-v2:v4.7.10
+    restart: unless-stopped
+    networks:
+      - cal_private
+    depends_on:
+      cal-postgres:
+        condition: service_healthy
+      cal-redis:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: /tls/ca.crt
+      API_PORT: "5555"
+      API_URL: http://cal-api-v2:5555
+      WEB_APP_URL: ${CAL_PUBLIC_URL:-http://127.0.0.1:3030}
+      DATABASE_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      DATABASE_DIRECT_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      DATABASE_READ_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      DATABASE_WRITE_URL: postgres://cal_user:${CAL_PG_PASSWORD}@cal-postgres:5432/cal_diy
+      REDIS_URL: rediss://cal-redis:6379
+      NEXTAUTH_SECRET: ${CAL_NEXTAUTH_SECRET:?set CAL_NEXTAUTH_SECRET}
+      JWT_SECRET: ${CAL_JWT_SECRET:?set CAL_JWT_SECRET}
+      CALENDSO_ENCRYPTION_KEY: ${CAL_ENCRYPTION_KEY:?set CAL_ENCRYPTION_KEY}
+      API_KEY_PREFIX: cal_
+      # Required at boot by Cal.diy config even when Stripe billing is disabled (ADR-004)
+      STRIPE_API_KEY: sk_test_elephant_billing_disabled
+      STRIPE_WEBHOOK_SECRET: whsec_elephant_billing_disabled
+    volumes:
+      - ./infra/cal-tls/ca.crt:/tls/ca.crt:ro
+    ports:
+      - "127.0.0.1:5555:5555"
+
+networks:
+  cal_private:
+    driver: bridge
+
+volumes:
+  cal_pg_data:

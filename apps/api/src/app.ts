@@ -40,6 +40,7 @@ import { documentRoutes } from './routes/documents.js';
 import { factoryRoutes } from './routes/factory.js';
 import { growthRoutes } from './routes/growth.js';
 import { gtmRoutes } from './routes/gtm.js';
+import { gtmV2ProxyRoutes } from './routes/gtm-v2-proxy.js';
 import { intentRoutes } from './routes/intent.js';
 import { publicDealRoomRoutes } from './routes/public-deal-rooms.js';
 import { publicDocumentRoutes } from './routes/public-documents.js';
@@ -157,6 +158,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', documentRoutes(deps));
   app.route('/', dealRoomRoutes(deps));
   app.route('/', gtmRoutes(deps));
+  app.route('/', gtmV2ProxyRoutes(deps));
   app.route('/', intentRoutes(deps));
   app.route('/', factoryRoutes(deps));
   app.route('/', growthRoutes(deps));

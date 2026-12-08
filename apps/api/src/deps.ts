@@ -58,6 +58,24 @@ export interface AppDeps {
    * `spotlight_ref` from a saved connection instead. Unset is not a host.
    */
   spotlight?: SpotlightRevClient | null;
+  /**
+   * Optional Rust `gtm-core` edge proxy configuration. When unset or missing `coreUrl` / `hmacSecret`,
+   * `/api/v2/gtm/*` fails closed with HTTP 503.
+   */
+  gtmV2Proxy?: GtmV2ProxyConfig;
+}
+
+export interface GtmV2ProxyConfig {
+  /** Base URL of the Rust `gtm-core` service (e.g. `https://gtm-core.internal`). */
+  coreUrl?: string;
+  /** Shared HMAC-SHA256 secret used to sign `X-Elephant-*` context headers. */
+  hmacSecret?: string;
+  /** Active HMAC signing key ID forwarded in `X-Elephant-Kid` (defaults to `edge-v1`). */
+  hmacKid?: string;
+  /** Tenant ID forwarded in `X-Elephant-Tenant-Id` (defaults to `local`). */
+  tenantId?: string;
+  /** Optional upstream fetch implementation (defaults to `globalThis.fetch`). */
+  fetcher?: typeof fetch;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

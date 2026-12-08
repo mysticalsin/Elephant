@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_NAV,
   BID_NAV,
+  GTM_NAV,
   KNOWLEDGE_NAV,
   STAFF_NAV,
   staffRouteGates,
@@ -268,7 +269,7 @@ describe('staff route gates', () => {
   });
 });
 
-const NAV_GATED = [...STAFF_NAV, ...BID_NAV, ...KNOWLEDGE_NAV, ...ADMIN_NAV].filter(
+const NAV_GATED = [...STAFF_NAV, ...BID_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV, ...ADMIN_NAV].filter(
   (item) => item.to !== '/',
 );
 

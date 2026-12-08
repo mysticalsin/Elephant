@@ -1,10 +1,14 @@
 import { env } from 'cloudflare:test';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Vite inlines the SQL. tsc has no loader for the query suffix.
 // @ts-expect-error Vite ?raw import
 import downSql from '../../../packages/db/down/0011_knowledge.sql?raw';
 // @ts-expect-error Vite ?raw import
 import upSql from '../../../packages/db/migrations/0011_knowledge.sql?raw';
+// @ts-expect-error Vite ?raw import
+import gtmDownSql from '../../../packages/db/down/0039_gtm_sections.sql?raw';
+// @ts-expect-error Vite ?raw import
+import gtmUpSql from '../../../packages/db/migrations/0039_gtm_sections.sql?raw';
 
 const TABLES = [
   'knowledge_sources',
@@ -42,9 +46,16 @@ async function tableNames(): Promise<string[]> {
 }
 
 describe('0011_knowledge', () => {
+  beforeAll(async () => {
+    // 0039 adds gtm.* sections to role_sections; roll back 0039 so 0011's down migration
+    // exercises the pre-0039 role_sections schema it was written against.
+    await apply(gtmDownSql);
+  });
+
   afterAll(async () => {
     await apply(downSql);
     await apply(upSql);
+    await apply(gtmUpSql);
     await env.DB.prepare(`DELETE FROM users WHERE id = '01KNOWLEDGEUSER0000000000'`).run();
   });
 

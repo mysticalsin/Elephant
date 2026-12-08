@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: LicenseRef-Elephant-Proprietary
+# Provenance: clean-room
+
+[workspace]
+resolver = "2"
+members = [
+  "crates/gtm-domain",
+  "crates/gtm-crypto",
+  "crates/gtm-net",
+  "crates/gtm-skills",
+  "crates/gtm-db",
+  "crates/gtm-http",
+  "bins/gtm-core",
+  "bins/gtm-openapi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-Elephant-Proprietary"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+future_incompatible = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+blake3 = "1"
+chacha20poly1305 = { version = "0.10", features = ["std"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hex = "0.4"
+hmac = "0.12"
+proptest = "1"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "macros", "chrono", "json", "migrate"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+ulid = { version = "1", features = ["serde"] }
+unicode-normalization = "0.1"
+url = "2"
+utoipa = { version = "5", features = ["chrono", "axum_extras"] }
+wasmtime = { version = "29", default-features = false, features = ["cranelift", "runtime"] }
+zeroize = { version = "1", features = ["derive"] }

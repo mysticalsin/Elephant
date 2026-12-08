@@ -50,7 +50,10 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
   const { data: user } = useMe();
   const nav = navFor(user?.sections ?? []);
   const bids = nav.primary.filter((item) => item.section === 'bid');
-  const primary = nav.primary.filter((item) => item.section !== 'bid');
+  const gtm = nav.primary.filter((item) => item.section.startsWith('gtm.'));
+  const primary = nav.primary.filter(
+    (item) => item.section !== 'bid' && !item.section.startsWith('gtm.'),
+  );
   return (
     <div className="flex h-full flex-col gap-8 overflow-y-auto px-4 py-6">
       <div className="px-3">
@@ -67,6 +70,17 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
             </p>
             <p className="px-4 pb-2 text-sm leading-snug text-white">Open Bid Pipeline</p>
             <NavGroup items={bids} onNavigate={onNavigate} tone="bid" />
+          </section>
+        ) : null}
+        {gtm.length > 0 ? (
+          <section
+            aria-label="GTM"
+            className="grid gap-1 rounded-3xl border border-border bg-background/70 p-2"
+          >
+            <p className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              GTM Engine
+            </p>
+            <NavGroup items={gtm} onNavigate={onNavigate} />
           </section>
         ) : null}
         {primary.length > 0 ? <NavGroup items={primary} onNavigate={onNavigate} /> : null}

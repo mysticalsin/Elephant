@@ -975,7 +975,7 @@ export const roleSections = sqliteTable(
     primaryKey({ columns: [t.roleId, t.section] }),
     check(
       'role_sections_section_check',
-      sql`${t.section} IN ('videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing', 'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss', 'knowledge', 'access.admin', 'platform.admin')`,
+      sql`${t.section} IN ('videos', 'shares', 'bid', 'bid.qualify', 'bid.solution', 'bid.pricing', 'bid.pricing.approve', 'bid.drafting', 'bid.reviews', 'bid.approve', 'winloss', 'knowledge', 'gtm.crm', 'gtm.outreach', 'gtm.inbox', 'gtm.agent', 'gtm.connections', 'gtm.skills', 'gtm.analytics', 'access.admin', 'platform.admin')`,
     ),
   ],
 );

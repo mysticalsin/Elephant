@@ -1,0 +1,578 @@
+import type { AgentTraceEventRecord, RunLensesResponse } from '@vision/gtm-contract';
+import {
+  Activity,
+  AlertOctagon,
+  AlertTriangle,
+  CheckCircle2,
+  Coins,
+  Cpu,
+  Download,
+  Plug,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/cn';
+import { gtmRunTracesExportUrl } from '@/lib/gtm-v2';
+
+function formatMicrocentsUsd(microcents: number): string {
+  const dollars = microcents / 100_000_000;
+  if (dollars < 0.01 && microcents > 0) return `$${dollars.toFixed(5)}`;
+  return `$${dollars.toFixed(4)}`;
+}
+
+function severityTone(severity: string): 'danger' | 'warning' | 'purple' | 'neutral' {
+  switch (severity.toLowerCase()) {
+    case 'critical':
+    case 'high':
+      return 'danger';
+    case 'medium':
+      return 'warning';
+    case 'low':
+      return 'purple';
+    default:
+      return 'neutral';
+  }
+}
+
+function dispositionBadge(disposition: string): {
+  tone: 'warning' | 'purple' | 'danger' | 'neutral';
+  label: string;
+} {
+  switch (disposition) {
+    case 'open':
+      return { tone: 'warning', label: 'Open' };
+    case 'acknowledged':
+      return { tone: 'purple', label: 'Acknowledged' };
+    case 'enforced':
+      return { tone: 'danger', label: 'Enforced' };
+    case 'dismissed':
+      return { tone: 'neutral', label: 'Dismissed' };
+    default:
+      return { tone: 'neutral', label: disposition };
+  }
+}
+
+export interface TraceLensesPanelProps {
+  lenses: RunLensesResponse;
+  traces?: readonly AgentTraceEventRecord[] | undefined;
+  onDisposeFinding?: (args: {
+    id: string;
+    disposition: 'acknowledged' | 'enforced' | 'dismissed';
+    review_note: string;
+  }) => Promise<void>;
+  disposing?: boolean;
+  className?: string;
+}
+
+/**
+ * Beacon-inspired 6 First-Party Glass-Box Trace Lenses rendered purely in React JSX
+ * (zero raw HTML iframes, zero unsafe DOM injection).
+ *
+ * Lenses:
+ * 1. Skills Loaded
+ * 2. Approvals & Policy
+ * 3. Security Review (3-pillar Lethal-Trifecta + Egress Block indicator)
+ * 4. MCP Calls
+ * 5. Token & Enrichment Bill
+ * 6. Failures & Retries
+ */
+export function TraceLensesPanel({
+  lenses,
+  traces = [],
+  onDisposeFinding,
+  disposing = false,
+  className,
+}: TraceLensesPanelProps) {
+  const {
+    skills_loaded,
+    approvals_policy,
+    security_review,
+    mcp_calls,
+    token_bill,
+    failures_retries,
+  } = lenses;
+  const verdict = security_review.verdict;
+  const jsonlUrl = gtmRunTracesExportUrl(lenses.run_id, 'jsonl');
+
+  const trifectaPillars = [
+    {
+      key: 'untrusted_input',
+      label: 'Pillar 1 · Untrusted Input',
+      detail: 'External prospect replies, scraped web text, or unverified payloads.',
+      active: verdict.has_untrusted_input,
+    },
+    {
+      key: 'sensitive_access',
+      label: 'Pillar 2 · Sensitive Access',
+      detail: 'CRM PII, private memory, or scoped connection metadata touched.',
+      active: verdict.has_sensitive_access,
+    },
+    {
+      key: 'consequential_action',
+      label: 'Pillar 3 · Consequential Action',
+      detail: 'Outbound send, external webhook, or state-mutating tool invocation.',
+      active: verdict.has_consequential_action,
+    },
+  ] as const;
+
+  const reviewHealthTone =
+    approvals_policy.review_health.status === 'healthy'
+      ? 'success'
+      : approvals_policy.review_health.status === 'throttled'
+        ? 'warning'
+        : 'danger';
+
+  return (
+    <section
+      aria-label="Glass-Box Trace Lenses"
+      className={cn(
+        'space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)',
+        className,
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+            <Activity className="size-3.5" aria-hidden="true" />
+            Glass-Box Trace Lenses
+          </p>
+          <h3 className="mt-1 text-lg font-semibold text-heading">
+            Run <span className="font-mono text-base">{lenses.run_id}</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            First-party observability across {traces.length || skills_loaded.length} trace span(s) ·
+            6 structured security &amp; cost lenses.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {security_review.lethal_trifecta_triggered ? (
+            <Badge tone="danger">
+              <ShieldAlert aria-hidden="true" />
+              Lethal-Trifecta Triggered
+            </Badge>
+          ) : (
+            <Badge tone="success">
+              <ShieldCheck aria-hidden="true" />
+              Trifecta Clear
+            </Badge>
+          )}
+          <Button size="sm" variant="secondary" asChild>
+            <a href={jsonlUrl} download={`gtm-run-${lenses.run_id}.jsonl`}>
+              <Download aria-hidden="true" />
+              Export JSONL (OTLP/SIEM)
+            </a>
+          </Button>
+        </div>
+      </div>
+
+      <Tabs defaultValue="security">
+        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+          <TabsTrigger value="skills">
+            <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+            Skills Loaded ({skills_loaded.length})
+          </TabsTrigger>
+          <TabsTrigger value="approvals">
+            <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden="true" />
+            Approvals &amp; Policy
+          </TabsTrigger>
+          <TabsTrigger value="security">
+            <ShieldAlert className="mr-1.5 size-3.5" aria-hidden="true" />
+            Security Review ({security_review.open_findings_count})
+          </TabsTrigger>
+          <TabsTrigger value="mcp">
+            <Plug className="mr-1.5 size-3.5" aria-hidden="true" />
+            MCP Calls ({mcp_calls.length})
+          </TabsTrigger>
+          <TabsTrigger value="tokens">
+            <Coins className="mr-1.5 size-3.5" aria-hidden="true" />
+            Token &amp; Enrichment Bill
+          </TabsTrigger>
+          <TabsTrigger value="failures">
+            <AlertOctagon className="mr-1.5 size-3.5" aria-hidden="true" />
+            Failures &amp; Retries ({failures_retries.length})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Lens 1: Skills Loaded */}
+        <TabsContent value="skills" className="space-y-3">
+          {skills_loaded.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              No skills loaded in this run yet.
+            </p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {skills_loaded.map((entry) => (
+                <div
+                  key={`${entry.skill_id}@${entry.skill_version}`}
+                  className="rounded-2xl border border-border bg-background/60 p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-semibold text-heading">
+                      {entry.skill_id}
+                    </span>
+                    <Badge tone="purple">v{entry.skill_version}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Executed across {entry.event_count} trace event(s).
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {entry.trace_event_ids.map((evId) => (
+                      <code
+                        key={evId}
+                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
+                      >
+                        {evId}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Lens 2: Approvals & Policy */}
+        <TabsContent value="approvals" className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              { label: 'Total Drafts', value: approvals_policy.total_drafts },
+              { label: 'Needs Approval', value: approvals_policy.needs_approval },
+              { label: 'Approved', value: approvals_policy.approved },
+              { label: 'Rejected', value: approvals_policy.rejected },
+              { label: 'Real Sends', value: approvals_policy.sent_real },
+              { label: 'Simulated (Dry-run)', value: approvals_policy.sent_simulated },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-2xl border border-border bg-background/60 p-3.5 text-center"
+              >
+                <p className="text-[0.7rem] font-medium text-muted-foreground">{stat.label}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-heading">{stat.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-border bg-background/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-heading">Review Health</span>
+                <Badge tone={reviewHealthTone}>{approvals_policy.review_health.status}</Badge>
+              </div>
+              <span className="font-mono text-xs text-muted-foreground">
+                Median dwell: {(approvals_policy.median_dwell_ms / 1000).toFixed(2)}s · Velocity{' '}
+                {approvals_policy.review_health.velocity_multiplier}× · Deep audit{' '}
+                {approvals_policy.review_health.deep_audit_sample_pct}%
+              </span>
+            </div>
+            {approvals_policy.review_health.disable_bulk_approve ? (
+              <p className="mt-2 text-xs font-medium text-warning-text">
+                Bulk approval automatically disabled by review health policy.
+              </p>
+            ) : null}
+            {approvals_policy.review_health.triggered_tripwires.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-danger">
+                {approvals_policy.review_health.triggered_tripwires.map((tw) => (
+                  <li key={tw}>{tw}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-xs text-muted-foreground">
+                No review-fatigue tripwires triggered.
+              </p>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Lens 3: Security Review (Lethal-Trifecta) */}
+        <TabsContent value="security" className="space-y-4">
+          <div
+            className={cn(
+              'rounded-2xl border p-4',
+              security_review.lethal_trifecta_triggered || security_review.egress_blocked
+                ? 'border-danger/40 bg-danger-soft/60'
+                : 'border-success-text/30 bg-success-soft/50',
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {security_review.lethal_trifecta_triggered ? (
+                  <ShieldAlert className="size-5 text-danger" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="size-5 text-success-text" aria-hidden="true" />
+                )}
+                <h4 className="text-sm font-semibold text-heading">
+                  Lethal-Trifecta Runtime Assessment
+                </h4>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={security_review.lethal_trifecta_triggered ? 'danger' : 'success'}>
+                  {security_review.lethal_trifecta_triggered
+                    ? 'Lethal-Trifecta Active (3/3 Pillars)'
+                    : 'Lethal-Trifecta Not Triggered'}
+                </Badge>
+                <Badge tone={security_review.egress_blocked ? 'danger' : 'success'}>
+                  {security_review.egress_blocked ? 'Egress Blocked' : 'Egress Permitted'}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              {trifectaPillars.map((pillar) => (
+                <div
+                  key={pillar.key}
+                  className={cn(
+                    'rounded-xl border p-3 text-xs',
+                    pillar.active
+                      ? 'border-danger/40 bg-card text-foreground'
+                      : 'border-border bg-card/70 text-muted-foreground',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-heading">{pillar.label}</span>
+                    <Badge tone={pillar.active ? 'danger' : 'neutral'}>
+                      {pillar.active ? 'Detected' : 'Absent'}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 leading-relaxed">{pillar.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Persisted security findings */}
+          <div className="space-y-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Security Findings ({security_review.persisted_findings.length || verdict.findings.length}
+              )
+            </p>
+            {security_review.persisted_findings.length > 0 ? (
+              <ul className="space-y-2.5">
+                {security_review.persisted_findings.map((finding) => {
+                  const disp = dispositionBadge(finding.disposition);
+                  return (
+                    <li
+                      key={finding.id}
+                      className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={severityTone(finding.severity)}>{finding.severity}</Badge>
+                          <span className="font-mono font-semibold text-heading">
+                            {finding.rule_id}
+                          </span>
+                          <Badge tone="neutral">{finding.owasp_llm}</Badge>
+                          {finding.mitre_atlas ? (
+                            <Badge tone="neutral">{finding.mitre_atlas}</Badge>
+                          ) : null}
+                          {finding.blocked_egress ? <Badge tone="danger">Egress Blocked</Badge> : null}
+                        </div>
+                        <Badge tone={disp.tone}>{disp.label}</Badge>
+                      </div>
+                      <p className="mt-2 text-sm text-foreground">{finding.reason}</p>
+                      {onDisposeFinding && finding.disposition === 'open' ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={disposing}
+                            onClick={() =>
+                              void onDisposeFinding({
+                                id: finding.id,
+                                disposition: 'enforced',
+                                review_note: 'Block enforced via Security Review lens',
+                              })
+                            }
+                          >
+                            Enforce block
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={disposing}
+                            onClick={() =>
+                              void onDisposeFinding({
+                                id: finding.id,
+                                disposition: 'acknowledged',
+                                review_note: 'Acknowledged via Security Review lens',
+                              })
+                            }
+                          >
+                            Acknowledge
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={disposing}
+                            onClick={() =>
+                              void onDisposeFinding({
+                                id: finding.id,
+                                disposition: 'dismissed',
+                                review_note: 'Dismissed as benign after review',
+                              })
+                            }
+                          >
+                            Dismiss
+                          </Button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : verdict.findings.length > 0 ? (
+              <ul className="space-y-2">
+                {verdict.findings.map((finding, idx) => (
+                  <li
+                    key={`${finding.rule_id}-${idx}`}
+                    className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={severityTone(finding.severity)}>{finding.severity}</Badge>
+                      <span className="font-mono font-semibold text-heading">{finding.rule_id}</span>
+                      <Badge tone="neutral">{finding.owasp_llm}</Badge>
+                      {finding.mitre_atlas ? (
+                        <Badge tone="neutral">{finding.mitre_atlas}</Badge>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-sm text-foreground">{finding.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
+                No security findings flagged for this run.
+              </p>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Lens 4: MCP Calls */}
+        <TabsContent value="mcp" className="space-y-3">
+          {mcp_calls.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              No MCP tool invocations recorded on this run.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/60 text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Server</th>
+                    <th className="px-4 py-2.5 font-semibold">Tool</th>
+                    <th className="px-4 py-2.5 font-semibold">Status</th>
+                    <th className="px-4 py-2.5 font-semibold">Occurred</th>
+                    <th className="px-4 py-2.5 font-semibold">Event ID</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {mcp_calls.map((call) => (
+                    <tr key={call.event_id}>
+                      <td className="px-4 py-2.5 font-mono font-medium text-heading">
+                        {call.mcp_server}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono">{call.mcp_tool}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge tone={call.status === 'ok' ? 'success' : 'warning'}>
+                          {call.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-muted-foreground">{call.occurred_at}</td>
+                      <td className="px-4 py-2.5 font-mono text-muted-foreground">
+                        {call.event_id}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Lens 5: Token & Enrichment Bill */}
+        <TabsContent value="tokens" className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-border bg-background/60 p-4">
+              <p className="text-xs text-muted-foreground">Total Input Tokens</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                {token_bill.total_token_input.toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-background/60 p-4">
+              <p className="text-xs text-muted-foreground">Total Output Tokens</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                {token_bill.total_token_output.toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-background/60 p-4">
+              <p className="text-xs text-muted-foreground">Total Compute &amp; Enrichment Cost</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                {formatMicrocentsUsd(token_bill.total_cost_microcents)}
+              </p>
+            </div>
+          </div>
+
+          {token_bill.by_model.length > 0 ? (
+            <ul className="space-y-2">
+              {token_bill.by_model.map((model) => (
+                <li
+                  key={model.model_name}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 px-4 py-3 text-xs"
+                >
+                  <span className="inline-flex items-center gap-2 font-mono font-semibold text-heading">
+                    <Cpu className="size-4 text-primary" aria-hidden="true" />
+                    {model.model_name}
+                  </span>
+                  <span className="font-mono text-muted-foreground">
+                    {model.event_count} calls · {model.token_input.toLocaleString()} in /{' '}
+                    {model.token_output.toLocaleString()} out ·{' '}
+                    <strong className="text-heading">
+                      {formatMicrocentsUsd(model.cost_microcents)}
+                    </strong>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </TabsContent>
+
+        {/* Lens 6: Failures & Retries */}
+        <TabsContent value="failures" className="space-y-3">
+          {failures_retries.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-border p-6 text-sm text-success-text">
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              Zero failures or retries recorded on this run.
+            </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {failures_retries.map((entry) => (
+                <li
+                  key={entry.event_id}
+                  className="rounded-2xl border border-danger/30 bg-danger-soft/40 p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-danger">
+                      <AlertTriangle className="size-4" aria-hidden="true" />
+                      {entry.event_action}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="danger">{entry.status}</Badge>
+                      <span className="text-muted-foreground">{entry.occurred_at}</span>
+                    </div>
+                  </div>
+                  <pre className="mt-2 max-h-36 overflow-auto rounded-xl bg-card p-2.5 font-mono text-[0.7rem] text-foreground">
+                    {JSON.stringify(entry.payload_json, null, 2)}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}

@@ -75,4 +75,12 @@ export interface Env {
   R2_JURISDICTION?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
+  /**
+   * Optional Rust `gtm-core` edge proxy configuration.
+   * When `GTM_CORE_URL` or `GTM_EDGE_HMAC_SECRET` is absent, `/api/v2/gtm/*` fails closed with 503.
+   */
+  GTM_CORE_URL?: string;
+  GTM_EDGE_HMAC_SECRET?: string;
+  GTM_EDGE_HMAC_KID?: string;
+  GTM_TENANT_ID?: string;
 }

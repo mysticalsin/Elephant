@@ -55,5 +55,6 @@
     "MEDIA_PROVIDER": "fake",
     "AI_PROVIDER": "workers-ai",
     "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    "GTM_EDGE_RUNTIME": "embedded",
   },
 }

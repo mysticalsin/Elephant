@@ -1,27 +1,46 @@
-import type { RoundRobinAssignment } from '@vision/gtm-contract';
+import type { RoundRobinAssignment, SchedulingPoolRecord } from '@vision/gtm-contract';
 import {
+  Bot,
+  Briefcase,
   Calendar,
+  CalendarCheck2,
+  CheckCircle2,
+  Copy,
   ExternalLink,
+  Globe,
   KeyRound,
+  Mail,
+  MessageSquare,
   Plug,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
   Video,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
+import { cn } from '@/lib/cn';
 import {
   useClaimNextPoolHost,
+  useCreateGtmBooking,
   useCreateGtmSchedulingPool,
   useGtmBookings,
   useGtmConnections,
@@ -44,6 +63,100 @@ const SUPPORTED_PROVIDERS = [
   { id: 'cal_diy', label: 'Cal.diy Self-Hosted Scheduling' },
 ] as const;
 
+interface IntegrationPreset {
+  id: (typeof SUPPORTED_PROVIDERS)[number]['id'];
+  title: string;
+  subtitle: string;
+  defaultDisplayName: string;
+  defaultAccountLabel: string;
+  defaultScopes: string;
+  icon: typeof Mail;
+}
+
+const INTEGRATION_HUB_ITEMS: readonly IntegrationPreset[] = [
+  {
+    id: 'google_workspace',
+    title: 'Google Workspace',
+    subtitle: 'Gmail outbound & Calendar sync',
+    defaultDisplayName: 'Google Workspace Revenue',
+    defaultAccountLabel: 'tony.walteur@gmail.com',
+    defaultScopes: 'gmail.send,calendar.events',
+    icon: Mail,
+  },
+  {
+    id: 'microsoft_365',
+    title: 'Microsoft 365 & Teams',
+    subtitle: 'Outlook Mail, Calendar & Teams',
+    defaultDisplayName: 'Microsoft 365 Enterprise',
+    defaultAccountLabel: 'sales@company.com',
+    defaultScopes: 'Mail.Send,Calendars.ReadWrite,OnlineMeetings.ReadWrite',
+    icon: Globe,
+  },
+  {
+    id: 'zoom',
+    title: 'Zoom',
+    subtitle: 'Auto-generated meeting links',
+    defaultDisplayName: 'Zoom Revenue Rooms',
+    defaultAccountLabel: 'meetings@company.com',
+    defaultScopes: 'meeting:write,recording:read',
+    icon: Video,
+  },
+  {
+    id: 'linkedin_vendor',
+    title: 'LinkedIn Vendor API',
+    subtitle: 'Approved partner seat messaging',
+    defaultDisplayName: 'LinkedIn Vendor Seat',
+    defaultAccountLabel: 'tony-walteur',
+    defaultScopes: 'messaging.send,profile.read',
+    icon: Briefcase,
+  },
+  {
+    id: 'linkedin_bridge',
+    title: 'LinkedIn Browser Bridge',
+    subtitle: 'Consented assisted outreach',
+    defaultDisplayName: 'LinkedIn Browser Bridge',
+    defaultAccountLabel: 'tony-walteur',
+    defaultScopes: 'assisted_manual,session.consent',
+    icon: Briefcase,
+  },
+  {
+    id: 'cal_diy',
+    title: 'Cal.diy Scheduling',
+    subtitle: 'Self-hosted round-robin pools',
+    defaultDisplayName: 'Cal.diy Founders Pool',
+    defaultAccountLabel: 'https://cal.diy/elephant',
+    defaultScopes: 'bookings.read,bookings.write,webhooks',
+    icon: Calendar,
+  },
+  {
+    id: 'slack',
+    title: 'Slack',
+    subtitle: 'Approval queue & security alerts',
+    defaultDisplayName: 'Slack GTM Approvals',
+    defaultAccountLabel: '#gtm-approvals',
+    defaultScopes: 'chat:write,approvals:notify',
+    icon: MessageSquare,
+  },
+  {
+    id: 'rain',
+    title: 'Rain Skills Marketplace',
+    subtitle: 'Signed Ed25519 GTM playbooks',
+    defaultDisplayName: 'Rain Verified Catalog',
+    defaultAccountLabel: 'rain-marketplace',
+    defaultScopes: 'skills.sync,royalties.read,ed25519.verify',
+    icon: Sparkles,
+  },
+  {
+    id: 'custom_mcp',
+    title: 'Custom MCP',
+    subtitle: 'Propose-only external agent tools',
+    defaultDisplayName: 'Custom MCP Server',
+    defaultAccountLabel: 'https://mcp.internal.local',
+    defaultScopes: 'crm.query_pipeline,memory.recall,agent.create_brief',
+    icon: Bot,
+  },
+];
+
 function parseScopes(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === 'string');
   return [];
@@ -64,6 +177,14 @@ function isSafeHttpUrl(url: string | null | undefined): url is string {
   }
 }
 
+function buildNextDaySlot(durationMinutes: number): { startIso: string; endIso: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 1);
+  start.setUTCHours(15, 0, 0, 0);
+  const end = new Date(start.getTime() + durationMinutes * 60_000);
+  return { startIso: start.toISOString(), endIso: end.toISOString() };
+}
+
 export default function GtmConnectionsPage() {
   const connections = useGtmConnections();
   const pools = useGtmSchedulingPools();
@@ -73,21 +194,63 @@ export default function GtmConnectionsPage() {
   const revokeConn = useRevokeGtmConnection();
   const createPool = useCreateGtmSchedulingPool();
   const claimNextHost = useClaimNextPoolHost();
+  const createBooking = useCreateGtmBooking();
 
   // Connect form
   const [provider, setProvider] = useState<string>('google_workspace');
   const [displayName, setDisplayName] = useState('');
   const [accountLabel, setAccountLabel] = useState('');
-  const [scopesCsv, setScopesCsv] = useState('calendar.events,mail.send');
+  const [scopesCsv, setScopesCsv] = useState('gmail.send,calendar.events');
   const [writeOnlySecret, setWriteOnlySecret] = useState('');
 
   // Pool form
   const [poolName, setPoolName] = useState('');
   const [poolSlug, setPoolSlug] = useState('');
   const [poolDuration, setPoolDuration] = useState('30');
-  const [poolBaseUrl, setPoolBaseUrl] = useState('https://cal.diy/mantu');
-  const [poolMembersCsv, setPoolMembersCsv] = useState('ae_alex,ae_sam');
+  const [poolBaseUrl, setPoolBaseUrl] = useState('https://cal.diy/elephant');
+  const [poolMembersCsv, setPoolMembersCsv] = useState(
+    'tony.walteur@gmail.com,vincent.maquis@gmail.com,yanezsondagur@gmail.com',
+  );
   const [lastAssignment, setLastAssignment] = useState<RoundRobinAssignment | null>(null);
+
+  // Schedule Test Booking modal
+  const [bookingPool, setBookingPool] = useState<SchedulingPoolRecord | null>(null);
+  const [bookTitle, setBookTitle] = useState('');
+  const [bookAttendeeEmail, setBookAttendeeEmail] = useState('elena@northwind.io');
+  const [bookAttendeeName, setBookAttendeeName] = useState('Elena Vance');
+  const [bookHost, setBookHost] = useState('');
+  const [bookStartAt, setBookStartAt] = useState('');
+  const [bookEndAt, setBookEndAt] = useState('');
+  const [bookVideoProvider, setBookVideoProvider] = useState('google_meet');
+
+  const connectionList = connections.data ?? [];
+  const poolList = pools.data ?? [];
+  const bookingList = bookings.data ?? [];
+
+  const connectedProviders = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of connectionList) {
+      if (c.status === 'connected') {
+        map.set(c.provider, (map.get(c.provider) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [connectionList]);
+
+  function handleSelectHubPreset(preset: IntegrationPreset) {
+    setProvider(preset.id);
+    setScopesCsv(preset.defaultScopes);
+    setDisplayName(preset.defaultDisplayName);
+    setAccountLabel(preset.defaultAccountLabel);
+  }
+
+  function handleProviderDropdownChange(nextProvider: string) {
+    setProvider(nextProvider);
+    const preset = INTEGRATION_HUB_ITEMS.find((item) => item.id === nextProvider);
+    if (preset) {
+      setScopesCsv(preset.defaultScopes);
+    }
+  }
 
   async function handleConnect() {
     if (!displayName.trim()) return;
@@ -148,8 +311,8 @@ export default function GtmConnectionsPage() {
         name: poolName.trim(),
         slug: poolSlug.trim(),
         duration_minutes: Number(poolDuration) || 30,
-        cal_base_url: poolBaseUrl.trim() || 'https://cal.diy',
-        member_user_ids: members.length > 0 ? members : ['host_default'],
+        cal_base_url: poolBaseUrl.trim() || 'https://cal.diy/elephant',
+        member_user_ids: members.length > 0 ? members : ['tony.walteur@gmail.com'],
       });
       setPoolName('');
       setPoolSlug('');
@@ -178,15 +341,55 @@ export default function GtmConnectionsPage() {
     }
   }
 
-  const connectionList = connections.data ?? [];
-  const poolList = pools.data ?? [];
-  const bookingList = bookings.data ?? [];
+  function openScheduleBookingDialog(pool: SchedulingPoolRecord) {
+    const members = parseMembers(pool.member_user_ids_json);
+    const assignedHost =
+      members.length > 0
+        ? (members[pool.round_robin_cursor % members.length] ?? members[0] ?? '')
+        : 'tony.walteur@gmail.com';
+    const slot = buildNextDaySlot(pool.duration_minutes || 30);
+    setBookingPool(pool);
+    setBookTitle(`${pool.name} Discovery Call`);
+    setBookHost(assignedHost);
+    setBookStartAt(slot.startIso);
+    setBookEndAt(slot.endIso);
+  }
+
+  async function handleSubmitPoolBooking() {
+    if (!bookingPool || !bookAttendeeEmail.trim() || !bookStartAt.trim() || !bookEndAt.trim()) {
+      return;
+    }
+    const meetingUrl = `${bookingPool.cal_base_url.replace(/\/+$/, '')}/${bookingPool.slug}`;
+    try {
+      await createBooking.mutateAsync({
+        pool_id: bookingPool.id,
+        ...(bookHost.trim() ? { host_user_id: bookHost.trim() } : {}),
+        attendee_email: bookAttendeeEmail.trim(),
+        attendee_name: bookAttendeeName.trim() || bookAttendeeEmail.trim(),
+        title: bookTitle.trim() || bookingPool.name,
+        start_at: bookStartAt.trim(),
+        end_at: bookEndAt.trim(),
+        video_provider: bookVideoProvider,
+        meeting_url: meetingUrl,
+      });
+      setBookingPool(null);
+      toast.success({
+        title: 'Booking scheduled & synced',
+        description: `Added to ${bookingPool.name} for ${bookAttendeeEmail.trim()}.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not create booking',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Connections & Booking"
-        description="Centralized envelope-encrypted OAuth/API integrations and Cal.diy round-robin meeting pools synced to CRM records."
+        description="Centralized envelope-encrypted OAuth/API integration hub and Cal.diy round-robin meeting pools synced to CRM records."
       />
 
       <GtmCoreStatusBanner errors={[connections.error, pools.error, bookings.error]} />
@@ -205,6 +408,73 @@ export default function GtmConnectionsPage() {
 
         {/* Tab 1: Connections Hub */}
         <TabsContent value="connections" className="space-y-6">
+          {/* Visual Integration Hub Grid */}
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold text-heading">Visual Integration Hub</h2>
+                <p className="text-xs text-muted-foreground">
+                  Select an integration tile to pre-configure scopes and credentials below.
+                </p>
+              </div>
+              <Badge tone="success" className="rounded-[6px] font-mono">
+                {connectedProviders.size} / {INTEGRATION_HUB_ITEMS.length} Connected
+              </Badge>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {INTEGRATION_HUB_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const activeCount = connectedProviders.get(item.id) ?? 0;
+                const isConnected = activeCount > 0;
+                const isSelected = provider === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectHubPreset(item)}
+                    className={cn(
+                      'flex items-start justify-between gap-3 rounded-2xl border p-4 text-left transition-all',
+                      isSelected
+                        ? 'border-averse bg-accent/60 ring-2 ring-pousse dark:border-pousse'
+                        : 'border-border bg-card hover:border-primary/40 hover:bg-accent/25',
+                    )}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={cn(
+                          'inline-flex size-9 shrink-0 items-center justify-center rounded-xl border',
+                          isConnected
+                            ? 'border-averse/15 bg-pousse text-averse'
+                            : 'border-border bg-background text-heading',
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-semibold text-heading">{item.title}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</p>
+                      </div>
+                    </div>
+                    <Badge
+                      tone={isConnected ? 'success' : 'neutral'}
+                      className="shrink-0 rounded-[6px] font-mono text-[0.65rem]"
+                    >
+                      {isConnected ? (
+                        <>
+                          <CheckCircle2 className="size-3" aria-hidden="true" />
+                          Connected
+                        </>
+                      ) : (
+                        'Not Connected'
+                      )}
+                    </Badge>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">Connect Integration</h2>
@@ -220,7 +490,7 @@ export default function GtmConnectionsPage() {
                 <select
                   id="conn-provider"
                   value={provider}
-                  onChange={(e) => setProvider(e.target.value)}
+                  onChange={(e) => handleProviderDropdownChange(e.target.value)}
                   className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm"
                 >
                   {SUPPORTED_PROVIDERS.map((p) => (
@@ -244,7 +514,7 @@ export default function GtmConnectionsPage() {
                 <Label htmlFor="conn-label">Account Label</Label>
                 <Input
                   id="conn-label"
-                  placeholder="revops@mantu.com"
+                  placeholder="tony.walteur@gmail.com"
                   value={accountLabel}
                   onChange={(e) => setAccountLabel(e.target.value)}
                   className="h-11 text-sm"
@@ -322,8 +592,11 @@ export default function GtmConnectionsPage() {
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <Badge
-                          tone={conn.has_secret ? 'purple' : 'neutral'}
-                          className="rounded-[6px] font-mono"
+                          tone="neutral"
+                          className={cn(
+                            'rounded-[6px] font-mono',
+                            conn.has_secret && 'bg-accent text-accent-foreground',
+                          )}
                         >
                           <ShieldCheck aria-hidden="true" />
                           {conn.has_secret
@@ -382,7 +655,7 @@ export default function GtmConnectionsPage() {
                 <Label htmlFor="pool-name">Pool Name</Label>
                 <Input
                   id="pool-name"
-                  placeholder="Enterprise Discovery 30m"
+                  placeholder="Founders Discovery 30m"
                   value={poolName}
                   onChange={(e) => setPoolName(e.target.value)}
                   className="h-10 text-sm"
@@ -392,7 +665,7 @@ export default function GtmConnectionsPage() {
                 <Label htmlFor="pool-slug">Booking Slug</Label>
                 <Input
                   id="pool-slug"
-                  placeholder="enterprise-discovery"
+                  placeholder="founders-discovery"
                   value={poolSlug}
                   onChange={(e) => setPoolSlug(e.target.value)}
                   className="h-10 text-sm"
@@ -467,7 +740,10 @@ export default function GtmConnectionsPage() {
                       <h3 className="text-base font-semibold text-heading">{pool.name}</h3>
                       <p className="font-mono text-xs text-primary">{bookingUrl}</p>
                     </div>
-                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                    <Badge
+                      tone="neutral"
+                      className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                    >
                       {pool.duration_minutes} min
                     </Badge>
                   </div>
@@ -482,7 +758,29 @@ export default function GtmConnectionsPage() {
                     </span>
                     <span className="font-mono">· Cursor #{pool.round_robin_cursor}</span>
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(bookingUrl);
+                        toast.success({
+                          title: 'Booking link copied',
+                          description: bookingUrl,
+                        });
+                      }}
+                    >
+                      <Copy className="size-3.5" aria-hidden="true" />
+                      Copy Booking Link
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openScheduleBookingDialog(pool)}
+                    >
+                      <CalendarCheck2 className="size-3.5" aria-hidden="true" />
+                      Schedule Test Booking
+                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -506,7 +804,7 @@ export default function GtmConnectionsPage() {
               <EmptyState
                 icon={Calendar}
                 title="No bookings synced yet"
-                description="Incoming Cal.diy webhooks automatically link attendees to CRM contacts, deals, and cancel follow-up sequences."
+                description="Incoming Cal.diy webhooks or scheduled bookings automatically link attendees to CRM contacts, deals, and cancel follow-up sequences."
                 className="py-8"
               />
             ) : (
@@ -536,7 +834,7 @@ export default function GtmConnectionsPage() {
                         </td>
                         <td className="px-4 py-2.5 font-mono">{booking.host_user_id}</td>
                         <td className="px-4 py-2.5 font-mono text-[0.7rem] text-muted-foreground">
-                          {booking.contact_id ? `contact:${booking.contact_id}` : '—'}
+                          {booking.contact_id ? `contact:${booking.contact_id}` : '-'}
                           {booking.deal_id ? ` · deal:${booking.deal_id}` : ''}
                         </td>
                         <td className="px-4 py-2.5">
@@ -560,7 +858,7 @@ export default function GtmConnectionsPage() {
                               <ExternalLink className="size-3" aria-hidden="true" />
                             </a>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">-</span>
                           )}
                         </td>
                       </tr>
@@ -572,6 +870,114 @@ export default function GtmConnectionsPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      {/* Schedule Test Booking Dialog */}
+      <Dialog
+        open={Boolean(bookingPool)}
+        onOpenChange={(open) => {
+          if (!open) setBookingPool(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Schedule Test Booking</DialogTitle>
+            <DialogDescription>
+              Create a real synced booking on{' '}
+              <span className="font-medium text-heading">{bookingPool?.name}</span> to verify
+              round-robin host assignment and CRM linkage end-to-end.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor="pool-book-title">Meeting Title</Label>
+              <Input
+                id="pool-book-title"
+                value={bookTitle}
+                onChange={(e) => setBookTitle(e.target.value)}
+                className="h-10 text-sm"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="pool-book-email">Attendee Email</Label>
+                <Input
+                  id="pool-book-email"
+                  value={bookAttendeeEmail}
+                  onChange={(e) => setBookAttendeeEmail(e.target.value)}
+                  className="h-10 text-sm"
+                />
+              </div>
+              <div>
+                <Label htmlFor="pool-book-name">Attendee Name</Label>
+                <Input
+                  id="pool-book-name"
+                  value={bookAttendeeName}
+                  onChange={(e) => setBookAttendeeName(e.target.value)}
+                  className="h-10 text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="pool-book-host">Assigned Host</Label>
+                <Input
+                  id="pool-book-host"
+                  value={bookHost}
+                  onChange={(e) => setBookHost(e.target.value)}
+                  className="h-10 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <Label htmlFor="pool-book-video">Video Provider</Label>
+                <select
+                  id="pool-book-video"
+                  value={bookVideoProvider}
+                  onChange={(e) => setBookVideoProvider(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-xs"
+                >
+                  <option value="google_meet">Google Meet</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="microsoft_teams">Microsoft Teams</option>
+                  <option value="cal_video">Cal Video</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="pool-book-start">Start (ISO UTC)</Label>
+                <Input
+                  id="pool-book-start"
+                  value={bookStartAt}
+                  onChange={(e) => setBookStartAt(e.target.value)}
+                  className="h-10 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <Label htmlFor="pool-book-end">End (ISO UTC)</Label>
+                <Input
+                  id="pool-book-end"
+                  value={bookEndAt}
+                  onChange={(e) => setBookEndAt(e.target.value)}
+                  className="h-10 font-mono text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              loading={createBooking.isPending}
+              disabled={!bookAttendeeEmail.trim()}
+              onClick={() => void handleSubmitPoolBooking()}
+            >
+              <CalendarCheck2 aria-hidden="true" />
+              Create Synced Booking
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

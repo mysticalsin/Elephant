@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Clapperboard, ListChecks, TriangleAlert } from 'lucide-react';
 import { Link, Navigate } from 'react-router';
+import { ElephantCommandCenter } from '@/components/gtm/ElephantCommandCenter';
 import { Hero, HeroSkeleton } from '@/components/library/Hero';
 import { RailSkeleton, VideoRail } from '@/components/library/Rail';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { firstPlace } from '@/components/shell/nav';
 import { api } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { useLibraryRails, useVideoList } from '@/lib/library';
+import { useViewerMeta } from '@/lib/viewer';
 
 const RAIL_SIZE = 12;
 
@@ -116,16 +118,29 @@ function HomeRails({ featuredId }: { featuredId: string }) {
 export default function HomePage() {
   const me = useMe();
   const sections = me.data?.sections ?? [];
+  const hasGtm = sections.includes('gtm.crm') || sections.includes('gtm.agent');
+  const meta = useViewerMeta(hasGtm);
+  const gtmRuntimeActive = Boolean(meta.data?.gtmRuntime) && hasGtm;
+  const waitingForGtmMeta = hasGtm && meta.isPending;
+
   const library = { enabled: sections.includes('videos') };
-  const place = me.data && !library.enabled ? firstPlace(sections) : null;
-  const latest = useVideoList({ limit: 1 }, library.enabled);
+  const place =
+    me.data && !library.enabled && !waitingForGtmMeta && !gtmRuntimeActive
+      ? firstPlace(sections)
+      : null;
+  const latest = useVideoList({ limit: 1 }, library.enabled && !gtmRuntimeActive);
   const featured = latest.data?.items[0];
   const canReview = me.data?.sections?.includes('platform.admin') === true;
-  const libraryEmpty = library.enabled && latest.isSuccess && !featured;
+  const libraryEmpty =
+    library.enabled && !gtmRuntimeActive && !waitingForGtmMeta && latest.isSuccess && !featured;
   const unpublished = useUnpublished(libraryEmpty && canReview);
 
+  if (gtmRuntimeActive) {
+    return <ElephantCommandCenter />;
+  }
+
   let top;
-  if (me.isPending || (library.enabled && latest.isPending)) {
+  if (me.isPending || waitingForGtmMeta || (library.enabled && latest.isPending)) {
     top = <HeroSkeleton />;
   } else if (!library.enabled) {
     top = null;

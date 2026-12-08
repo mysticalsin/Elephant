@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Keyboard,
   Mail,
   Megaphone,
   Plus,
@@ -18,9 +19,11 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { FitRadar } from '@/components/gtm/FitRadar';
 import { GlassBoxPanel } from '@/components/gtm/GlassBoxPanel';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
@@ -40,19 +43,24 @@ import {
   useCreateGtmObservation,
   useCreateGtmV2Campaign,
   useDispatchGtmOutbox,
+  useDraftGtmOutbox,
   useGtmContacts,
   useGtmLinkedinAccounts,
   useGtmMailboxes,
   useGtmObservations,
   useGtmOutbox,
+  useGtmSchedulingPools,
   useGtmV2Campaigns,
   useQuarantineLinkedinAccount,
   useRejectGtmOutbox,
   useScoreGtmFit,
   useSignLinkedinConsent,
+  useUpdateGtmOutboxDraft,
   useUpsertGtmLinkedinAccount,
   useUpsertGtmMailbox,
 } from '@/lib/gtm-v2';
+
+const FALLBACK_BOOKING_URL = 'https://cal.diy/elephant/founders-discovery';
 
 const LINKEDIN_MODES = [
   { id: 'dry_run', label: 'Dry-run (simulated only)' },
@@ -60,6 +68,21 @@ const LINKEDIN_MODES = [
   { id: 'vendor_api', label: 'Approved Vendor API' },
   { id: 'browser_bridge', label: 'User-Consented Browser Bridge' },
 ] as const;
+
+const COMPOSER_CHANNELS = [
+  { id: 'email', label: 'Email' },
+  { id: 'linkedin_invite', label: 'LinkedIn (Connect Note)' },
+  { id: 'linkedin_dm', label: 'LinkedIn (Direct Message)' },
+] as const;
+
+const COMPOSER_LANGUAGES = [
+  { id: 'en', label: 'English (EN)' },
+  { id: 'fr', label: 'Français (FR)' },
+  { id: 'es', label: 'Español (ES)' },
+  { id: 'pt', label: 'Português (PT)' },
+] as const;
+
+type ComposerLanguage = (typeof COMPOSER_LANGUAGES)[number]['id'];
 
 const DEFAULT_FIT_BREAKDOWN: FitDimensionBreakdown[] = [
   {
@@ -122,9 +145,29 @@ function isSafeHttpUrl(url: string | null | undefined): url is string {
   }
 }
 
+function isLinkedinChannel(channel: string): boolean {
+  return channel === 'linkedin' || channel === 'linkedin_invite' || channel === 'linkedin_dm';
+}
+
+function parseStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === 'string');
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+  return target.isContentEditable;
+}
+
 export default function GtmOutboundPage() {
+  const [searchParams] = useSearchParams();
+  const queryContactId = searchParams.get('contactId') ?? '';
+
   const { data: me } = useMe();
   const canReadCrm = canActForSection(me?.sections ?? [], 'gtm.crm');
+  const canReadConnections = canActForSection(me?.sections ?? [], 'gtm.connections');
 
   const [queueFilter, setQueueFilter] = useState<'needs_approval' | 'approved' | 'all'>(
     'needs_approval',
@@ -132,13 +175,24 @@ export default function GtmOutboundPage() {
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
   const [liveSendGate, setLiveSendGate] = useState(false);
 
+  // AI Draft Composer state
+  const [composerOpen, setComposerOpen] = useState(Boolean(queryContactId));
+  const [composerContactId, setComposerContactId] = useState(queryContactId);
+  const [composerCampaignId, setComposerCampaignId] = useState('');
+  const [composerChannel, setComposerChannel] = useState<string>('email');
+  const [composerLanguage, setComposerLanguage] = useState<ComposerLanguage>('en');
+  const [composerBookingUrlOverride, setComposerBookingUrlOverride] = useState<string | null>(null);
+
   const outbox = useGtmOutbox();
   const campaigns = useGtmV2Campaigns();
   const observations = useGtmObservations();
   const mailboxes = useGtmMailboxes();
   const linkedinAccounts = useGtmLinkedinAccounts();
   const contacts = useGtmContacts(undefined, canReadCrm);
+  const schedulingPools = useGtmSchedulingPools(canReadConnections);
 
+  const draftOutbox = useDraftGtmOutbox();
+  const updateOutboxDraft = useUpdateGtmOutboxDraft();
   const approveOutbox = useApproveGtmOutbox();
   const rejectOutbox = useRejectGtmOutbox();
   const dispatchOutbox = useDispatchGtmOutbox();
@@ -175,6 +229,48 @@ export default function GtmOutboundPage() {
   const [liSlug, setLiSlug] = useState('');
   const [liMode, setLiMode] = useState<string>('assisted_manual');
 
+  useEffect(() => {
+    if (queryContactId) {
+      setComposerContactId(queryContactId);
+      setComposerOpen(true);
+    }
+  }, [queryContactId]);
+
+  const activeBookingUrl = useMemo(() => {
+    const firstPool = schedulingPools.data?.[0];
+    if (!firstPool) return FALLBACK_BOOKING_URL;
+    const base = firstPool.cal_base_url.replace(/\/+$/, '');
+    return base ? `${base}/${firstPool.slug}` : FALLBACK_BOOKING_URL;
+  }, [schedulingPools.data]);
+
+  const effectiveComposerBookingUrl = composerBookingUrlOverride ?? activeBookingUrl;
+
+  const contactList = contacts.data ?? [];
+  const campaignList = campaigns.data ?? [];
+  const observationList = observations.data ?? [];
+
+  const effectiveComposerContactId = composerContactId || contactList[0]?.id || '';
+  const effectiveComposerCampaignId = composerCampaignId || campaignList[0]?.id || '';
+
+  const composerContact = useMemo(
+    () => contactList.find((c) => c.id === effectiveComposerContactId) ?? null,
+    [contactList, effectiveComposerContactId],
+  );
+
+  const composerCampaign = useMemo(
+    () => campaignList.find((c) => c.id === effectiveComposerCampaignId) ?? null,
+    [campaignList, effectiveComposerCampaignId],
+  );
+
+  const composerObservations = useMemo(() => {
+    if (!composerContact) return [];
+    return observationList.filter(
+      (obs) =>
+        obs.contact_id === composerContact.id ||
+        (composerContact.company_id && obs.company_id === composerContact.company_id),
+    );
+  }, [observationList, composerContact]);
+
   const outboxList = outbox.data ?? [];
   const filteredDrafts = useMemo(() => {
     if (queueFilter === 'all') return outboxList;
@@ -191,10 +287,107 @@ export default function GtmOutboundPage() {
 
   const selectedContact = useMemo(() => {
     if (!selectedDraft) return undefined;
-    return (contacts.data ?? []).find((c) => c.id === selectedDraft.contact_id);
-  }, [contacts.data, selectedDraft]);
+    return contactList.find((c) => c.id === selectedDraft.contact_id);
+  }, [contactList, selectedDraft]);
 
   const needsApprovalCount = outboxList.filter((m) => m.status === 'needs_approval').length;
+
+  // Keyboard shortcuts: J (next draft) / K (previous draft)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target)) return;
+      if (filteredDrafts.length < 2) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'j' && key !== 'k') return;
+      const currentIdx = selectedDraft
+        ? filteredDrafts.findIndex((d) => d.id === selectedDraft.id)
+        : 0;
+      const safeIdx = currentIdx < 0 ? 0 : currentIdx;
+      const nextIdx =
+        key === 'j'
+          ? (safeIdx + 1) % filteredDrafts.length
+          : (safeIdx - 1 + filteredDrafts.length) % filteredDrafts.length;
+      const target = filteredDrafts[nextIdx];
+      if (target) {
+        e.preventDefault();
+        setSelectedDraftId(target.id);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [filteredDrafts, selectedDraft]);
+
+  async function handleGenerateAiDraft() {
+    if (!effectiveComposerContactId || !effectiveComposerCampaignId) {
+      toast.error({
+        title: 'Select a contact and campaign first',
+        description: 'Add a contact in CRM and a campaign below before generating a draft.',
+      });
+      return;
+    }
+    const isLi = isLinkedinChannel(composerChannel);
+    const recipient = isLi
+      ? (composerContact?.linkedin_slug ?? composerContact?.linkedin_url ?? composerContact?.full_name ?? null)
+      : (composerContact?.primary_email ?? null);
+    const pinnedSkills = parseStringArray(composerCampaign?.pinned_skills_json);
+
+    try {
+      const res = await draftOutbox.mutateAsync({
+        campaign_id: effectiveComposerCampaignId,
+        contact_id: effectiveComposerContactId,
+        company_id: composerContact?.company_id ?? null,
+        channel: composerChannel,
+        language: composerLanguage,
+        generate_with_ai: true,
+        body_text: '',
+        booking_url: effectiveComposerBookingUrl.trim() || null,
+        recipient_canonical: recipient,
+        observation_ids: composerObservations.map((o) => o.id),
+        ...(pinnedSkills.length > 0 ? { skill_pins: pinnedSkills } : {}),
+      });
+      const created =
+        'message' in res && res.message ? res.message : (res as unknown as OutboxMessageRecord);
+      setQueueFilter('needs_approval');
+      if (created?.id) setSelectedDraftId(created.id);
+      toast.success({
+        title: 'AI draft generated & queued for approval',
+        description: `Grounded in ${composerObservations.length} observation(s) (${composerLanguage.toUpperCase()}).`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not generate AI draft',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleUpdateDraft(args: {
+    id: string;
+    subject: string | null;
+    body_text: string;
+    booking_url: string | null;
+  }) {
+    try {
+      const updated = await updateOutboxDraft.mutateAsync({
+        id: args.id,
+        input: {
+          subject: args.subject,
+          body_text: args.body_text,
+          booking_url: args.booking_url,
+        },
+      });
+      setSelectedDraftId(updated.id);
+      toast.success({
+        title: 'Draft saved & humanizer re-checked',
+        description: 'Review updated gate status before approving.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save draft edits',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
 
   async function handleApprove(args: {
     id: string;
@@ -385,11 +578,22 @@ export default function GtmOutboundPage() {
     });
   }
 
+  function resolveLinkedinProfileUrl(draft: OutboxMessageRecord): string {
+    if (isSafeHttpUrl(selectedContact?.linkedin_url)) {
+      return selectedContact.linkedin_url;
+    }
+    if (isSafeHttpUrl(draft.recipient_canonical)) {
+      return draft.recipient_canonical;
+    }
+    const slug = (selectedContact?.linkedin_slug || draft.recipient_canonical).replace(/^@/, '');
+    return `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
+  }
+
   return (
     <div className="space-y-8">
       <PageHeader
         title="Outbound & Approvals"
-        description="Glass-Box human approval queue with dwell-time telemetry, verbatim signal attribution, tri-state FitRadar, and multi-channel deliverability guardrails."
+        description="Glass-Box human approval queue with AI Draft Composer, live humanizer re-checks, dwell-time telemetry, verbatim signal attribution, tri-state FitRadar, and multi-channel deliverability guardrails."
         actions={
           <div className="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 text-xs">
             <span className="font-medium text-foreground">
@@ -422,7 +626,7 @@ export default function GtmOutboundPage() {
           </TabsTrigger>
           <TabsTrigger value="campaigns">
             <Megaphone className="mr-1.5 size-4" aria-hidden="true" />
-            Campaigns &amp; FitRadar ({campaigns.data?.length ?? 0})
+            Campaigns &amp; FitRadar ({campaignList.length})
           </TabsTrigger>
           <TabsTrigger value="deliverability">
             <Mail className="mr-1.5 size-4" aria-hidden="true" />
@@ -430,26 +634,194 @@ export default function GtmOutboundPage() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Flagship Approval Queue */}
+        {/* Tab 1: Flagship Approval Queue + AI Draft Composer */}
         <TabsContent value="approvals" className="space-y-5">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                ['needs_approval', 'Needs Approval'],
-                ['approved', 'Approved (Ready to Dispatch)'],
-                ['all', 'All Outbox'],
-              ] as const
-            ).map(([statusKey, label]) => (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ['needs_approval', 'Needs Approval'],
+                  ['approved', 'Approved (Ready to Dispatch)'],
+                  ['all', 'All Outbox'],
+                ] as const
+              ).map(([statusKey, label]) => (
+                <Button
+                  key={statusKey}
+                  size="sm"
+                  variant={queueFilter === statusKey ? 'primary' : 'secondary'}
+                  onClick={() => setQueueFilter(statusKey)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="hidden items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 py-1 font-mono text-[0.7rem] text-muted-foreground sm:inline-flex">
+                <Keyboard className="size-3.5" aria-hidden="true" />
+                J / K navigate queue
+              </span>
               <Button
-                key={statusKey}
                 size="sm"
-                variant={queueFilter === statusKey ? 'primary' : 'secondary'}
-                onClick={() => setQueueFilter(statusKey)}
+                variant={composerOpen ? 'secondary' : 'primary'}
+                onClick={() => setComposerOpen((prev) => !prev)}
               >
-                {label}
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                {composerOpen ? 'Hide AI Composer' : 'AI Draft Composer'}
               </Button>
-            ))}
+            </div>
           </div>
+
+          {/* Interactive AI Draft Composer */}
+          {composerOpen ? (
+            <section
+              aria-label="AI Draft Composer"
+              className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                    AI Draft Composer
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Synthesize a hyperpersonalized draft grounded in verified contact observations
+                    and routed Rain playbooks.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="success" className="rounded-[6px] font-mono">
+                    {composerObservations.length} observation(s) matched
+                  </Badge>
+                  {composerCampaign ? (
+                    <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      {parseStringArray(composerCampaign.pinned_skills_json).length} Rain skill(s)
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+                <div>
+                  <Label htmlFor="composer-contact" className="text-xs">
+                    Contact
+                  </Label>
+                  <select
+                    id="composer-contact"
+                    aria-label="Composer contact"
+                    value={effectiveComposerContactId}
+                    onChange={(e) => setComposerContactId(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    {contactList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name} ({c.title})
+                      </option>
+                    ))}
+                    {contactList.length === 0 ? <option value="">No contacts loaded</option> : null}
+                  </select>
+                </div>
+
+                <div>
+                  <Label htmlFor="composer-campaign" className="text-xs">
+                    Campaign
+                  </Label>
+                  <select
+                    id="composer-campaign"
+                    aria-label="Composer campaign"
+                    value={effectiveComposerCampaignId}
+                    onChange={(e) => setComposerCampaignId(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    {campaignList.map((camp) => (
+                      <option key={camp.id} value={camp.id}>
+                        {camp.name}
+                      </option>
+                    ))}
+                    {campaignList.length === 0 ? <option value="">No campaigns yet</option> : null}
+                  </select>
+                </div>
+
+                <div>
+                  <Label htmlFor="composer-channel" className="text-xs">
+                    Channel
+                  </Label>
+                  <select
+                    id="composer-channel"
+                    aria-label="Composer channel"
+                    value={composerChannel}
+                    onChange={(e) => setComposerChannel(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    {COMPOSER_CHANNELS.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <Label htmlFor="composer-language" className="text-xs">
+                    Language
+                  </Label>
+                  <select
+                    id="composer-language"
+                    aria-label="Composer language"
+                    value={composerLanguage}
+                    onChange={(e) => setComposerLanguage(e.target.value as ComposerLanguage)}
+                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    {COMPOSER_LANGUAGES.map((lang) => (
+                      <option key={lang.id} value={lang.id}>
+                        {lang.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <Label htmlFor="composer-booking-url" className="text-xs">
+                    Booking URL (optional)
+                  </Label>
+                  <Input
+                    id="composer-booking-url"
+                    aria-label="Composer booking URL"
+                    value={effectiveComposerBookingUrl}
+                    onChange={(e) => setComposerBookingUrlOverride(e.target.value)}
+                    placeholder={activeBookingUrl}
+                    className="mt-1 h-10 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <p className="text-xs text-muted-foreground">
+                  {composerContact ? (
+                    <>
+                      Target:{' '}
+                      <strong className="text-heading">{composerContact.full_name}</strong> ·{' '}
+                      <span className="font-mono">
+                        {composerContact.primary_email ?? composerContact.linkedin_slug ?? 'CRM contact'}
+                      </span>
+                    </>
+                  ) : (
+                    'Add a contact in CRM & Pipeline to synthesize personalized outreach.'
+                  )}
+                </p>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={draftOutbox.isPending}
+                  disabled={!effectiveComposerContactId || !effectiveComposerCampaignId}
+                  onClick={() => void handleGenerateAiDraft()}
+                >
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  Generate AI Draft
+                </Button>
+              </div>
+            </section>
+          ) : null}
 
           <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
             {/* Queue list */}
@@ -458,12 +830,13 @@ export default function GtmOutboundPage() {
                 <EmptyState
                   icon={Send}
                   title="Approval queue is clear"
-                  description="Generate drafts from the GTM Agent Brief Console to review and approve here."
+                  description="Use the AI Draft Composer above or launch a brief in GTM Agent to review and approve drafts here."
                   className="py-10"
                 />
               ) : (
                 filteredDrafts.map((draft) => {
                   const active = selectedDraft?.id === draft.id;
+                  const linkedinDraft = isLinkedinChannel(draft.channel);
                   return (
                     <button
                       key={draft.id}
@@ -477,12 +850,12 @@ export default function GtmOutboundPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <Badge
-                          tone={
-                            draft.channel === 'linkedin_invite' || draft.channel === 'linkedin_dm'
-                              ? 'purple'
-                              : 'neutral'
+                          tone="neutral"
+                          className={
+                            linkedinDraft
+                              ? 'rounded-[6px] bg-eclaircie-soft font-mono text-averse dark:bg-averse-mid dark:text-eclaircie'
+                              : 'rounded-[6px] font-mono'
                           }
-                          className="rounded-[6px] font-mono"
                         >
                           {draft.channel}
                         </Badge>
@@ -524,39 +897,58 @@ export default function GtmOutboundPage() {
                     contact={selectedContact}
                     observations={observations.data}
                     liveSendEnabled={liveSendGate}
+                    defaultBookingUrl={activeBookingUrl}
                     busy={
                       approveOutbox.isPending ||
                       rejectOutbox.isPending ||
                       dispatchOutbox.isPending
                     }
+                    savingDraft={updateOutboxDraft.isPending}
                     onApprove={handleApprove}
                     onReject={handleReject}
                     onDispatch={handleDispatch}
+                    onUpdateDraft={handleUpdateDraft}
                   />
-                  {selectedDraft.channel === 'linkedin_invite' ||
-                  selectedDraft.channel === 'linkedin_dm' ? (
+                  {isLinkedinChannel(selectedDraft.channel) ? (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-accent/30 px-4 py-3 text-xs">
-                      <span className="font-medium text-heading">
-                        Assisted-Manual LinkedIn Send Helper
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(selectedDraft.body_text);
-                          const slug = selectedDraft.recipient_canonical.replace(/^@/, '');
-                          window.open(
-                            `https://www.linkedin.com/in/${encodeURIComponent(slug)}`,
-                            '_blank',
-                            'noopener,noreferrer',
-                          );
-                          toast.success({ title: 'Copied draft & opened LinkedIn profile' });
-                        }}
-                      >
-                        <Copy aria-hidden="true" />
-                        Copy &amp; Open LinkedIn
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      <div>
+                        <p className="font-semibold text-heading">
+                          Assisted-Manual LinkedIn Send Helper
+                        </p>
+                        <p className="mt-0.5 font-mono text-[0.7rem] text-muted-foreground">
+                          {resolveLinkedinProfileUrl(selectedDraft)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(selectedDraft.body_text);
+                            toast.success({ title: 'LinkedIn message copied to clipboard' });
+                          }}
+                        >
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          Copy Text
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(selectedDraft.body_text);
+                            window.open(
+                              resolveLinkedinProfileUrl(selectedDraft),
+                              '_blank',
+                              'noopener,noreferrer',
+                            );
+                            toast.success({ title: 'Copied draft & opened LinkedIn profile' });
+                          }}
+                        >
+                          <Copy aria-hidden="true" />
+                          Copy &amp; Open LinkedIn
+                          <ExternalLink className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
                 </>
@@ -602,14 +994,17 @@ export default function GtmOutboundPage() {
                 </Button>
               </div>
               <ul className="space-y-2.5">
-                {(campaigns.data ?? []).map((c) => (
+                {campaignList.map((c) => (
                   <li
                     key={c.id}
                     className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-heading">{c.name}</span>
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      <Badge
+                        tone={c.status === 'active' ? 'success' : 'neutral'}
+                        className="rounded-[6px] font-mono"
+                      >
                         {c.status}
                       </Badge>
                     </div>
@@ -626,7 +1021,10 @@ export default function GtmOutboundPage() {
                   <RadarIcon className="size-5 text-primary" aria-hidden="true" />
                   Tri-State FitRadar Breakdown
                 </h2>
-                <Badge tone="purple" className="rounded-[6px] font-mono">
+                <Badge
+                  tone="neutral"
+                  className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                >
                   Scored / Unknown / N/A
                 </Badge>
               </div>
@@ -697,7 +1095,7 @@ export default function GtmOutboundPage() {
           {/* Verbatim-Quoted Observations */}
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <h2 className="text-lg font-semibold text-heading">
-              Verbatim-Quoted Prospecting Signals ({observations.data?.length ?? 0})
+              Verbatim-Quoted Prospecting Signals ({observationList.length})
             </h2>
             <div className="grid gap-3 md:grid-cols-4">
               <Input
@@ -733,13 +1131,16 @@ export default function GtmOutboundPage() {
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
-              {(observations.data ?? []).map((obs) => (
+              {observationList.map((obs) => (
                 <article
                   key={obs.id}
                   className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                    <Badge
+                      tone="neutral"
+                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                    >
                       {obs.signal_code}
                     </Badge>
                     <span className="font-mono text-muted-foreground">
@@ -980,7 +1381,7 @@ export default function GtmOutboundPage() {
                           handleAssistedManualCopy(
                             acct,
                             selectedDraft?.body_text ??
-                              'Hi — noticed your recent hiring update and wanted to connect.',
+                              'Hi, noticed your recent hiring update and wanted to connect.',
                           )
                         }
                       >

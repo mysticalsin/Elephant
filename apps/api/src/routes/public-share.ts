@@ -164,10 +164,18 @@ export function publicShareRoutes(deps: AppDeps): Hono<AppEnv> {
   /** Facts every screening page shows, whatever the link: no token, no session, nothing about any screening. */
   app.get('/api/public/meta', async (c) => {
     const stored = await settingsRepo.get(deps.db, 'retentionMonths');
+    const proxyCfg = deps.gtmV2Proxy;
+    const hasCore = Boolean(proxyCfg?.coreUrl?.trim() && proxyCfg?.hmacSecret?.trim());
+    const gtmRuntime: 'core' | 'embedded' | undefined = hasCore
+      ? 'core'
+      : proxyCfg?.embedded === true
+        ? 'embedded'
+        : undefined;
     return c.json({
       privacyContactEmail: config.privacyContactEmail,
       authProvider: config.auth.provider,
       retentionMonths: resolveRetentionMonths(stored),
+      ...(gtmRuntime ? { gtmRuntime } : {}),
     });
   });
 

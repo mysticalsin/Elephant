@@ -108,6 +108,8 @@ export interface Env {
   GTM_EDGE_HMAC_SECRET?: string;
   GTM_EDGE_HMAC_KID?: string;
   GTM_TENANT_ID?: string;
+  /** When set to `'embedded'` (and `GTM_CORE_URL` is absent), runs the SQLite + Workers AI embedded GTM engine. */
+  GTM_EDGE_RUNTIME?: string;
 }
 
 /**

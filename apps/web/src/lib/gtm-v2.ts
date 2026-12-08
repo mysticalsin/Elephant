@@ -504,16 +504,20 @@ export function useCreateGtmProperty() {
   });
 }
 
-export function useGtmActivities(params?: {
-  company_id?: string;
-  contact_id?: string;
-  deal_id?: string;
-  limit?: number;
-}) {
+export function useGtmActivities(
+  params?: {
+    company_id?: string;
+    contact_id?: string;
+    deal_id?: string;
+    limit?: number;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: gtmV2Keys.activities(params),
     queryFn: ({ signal }) =>
       gtmV2Fetch<ActivityRecord[]>(`/crm/activities${buildQuery(params)}`, { signal }),
+    enabled,
     retry: shouldRetryGtmQuery,
   });
 }
@@ -559,10 +563,11 @@ export function useRevokeGtmConnection() {
   });
 }
 
-export function useGtmSchedulingPools() {
+export function useGtmSchedulingPools(enabled = true) {
   return useQuery({
     queryKey: gtmV2Keys.pools(),
     queryFn: ({ signal }) => gtmV2Fetch<SchedulingPoolRecord[]>('/scheduling/pools', { signal }),
+    enabled,
     retry: shouldRetryGtmQuery,
   });
 }
@@ -595,15 +600,55 @@ export function useGtmBookings() {
   });
 }
 
+export interface CreateGtmBookingRequest {
+  pool_id?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+  deal_id?: string | null;
+  host_user_id?: string;
+  attendee_email: string;
+  attendee_name?: string;
+  title?: string;
+  start_at: string;
+  end_at: string;
+  video_provider?: string;
+  meeting_url?: string;
+}
+
+export function useCreateGtmBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateGtmBookingRequest) =>
+      gtmV2Fetch<BookingRecord>('/scheduling/bookings', {
+        method: 'POST',
+        body: {
+          ...input,
+          start_time: input.start_at,
+          end_time: input.end_at,
+          ...(input.meeting_url ? { video_url: input.meeting_url } : {}),
+        },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: gtmV2Keys.bookings() });
+      void qc.invalidateQueries({ queryKey: gtmV2Keys.pools() });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'activities'] });
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 3. Skills & Rain Marketplace Hooks
 // ---------------------------------------------------------------------------
 
-export function useGtmSkillsCatalog(params?: { category?: string; include_revoked?: boolean }) {
+export function useGtmSkillsCatalog(
+  params?: { category?: string; include_revoked?: boolean },
+  enabled = true,
+) {
   return useQuery({
     queryKey: gtmV2Keys.skills(params),
     queryFn: ({ signal }) =>
       gtmV2Fetch<SkillsCatalogResponse>(`/skills${buildQuery(params)}`, { signal }),
+    enabled,
     retry: shouldRetryGtmQuery,
   });
 }
@@ -685,11 +730,15 @@ export function useCreateGtmV2Campaign() {
   });
 }
 
-export function useGtmObservations(params?: { company_id?: string; contact_id?: string }) {
+export function useGtmObservations(
+  params?: { company_id?: string; contact_id?: string },
+  enabled = true,
+) {
   return useQuery({
     queryKey: gtmV2Keys.observations(params),
     queryFn: ({ signal }) =>
       gtmV2Fetch<ObservationRecord[]>(`/prospecting/observations${buildQuery(params)}`, { signal }),
+    enabled,
     retry: shouldRetryGtmQuery,
   });
 }
@@ -767,11 +816,40 @@ export function useGtmOutbox(params?: {
   });
 }
 
+export type DraftGtmOutboxInput = Omit<DraftOutboxRequest, 'body_text'> & {
+  body_text?: string;
+  language?: 'en' | 'fr' | 'es' | 'pt';
+  generate_with_ai?: boolean;
+};
+
 export function useDraftGtmOutbox() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: DraftOutboxRequest) =>
+    mutationFn: (input: DraftGtmOutboxInput) =>
       gtmV2Fetch<DraftOutboxResponse>('/outreach/outbox/draft', { method: 'POST', body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2', 'outreach', 'outbox'] }),
+  });
+}
+
+export interface UpdateGtmOutboxDraftRequest {
+  subject?: string | null;
+  body_text?: string;
+  booking_url?: string | null;
+}
+
+export function useUpdateGtmOutboxDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id: string; input: UpdateGtmOutboxDraftRequest }) => {
+      const res = await gtmV2Fetch<OutboxMessageRecord | DraftOutboxResponse>(
+        `/outreach/outbox/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: input,
+        },
+      );
+      return 'message' in res && res.message ? res.message : (res as OutboxMessageRecord);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2', 'outreach', 'outbox'] }),
   });
 }
@@ -935,6 +1013,32 @@ export function useIngestGtmInboxReply() {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ['gtm-v2', 'inbox', 'threads'] });
       void qc.invalidateQueries({ queryKey: gtmV2Keys.inboxMessages(res.ingest.thread.id) });
+    },
+  });
+}
+
+export interface ReplyGtmInboxThreadRequest {
+  body_text: string;
+  booking_url?: string | null;
+}
+
+export interface ReplyGtmInboxThreadResponse {
+  thread: InboxThreadRecord;
+  message: InboxMessageRecord;
+}
+
+export function useReplyGtmInboxThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: ReplyGtmInboxThreadRequest }) =>
+      gtmV2Fetch<ReplyGtmInboxThreadResponse>(`/inbox/threads/${encodeURIComponent(id)}/reply`, {
+        method: 'POST',
+        body: input,
+      }),
+    onSuccess: (res, vars) => {
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'inbox', 'threads'] });
+      void qc.invalidateQueries({ queryKey: gtmV2Keys.inboxMessages(res.thread.id || vars.id) });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'activities'] });
     },
   });
 }
@@ -1153,5 +1257,36 @@ export function useGtmAuditLog(enabled = true) {
 export function useVerifyGtmAuditChain() {
   return useMutation({
     mutationFn: () => gtmV2Fetch<AuditChainVerification>('/audit/verify'),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 7. Workspace Lifecycle Hooks
+// ---------------------------------------------------------------------------
+
+export interface WorkspaceResetResponse {
+  ok: true;
+  seeded: boolean;
+}
+
+export function useResetGtmWorkspace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => gtmV2Fetch<WorkspaceResetResponse>('/workspace/reset', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2'] }),
+  });
+}
+
+export interface WorkspaceClearSampleResponse {
+  ok: true;
+  cleared: number;
+}
+
+export function useClearSampleGtmWorkspace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      gtmV2Fetch<WorkspaceClearSampleResponse>('/workspace/clear-sample', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2'] }),
   });
 }

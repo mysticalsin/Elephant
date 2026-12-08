@@ -187,7 +187,8 @@ function buildApp(env: WorkerEnv): Hono<AppEnv> {
       ...(env.GTM_CORE_URL !== undefined ||
       env.GTM_EDGE_HMAC_SECRET !== undefined ||
       env.GTM_EDGE_HMAC_KID !== undefined ||
-      env.GTM_TENANT_ID !== undefined
+      env.GTM_TENANT_ID !== undefined ||
+      env.GTM_EDGE_RUNTIME === 'embedded'
         ? {
             gtmV2Proxy: {
               ...(env.GTM_CORE_URL !== undefined ? { coreUrl: env.GTM_CORE_URL } : {}),
@@ -196,6 +197,23 @@ function buildApp(env: WorkerEnv): Hono<AppEnv> {
                 : {}),
               ...(env.GTM_EDGE_HMAC_KID !== undefined ? { hmacKid: env.GTM_EDGE_HMAC_KID } : {}),
               ...(env.GTM_TENANT_ID !== undefined ? { tenantId: env.GTM_TENANT_ID } : {}),
+              ...(env.GTM_EDGE_RUNTIME === 'embedded'
+                ? {
+                    embedded: true,
+                    ...(env.AI !== undefined
+                      ? {
+                          workersAi: {
+                            run: (model: string, input: Record<string, unknown>) =>
+                              (
+                                env.AI as unknown as {
+                                  run(m: string, i: Record<string, unknown>): Promise<unknown>;
+                                }
+                              ).run(model, input),
+                          },
+                        }
+                      : {}),
+                  }
+                : {}),
             },
           }
         : {}),

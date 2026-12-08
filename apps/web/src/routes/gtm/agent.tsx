@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { RoiCalculator } from '@/components/gtm/RoiCalculator';
 import { TraceLensesPanel } from '@/components/gtm/TraceLensesPanel';
@@ -61,6 +62,49 @@ const PROPOSE_ONLY_MCP_TOOLS = [
   'memory.propose_candidate',
 ] as const;
 
+interface BriefPreset {
+  id: string;
+  label: string;
+  campaignName: string;
+  offerSummary: string;
+  industry: string;
+  persona: string;
+  region: string;
+}
+
+const BRIEF_PRESETS: readonly BriefPreset[] = [
+  {
+    id: 'fintech-cro-emea',
+    label: 'Series B FinTech CROs (EMEA)',
+    campaignName: 'Series B FinTech CROs (EMEA)',
+    offerSummary:
+      'Elephant AI outbound platform powered by Rain expert playbooks and Cal.diy scheduling for high-velocity EMEA FinTech revenue teams.',
+    industry: 'FinTech',
+    persona: 'Chief Revenue Officer',
+    region: 'EMEA',
+  },
+  {
+    id: 'saas-revops-scale',
+    label: 'SaaS VP RevOps Scaling Outbound',
+    campaignName: 'SaaS VP RevOps Scaling Outbound',
+    offerSummary:
+      'Glass-Box outbound engine with Rain skill routing, anti-AI-tell humanizer checks, and Cal.diy round-robin scheduling pools.',
+    industry: 'B2B SaaS',
+    persona: 'VP Revenue Operations',
+    region: 'NA / EMEA',
+  },
+  {
+    id: 'enterprise-ai-security',
+    label: 'Enterprise AI Security Buyers',
+    campaignName: 'Enterprise AI Security Buyers',
+    offerSummary:
+      'Human-gated enterprise GTM agents with Lethal-Trifecta runtime isolation, Ed25519 signed Rain playbooks, and hash-chained audit trails.',
+    industry: 'Enterprise Security',
+    persona: 'CISO / VP Security',
+    region: 'Global',
+  },
+];
+
 function parseStringArray(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((v): v is string => typeof v === 'string');
@@ -93,7 +137,7 @@ export default function GtmAgentPage() {
   // Brief console state
   const [campaignName, setCampaignName] = useState('EMEA FinTech Executive Outreach');
   const [offerSummary, setOfferSummary] = useState(
-    'Verified enterprise video briefings and proof rooms that cut security review cycles in half.',
+    'Elephant AI outbound platform powered by Rain expert playbooks and Cal.diy scheduling.',
   );
   const [icpIndustry, setIcpIndustry] = useState('FinTech');
   const [icpPersona, setIcpPersona] = useState('VP Revenue Operations');
@@ -326,9 +370,44 @@ export default function GtmAgentPage() {
                   verified Rain skills, enforces security checks, and queues approval-gated drafts.
                 </p>
               </div>
-              <Badge tone="purple" className="rounded-[6px] font-mono">
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+              >
                 Zero Auto-Send · Human Gate Required
               </Badge>
+            </div>
+
+            {/* 1-Click Brief Presets */}
+            <div
+              className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5"
+              role="group"
+              aria-label="Campaign brief presets"
+            >
+              <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                Quick Presets:
+              </span>
+              {BRIEF_PRESETS.map((preset) => (
+                <Button
+                  key={preset.id}
+                  size="sm"
+                  variant={campaignName === preset.campaignName ? 'primary' : 'secondary'}
+                  className="h-7 px-3 text-xs"
+                  onClick={() => {
+                    setCampaignName(preset.campaignName);
+                    setOfferSummary(preset.offerSummary);
+                    setIcpIndustry(preset.industry);
+                    setIcpPersona(preset.persona);
+                    setIcpRegion(preset.region);
+                    setChannelEmail(true);
+                    setChannelLinkedin(true);
+                    toast.success({ title: `Loaded preset: ${preset.label}` });
+                  }}
+                >
+                  <Sparkles className="size-3" aria-hidden="true" />
+                  {preset.label}
+                </Button>
+              ))}
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -453,7 +532,10 @@ export default function GtmAgentPage() {
                 <h3 className="text-base font-semibold text-heading">
                   Run Plan · <span className="font-mono text-sm">{activeRun.id}</span>
                 </h3>
-                <Badge tone="purple" className="rounded-[6px] font-mono">
+                <Badge
+                  tone={activeRun.state === 'completed' ? 'success' : 'neutral'}
+                  className="rounded-[6px] font-mono"
+                >
                   {activeRun.state}
                 </Badge>
               </div>
@@ -463,16 +545,24 @@ export default function GtmAgentPage() {
                 ))}
               </ol>
               {lastBriefResult && lastBriefResult.run.id === activeRun.id ? (
-                <div className="flex flex-wrap gap-2 pt-2 text-xs">
-                  <Badge tone="success" className="rounded-[6px] font-mono">
-                    {lastBriefResult.contact_scores.length} Contact(s) Scored
-                  </Badge>
-                  <Badge tone="purple" className="rounded-[6px] font-mono">
-                    {lastBriefResult.drafts.length} Draft(s) Queued
-                  </Badge>
-                  <Badge tone="neutral" className="rounded-[6px] font-mono">
-                    {lastBriefResult.routed_skills.length} Rain Skill(s) Routed
-                  </Badge>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pousse/50 bg-pousse-soft/25 px-4 py-3 text-xs dark:bg-averse-mid/40">
+                  <div className="flex flex-wrap gap-2">
+                    <Badge tone="success" className="rounded-[6px] font-mono">
+                      {lastBriefResult.contact_scores.length} Contact(s) Scored
+                    </Badge>
+                    <Badge
+                      tone="neutral"
+                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                    >
+                      {lastBriefResult.drafts.length} Draft(s) Queued
+                    </Badge>
+                    <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      {lastBriefResult.routed_skills.length} Rain Skill(s) Routed
+                    </Badge>
+                  </div>
+                  <Button size="sm" variant="primary" asChild>
+                    <Link to="/gtm/outbound">Review Queued Drafts →</Link>
+                  </Button>
                 </div>
               ) : null}
             </section>
@@ -549,7 +639,10 @@ export default function GtmAgentPage() {
                   entering your Reservoir or being promoted into a signed Rain SKILL.md.
                 </p>
               </div>
-              <Badge tone="purple" className="rounded-[6px] font-mono">
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+              >
                 Review-Gated Learning
               </Badge>
             </div>
@@ -759,7 +852,10 @@ export default function GtmAgentPage() {
                     className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      <Badge
+                        tone="neutral"
+                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                      >
                         {mem.kind}
                       </Badge>
                       <span className="font-mono text-muted-foreground">
@@ -855,7 +951,10 @@ export default function GtmAgentPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-heading">{prop.title}</span>
-                        <Badge tone="purple" className="rounded-[6px] font-mono">
+                        <Badge
+                          tone="neutral"
+                          className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                        >
                           {prop.status}
                         </Badge>
                       </div>
@@ -899,7 +998,10 @@ export default function GtmAgentPage() {
                   <KeyRound className="size-5 text-primary" aria-hidden="true" />
                   Propose-Only MCP API Keys
                 </h2>
-                <Badge tone="purple" className="rounded-[6px] font-mono">
+                <Badge
+                  tone="neutral"
+                  className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                >
                   Least Privilege
                 </Badge>
               </div>

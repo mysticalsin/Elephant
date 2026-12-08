@@ -1,6 +1,9 @@
+import { canActForSection } from '@vision/core';
 import type {
   CompanyRecord,
+  ContactRecord,
   DealRecord,
+  FitDimensionBreakdown,
   MergeCompaniesPreview,
   PipelineAggregateRecord,
 } from '@vision/gtm-contract';
@@ -9,16 +12,24 @@ import {
   ArrowRight,
   Building2,
   Download,
+  ExternalLink,
   GitMerge,
+  GripVertical,
   Kanban,
   Link2,
+  Mail,
+  MessageSquarePlus,
   Plus,
+  Send,
   SlidersHorizontal,
+  Sparkles,
   Table2,
   Trash2,
   Users,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type DragEvent, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { FitRadar } from '@/components/gtm/FitRadar';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -33,10 +44,14 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
+import { useMe } from '@/lib/auth';
+import { cn } from '@/lib/cn';
 import {
   gtmCrmExportCsvUrl,
+  useCreateGtmActivity,
   useCreateGtmCompany,
   useCreateGtmContact,
   useCreateGtmDeal,
@@ -45,9 +60,11 @@ import {
   useCreateGtmProperty,
   useExecuteMergeCompanies,
   useGdprEraseContact,
+  useGtmActivities,
   useGtmCompanies,
   useGtmContacts,
   useGtmMentions,
+  useGtmObservations,
   useGtmPipelineAggregates,
   useGtmPipelineBoard,
   useGtmPipelines,
@@ -56,7 +73,19 @@ import {
   usePreviewMergeCompanies,
 } from '@/lib/gtm-v2';
 
-const DEFAULT_STAGES = ['new', 'talking', 'meeting_booked', 'sql', 'proposal', 'won', 'lost'] as const;
+const DEFAULT_STAGES = [
+  'new',
+  'talking',
+  'meeting_booked',
+  'sql',
+  'proposal',
+  'won',
+  'lost',
+] as const;
+
+type InspectedEntity =
+  | { type: 'company'; id: string }
+  | { type: 'contact'; id: string };
 
 function parsePipelineStages(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -78,9 +107,62 @@ function formatMinorMoney(amountMinor: number, currency: string): string {
   }
 }
 
+function isSafeHttpUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function parseFitBreakdown(raw: unknown): FitDimensionBreakdown[] {
+  if (!raw) return [];
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).breakdown)
+      ? ((raw as Record<string, unknown>).breakdown as unknown[])
+      : [];
+  return list.filter(
+    (item): item is FitDimensionBreakdown =>
+      Boolean(
+        item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).dimension === 'string' &&
+          typeof (item as Record<string, unknown>).input === 'object',
+      ),
+  );
+}
+
+function parseCustomProps(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (val === null || val === undefined || val === '') continue;
+    result[key] = typeof val === 'string' ? val : JSON.stringify(val);
+  }
+  return result;
+}
+
 export default function GtmCrmPage() {
+  const navigate = useNavigate();
+  const { data: me } = useMe();
+  const canReadOutreach = canActForSection(me?.sections ?? [], 'gtm.outreach');
+
   const [search, setSearch] = useState('');
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null);
+
+  // Drag-and-drop Kanban state
+  const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
+
+  // Slide-over entity inspector drawer state
+  const [inspectedEntity, setInspectedEntity] = useState<InspectedEntity | null>(null);
+  const [drawerNoteKind, setDrawerNoteKind] = useState('note');
+  const [drawerNoteSummary, setDrawerNoteSummary] = useState('');
+  const [drawerMentionTargetType, setDrawerMentionTargetType] = useState('contact');
+  const [drawerMentionTargetId, setDrawerMentionTargetId] = useState('');
 
   const companies = useGtmCompanies(search.trim() ? { search: search.trim() } : undefined);
   const contacts = useGtmContacts(search.trim() ? { search: search.trim() } : undefined);
@@ -109,6 +191,7 @@ export default function GtmCrmPage() {
   const executeMerge = useExecuteMergeCompanies();
   const createMention = useCreateGtmMention();
   const createProperty = useCreateGtmProperty();
+  const createActivity = useCreateGtmActivity();
 
   // Company form
   const [compName, setCompName] = useState('');
@@ -151,6 +234,48 @@ export default function GtmCrmPage() {
   const [propLabel, setPropLabel] = useState('');
   const [propType, setPropType] = useState('text');
 
+  const companyList: CompanyRecord[] = companies.data ?? [];
+  const contactList: ContactRecord[] = contacts.data ?? [];
+
+  const companyById = useMemo(() => {
+    const map = new Map<string, CompanyRecord>();
+    for (const c of companyList) map.set(c.id, c);
+    return map;
+  }, [companyList]);
+
+  const contactById = useMemo(() => {
+    const map = new Map<string, ContactRecord>();
+    for (const c of contactList) map.set(c.id, c);
+    return map;
+  }, [contactList]);
+
+  const inspectedCompany =
+    inspectedEntity?.type === 'company' ? (companyById.get(inspectedEntity.id) ?? null) : null;
+  const inspectedContact =
+    inspectedEntity?.type === 'contact' ? (contactById.get(inspectedEntity.id) ?? null) : null;
+
+  const drawerObservationParams = useMemo(() => {
+    if (!inspectedEntity) return undefined;
+    if (inspectedEntity.type === 'company') return { company_id: inspectedEntity.id };
+    return { contact_id: inspectedEntity.id };
+  }, [inspectedEntity]);
+
+  const drawerActivityParams = useMemo(() => {
+    if (!inspectedEntity) return undefined;
+    if (inspectedEntity.type === 'company') return { company_id: inspectedEntity.id, limit: 25 };
+    return { contact_id: inspectedEntity.id, limit: 25 };
+  }, [inspectedEntity]);
+
+  const drawerObservations = useGtmObservations(
+    drawerObservationParams,
+    canReadOutreach && Boolean(inspectedEntity),
+  );
+  const drawerMentions = useGtmMentions(
+    inspectedEntity?.type ?? null,
+    inspectedEntity?.id ?? null,
+  );
+  const drawerActivities = useGtmActivities(drawerActivityParams, Boolean(inspectedEntity));
+
   const stages = useMemo(
     () => parsePipelineStages(activePipeline?.stages_json),
     [activePipeline?.stages_json],
@@ -176,6 +301,27 @@ export default function GtmCrmPage() {
     }
     return map;
   }, [board.data, stages]);
+
+  const inspectedCompanyContacts = useMemo(() => {
+    if (!inspectedCompany) return [];
+    return contactList.filter((c) => c.company_id === inspectedCompany.id);
+  }, [contactList, inspectedCompany]);
+
+  const inspectedCustomProps = useMemo(() => {
+    if (inspectedCompany) return parseCustomProps(inspectedCompany.custom_props);
+    if (inspectedContact) return parseCustomProps(inspectedContact.custom_props);
+    return {};
+  }, [inspectedCompany, inspectedContact]);
+
+  const inspectedPropertyDefs = useMemo(() => {
+    if (!inspectedEntity) return [];
+    return (properties.data ?? []).filter((p) => p.entity_type === inspectedEntity.type);
+  }, [properties.data, inspectedEntity]);
+
+  const inspectedFitBreakdown = useMemo(
+    () => parseFitBreakdown(inspectedContact?.fit_breakdown_json),
+    [inspectedContact?.fit_breakdown_json],
+  );
 
   async function handleCreateCompany() {
     if (!compName.trim()) return;
@@ -259,7 +405,7 @@ export default function GtmCrmPage() {
   }
 
   async function handleMoveDeal(deal: DealRecord, targetStage: string) {
-    if (!activePipeline) return;
+    if (!activePipeline || deal.stage === targetStage) return;
     try {
       await moveDeal.mutateAsync({
         id: deal.id,
@@ -276,9 +422,39 @@ export default function GtmCrmPage() {
     } catch (err) {
       toast.error({
         title: 'Could not move deal',
-        description: err instanceof Error ? err.message : 'Revision conflict — refresh board.',
+        description: err instanceof Error ? err.message : 'Revision conflict. Refresh board.',
       });
     }
+  }
+
+  function handleDealDragStart(e: DragEvent<HTMLElement>, deal: DealRecord) {
+    e.dataTransfer.setData('text/plain', deal.id);
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedDealId(deal.id);
+  }
+
+  function handleDealDragEnd() {
+    setDraggedDealId(null);
+    setDragOverStage(null);
+  }
+
+  function handleStageDragOver(e: DragEvent<HTMLElement>, stage: string) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverStage !== stage) {
+      setDragOverStage(stage);
+    }
+  }
+
+  function handleStageDrop(e: DragEvent<HTMLElement>, stage: string) {
+    e.preventDefault();
+    const droppedId = e.dataTransfer.getData('text/plain') || draggedDealId;
+    setDraggedDealId(null);
+    setDragOverStage(null);
+    if (!droppedId) return;
+    const deal = (board.data ?? []).find((d) => d.id === droppedId);
+    if (!deal || deal.stage === stage) return;
+    void handleMoveDeal(deal, stage);
   }
 
   async function handlePreviewMerge() {
@@ -336,6 +512,48 @@ export default function GtmCrmPage() {
     }
   }
 
+  async function handleDrawerAddMention() {
+    if (!inspectedEntity || !drawerMentionTargetId.trim()) return;
+    try {
+      await createMention.mutateAsync({
+        source_type: inspectedEntity.type,
+        source_id: inspectedEntity.id,
+        target_type: drawerMentionTargetType,
+        target_id: drawerMentionTargetId.trim(),
+      });
+      setDrawerMentionTargetId('');
+      toast.success({ title: '@mention backlink added' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not add @mention',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleDrawerLogNote() {
+    if (!inspectedEntity || !drawerNoteSummary.trim()) return;
+    try {
+      await createActivity.mutateAsync({
+        kind: drawerNoteKind,
+        channel: drawerNoteKind === 'email' ? 'email' : 'crm',
+        summary: drawerNoteSummary.trim(),
+        company_id:
+          inspectedEntity.type === 'company'
+            ? inspectedEntity.id
+            : (inspectedContact?.company_id ?? null),
+        contact_id: inspectedEntity.type === 'contact' ? inspectedEntity.id : null,
+      });
+      setDrawerNoteSummary('');
+      toast.success({ title: 'Activity logged to timeline' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not log activity',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
   async function handleCreateProperty() {
     if (!propKey.trim() || !propLabel.trim()) return;
     try {
@@ -356,14 +574,20 @@ export default function GtmCrmPage() {
     }
   }
 
-  const companyList: CompanyRecord[] = companies.data ?? [];
-  const contactList = contacts.data ?? [];
+  function handleDraftForContact(contactId?: string | null) {
+    setInspectedEntity(null);
+    if (contactId) {
+      void navigate(`/gtm/outbound?contactId=${encodeURIComponent(contactId)}`);
+    } else {
+      void navigate('/gtm/outbound');
+    }
+  }
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="CRM & Pipeline"
-        description="Multi-currency Kanban pipeline with optimistic CAS revisions, deduplication merge, bidirectional @links, and custom properties."
+        description="Multi-currency drag-and-drop Kanban pipeline with optimistic CAS revisions, deduplication merge, entity intelligence drawers, bidirectional @links, and custom properties."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setMergeOpen(true)}>
@@ -491,7 +715,10 @@ export default function GtmCrmPage() {
                   </select>
                 </div>
               </div>
-              <div className="sm:col-span-4 flex justify-end">
+              <div className="flex items-center justify-between gap-2 sm:col-span-4">
+                <span className="font-mono text-[0.7rem] text-muted-foreground">
+                  Drag deal cards across stages or use arrow buttons for CAS-verified stage moves.
+                </span>
                 <Button
                   size="sm"
                   disabled={!activePipeline || !dealTitle.trim()}
@@ -511,19 +738,35 @@ export default function GtmCrmPage() {
               const stageAggs = aggregatesByStage.get(stage) ?? [];
               const prevStage = stageIdx > 0 ? stages[stageIdx - 1] : undefined;
               const nextStage = stageIdx < stages.length - 1 ? stages[stageIdx + 1] : undefined;
+              const isDropTarget = dragOverStage === stage && draggedDealId !== null;
 
               return (
                 <section
                   key={stage}
                   aria-label={`Pipeline stage ${stage}`}
-                  className="flex flex-col gap-3 rounded-3xl border border-border bg-card/80 p-4"
+                  onDragOver={(e) => handleStageDragOver(e, stage)}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setDragOverStage((prev) => (prev === stage ? null : prev));
+                    }
+                  }}
+                  onDrop={(e) => handleStageDrop(e, stage)}
+                  className={cn(
+                    'flex flex-col gap-3 rounded-3xl border bg-card/80 p-4 transition-all duration-150',
+                    isDropTarget
+                      ? 'border-pousse bg-pousse-soft/25 ring-2 ring-pousse dark:bg-pousse/10'
+                      : 'border-border',
+                  )}
                 >
                   <header className="space-y-1 border-b border-border pb-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-heading">
                         {stage.replace(/_/g, ' ')}
                       </h3>
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      <Badge
+                        tone="neutral"
+                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                      >
                         {stageDeals.length}
                       </Badge>
                     </div>
@@ -545,52 +788,116 @@ export default function GtmCrmPage() {
                     </div>
                   </header>
 
-                  <div className="space-y-2.5">
+                  <div className="flex flex-1 flex-col gap-2.5">
                     {stageDeals.length === 0 ? (
-                      <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                        No deals in stage
+                      <p
+                        className={cn(
+                          'rounded-2xl border border-dashed p-4 text-center text-xs transition-colors',
+                          isDropTarget
+                            ? 'border-pousse bg-pousse-soft/40 font-medium text-averse dark:text-pousse'
+                            : 'border-border text-muted-foreground',
+                        )}
+                      >
+                        {isDropTarget ? 'Drop deal here' : 'No deals in stage'}
                       </p>
                     ) : (
-                      stageDeals.map((deal) => (
-                        <article
-                          key={deal.id}
-                          className="space-y-2 rounded-2xl border border-border bg-background p-3.5 shadow-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-semibold text-heading">{deal.title}</p>
-                            <span className="font-mono text-[0.65rem] text-muted-foreground">
-                              rev {deal.revision}
-                            </span>
-                          </div>
-                          <p className="font-mono text-xs font-medium text-primary">
-                            {formatMinorMoney(deal.amount_minor, deal.currency)}
-                          </p>
-                          <div className="flex items-center justify-between gap-1 pt-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs"
-                              disabled={!prevStage || moveDeal.isPending}
-                              onClick={() => prevStage && void handleMoveDeal(deal, prevStage)}
-                              aria-label={`Move ${deal.title} back to ${prevStage ?? 'previous'}`}
-                            >
-                              <ArrowLeft className="size-3.5" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="h-7 px-2.5 text-xs"
-                              disabled={!nextStage || moveDeal.isPending}
-                              onClick={() => nextStage && void handleMoveDeal(deal, nextStage)}
-                              aria-label={`Advance ${deal.title} to ${nextStage ?? 'next'}`}
-                            >
-                              Move
-                              <ArrowRight className="size-3.5" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </article>
-                      ))
+                      stageDeals.map((deal) => {
+                        const isDragging = draggedDealId === deal.id;
+                        const dealCompany = deal.company_id
+                          ? companyById.get(deal.company_id)
+                          : undefined;
+                        const dealContact = deal.primary_contact_id
+                          ? contactById.get(deal.primary_contact_id)
+                          : undefined;
+                        return (
+                          <article
+                            key={deal.id}
+                            draggable={!moveDeal.isPending}
+                            onDragStart={(e) => handleDealDragStart(e, deal)}
+                            onDragEnd={handleDealDragEnd}
+                            className={cn(
+                              'cursor-grab space-y-2 rounded-2xl border border-border bg-background p-3.5 shadow-xs transition-all active:cursor-grabbing hover:border-primary/40',
+                              isDragging && 'scale-[0.98] border-pousse opacity-60',
+                            )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-1.5">
+                                <GripVertical
+                                  className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
+                                  aria-hidden="true"
+                                />
+                                <p className="text-sm font-semibold text-heading">{deal.title}</p>
+                              </div>
+                              <span className="shrink-0 font-mono text-[0.65rem] text-muted-foreground">
+                                rev {deal.revision}
+                              </span>
+                            </div>
+                            <p className="font-mono text-xs font-medium text-primary">
+                              {formatMinorMoney(deal.amount_minor, deal.currency)}
+                            </p>
+                            {dealCompany || dealContact ? (
+                              <div className="flex flex-wrap gap-1.5 text-[0.7rem]">
+                                {dealCompany ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInspectedEntity({ type: 'company', id: dealCompany.id })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-[6px] bg-muted px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-heading"
+                                  >
+                                    <Building2 className="size-3" aria-hidden="true" />
+                                    {dealCompany.name}
+                                  </button>
+                                ) : null}
+                                {dealContact ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInspectedEntity({ type: 'contact', id: dealContact.id })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-[6px] bg-muted px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-heading"
+                                  >
+                                    <span
+                                      className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                                      aria-hidden="true"
+                                    />
+                                    {dealContact.full_name}
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            <div className="flex items-center justify-between gap-1 pt-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-xs"
+                                disabled={!prevStage || moveDeal.isPending}
+                                onClick={() => prevStage && void handleMoveDeal(deal, prevStage)}
+                                aria-label={`Move ${deal.title} back to ${prevStage ?? 'previous'}`}
+                              >
+                                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2.5 text-xs"
+                                disabled={!nextStage || moveDeal.isPending}
+                                onClick={() => nextStage && void handleMoveDeal(deal, nextStage)}
+                                aria-label={`Advance ${deal.title} to ${nextStage ?? 'next'}`}
+                              >
+                                Move
+                                <ArrowRight className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </article>
+                        );
+                      })
                     )}
+                    {isDropTarget && stageDeals.length > 0 ? (
+                      <div className="rounded-xl border border-dashed border-pousse bg-pousse-soft/40 px-3 py-2 text-center font-mono text-[0.7rem] font-medium text-averse dark:text-pousse">
+                        Drop to move to {stage.replace(/_/g, ' ')}
+                      </div>
+                    ) : null}
                   </div>
                 </section>
               );
@@ -614,6 +921,9 @@ export default function GtmCrmPage() {
                 Companies CSV
               </a>
             </Button>
+            <span className="font-mono text-xs text-muted-foreground">
+              Click any company or contact row to open intelligence drawer
+            </span>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
@@ -688,10 +998,25 @@ export default function GtmCrmPage() {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {companyList.map((c) => (
-                        <tr key={c.id}>
-                          <td className="px-3.5 py-2.5 font-medium text-heading">{c.name}</td>
+                        <tr
+                          key={c.id}
+                          onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
+                          className="cursor-pointer transition-colors hover:bg-accent/50"
+                        >
+                          <td className="px-3.5 py-2.5 font-medium text-heading">
+                            <button
+                              type="button"
+                              className="text-left font-medium text-heading hover:underline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectedEntity({ type: 'company', id: c.id });
+                              }}
+                            >
+                              {c.name}
+                            </button>
+                          </td>
                           <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
-                            {c.primary_domain ?? '—'}
+                            {c.primary_domain ?? '-'}
                           </td>
                           <td className="px-3.5 py-2.5">{c.industry}</td>
                           <td className="px-3.5 py-2.5">
@@ -784,17 +1109,28 @@ export default function GtmCrmPage() {
                     </thead>
                     <tbody className="divide-y divide-border">
                       {contactList.map((person) => (
-                        <tr key={person.id}>
+                        <tr
+                          key={person.id}
+                          onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
+                          className="cursor-pointer transition-colors hover:bg-accent/50"
+                        >
                           <td className="px-3.5 py-2.5">
-                            <p className="inline-flex items-center gap-1.5 font-medium text-heading">
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 text-left font-medium text-heading hover:underline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectedEntity({ type: 'contact', id: person.id });
+                              }}
+                            >
                               <span
                                 className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
                                 aria-hidden="true"
                               />
                               {person.full_name}
-                            </p>
+                            </button>
                             <p className="font-mono text-[0.7rem] text-muted-foreground">
-                              {person.primary_email ?? '—'}
+                              {person.primary_email ?? '-'}
                             </p>
                           </td>
                           <td className="px-3.5 py-2.5">{person.title}</td>
@@ -812,11 +1148,12 @@ export default function GtmCrmPage() {
                               variant="ghost"
                               className="h-7 px-2 text-xs text-danger"
                               disabled={gdprErase.isPending}
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 void gdprErase.mutateAsync(person.id).then(() => {
                                   toast.success({ title: 'Contact erased & tombstoned' });
-                                })
-                              }
+                                });
+                              }}
                             >
                               <Trash2 className="size-3.5" aria-hidden="true" />
                               GDPR Erase
@@ -974,7 +1311,10 @@ export default function GtmCrmPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-heading">{prop.label}</span>
-                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                    <Badge
+                      tone="neutral"
+                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                    >
                       {prop.entity_type}
                     </Badge>
                   </div>
@@ -987,6 +1327,392 @@ export default function GtmCrmPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      {/* Slide-over Company / Contact Detail Drawer */}
+      <Sheet
+        open={Boolean(inspectedCompany || inspectedContact)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedEntity(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="w-[min(38rem,calc(100%-1.5rem))] overflow-y-auto p-6"
+        >
+          {inspectedCompany ? (
+            <div className="space-y-6 pr-2">
+              <div className="space-y-2 border-b border-border pb-4 pr-8">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone="neutral"
+                    className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                  >
+                    <Building2 aria-hidden="true" />
+                    Company
+                  </Badge>
+                  <Badge
+                    tone={inspectedCompany.fit_score >= 70 ? 'success' : 'neutral'}
+                    className="rounded-[6px] font-mono"
+                  >
+                    Fit {inspectedCompany.fit_score}/100
+                  </Badge>
+                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                    {inspectedCompany.country_code}
+                  </Badge>
+                </div>
+                <SheetTitle>{inspectedCompany.name}</SheetTitle>
+                <SheetDescription className="font-mono text-xs">
+                  {inspectedCompany.primary_domain ?? 'No domain'} · {inspectedCompany.industry} ·{' '}
+                  {inspectedCompany.employee_band || 'Unknown headcount'}
+                </SheetDescription>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleDraftForContact(inspectedCompanyContacts[0]?.id)}
+                  >
+                    <Send aria-hidden="true" />
+                    Draft Email / LinkedIn
+                  </Button>
+                  {inspectedCompany.primary_domain ? (
+                    <Button size="sm" variant="secondary" asChild>
+                      <a
+                        href={`https://${inspectedCompany.primary_domain}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink aria-hidden="true" />
+                        Website
+                      </a>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Contacts at Company */}
+              <div className="space-y-2">
+                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Contacts ({inspectedCompanyContacts.length})
+                </h3>
+                {inspectedCompanyContacts.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No contacts linked yet.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {inspectedCompanyContacts.map((person) => (
+                      <li
+                        key={person.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 p-3 text-xs"
+                      >
+                        <button
+                          type="button"
+                          className="text-left"
+                          onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
+                        >
+                          <p className="inline-flex items-center gap-1.5 font-semibold text-heading hover:underline">
+                            <span
+                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                              aria-hidden="true"
+                            />
+                            {person.full_name}
+                          </p>
+                          <p className="text-muted-foreground">
+                            {person.title} · {person.primary_email ?? '-'}
+                          </p>
+                        </button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() => handleDraftForContact(person.id)}
+                        >
+                          <Mail className="size-3" aria-hidden="true" />
+                          Draft
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : inspectedContact ? (
+            <div className="space-y-6 pr-2">
+              <div className="space-y-2 border-b border-border pb-4 pr-8">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone="neutral"
+                    className="rounded-[6px] bg-eclaircie-soft font-mono text-averse dark:bg-averse-mid dark:text-eclaircie"
+                  >
+                    <Users aria-hidden="true" />
+                    Contact
+                  </Badge>
+                  <Badge
+                    tone={inspectedContact.fit_score >= 70 ? 'success' : 'neutral'}
+                    className="rounded-[6px] font-mono"
+                  >
+                    Fit {inspectedContact.fit_score}/100
+                  </Badge>
+                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                    {inspectedContact.stage}
+                  </Badge>
+                  {inspectedContact.email_status ? (
+                    <Badge
+                      tone={inspectedContact.email_status === 'verified' ? 'success' : 'neutral'}
+                      className="rounded-[6px] font-mono"
+                    >
+                      {inspectedContact.email_status}
+                    </Badge>
+                  ) : null}
+                </div>
+                <SheetTitle>{inspectedContact.full_name}</SheetTitle>
+                <SheetDescription className="text-xs">
+                  {inspectedContact.title}
+                  {inspectedContact.company_id && companyById.get(inspectedContact.company_id)
+                    ? ` · ${companyById.get(inspectedContact.company_id)?.name}`
+                    : ''}
+                  {inspectedContact.primary_email ? ` · ${inspectedContact.primary_email}` : ''}
+                </SheetDescription>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleDraftForContact(inspectedContact.id)}
+                  >
+                    <Send aria-hidden="true" />
+                    Draft Email / LinkedIn
+                  </Button>
+                  {isSafeHttpUrl(inspectedContact.linkedin_url) ? (
+                    <Button size="sm" variant="secondary" asChild>
+                      <a href={inspectedContact.linkedin_url} target="_blank" rel="noreferrer">
+                        <ExternalLink aria-hidden="true" />
+                        LinkedIn Profile
+                      </a>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {inspectedFitBreakdown.length > 0 ? (
+                <div className="rounded-2xl border border-border bg-background/60 p-4">
+                  <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Tri-State Fit Breakdown
+                  </p>
+                  <FitRadar
+                    breakdown={inspectedFitBreakdown}
+                    totalScore={inspectedContact.fit_score}
+                    label={inspectedContact.full_name}
+                    size={190}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {inspectedCompany || inspectedContact ? (
+            <div className="mt-6 space-y-6 pr-2">
+              {/* Researched Observations */}
+              <div className="space-y-2.5">
+                <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                  Researched Observations ({drawerObservations.data?.length ?? 0})
+                </h3>
+                {(drawerObservations.data ?? []).length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    No verbatim observations recorded for this record yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {(drawerObservations.data ?? []).map((obs) => (
+                      <li
+                        key={obs.id}
+                        className="rounded-2xl border border-border bg-background/60 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge tone="neutral" className="rounded-[6px] font-mono">
+                            {obs.signal_code}
+                          </Badge>
+                          <span className="font-mono text-[0.7rem] text-muted-foreground">
+                            {Math.round(obs.confidence * 100)}% conf
+                          </span>
+                        </div>
+                        <blockquote className="mt-1.5 border-l-2 border-pousse pl-2.5 italic text-foreground">
+                          “{obs.verbatim_quote}”
+                        </blockquote>
+                        {isSafeHttpUrl(obs.evidence_url) ? (
+                          <a
+                            href={obs.evidence_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1.5 inline-flex items-center gap-1 font-mono text-[0.7rem] text-link underline"
+                          >
+                            {obs.evidence_url}
+                            <ExternalLink className="size-3" aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Bidirectional @mentions */}
+              <div className="space-y-2.5">
+                <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <Link2 className="size-3.5 text-primary" aria-hidden="true" />
+                  Bidirectional @Mentions (
+                  {(drawerMentions.data?.outbound.length ?? 0) +
+                    (drawerMentions.data?.inbound.length ?? 0)}
+                  )
+                </h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                    <p className="font-semibold text-heading">Outbound</p>
+                    <ul className="mt-1 space-y-1 font-mono text-[0.7rem] text-muted-foreground">
+                      {(drawerMentions.data?.outbound ?? []).map((m) => (
+                        <li key={m.id}>
+                          @{m.target_type}:{m.target_id}
+                        </li>
+                      ))}
+                      {(drawerMentions.data?.outbound ?? []).length === 0 ? (
+                        <li>None yet</li>
+                      ) : null}
+                    </ul>
+                  </div>
+                  <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                    <p className="font-semibold text-heading">Inbound Backlinks</p>
+                    <ul className="mt-1 space-y-1 font-mono text-[0.7rem] text-muted-foreground">
+                      {(drawerMentions.data?.inbound ?? []).map((m) => (
+                        <li key={m.id}>
+                          ← @{m.source_type}:{m.source_id}
+                        </li>
+                      ))}
+                      {(drawerMentions.data?.inbound ?? []).length === 0 ? (
+                        <li>None yet</li>
+                      ) : null}
+                    </ul>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    aria-label="Mention target type"
+                    value={drawerMentionTargetType}
+                    onChange={(e) => setDrawerMentionTargetType(e.target.value)}
+                    className="h-9 rounded-xl border border-input bg-card px-2.5 text-xs"
+                  >
+                    <option value="contact">Contact</option>
+                    <option value="company">Company</option>
+                    <option value="deal">Deal</option>
+                  </select>
+                  <Input
+                    aria-label="Mention target ID"
+                    placeholder="Target entity ID..."
+                    value={drawerMentionTargetId}
+                    onChange={(e) => setDrawerMentionTargetId(e.target.value)}
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={createMention.isPending}
+                    disabled={!drawerMentionTargetId.trim()}
+                    onClick={() => void handleDrawerAddMention()}
+                  >
+                    Add @mention
+                  </Button>
+                </div>
+              </div>
+
+              {/* Activity Timeline + Inline Log Note */}
+              <div className="space-y-2.5">
+                <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <MessageSquarePlus className="size-3.5 text-primary" aria-hidden="true" />
+                  Activity Timeline ({drawerActivities.data?.length ?? 0})
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    aria-label="Activity kind"
+                    value={drawerNoteKind}
+                    onChange={(e) => setDrawerNoteKind(e.target.value)}
+                    className="h-9 rounded-xl border border-input bg-card px-2.5 text-xs"
+                  >
+                    <option value="note">Note</option>
+                    <option value="call">Call</option>
+                    <option value="meeting">Meeting</option>
+                    <option value="email">Email</option>
+                  </select>
+                  <Input
+                    aria-label="Log activity note"
+                    placeholder="Log note, call outcome, or next step..."
+                    value={drawerNoteSummary}
+                    onChange={(e) => setDrawerNoteSummary(e.target.value)}
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    loading={createActivity.isPending}
+                    disabled={!drawerNoteSummary.trim()}
+                    onClick={() => void handleDrawerLogNote()}
+                  >
+                    Log note
+                  </Button>
+                </div>
+                {(drawerActivities.data ?? []).length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    No activity logged yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {(drawerActivities.data ?? []).map((act) => (
+                      <li
+                        key={act.id}
+                        className="rounded-2xl border border-border bg-background/60 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge tone="neutral" className="rounded-[6px] font-mono">
+                            {act.kind}
+                          </Badge>
+                          <span className="font-mono text-[0.65rem] text-muted-foreground">
+                            {act.occurred_at}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-foreground">{act.summary}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Custom Properties */}
+              <div className="space-y-2">
+                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Custom Properties
+                </h3>
+                {inspectedPropertyDefs.length === 0 &&
+                Object.keys(inspectedCustomProps).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No custom properties configured for this entity type.
+                  </p>
+                ) : (
+                  <dl className="grid gap-2 sm:grid-cols-2">
+                    {inspectedPropertyDefs.map((def) => (
+                      <div
+                        key={def.id}
+                        className="rounded-xl border border-border bg-background/60 px-3 py-2 text-xs"
+                      >
+                        <dt className="font-mono text-[0.65rem] uppercase text-muted-foreground">
+                          {def.label}
+                        </dt>
+                        <dd className="mt-0.5 font-medium text-heading">
+                          {inspectedCustomProps[def.key] ?? '-'}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
 
       {/* Two-phase Company Dedupe & Merge Dialog */}
       <Dialog open={mergeOpen} onOpenChange={setMergeOpen}>

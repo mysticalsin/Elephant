@@ -9,11 +9,14 @@ import type {
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Clock,
   ExternalLink,
+  Pencil,
   Radar as RadarIcon,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
@@ -24,7 +27,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FitRadar } from '@/components/gtm/FitRadar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Label } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 
 interface ParsedSkillPin {
@@ -38,6 +41,7 @@ interface ParsedSkillPin {
 interface ParsedGateReport {
   passed: boolean;
   wordCount: number | null;
+  score: number | null;
   violations: GateViolation[];
 }
 
@@ -48,6 +52,14 @@ function isSafeHttpUrl(url: string | null | undefined): url is string {
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
+  }
+}
+
+function safeHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
   }
 }
 
@@ -108,9 +120,11 @@ function parseObservationIds(raw: unknown): string[] {
   return raw.filter((v): v is string => typeof v === 'string');
 }
 
-function parseGateReport(raw: unknown): ParsedGateReport {
+function parseGateReport(message: OutboxMessageRecord): ParsedGateReport {
+  const extended = message as OutboxMessageRecord & { humanizer_report_json?: unknown };
+  const raw = extended.humanizer_report_json ?? message.gate_report_json;
   if (!raw || typeof raw !== 'object') {
-    return { passed: true, wordCount: null, violations: [] };
+    return { passed: true, wordCount: null, score: null, violations: [] };
   }
   const obj = raw as Record<string, unknown>;
   const source =
@@ -130,7 +144,8 @@ function parseGateReport(raw: unknown): ParsedGateReport {
       ? source.passed
       : !violations.some((v) => v.severity === 'block');
   const wordCount = typeof source.word_count === 'number' ? source.word_count : null;
-  return { passed, wordCount, violations };
+  const score = typeof source.score === 'number' ? Math.round(source.score) : null;
+  return { passed, wordCount, score, violations };
 }
 
 function parseFitBreakdown(raw: unknown): FitDimensionBreakdown[] {
@@ -151,13 +166,21 @@ function parseFitBreakdown(raw: unknown): FitDimensionBreakdown[] {
   );
 }
 
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
 export interface GlassBoxPanelProps {
   message: OutboxMessageRecord;
   contact?: ContactRecord | undefined;
   observations?: readonly ObservationRecord[] | undefined;
   routedSkills?: readonly SkillMatch[] | undefined;
   liveSendEnabled?: boolean;
+  defaultBookingUrl?: string;
   busy?: boolean;
+  savingDraft?: boolean;
   onApprove: (args: {
     id: string;
     expected_approval_hash: string;
@@ -165,13 +188,19 @@ export interface GlassBoxPanelProps {
   }) => Promise<void>;
   onReject: (args: { id: string; reason: string }) => Promise<void>;
   onDispatch: (args: { id: string; tenant_live_enabled: boolean }) => Promise<void>;
+  onUpdateDraft?: (args: {
+    id: string;
+    subject: string | null;
+    body_text: string;
+    booking_url: string | null;
+  }) => Promise<void>;
   className?: string;
 }
 
 /**
  * Ported Aria Glass-Box Approval companion adapted for Elephant GTM v2.
  * Surfaces exact Rain/local skills pinned, verbatim researched observations & source URLs,
- * anti-AI-tell humanizer gate checks, Cal.diy booking URL, live dwell-time telemetry,
+ * inline draft editing with live humanizer re-check, Cal.diy booking URL, dwell-time telemetry,
  * and hash-pinned Approve / Reject / Dry-run-or-Live Dispatch actions.
  */
 export function GlassBoxPanel({
@@ -180,10 +209,13 @@ export function GlassBoxPanel({
   observations = [],
   routedSkills = [],
   liveSendEnabled = false,
+  defaultBookingUrl = 'https://cal.diy/elephant/founders-discovery',
   busy = false,
+  savingDraft = false,
   onApprove,
   onReject,
   onDispatch,
+  onUpdateDraft,
   className,
 }: GlassBoxPanelProps) {
   const openedAtRef = useRef<number>(Date.now());
@@ -191,16 +223,26 @@ export function GlassBoxPanel({
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
 
+  // Inline draft editor state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editSubject, setEditSubject] = useState(message.subject);
+  const [editBody, setEditBody] = useState(message.body_text);
+  const [editBookingUrl, setEditBookingUrl] = useState(message.booking_url || '');
+
   useEffect(() => {
     openedAtRef.current = Date.now();
     setDwellMs(0);
     setRejectReason('');
     setShowRejectBox(false);
+    setIsEditing(false);
+    setEditSubject(message.subject);
+    setEditBody(message.body_text);
+    setEditBookingUrl(message.booking_url || '');
     const interval = window.setInterval(() => {
       setDwellMs(Date.now() - openedAtRef.current);
     }, 250);
     return () => window.clearInterval(interval);
-  }, [message.id]);
+  }, [message.id, message.subject, message.body_text, message.booking_url]);
 
   const skillPins = useMemo(
     () => parseSkillPins(message.skill_pins_json, routedSkills),
@@ -213,10 +255,7 @@ export function GlassBoxPanel({
     return observations.filter((obs) => ids.has(obs.id));
   }, [message.observation_ids_json, observations]);
 
-  const gateReport = useMemo(
-    () => parseGateReport(message.gate_report_json),
-    [message.gate_report_json],
-  );
+  const gateReport = useMemo(() => parseGateReport(message), [message]);
 
   const fitBreakdown = useMemo(
     () => parseFitBreakdown(contact?.fit_breakdown_json),
@@ -228,6 +267,9 @@ export function GlassBoxPanel({
   const actionable = message.status === 'needs_approval' || message.status === 'draft';
   const dispatchable = message.status === 'approved';
   const dwellSeconds = (dwellMs / 1000).toFixed(1);
+  const displayWordCount = isEditing
+    ? countWords(editBody)
+    : (gateReport.wordCount ?? countWords(message.body_text));
 
   async function handleApproveClick() {
     const measuredDwell = Math.max(dwellMs, Date.now() - openedAtRef.current);
@@ -242,6 +284,27 @@ export function GlassBoxPanel({
     const reason = rejectReason.trim() || 'Needs stronger verbatim personalization';
     await onReject({ id: message.id, reason });
     setShowRejectBox(false);
+  }
+
+  function handleInsertBookingIntoEdit() {
+    const targetUrl = editBookingUrl.trim() || defaultBookingUrl;
+    setEditBookingUrl(targetUrl);
+    if (!editBody.includes(targetUrl)) {
+      const base = editBody.trimEnd();
+      const line = `Book directly here if easier: ${targetUrl}`;
+      setEditBody(base ? `${base}\n\n${line}` : line);
+    }
+  }
+
+  async function handleSaveEdit() {
+    if (!onUpdateDraft || !editBody.trim()) return;
+    await onUpdateDraft({
+      id: message.id,
+      subject: editSubject.trim() || null,
+      body_text: editBody.trim(),
+      booking_url: editBookingUrl.trim() || null,
+    });
+    setIsEditing(false);
   }
 
   return (
@@ -299,6 +362,7 @@ export function GlassBoxPanel({
             ) : (
               <>
                 <CheckCircle2 aria-hidden="true" /> Humanizer passed
+                {gateReport.score !== null ? ` · ${gateReport.score}/100` : ''}
               </>
             )}
           </Badge>
@@ -322,43 +386,152 @@ export function GlassBoxPanel({
         </div>
       ) : null}
 
-      {/* Draft message body */}
+      {/* Draft message body + Inline Editor */}
       <div className="rounded-2xl border border-border bg-background/70 p-4">
-        <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Draft Copy
-          {gateReport.wordCount !== null ? ` · ${gateReport.wordCount} words` : ''}
-        </p>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-          {message.body_text}
-        </p>
-        {message.booking_url ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-            <Badge tone="purple" className="rounded-[6px]">
-              <Calendar aria-hidden="true" />
-              Cal.diy booking link
-            </Badge>
-            {isSafeHttpUrl(message.booking_url) ? (
-              <a
-                href={message.booking_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-xs underline"
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Draft Copy · {displayWordCount} words
+          </p>
+          {onUpdateDraft && actionable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2.5 text-xs"
+              disabled={busy || savingDraft}
+              onClick={() => {
+                if (isEditing) {
+                  setEditSubject(message.subject);
+                  setEditBody(message.body_text);
+                  setEditBookingUrl(message.booking_url || '');
+                  setIsEditing(false);
+                } else {
+                  setIsEditing(true);
+                }
+              }}
+            >
+              {isEditing ? (
+                <>
+                  <X className="size-3.5" aria-hidden="true" />
+                  Cancel edit
+                </>
+              ) : (
+                <>
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Edit draft
+                </>
+              )}
+            </Button>
+          ) : null}
+        </div>
+
+        {isEditing ? (
+          <div className="space-y-3">
+            <div>
+              <Label htmlFor={`edit-subject-${message.id}`} className="text-xs">
+                Subject
+              </Label>
+              <Input
+                id={`edit-subject-${message.id}`}
+                aria-label="Edit draft subject"
+                value={editSubject}
+                onChange={(e) => setEditSubject(e.target.value)}
+                placeholder="Subject line..."
+                className="mt-1 h-9 text-sm"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`edit-body-${message.id}`} className="text-xs">
+                Message Body
+              </Label>
+              <textarea
+                id={`edit-body-${message.id}`}
+                aria-label="Edit draft body"
+                rows={6}
+                value={editBody}
+                onChange={(e) => setEditBody(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-sm leading-relaxed text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[220px] flex-1">
+                <Label htmlFor={`edit-booking-${message.id}`} className="text-xs">
+                  Cal.diy Booking URL
+                </Label>
+                <Input
+                  id={`edit-booking-${message.id}`}
+                  aria-label="Edit booking URL"
+                  value={editBookingUrl}
+                  onChange={(e) => setEditBookingUrl(e.target.value)}
+                  placeholder={defaultBookingUrl}
+                  className="mt-1 h-9 font-mono text-xs"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={savingDraft}
+                onClick={handleInsertBookingIntoEdit}
               >
-                {message.booking_url}
-                <ExternalLink className="size-3" aria-hidden="true" />
-              </a>
-            ) : (
-              <span className="font-mono text-muted-foreground">{message.booking_url}</span>
-            )}
+                <CalendarPlus className="size-3.5" aria-hidden="true" />
+                Insert Booking Link
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={savingDraft}
+                disabled={!editBody.trim() || savingDraft}
+                onClick={() => void handleSaveEdit()}
+              >
+                <Save className="size-3.5" aria-hidden="true" />
+                Save &amp; Re-Check Humanizer
+              </Button>
+            </div>
           </div>
-        ) : null}
+        ) : (
+          <>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+              {message.body_text}
+            </p>
+            {message.booking_url ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
+                <Badge
+                  tone="neutral"
+                  className="rounded-[6px] border border-averse/15 bg-pousse-soft text-averse dark:border-pousse/30 dark:bg-averse-mid dark:text-pousse"
+                >
+                  <Calendar aria-hidden="true" />
+                  Cal.diy booking link
+                </Badge>
+                {isSafeHttpUrl(message.booking_url) ? (
+                  <a
+                    href={message.booking_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-xs text-link underline decoration-border underline-offset-4 hover:decoration-primary"
+                  >
+                    {message.booking_url}
+                    <ExternalLink className="size-3" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="font-mono text-muted-foreground">{message.booking_url}</span>
+                )}
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
 
       {/* Anti-AI-tell Humanizer & Policy Gate Checklist */}
       <div className="space-y-2">
-        <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Anti-AI-Tell Humanizer &amp; Policy Gate
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Anti-AI-Tell Humanizer &amp; Policy Gate
+          </p>
+          {gateReport.score !== null ? (
+            <span className="font-mono text-xs font-semibold text-heading">
+              Score {gateReport.score}/100
+            </span>
+          ) : null}
+        </div>
         {gateReport.violations.length === 0 ? (
           <div className="flex items-center gap-2 rounded-[6px] border border-success-text/20 bg-success-soft/55 px-3.5 py-2.5 text-xs font-medium text-success-text">
             <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
@@ -413,7 +586,10 @@ export function GlassBoxPanel({
                     <span className="font-mono font-semibold text-heading">{pin.skillId}</span>
                     <div className="flex items-center gap-1">
                       {pin.version ? (
-                        <Badge tone="purple" className="rounded-[6px] font-mono">
+                        <Badge
+                          tone="neutral"
+                          className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                        >
                           v{pin.version}
                         </Badge>
                       ) : null}
@@ -468,9 +644,9 @@ export function GlassBoxPanel({
                       href={obs.evidence_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-1 inline-flex items-center gap-1 text-[0.7rem] underline"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[0.7rem] font-medium text-link underline decoration-border underline-offset-4 hover:decoration-primary"
                     >
-                      Source ({obs.source_provider})
+                      Source ({obs.source_provider} · {safeHostname(obs.evidence_url)})
                       <ExternalLink className="size-3" aria-hidden="true" />
                     </a>
                   ) : null}
@@ -515,9 +691,15 @@ export function GlassBoxPanel({
                 size="sm"
                 variant="primary"
                 loading={busy}
-                disabled={hasBlock || busy}
+                disabled={hasBlock || busy || isEditing}
                 onClick={() => void handleApproveClick()}
-                title={hasBlock ? 'Resolve blocking humanizer violations first' : undefined}
+                title={
+                  isEditing
+                    ? 'Save or cancel draft edits before approving'
+                    : hasBlock
+                      ? 'Resolve blocking humanizer violations first'
+                      : undefined
+                }
               >
                 <Check aria-hidden="true" />
                 Approve Draft
@@ -553,8 +735,8 @@ export function GlassBoxPanel({
         </div>
         <span className="text-xs text-muted-foreground">
           {liveSendEnabled
-            ? 'Live sending gate enabled — real external delivery.'
-            : 'Dry-run mode active — records simulated send telemetry without external delivery.'}
+            ? 'Live sending gate enabled: real external delivery.'
+            : 'Dry-run mode active: records simulated send telemetry without external delivery.'}
         </span>
       </div>
 

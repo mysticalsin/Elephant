@@ -1,3 +1,4 @@
+import { hasSection } from '@vision/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import type { Chapter } from '@/components/player/Chapters';
@@ -185,14 +186,62 @@ export function useAuthProvider(): {
   return { provider: meta.data?.authProvider ?? 'otp', retry, retrying };
 }
 
+export interface ViewerMeta {
+  privacyContactEmail: string;
+  authProvider?: AuthProvider;
+  retentionMonths?: number;
+  gtmRuntime?: 'core' | 'embedded';
+}
+
+const GTM_PATH_SECTIONS: readonly [string, string][] = [
+  ['/gtm/crm', 'gtm.crm'],
+  ['/gtm/connections', 'gtm.connections'],
+  ['/gtm/skills', 'gtm.skills'],
+  ['/gtm/outbound', 'gtm.outreach'],
+  ['/gtm/inbox', 'gtm.inbox'],
+  ['/gtm/agent', 'gtm.agent'],
+];
+
+const VIDEO_PREFIXES = ['/videos', '/customers', '/anonymised', '/search'] as const;
+const SHARE_PREFIXES = ['/screenings', '/documents', '/deal-rooms'] as const;
+
+function matchesPathPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/**
+ * True when the shell should query `/api/public/meta` for `gtmRuntime`: only for signed-in users
+ * holding at least one `gtm.*` section on a route they are permitted to open (so denied-section
+ * screens never emit extra shell requests).
+ */
+export function canLoadShellGtmMeta(
+  pathname: string,
+  sections: readonly string[] | undefined,
+): boolean {
+  if (!sections || !sections.some((section) => section.startsWith('gtm.'))) return false;
+  if (pathname === '/') return true;
+  if (matchesPathPrefix(pathname, '/bids')) return hasSection(sections, 'bid');
+  if (matchesPathPrefix(pathname, '/knowledge')) return hasSection(sections, 'knowledge');
+  if (matchesPathPrefix(pathname, '/admin/access')) return hasSection(sections, 'access.admin');
+  if (matchesPathPrefix(pathname, '/admin')) return hasSection(sections, 'platform.admin');
+  for (const [prefix, section] of GTM_PATH_SECTIONS) {
+    if (matchesPathPrefix(pathname, prefix)) return hasSection(sections, section);
+  }
+  if (VIDEO_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix))) {
+    return hasSection(sections, 'videos');
+  }
+  if (SHARE_PREFIXES.some((prefix) => matchesPathPrefix(pathname, prefix))) {
+    return hasSection(sections, 'shares');
+  }
+  return true;
+}
+
 /** Facts every screening page shows, whatever the link. */
-export function useViewerMeta() {
+export function useViewerMeta(enabled = true) {
   return useQuery({
     queryKey: ['viewer', 'meta'],
-    queryFn: () =>
-      api<{ privacyContactEmail: string; authProvider?: AuthProvider; retentionMonths?: number }>(
-        '/api/public/meta',
-      ),
+    queryFn: () => api<ViewerMeta>('/api/public/meta'),
+    enabled,
     retry: false,
     staleTime: Infinity,
   });

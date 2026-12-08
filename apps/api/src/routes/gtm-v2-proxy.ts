@@ -7,6 +7,7 @@ import {
 } from '@vision/core';
 import { Hono, type Context } from 'hono';
 import type { AppDeps } from '../deps.js';
+import { handleEmbeddedGtmV2 } from '../gtm-embedded/router.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 
@@ -37,6 +38,7 @@ const GTM_V2_SEGMENT_SECTIONS: ReadonlyMap<string, Section> = new Map<string, Se
   ['agent', 'gtm.agent'],
   ['memory', 'gtm.agent'],
   ['security', 'gtm.agent'],
+  ['workspace', 'gtm.agent'],
   ['analytics', 'gtm.analytics'],
   ['audit', 'gtm.analytics'],
 ]);
@@ -323,6 +325,9 @@ export function gtmV2ProxyRoutes(deps: AppDeps): Hono<AppEnv> {
     const coreUrl = parseCoreUrl(proxyConfig?.coreUrl);
     const hmacSecret = proxyConfig?.hmacSecret?.trim() ?? '';
     if (!coreUrl || hmacSecret.length === 0) {
+      if (proxyConfig?.embedded === true) {
+        return handleEmbeddedGtmV2(c, deps, user, subpath);
+      }
       return c.json({ error: 'gtm_core_unconfigured' }, 503);
     }
 

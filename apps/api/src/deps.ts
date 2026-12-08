@@ -65,6 +65,11 @@ export interface AppDeps {
   gtmV2Proxy?: GtmV2ProxyConfig;
 }
 
+/** Minimal callable surface for Cloudflare Workers AI without conflicting with `@vision/core`'s `Ai` port. */
+export interface WorkersAiRunner {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 export interface GtmV2ProxyConfig {
   /** Base URL of the Rust `gtm-core` service (e.g. `https://gtm-core.internal`). */
   coreUrl?: string;
@@ -76,6 +81,10 @@ export interface GtmV2ProxyConfig {
   tenantId?: string;
   /** Optional upstream fetch implementation (defaults to `globalThis.fetch`). */
   fetcher?: typeof fetch;
+  /** When true (and `coreUrl`/`hmacSecret` are unset), serves `/api/v2/gtm/*` via the embedded edge GTM engine. */
+  embedded?: boolean;
+  /** Optional raw Cloudflare Workers AI runner (`env.AI`) for embedded GTM draft and intent synthesis. */
+  workersAi?: WorkersAiRunner;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

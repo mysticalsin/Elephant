@@ -1,0 +1,592 @@
+import { sha256Hex } from '@vision/core';
+import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
+
+export const GENESIS_AUDIT_HASH = '0'.repeat(64);
+export const SEED_VERSION = 'v1';
+
+export type GtmCollection =
+  | 'companies'
+  | 'contacts'
+  | 'pipelines'
+  | 'deals'
+  | 'mentions'
+  | 'properties'
+  | 'activities'
+  | 'merges'
+  | 'connections'
+  | 'scheduling_pools'
+  | 'bookings'
+  | 'skills'
+  | 'skill_experiments'
+  | 'skill_telemetry'
+  | 'campaigns'
+  | 'observations'
+  | 'signals'
+  | 'suppressions'
+  | 'outbox'
+  | 'mailboxes'
+  | 'linkedin_accounts'
+  | 'inbox_threads'
+  | 'inbox_messages'
+  | 'agent_runs'
+  | 'agent_traces'
+  | 'memory_candidates'
+  | 'approved_memories'
+  | 'security_findings'
+  | 'agent_proposals'
+  | 'mcp_keys';
+
+export interface StoredRecordRow<T> {
+  id: string;
+  data: T;
+  isSample: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SkillTelemetryEntry {
+  id: string;
+  skill_id: string;
+  skill_version: string;
+  is_real_send_fact: boolean;
+  royalty_microcents: number;
+  outbox_message_id: string;
+  created_at: string;
+}
+
+interface RawRecordRow {
+  id: string;
+  data_json: string;
+  is_sample: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RawAuditRow {
+  tenant_id: string;
+  id: string;
+  seq: number;
+  action: string;
+  actor_id: string;
+  entity_type: string;
+  entity_id: string;
+  payload_json: string;
+  prev_hash: string;
+  entry_hash: string;
+  created_at: string;
+}
+
+interface StoredAuditPayload {
+  principal_kind: string;
+  metadata: unknown;
+}
+
+export function newPrefixedId(prefix: string): string {
+  const hex = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  return `${prefix}_${hex}`;
+}
+
+export function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (const byte of bytes) {
+    out += byte.toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+export function nowIso(clockMs: number): string {
+  return new Date(clockMs).toISOString();
+}
+
+const CREATE_RECORDS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS _gtm_edge_records (
+  tenant_id TEXT NOT NULL,
+  collection TEXT NOT NULL,
+  id TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  is_sample INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, collection, id)
+)`;
+
+const CREATE_RECORDS_INDEX_SQL = `CREATE INDEX IF NOT EXISTS idx_gtm_edge_records_coll ON _gtm_edge_records (tenant_id, collection, created_at)`;
+
+const CREATE_AUDIT_TABLE_SQL = `CREATE TABLE IF NOT EXISTS _gtm_edge_audit (
+  tenant_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  prev_hash TEXT NOT NULL,
+  entry_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+)`;
+
+const CREATE_AUDIT_INDEX_SQL = `CREATE UNIQUE INDEX IF NOT EXISTS idx_gtm_edge_audit_seq ON _gtm_edge_audit (tenant_id, seq)`;
+
+const CREATE_META_TABLE_SQL = `CREATE TABLE IF NOT EXISTS _gtm_edge_meta (
+  tenant_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, key)
+)`;
+
+/** Creates embedded GTM SQLite tables idempotently (works on both ElephantStore DO and Miniflare D1). */
+export async function ensureSchema(d1: D1Database): Promise<void> {
+  await d1.batch([
+    d1.prepare(CREATE_RECORDS_TABLE_SQL),
+    d1.prepare(CREATE_RECORDS_INDEX_SQL),
+    d1.prepare(CREATE_AUDIT_TABLE_SQL),
+    d1.prepare(CREATE_AUDIT_INDEX_SQL),
+    d1.prepare(CREATE_META_TABLE_SQL),
+  ]);
+}
+
+export async function getMeta(
+  d1: D1Database,
+  tenantId: string,
+  key: string,
+): Promise<string | null> {
+  const row = await d1
+    .prepare('SELECT value FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ?')
+    .bind(tenantId, key)
+    .first<{ value: string }>();
+  return row?.value ?? null;
+}
+
+export async function setMeta(
+  d1: D1Database,
+  tenantId: string,
+  key: string,
+  value: string,
+): Promise<void> {
+  await d1
+    .prepare(
+      'INSERT INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, ?, ?) ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value',
+    )
+    .bind(tenantId, key, value)
+    .run();
+}
+
+const inFlightInitByTenant = new Map<string, Promise<void>>();
+
+async function runInitialize(
+  d1: D1Database,
+  tenantId: string,
+  seedFn: () => Promise<void>,
+): Promise<void> {
+  let seeded: string | null;
+  try {
+    seeded = await getMeta(d1, tenantId, '_seeded');
+  } catch {
+    await ensureSchema(d1);
+    seeded = await getMeta(d1, tenantId, '_seeded');
+  }
+
+  if (seeded === SEED_VERSION) return;
+
+  await ensureSchema(d1);
+  const recheck = await getMeta(d1, tenantId, '_seeded');
+  if (recheck === SEED_VERSION) return;
+
+  // Atomic SQLite-level lock prevents duplicate seeding across concurrent isolates
+  const lockRes = await d1
+    .prepare(
+      "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_seed_lock', '1')",
+    )
+    .bind(tenantId)
+    .run();
+
+  if ((lockRes.meta.changes ?? 0) === 0) {
+    return;
+  }
+
+  try {
+    await seedFn();
+    await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
+  } catch (err) {
+    await d1
+      .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_seed_lock'")
+      .bind(tenantId)
+      .run()
+      .catch(() => undefined);
+    throw err;
+  }
+}
+
+/**
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v1'`).
+ * Coalesces concurrent requests in-isolate and guards cross-isolate races atomically.
+ */
+export async function ensureInitialized(
+  d1: D1Database,
+  tenantId: string,
+  seedFn: () => Promise<void>,
+): Promise<void> {
+  const inflight = inFlightInitByTenant.get(tenantId);
+  if (inflight) {
+    await inflight;
+    return;
+  }
+
+  const task = runInitialize(d1, tenantId, seedFn).finally(() => {
+    if (inFlightInitByTenant.get(tenantId) === task) {
+      inFlightInitByTenant.delete(tenantId);
+    }
+  });
+  inFlightInitByTenant.set(tenantId, task);
+  await task;
+}
+
+export async function listRecordsWithMeta<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: GtmCollection,
+): Promise<StoredRecordRow<T>[]> {
+  const { results } = await d1
+    .prepare(
+      'SELECT id, data_json, is_sample, created_at, updated_at FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? ORDER BY created_at ASC, id ASC',
+    )
+    .bind(tenantId, collection)
+    .all<RawRecordRow>();
+
+  return results.map((row) => ({
+    id: row.id,
+    data: JSON.parse(row.data_json) as T,
+    isSample: row.is_sample === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function listRecords<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: GtmCollection,
+): Promise<T[]> {
+  const rows = await listRecordsWithMeta<T>(d1, tenantId, collection);
+  return rows.map((row) => row.data);
+}
+
+export async function getRecord<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: GtmCollection,
+  id: string,
+): Promise<T | null> {
+  const row = await d1
+    .prepare(
+      'SELECT data_json FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? AND id = ?',
+    )
+    .bind(tenantId, collection, id)
+    .first<{ data_json: string }>();
+  if (!row) return null;
+  return JSON.parse(row.data_json) as T;
+}
+
+export async function putRecord<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: GtmCollection,
+  id: string,
+  data: T,
+  opts: { isSample?: boolean; createdAt?: string; updatedAt?: string } = {},
+): Promise<T> {
+  const fallbackIso = new Date().toISOString();
+  const createdAt = opts.createdAt ?? fallbackIso;
+  const updatedAt = opts.updatedAt ?? createdAt;
+  const isSampleInt = opts.isSample ? 1 : 0;
+  const dataJson = JSON.stringify(data);
+
+  await d1
+    .prepare(
+      `INSERT INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tenant_id, collection, id)
+       DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`,
+    )
+    .bind(tenantId, collection, id, dataJson, isSampleInt, createdAt, updatedAt)
+    .run();
+
+  return data;
+}
+
+export async function deleteRecord(
+  d1: D1Database,
+  tenantId: string,
+  collection: GtmCollection,
+  id: string,
+): Promise<boolean> {
+  const res = await d1
+    .prepare('DELETE FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? AND id = ?')
+    .bind(tenantId, collection, id)
+    .run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+async function computeAuditEntryHash(parts: {
+  tenantId: string;
+  seq: number;
+  action: string;
+  actorId: string;
+  entityType: string;
+  entityId: string;
+  payloadJson: string;
+  prevHash: string;
+  createdAt: string;
+}): Promise<string> {
+  const canonical = [
+    parts.tenantId,
+    String(parts.seq),
+    parts.action,
+    parts.actorId,
+    parts.entityType,
+    parts.entityId,
+    parts.payloadJson,
+    parts.prevHash,
+    parts.createdAt,
+  ].join('\n');
+  return sha256Hex(canonical);
+}
+
+function rowToAuditRecord(row: RawAuditRow): AuditLogRecord {
+  let principalKind = 'user';
+  let metadata: unknown;
+  try {
+    const parsed = JSON.parse(row.payload_json) as Partial<StoredAuditPayload>;
+    if (typeof parsed.principal_kind === 'string') {
+      principalKind = parsed.principal_kind;
+    }
+    metadata = parsed.metadata !== undefined ? parsed.metadata : parsed;
+  } catch {
+    metadata = {};
+  }
+  return {
+    id: row.id,
+    tenant_id: row.tenant_id,
+    seq: row.seq,
+    action: row.action,
+    actor_id: row.actor_id,
+    principal_kind: principalKind,
+    target_type: row.entity_type,
+    target_id: row.entity_id,
+    metadata_json: metadata,
+    prev_hash: row.prev_hash,
+    entry_hash: row.entry_hash,
+    occurred_at: row.created_at,
+  };
+}
+
+const auditQueueByTenant = new Map<string, Promise<unknown>>();
+
+async function insertAuditWithRetry(
+  d1: D1Database,
+  input: {
+    tenantId: string;
+    action: string;
+    actorId: string;
+    principalKind?: string;
+    entityType: string;
+    entityId: string;
+    payload?: unknown;
+    createdAt: string;
+  },
+): Promise<AuditLogRecord> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const latest = await d1
+      .prepare(
+        'SELECT seq, entry_hash FROM _gtm_edge_audit WHERE tenant_id = ? ORDER BY seq DESC LIMIT 1',
+      )
+      .bind(input.tenantId)
+      .first<{ seq: number; entry_hash: string }>();
+
+    const seq = (latest?.seq ?? 0) + 1;
+    const prevHash = latest?.entry_hash ?? GENESIS_AUDIT_HASH;
+    const id = newPrefixedId('aud');
+    const storedPayload: StoredAuditPayload = {
+      principal_kind: input.principalKind ?? 'user',
+      metadata: input.payload ?? {},
+    };
+    const payloadJson = JSON.stringify(storedPayload);
+    const entryHash = await computeAuditEntryHash({
+      tenantId: input.tenantId,
+      seq,
+      action: input.action,
+      actorId: input.actorId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      payloadJson,
+      prevHash,
+      createdAt: input.createdAt,
+    });
+
+    try {
+      await d1
+        .prepare(
+          `INSERT INTO _gtm_edge_audit
+            (tenant_id, id, seq, action, actor_id, entity_type, entity_id, payload_json, prev_hash, entry_hash, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          input.tenantId,
+          id,
+          seq,
+          input.action,
+          input.actorId,
+          input.entityType,
+          input.entityId,
+          payloadJson,
+          prevHash,
+          entryHash,
+          input.createdAt,
+        )
+        .run();
+
+      return {
+        id,
+        tenant_id: input.tenantId,
+        seq,
+        action: input.action,
+        actor_id: input.actorId,
+        principal_kind: storedPayload.principal_kind,
+        target_type: input.entityType,
+        target_id: input.entityId,
+        metadata_json: storedPayload.metadata,
+        prev_hash: prevHash,
+        entry_hash: entryHash,
+        occurred_at: input.createdAt,
+      };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.toLowerCase().includes('unique')) throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to append audit entry');
+}
+
+export async function appendAudit(
+  d1: D1Database,
+  input: {
+    tenantId: string;
+    action: string;
+    actorId: string;
+    principalKind?: string;
+    entityType: string;
+    entityId: string;
+    payload?: unknown;
+    createdAt: string;
+  },
+): Promise<AuditLogRecord> {
+  const prev = auditQueueByTenant.get(input.tenantId) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => insertAuditWithRetry(d1, input));
+  const tracked = next.finally(() => {
+    if (auditQueueByTenant.get(input.tenantId) === tracked) {
+      auditQueueByTenant.delete(input.tenantId);
+    }
+  });
+  auditQueueByTenant.set(input.tenantId, tracked);
+  return next;
+}
+
+export async function listAudit(
+  d1: D1Database,
+  tenantId: string,
+  limit = 100,
+): Promise<AuditLogRecord[]> {
+  const clamped = Math.max(1, Math.min(500, Math.floor(limit)));
+  const { results } = await d1
+    .prepare(
+      'SELECT tenant_id, id, seq, action, actor_id, entity_type, entity_id, payload_json, prev_hash, entry_hash, created_at FROM _gtm_edge_audit WHERE tenant_id = ? ORDER BY seq DESC LIMIT ?',
+    )
+    .bind(tenantId, clamped)
+    .all<RawAuditRow>();
+  return results.map(rowToAuditRecord);
+}
+
+export async function verifyAuditChain(
+  d1: D1Database,
+  tenantId: string,
+): Promise<AuditChainVerification> {
+  const { results } = await d1
+    .prepare(
+      'SELECT tenant_id, id, seq, action, actor_id, entity_type, entity_id, payload_json, prev_hash, entry_hash, created_at FROM _gtm_edge_audit WHERE tenant_id = ? ORDER BY seq ASC',
+    )
+    .bind(tenantId)
+    .all<RawAuditRow>();
+
+  let expectedSeq = 1;
+  let expectedPrevHash = GENESIS_AUDIT_HASH;
+  let headSeq = 0;
+  let headHash = GENESIS_AUDIT_HASH;
+  let verified = true;
+
+  for (const row of results) {
+    if (row.seq !== expectedSeq || row.prev_hash !== expectedPrevHash) {
+      verified = false;
+      break;
+    }
+    const recomputed = await computeAuditEntryHash({
+      tenantId: row.tenant_id,
+      seq: row.seq,
+      action: row.action,
+      actorId: row.actor_id,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      payloadJson: row.payload_json,
+      prevHash: row.prev_hash,
+      createdAt: row.created_at,
+    });
+    if (recomputed !== row.entry_hash) {
+      verified = false;
+      break;
+    }
+    headSeq = row.seq;
+    headHash = row.entry_hash;
+    expectedPrevHash = row.entry_hash;
+    expectedSeq += 1;
+  }
+
+  return {
+    tenant_id: tenantId,
+    verified,
+    entry_count: results.length,
+    head_seq: headSeq,
+    head_hash: headHash,
+  };
+}
+
+/** Deletes ONLY sample founder workspace records (`is_sample = 1`), preserving all platform primitives and real user records. */
+export async function clearSampleRecords(
+  d1: D1Database,
+  tenantId: string,
+): Promise<{ deleted_records: number }> {
+  const res = await d1
+    .prepare('DELETE FROM _gtm_edge_records WHERE tenant_id = ? AND is_sample = 1')
+    .bind(tenantId)
+    .run();
+  return { deleted_records: res.meta.changes ?? 0 };
+}
+
+/** Wipes all tenant embedded GTM records, audit entries, and metadata, then re-runs the seed initializer. */
+export async function resetWorkspace(
+  d1: D1Database,
+  tenantId: string,
+  seedFn: () => Promise<void>,
+): Promise<void> {
+  await ensureSchema(d1);
+  await d1.batch([
+    d1.prepare('DELETE FROM _gtm_edge_records WHERE tenant_id = ?').bind(tenantId),
+    d1.prepare('DELETE FROM _gtm_edge_audit WHERE tenant_id = ?').bind(tenantId),
+    d1.prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ?').bind(tenantId),
+  ]);
+  await seedFn();
+  await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
+}

@@ -1,8 +1,15 @@
-import type { RouteSkillsHttpResponse, WasmEvalResponse } from '@vision/gtm-contract';
+import type {
+  CachedSkillRecord,
+  RouteSkillsHttpResponse,
+  SkillSummary,
+  WasmEvalResponse,
+} from '@vision/gtm-contract';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   Coins,
+  Copy,
   Cpu,
   FlaskConical,
   RefreshCw,
@@ -12,13 +19,14 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import {
@@ -45,8 +53,104 @@ channels: [email, linkedin]
 Open with one verbatim researched quote and close with a single Cal.diy scheduling question.
 `;
 
+const SKILL_CATEGORY_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'icp_offer', label: 'ICP & Offer' },
+  { id: 'prospecting', label: 'Prospecting' },
+  { id: 'signals', label: 'Signals' },
+  { id: 'account_research', label: 'Account Research' },
+  { id: 'email', label: 'Email' },
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'objections', label: 'Objections' },
+  { id: 'vertical', label: 'Vertical' },
+  { id: 'methodology', label: 'Methodology' },
+] as const;
+
+type SkillCategoryFilterId = (typeof SKILL_CATEGORY_FILTERS)[number]['id'];
+
+interface InspectedSkill {
+  skill_id: string;
+  version: string;
+  author_name: string;
+  category: string;
+  kind: string;
+  source: string;
+  royalty_bps: number;
+  sha256: string;
+  ed25519_signature?: string;
+  kill_switch_revoked?: boolean;
+  markdown_body?: string;
+  industries: string[];
+  personas: string[];
+  channels: string[];
+  regions: string[];
+  languages: string[];
+}
+
 function formatMicrocentsUsd(microcents: number): string {
   return `$${(microcents / 100_000_000).toFixed(4)}`;
+}
+
+function formatRoyaltyPercent(bps: number): string {
+  return `${(bps / 100).toFixed(2)}%`;
+}
+
+function readStringArray(obj: Record<string, unknown>, key: string): string[] {
+  const val = obj[key];
+  if (!Array.isArray(val)) return [];
+  return val.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+}
+
+function parseRoutingJson(raw: unknown): {
+  industries: string[];
+  personas: string[];
+  channels: string[];
+  regions: string[];
+  languages: string[];
+} {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { industries: [], personas: [], channels: [], regions: [], languages: [] };
+  }
+  const rec = raw as Record<string, unknown>;
+  return {
+    industries: readStringArray(rec, 'industries'),
+    personas: readStringArray(rec, 'personas'),
+    channels: readStringArray(rec, 'channels'),
+    regions: readStringArray(rec, 'regions'),
+    languages: readStringArray(rec, 'languages'),
+  };
+}
+
+function matchesCategoryFilter(
+  filterId: SkillCategoryFilterId,
+  category: string,
+  skillId: string,
+): boolean {
+  if (filterId === 'all') return true;
+  const cat = category.toLowerCase();
+  const hay = `${cat} ${skillId.toLowerCase()}`;
+  switch (filterId) {
+    case 'icp_offer':
+      return cat === 'icp_offer' || /icp|offer|positioning|value_prop/.test(hay);
+    case 'prospecting':
+      return cat === 'prospecting' || /prospect|sourcing|lead_list/.test(hay);
+    case 'signals':
+      return cat === 'signals' || cat === 'scoring' || /signal|scoring|trigger|intent|wasm/.test(hay);
+    case 'account_research':
+      return cat === 'account_research' || /research|account_brief|dossier/.test(hay);
+    case 'email':
+      return cat === 'email_framework' || cat === 'outbound_opener' || /email|opener|cold_mail/.test(hay);
+    case 'linkedin':
+      return cat === 'linkedin_etiquette' || /linkedin|social_sell|connect_note/.test(hay);
+    case 'objections':
+      return cat === 'objection_handling' || /objection|rebuttal|reply|inbox|booking_reply/.test(hay);
+    case 'vertical':
+      return cat === 'vertical_playbook' || /vertical|fintech|healthcare|cyber/.test(hay);
+    case 'methodology':
+      return cat === 'sales_methodology' || /method|meddic|meddpicc|bant|sandler|challenger|spin/.test(hay);
+    default:
+      return true;
+  }
 }
 
 export default function GtmSkillsPage() {
@@ -59,6 +163,10 @@ export default function GtmSkillsPage() {
   const wasmEval = useWasmEvalSkill();
   const routeSkills = useRouteGtmSkills();
   const createExperiment = useCreateGtmSkillExperiment();
+
+  // Category filter & playbook drawer state
+  const [categoryFilter, setCategoryFilter] = useState<SkillCategoryFilterId>('all');
+  const [inspectedSkill, setInspectedSkill] = useState<InspectedSkill | null>(null);
 
   // Upload SKILL.md state
   const [skillMarkdown, setSkillMarkdown] = useState(STARTER_SKILL_MD);
@@ -87,6 +195,84 @@ export default function GtmSkillsPage() {
   const [expTreatId, setExpTreatId] = useState('rain.elephant.linkedin-human-etiquette');
   const [expTreatVer, setExpTreatVer] = useState('1.0.0');
   const [expMinSample, setExpMinSample] = useState('100');
+
+  const cachedSkills = catalog.data?.cached_skills ?? [];
+  const rainCatalog = catalog.data?.rain_catalog ?? [];
+  const experimentList = experiments.data ?? [];
+  const royaltyList = royalties.data ?? [];
+
+  const rainById = useMemo(() => {
+    const map = new Map<string, SkillSummary>();
+    for (const item of rainCatalog) map.set(item.skill_id, item);
+    return map;
+  }, [rainCatalog]);
+
+  const cachedById = useMemo(() => {
+    const map = new Map<string, CachedSkillRecord>();
+    for (const item of cachedSkills) map.set(item.skill_id, item);
+    return map;
+  }, [cachedSkills]);
+
+  const filteredCachedSkills = useMemo(
+    () =>
+      cachedSkills.filter((skill) =>
+        matchesCategoryFilter(categoryFilter, skill.category, skill.skill_id),
+      ),
+    [cachedSkills, categoryFilter],
+  );
+
+  const filteredRainCatalog = useMemo(
+    () =>
+      rainCatalog.filter((item) =>
+        matchesCategoryFilter(categoryFilter, item.category, item.skill_id),
+      ),
+    [rainCatalog, categoryFilter],
+  );
+
+  function openCachedSkillDrawer(skill: CachedSkillRecord) {
+    const routing = parseRoutingJson(skill.routing_json);
+    const linked = rainById.get(skill.skill_id);
+    setInspectedSkill({
+      skill_id: skill.skill_id,
+      version: skill.version,
+      author_name: skill.author_name,
+      category: skill.category,
+      kind: skill.kind,
+      source: skill.source,
+      royalty_bps: skill.royalty_bps,
+      sha256: skill.sha256,
+      ed25519_signature: skill.ed25519_signature,
+      kill_switch_revoked: skill.kill_switch_revoked,
+      markdown_body: skill.markdown_body,
+      industries: routing.industries.length > 0 ? routing.industries : (linked?.industries ?? []),
+      personas: routing.personas.length > 0 ? routing.personas : (linked?.personas ?? []),
+      channels: routing.channels.length > 0 ? routing.channels : (linked?.channels ?? []),
+      regions: routing.regions.length > 0 ? routing.regions : (linked?.regions ?? []),
+      languages: routing.languages.length > 0 ? routing.languages : (linked?.languages ?? []),
+    });
+  }
+
+  function openRainSkillDrawer(item: SkillSummary) {
+    const cached = cachedById.get(item.skill_id);
+    setInspectedSkill({
+      skill_id: item.skill_id,
+      version: item.latest_version,
+      author_name: item.author_name,
+      category: item.category,
+      kind: item.kind,
+      source: 'rain',
+      royalty_bps: item.royalty_bps,
+      sha256: item.sha256,
+      ...(cached?.ed25519_signature ? { ed25519_signature: cached.ed25519_signature } : {}),
+      ...(cached ? { kill_switch_revoked: cached.kill_switch_revoked } : {}),
+      ...(cached?.markdown_body ? { markdown_body: cached.markdown_body } : {}),
+      industries: item.industries,
+      personas: item.personas,
+      channels: item.channels,
+      regions: item.regions,
+      languages: item.languages,
+    });
+  }
 
   async function handleSyncRain() {
     try {
@@ -185,11 +371,6 @@ export default function GtmSkillsPage() {
     }
   }
 
-  const cachedSkills = catalog.data?.cached_skills ?? [];
-  const rainCatalog = catalog.data?.rain_catalog ?? [];
-  const experimentList = experiments.data ?? [];
-  const royaltyList = royalties.data ?? [];
-
   return (
     <div className="space-y-8">
       <PageHeader
@@ -247,34 +428,71 @@ export default function GtmSkillsPage() {
 
         {/* Tab 1: Marketplace & Cached Catalog */}
         <TabsContent value="catalog" className="space-y-6">
+          {/* Category Filter Pills */}
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Filter skills by GTM category"
+          >
+            {SKILL_CATEGORY_FILTERS.map((cat) => {
+              const active = categoryFilter === cat.id;
+              return (
+                <Button
+                  key={cat.id}
+                  size="sm"
+                  variant={active ? 'primary' : 'secondary'}
+                  onClick={() => setCategoryFilter(cat.id)}
+                >
+                  {cat.label}
+                </Button>
+              );
+            })}
+          </div>
+
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">
-                Installed &amp; Cached Skills ({cachedSkills.length})
+                Installed &amp; Cached Skills ({filteredCachedSkills.length})
               </h2>
               <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
-                Reservoir · Private &amp; Pinned Playbooks
+                Reservoir · Click any skill card to inspect full SKILL.md playbook
               </span>
             </div>
-            {cachedSkills.length === 0 ? (
+            {filteredCachedSkills.length === 0 ? (
               <EmptyState
                 icon={Sparkles}
-                title="No cached skills yet"
-                description="Click Sync Rain Marketplace or upload a custom SKILL.md to get started."
+                title={
+                  categoryFilter === 'all'
+                    ? 'No cached skills yet'
+                    : 'No installed skills match this category'
+                }
+                description={
+                  categoryFilter === 'all'
+                    ? 'Click Sync Rain Marketplace or upload a custom SKILL.md to get started.'
+                    : 'Select All or another GTM category filter above.'
+                }
                 className="py-8"
               />
             ) : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {cachedSkills.map((skill, idx) => (
+                {filteredCachedSkills.map((skill, idx) => (
                   <article
                     key={skill.id}
-                    className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+                    onClick={() => openCachedSkillDrawer(skill)}
+                    className="cursor-pointer space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) transition-all hover:border-averse/40 hover:shadow-md dark:hover:border-pousse/50"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-mono text-sm font-semibold text-heading">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCachedSkillDrawer(skill);
+                          }}
+                          className="text-left font-mono text-sm font-semibold text-heading hover:underline"
+                        >
                           {skill.skill_id}
-                        </p>
+                        </button>
                         <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                           <span className="font-mono">
                             Drop #{String(idx + 1).padStart(2, '0')} · v{skill.version}
@@ -304,46 +522,67 @@ export default function GtmSkillsPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      <Badge
+                        tone="neutral"
+                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                      >
                         {skill.kind}
                       </Badge>
                       <Badge tone="neutral" className="rounded-[6px] font-mono">
-                        {skill.royalty_bps} bps
+                        {formatRoyaltyPercent(skill.royalty_bps)} ({skill.royalty_bps} bps)
                       </Badge>
                       <Badge tone="neutral" className="rounded-[6px] font-mono">
                         {skill.source}
                       </Badge>
                     </div>
-                    <p className="truncate font-mono text-[0.7rem] text-muted-foreground">
-                      sig: {skill.ed25519_signature.slice(0, 24)}… · sha:{skill.sha256.slice(0, 12)}
-                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <p className="truncate font-mono text-[0.7rem] text-muted-foreground">
+                        sig: {skill.ed25519_signature.slice(0, 20)}... · sha:
+                        {skill.sha256.slice(0, 12)}
+                      </p>
+                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
+                        <BookOpen className="size-3" aria-hidden="true" />
+                        Inspect
+                      </span>
+                    </div>
                   </article>
                 ))}
               </div>
             )}
           </section>
 
-          {rainCatalog.length > 0 ? (
+          {filteredRainCatalog.length > 0 ? (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-heading">
-                  Rain Marketplace Directory ({rainCatalog.length})
+                  Rain Marketplace Directory ({filteredRainCatalog.length})
                 </h2>
                 <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
                   Signed Rain Drops · Attribution &amp; Royalties
                 </span>
               </div>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {rainCatalog.map((item, idx) => (
+                {filteredRainCatalog.map((item, idx) => (
                   <article
                     key={`${item.skill_id}@${item.latest_version}`}
-                    className="space-y-2 rounded-3xl border border-border bg-card/80 p-5"
+                    onClick={() => openRainSkillDrawer(item)}
+                    className="cursor-pointer space-y-2 rounded-3xl border border-border bg-card/80 p-5 transition-all hover:border-averse/40 hover:bg-card dark:hover:border-pousse/50"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-sm font-semibold text-heading">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRainSkillDrawer(item);
+                        }}
+                        className="text-left font-mono text-sm font-semibold text-heading hover:underline"
+                      >
                         {item.skill_id}
-                      </span>
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      </button>
+                      <Badge
+                        tone="neutral"
+                        className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                      >
                         Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
                       </Badge>
                     </div>
@@ -358,14 +597,20 @@ export default function GtmSkillsPage() {
                       <span>·</span>
                       <span>{item.category}</span>
                       <span>·</span>
-                      <span className="font-mono">{item.royalty_bps} bps</span>
+                      <span className="font-mono">{formatRoyaltyPercent(item.royalty_bps)}</span>
                     </p>
-                    <div className="flex flex-wrap gap-1">
-                      {item.channels.map((ch) => (
-                        <Badge key={ch} tone="neutral" className="rounded-[6px] font-mono">
-                          {ch}
-                        </Badge>
-                      ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap gap-1">
+                        {item.channels.map((ch) => (
+                          <Badge key={ch} tone="neutral" className="rounded-[6px] font-mono">
+                            {ch}
+                          </Badge>
+                        ))}
+                      </div>
+                      <span className="inline-flex items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
+                        <BookOpen className="size-3" aria-hidden="true" />
+                        Inspect
+                      </span>
                     </div>
                   </article>
                 ))}
@@ -385,7 +630,10 @@ export default function GtmSkillsPage() {
                   before caching in your Reservoir.
                 </p>
               </div>
-              <Badge tone="purple" className="rounded-[6px] font-mono">
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+              >
                 Static Linter Enforced
               </Badge>
             </div>
@@ -555,7 +803,10 @@ export default function GtmSkillsPage() {
             {routeResult ? (
               <div className="space-y-2">
                 {routeResult.ab_arm ? (
-                  <Badge tone="purple" className="rounded-[6px] font-mono">
+                  <Badge
+                    tone="neutral"
+                    className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                  >
                     A/B Arm: {routeResult.ab_arm}
                   </Badge>
                 ) : null}
@@ -589,7 +840,10 @@ export default function GtmSkillsPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">Skill A/B Experiments</h2>
-              <Badge tone="purple" className="rounded-[6px] font-mono">
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+              >
                 Minimum sample: 100 / arm
               </Badge>
             </div>
@@ -663,7 +917,10 @@ export default function GtmSkillsPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-heading">{exp.name}</span>
-                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                      <Badge
+                        tone={exp.status === 'running' ? 'success' : 'neutral'}
+                        className="rounded-[6px] font-mono"
+                      >
                         {exp.status}
                       </Badge>
                     </div>
@@ -732,6 +989,204 @@ export default function GtmSkillsPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      {/* Slide-over Skill Playbook Inspector Drawer */}
+      <Sheet
+        open={Boolean(inspectedSkill)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedSkill(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="w-[min(40rem,calc(100%-1.5rem))] overflow-y-auto p-6"
+        >
+          {inspectedSkill ? (
+            <div className="space-y-6 pr-2">
+              <div className="space-y-2 border-b border-border pb-4 pr-8">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={inspectedSkill.kill_switch_revoked ? 'danger' : 'success'}
+                    className="rounded-[6px]"
+                  >
+                    {inspectedSkill.kill_switch_revoked ? (
+                      <>
+                        <ShieldOff aria-hidden="true" />
+                        Revoked
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck aria-hidden="true" />
+                        Ed25519 Verified
+                      </>
+                    )}
+                  </Badge>
+                  <Badge
+                    tone="neutral"
+                    className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                  >
+                    v{inspectedSkill.version}
+                  </Badge>
+                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                    {inspectedSkill.kind}
+                  </Badge>
+                </div>
+                <SheetTitle className="font-mono text-lg">{inspectedSkill.skill_id}</SheetTitle>
+                <SheetDescription className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-foreground">
+                    <span
+                      className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                      aria-hidden="true"
+                    />
+                    Author: {inspectedSkill.author_name}
+                  </span>
+                  <span>·</span>
+                  <span>Category: {inspectedSkill.category}</span>
+                  <span>·</span>
+                  <span className="font-mono">
+                    Royalty: {formatRoyaltyPercent(inspectedSkill.royalty_bps)} (
+                    {inspectedSkill.royalty_bps} bps)
+                  </span>
+                </SheetDescription>
+              </div>
+
+              {/* Cryptographic Pinning */}
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                <p className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Cryptographic Provenance
+                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Pinned SHA-256</span>
+                  <div className="flex items-center gap-1.5">
+                    <code className="max-w-[260px] truncate rounded-[6px] bg-muted px-2 py-0.5 font-mono text-[0.7rem]">
+                      {inspectedSkill.sha256}
+                    </code>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(inspectedSkill.sha256);
+                        toast.success({ title: 'SHA-256 hash copied' });
+                      }}
+                    >
+                      <Copy className="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+                {inspectedSkill.ed25519_signature ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Ed25519 Signature</span>
+                    <code className="max-w-[260px] truncate rounded-[6px] bg-muted px-2 py-0.5 font-mono text-[0.7rem]">
+                      {inspectedSkill.ed25519_signature}
+                    </code>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Target Routing Metadata */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                    Target Industries
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {inspectedSkill.industries.length > 0 ? (
+                      inspectedSkill.industries.map((ind) => (
+                        <Badge key={ind} tone="neutral" className="rounded-[6px] font-mono">
+                          {ind}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">All industries</span>
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                    Target Personas
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {inspectedSkill.personas.length > 0 ? (
+                      inspectedSkill.personas.map((per) => (
+                        <Badge key={per} tone="neutral" className="rounded-[6px] font-mono">
+                          {per}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">All personas</span>
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                    Target Channels
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {inspectedSkill.channels.length > 0 ? (
+                      inspectedSkill.channels.map((ch) => (
+                        <Badge
+                          key={ch}
+                          tone="neutral"
+                          className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                        >
+                          {ch}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">Multi-channel</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Full SKILL.md Playbook Body */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
+                    SKILL.md Playbook Source
+                  </h3>
+                  {inspectedSkill.markdown_body ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(inspectedSkill.markdown_body ?? '');
+                        toast.success({ title: 'SKILL.md copied to clipboard' });
+                      }}
+                    >
+                      <Copy className="size-3.5" aria-hidden="true" />
+                      Copy SKILL.md
+                    </Button>
+                  ) : null}
+                </div>
+
+                {inspectedSkill.markdown_body ? (
+                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed text-foreground">
+                    {inspectedSkill.markdown_body}
+                  </pre>
+                ) : (
+                  <div className="space-y-3 rounded-2xl border border-dashed border-border bg-background/60 p-4 text-xs text-muted-foreground">
+                    <p>
+                      This signed Rain Marketplace drop has not been cached into your local
+                      Reservoir yet. Sync Rain Marketplace to pull its verified SKILL.md payload.
+                    </p>
+                    <Button
+                      size="sm"
+                      loading={syncRain.isPending}
+                      onClick={() => void handleSyncRain()}
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      Sync Rain Marketplace
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

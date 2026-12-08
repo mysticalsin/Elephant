@@ -26,8 +26,9 @@ import {
 } from '@vision/core';
 import { documents, isUniqueViolation, recordAudit, schema, uploadAborts } from '@vision/db';
 import { and, eq } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import type { AppDeps } from '../deps.js';
+import { ensureMediaShowcaseSeeded } from '../gtm-embedded/media-showcase-seed.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { idParam, parseJson } from '../validate.js';
@@ -104,6 +105,15 @@ export function documentRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/documents', requireUser);
   app.use('/api/documents/*', requireUser);
+
+  if (deps.gtmV2Proxy?.embedded === true) {
+    const seedShowcase: MiddlewareHandler<AppEnv> = async (c, next) => {
+      await ensureMediaShowcaseSeeded(deps, currentUser(c).id);
+      await next();
+    };
+    app.use('/api/documents', seedShowcase);
+    app.use('/api/documents/*', seedShowcase);
+  }
 
   async function loadOwned(c: Context<AppEnv>, id: string) {
     const user = currentUser(c);

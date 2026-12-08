@@ -2,35 +2,25 @@ import {
   Bot,
   Calendar,
   CheckSquare,
-  Clapperboard,
   FilePenLine,
   FileText,
   Globe,
-  Home,
-  Inbox,
   Kanban,
   Keyboard,
   Link2,
   Maximize2,
   MessageSquare,
-  Plus,
-  Search,
-  Send,
-  Settings,
   X,
-  type LucideIcon,
 } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Logo } from '@/components/brand/Logo';
+import { Link, Outlet, useLocation } from 'react-router';
 import { ReelTray } from '@/components/share/ReelTray';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Toaster } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
-import { macroKeys, useMacroReferences, type MacroChannelSummary } from '@/lib/macro-workspace';
+import { useMacroReferences } from '@/lib/macro-workspace';
 import { useReel } from '@/lib/reel';
 import { CreateLauncher } from './CreateLauncher';
 import { Sidebar, SidebarContent } from './Sidebar';
@@ -47,16 +37,6 @@ export function PageSkeleton() {
       <Skeleton className="h-64 w-full rounded-3xl" />
     </div>
   );
-}
-
-interface RailIconSpec {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  section?: string;
-  altSection?: string;
-  end?: boolean;
-  dot?: boolean;
 }
 
 const SHORTCUTS_LIST = [
@@ -78,152 +58,6 @@ const QUICK_SPLIT_DESTINATIONS = [
   { label: 'Calendar', route: '/calendar', icon: Calendar },
   { label: 'Elephant AI', route: '/gtm/agent', icon: Bot },
 ] as const;
-
-function OuterIconRail() {
-  const { data: user } = useMe();
-  const queryClient = useQueryClient();
-  const { setCreateOpen, setPaletteOpen, focusMode } = useWorkspace();
-  const sections = user?.sections ?? [];
-  const hasGtmCrm = sections.includes('gtm.crm');
-  const cachedChannels = queryClient.getQueryData<MacroChannelSummary[]>(macroKeys.channels());
-  const hasUnreadChat = (cachedChannels ?? []).some((ch) => ch.unread_count > 0);
-
-  if (focusMode) return null;
-
-  const canSee = (item: RailIconSpec) => {
-    if (!item.section) return true;
-    if (sections.includes(item.section)) return true;
-    if (item.altSection && sections.includes(item.altSection)) return true;
-    return false;
-  };
-
-  const primaryIcons: RailIconSpec[] = [
-    { to: '/', label: 'Home', icon: Home, end: true },
-    { to: '/chat', label: 'Messages', icon: MessageSquare, section: 'gtm.crm', dot: hasUnreadChat },
-    { to: '/gtm/inbox', label: 'Inbox', icon: Inbox, section: 'gtm.inbox' },
-    { to: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, section: 'gtm.crm' },
-    { to: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, section: 'gtm.outreach' },
-    { to: '/landings', label: 'Landing Pages', icon: Globe, section: 'gtm.outreach', altSection: 'shares' },
-    { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' },
-    {
-      to: hasGtmCrm ? '/library' : '/',
-      label: 'Videos',
-      icon: Clapperboard,
-      section: 'videos',
-      end: !hasGtmCrm,
-    },
-    { to: '/calendar', label: 'Calendar', icon: Calendar, section: 'gtm.crm', altSection: 'gtm.connections' },
-    { to: '/docs', label: 'Docs', icon: FileText, section: 'gtm.crm' },
-    { to: '/tasks', label: 'Tasks', icon: CheckSquare, section: 'gtm.crm' },
-    { to: '/gtm/agent', label: 'Elephant AI', icon: Bot, section: 'gtm.agent' },
-  ].filter(canSee);
-
-  // Deduplicate if `/` appears twice for non-GTM users
-  const seenPaths = new Set<string>();
-  const uniquePrimary = primaryIcons.filter((item) => {
-    if (seenPaths.has(item.to)) return false;
-    seenPaths.add(item.to);
-    return true;
-  });
-
-  const settingsHref = sections.includes('gtm.connections')
-    ? '/gtm/connections'
-    : sections.includes('platform.admin')
-      ? '/admin/settings'
-      : '/search';
-
-  return (
-    <aside
-      aria-label="Workspace icon rail"
-      className="fixed inset-y-0 left-0 z-40 hidden w-12 flex-col items-center border-r border-averse-mid/70 bg-averse py-2.5 text-white lg:flex"
-    >
-      {/* Top Elephant Mark */}
-      <Link
-        to="/"
-        title="Elephant OS"
-        aria-label="Elephant OS Home"
-        className="inline-flex size-8 items-center justify-center rounded-xl transition-colors hover:bg-white/10"
-      >
-        <Logo tone="white" decorative className="size-6" />
-      </Link>
-
-      {/* Instant Create (C) & Search (Cmd+K) */}
-      <div className="mt-2.5 grid gap-1.5">
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          title="Quick Create (C)"
-          aria-label="Quick Create"
-          className="inline-flex size-8 items-center justify-center rounded-lg bg-pousse text-averse transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setPaletteOpen(true)}
-          title="Search & Elephant AI (Cmd+K)"
-          aria-label="Open command search"
-          className="inline-flex size-8 items-center justify-center rounded-lg bg-white/8 text-white/80 transition-colors hover:bg-white/16 hover:text-white"
-        >
-          <Search className="size-3.5" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="my-2.5 h-px w-6 bg-white/15" aria-hidden="true" />
-
-      {/* Scrollable Workspace Rail Icons */}
-      <nav aria-label="Quick switcher" className="flex flex-1 flex-col items-center gap-1 overflow-y-auto py-0.5">
-        {uniquePrimary.map(({ to, label, icon: Icon, end, dot }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end ?? false}
-            title={label}
-            aria-label={`Rail: ${label}`}
-            className={({ isActive }) =>
-              cn(
-                'relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors',
-                isActive
-                  ? 'bg-white/16 text-pousse'
-                  : 'text-white/70 hover:bg-white/10 hover:text-white',
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                {isActive ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-2 top-1.5 h-5 w-1 rounded-r-full bg-pousse"
-                  />
-                ) : null}
-                <Icon className="size-4" aria-hidden="true" />
-                {dot ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-1 top-1 size-1.5 rounded-full bg-eclaircie"
-                  />
-                ) : null}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-
-      {/* Bottom Controls: Integrations / Settings */}
-      <div className="mt-2 grid gap-1.5 border-t border-white/15 pt-2.5">
-        <Link
-          to={settingsHref}
-          title="Integrations / Settings"
-          aria-label="Rail: Integrations / Settings"
-          className="inline-flex size-8 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <Settings className="size-4" aria-hidden="true" />
-        </Link>
-      </div>
-    </aside>
-  );
-}
 
 function FloatingInspectorPanel() {
   const {
@@ -413,8 +247,8 @@ function AppShellInner() {
   const prevSplitOpenRef = useRef(false);
   const sidebarBeforeSplitRef = useRef<boolean | null>(null);
 
-  // Auto-collapse the 256px secondary sidebar when Split View opens (+256px for split panes)
-  // and restore the user's prior sidebar open/closed preference when Split View closes.
+  // Auto-collapse the unified sidebar from 256px to 64px compact icon mode when Split View opens
+  // (+192px for split panes) and restore the user's prior sidebar preference when Split View closes.
   useEffect(() => {
     if (isSplit && !prevSplitOpenRef.current) {
       prevSplitOpenRef.current = true;
@@ -475,11 +309,12 @@ function AppShellInner() {
     [setSplitRatio],
   );
 
+  const sidebarCollapsed = !sidebarOpen;
   const stagePaddingClass = focusMode
     ? 'lg:pl-0'
-    : sidebarOpen
-      ? 'lg:pl-[19rem]'
-      : 'lg:pl-12';
+    : sidebarCollapsed
+      ? 'lg:pl-16'
+      : 'lg:pl-64';
 
   return (
     <div className="min-h-dvh bg-background">
@@ -490,7 +325,6 @@ function AppShellInner() {
         Skip to content
       </a>
 
-      <OuterIconRail />
       <Sidebar />
 
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
@@ -513,7 +347,13 @@ function AppShellInner() {
           />
         </SheetContent>
 
-        <div className={cn('flex min-h-dvh flex-col transition-[padding] duration-150', stagePaddingClass)}>
+        <div
+          data-shell-stage=""
+          className={cn(
+            'flex min-h-dvh flex-col transition-[padding] duration-200 ease-standard',
+            stagePaddingClass,
+          )}
+        >
           {!focusMode ? <Topbar /> : null}
 
           {isSplit ? (
@@ -614,7 +454,7 @@ function AppShellInner() {
   );
 }
 
-/** Elephant OS staff layout: 48px icon rail, collapsible 256px sidebar, split-view stage, floating inspector, and universal keyboard controls. */
+/** Elephant OS staff layout: single collapsible unified sidebar (256px expanded / 64px compact), split-view stage, floating inspector, and universal keyboard controls. */
 export function AppShell() {
   return (
     <WorkspaceProvider>

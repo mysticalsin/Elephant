@@ -15,10 +15,13 @@ import {
   tokenizeQuery,
 } from '@vision/core';
 import { library, videos } from '@vision/db';
-import { Hono } from 'hono';
-import type { MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import type { AppDeps } from '../deps.js';
+import {
+  ensureMediaShowcaseSeeded,
+  resolveShowcaseVideoId,
+} from '../gtm-embedded/media-showcase-seed.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { idParam, parseCursor, parseOptionalJson, parseQuery } from '../validate.js';
@@ -69,6 +72,18 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/search', requirePublished);
   app.use('/api/taxonomy', requirePublished);
   app.use('/api/videos/*', requirePublished);
+
+  if (deps.gtmV2Proxy?.embedded === true) {
+    const seedShowcase: MiddlewareHandler<AppEnv> = async (c, next) => {
+      await ensureMediaShowcaseSeeded(deps, currentUser(c).id);
+      await next();
+    };
+    app.use('/api/library', seedShowcase);
+    app.use('/api/library/*', seedShowcase);
+    app.use('/api/search', seedShowcase);
+    app.use('/api/taxonomy', seedShowcase);
+    app.use('/api/videos/*', seedShowcase);
+  }
 
   app.get('/api/library', async (c) => {
     const q = parseQuery(c, LibraryQuery);
@@ -172,8 +187,16 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({ items: await library.cardsFor(db, found) });
   });
 
+  async function resolveVideoIdParam(c: Context<AppEnv>): Promise<string> {
+    if (deps.gtmV2Proxy?.embedded === true) {
+      const alias = await resolveShowcaseVideoId(c.req.param('id') ?? '');
+      if (alias) return alias;
+    }
+    return idParam(c, 'id');
+  }
+
   app.get('/api/videos/:id', async (c) => {
-    const found = await library.findPublished(db, idParam(c, 'id'));
+    const found = await library.findPublished(db, await resolveVideoIdParam(c));
     if (!found) throw new AppError('not_found', 'Video not found');
     const [[card], detail] = await Promise.all([
       library.cardsFor(db, [found.video]),
@@ -190,7 +213,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/videos/:id/poster', async (c) => {
-    const found = await library.findPublished(db, idParam(c, 'id'));
+    const found = await library.findPublished(db, await resolveVideoIdParam(c));
     const key = found?.version.posterKey;
     const poster = key ? await storage.get(key) : null;
     if (!poster) throw new AppError('not_found', 'Poster not found');
@@ -206,7 +229,7 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   app.post('/api/videos/:id/playback-grant', async (c) => {
     const user = currentUser(c);
     await enforcePlaybackGrantLimit(deps.rateLimiter, `user:${user.id}`);
-    const found = await library.findPublished(db, idParam(c, 'id'));
+    const found = await library.findPublished(db, await resolveVideoIdParam(c));
     if (!found?.version.hlsPrefix) throw new AppError('not_found', 'Video not found');
     const body = await parseOptionalJson(c, PlaybackGrantBody);
 

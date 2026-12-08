@@ -3,7 +3,8 @@ import {
   Command,
   LogOut,
   Menu,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRight,
   Plug,
   Search,
@@ -156,11 +157,12 @@ export function Topbar() {
   };
 
   const breadcrumb = breadcrumbForPath(pathname);
+  const sidebarCollapsed = !workspace.sidebarOpen;
 
   return (
     <>
       <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur-md sm:px-4">
-        {/* Left: Mobile Drawer, Sidebar Toggle, Workspace Breadcrumb */}
+        {/* Left: Mobile Drawer, Sidebar Collapse/Expand Toggle, Workspace Breadcrumb */}
         <div className="flex min-w-0 items-center gap-1.5">
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" className="size-8 lg:hidden" aria-label="Open navigation">
@@ -170,15 +172,19 @@ export function Topbar() {
           <button
             type="button"
             onClick={workspace.toggleSidebar}
-            title="Toggle sidebar (Cmd+.)"
-            aria-label="Toggle sidebar"
-            aria-pressed={workspace.sidebarOpen}
+            title={sidebarCollapsed ? 'Expand sidebar (Cmd+.)' : 'Collapse sidebar (Cmd+.)'}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!sidebarCollapsed}
             className={cn(
-              'hidden size-8 items-center justify-center rounded-lg text-ardoise transition-colors hover:bg-accent hover:text-heading lg:inline-flex dark:text-muted-foreground',
-              workspace.sidebarOpen && 'text-heading',
+              'hidden size-8 items-center justify-center rounded-lg text-ardoise transition-colors hover:bg-accent hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex dark:text-muted-foreground',
+              !sidebarCollapsed && 'text-heading',
             )}
           >
-            <PanelLeft className="size-4" aria-hidden="true" />
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="size-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="size-4" aria-hidden="true" />
+            )}
           </button>
           <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-bruine/60 px-2.5 py-1 text-xs font-medium text-heading dark:bg-muted/70">
             <span className="size-1.5 shrink-0 rounded-full bg-pousse" aria-hidden="true" />

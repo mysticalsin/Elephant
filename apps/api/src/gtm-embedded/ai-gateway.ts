@@ -12,11 +12,14 @@ import { extractWorkersAiText, isSafeHttpUrl } from './ai-engine.js';
 import {
   appendAudit,
   deleteRecord,
+  ensureSchema,
+  getMeta,
   getRecord,
   listRecords,
   newPrefixedId,
   nowIso,
   putRecord,
+  setMeta,
 } from './store.js';
 
 export type AiProviderMode = 'lmstudio_local' | 'lmstudio_remote' | 'edge_ai';
@@ -361,6 +364,8 @@ function toPublicAiProfile(record: AiProfileRecord): AiProfileRecord {
   };
 }
 
+const STUDIO_LANDINGS_SHOWCASE_META_KEY = 'studio_landings_showcase_v3';
+
 function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
   return [
     {
@@ -371,27 +376,27 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
       target_persona: 'VP of Platform Engineering',
       status: 'published',
       theme: 'averse_noir',
-      eyebrow: 'RAIN EXECUTIVE BRIEFING · NORTHWIND CLOUD',
+      eyebrow: 'RAIN ENTERPRISE · DROP BRIEFING · NORTHWIND CLOUD',
       headline: 'Sovereign AI delivery in 6 weeks, built inside your infrastructure.',
       subheadline:
-        'A dedicated Rain architecture and engineering pod deploying private model routing, audited data boundaries, and production developer workflows without leaking intellectual property.',
+        'A dedicated Rain Enterprise pod deploying a private Reservoir of verified engineering methods, tenant-isolated model routing, and cryptographic execution receipts without exposing proprietary intellectual property.',
       cta_primary_label: 'Book Architecture Briefing',
       cta_primary_href: '/book/founders-discovery',
       metrics: [
         {
           label: 'Time to Production',
           value: '6 Weeks',
-          detail: 'From security sign-off to live developer rollout across core cloud services.',
+          detail: 'From security baseline sign-off to live rollout across 120 platform engineers.',
         },
         {
-          label: 'Data Residency',
+          label: 'EU Data Residency',
           value: '100%',
           detail: 'Zero external model training retention with tenant-isolated inference routing.',
         },
         {
           label: 'Engineering Velocity',
           value: '3.4x',
-          detail: 'Measured reduction in platform ticket turnaround across pilot squads.',
+          detail: 'Measured reduction in platform ticket and incident triage cycle times.',
         },
       ],
       sections: [
@@ -399,22 +404,22 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
           id: 'sec_nw_narrative',
           kind: 'narrative',
           enabled: true,
-          title: 'Why Northwind Cloud partners with Rain',
-          subtitle: 'Built for regulated infrastructure teams that cannot trade speed for control.',
+          title: 'Why Northwind Cloud partners with Rain Enterprise',
+          subtitle: 'Built for regulated infrastructure teams that keep full authority over rights, versions, budget, and receipts.',
           items: [
             {
-              heading: 'Sovereign inference gateway from day one',
-              body: 'Route sensitive repository context to private GPUs while automatically failing over to governed edge inference when traffic spikes.',
-              tag: 'Architecture',
+              heading: 'Sovereign Reservoir gateway from day one',
+              body: 'Retain Northwind architecture methods in a private Reservoir that routes sensitive repository context inside your VPC boundaries with deterministic policy checks.',
+              tag: 'Reservoir',
             },
             {
-              heading: 'Co-delivered with your staff engineers',
-              body: 'Rain embeds principal engineers alongside Northwind platform leads so ownership transfers cleanly at week six with full runbooks.',
-              tag: 'Enablement',
+              heading: 'Co-delivered with named Rainmakers',
+              body: 'Principal architects embed alongside Northwind staff leads so internal ownership transfers cleanly at week six with peer-reviewed runbooks and frozen v2.1 baselines.',
+              tag: 'Rainmakers',
             },
             {
-              heading: 'Cryptographic auditability on every run',
-              body: 'Every prompt, model decision, and automated action writes to a tamper-evident ledger built for enterprise security reviews.',
+              heading: 'Cryptographic execution receipts on every run',
+              body: 'Every prompt, method version, budget ceiling, and automated action emits a verifiable receipt designed for enterprise security and board audits.',
               tag: 'Governance',
             },
           ],
@@ -423,23 +428,23 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
           id: 'sec_nw_proof',
           kind: 'proof_grid',
           enabled: true,
-          title: 'Six-week delivery milestones',
-          subtitle: 'Concrete production checkpoints reviewed fortnightly with platform leadership.',
+          title: 'Six-week delivery milestones & Reservoir proof',
+          subtitle: 'Concrete production checkpoints reviewed fortnightly with Northwind platform leadership.',
           items: [
             {
-              heading: 'Weeks 1 to 2: Security & Model Topology',
-              body: 'Establish VPC boundaries, zero-egress policy checks, and benchmark local versus hosted open-weight models against Northwind tasks.',
-              tag: 'Phase 01',
+              heading: 'Weeks 1 to 2: VPC Topology & Security Baseline',
+              body: 'Establish tenant-isolated routing, zero-egress policy checks, and benchmark sovereign models against live Northwind engineering workflows.',
+              tag: 'Phase 01 · v2.1',
             },
             {
               heading: 'Weeks 3 to 4: Pilot Workflow Integration',
-              body: 'Ship CI triage, incident synthesis, and internal SDK assistants directly into engineering workflows with live latency telemetry.',
-              tag: 'Phase 02',
+              body: 'Ship CI triage, incident synthesis, and internal SDK methods directly into platform squads with real-time latency and cost ceilings.',
+              tag: 'Phase 02 · v2.2',
             },
             {
               heading: 'Weeks 5 to 6: Fleet Rollout & Handoff',
-              body: 'Graduate to 120 engineers with cost governance dashboards, model evaluation harnesses, and internal champion certification.',
-              tag: 'Phase 03',
+              body: 'Graduate to 120 engineers with Reservoir rights governance, automated evaluation harnesses, and internal Rainmaker certification.',
+              tag: 'Phase 03 · v3.0',
             },
           ],
         },
@@ -447,13 +452,23 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
           id: 'sec_nw_video',
           kind: 'video_reel',
           enabled: true,
-          title: 'Architecture walkthrough reel',
-          subtitle: 'See the Rain sovereign AI gateway running end-to-end in under three minutes.',
+          title: 'Architecture walkthrough proof film',
+          subtitle: 'Watch the Rain sovereign Reservoir gateway executing end-to-end inside enterprise cloud boundaries.',
           items: [
             {
-              heading: 'Live model routing & policy guardrails',
-              body: 'Walkthrough of private inference failover, token telemetry, and enterprise access controls.',
-              tag: 'Vision Film',
+              heading: '00:00 Sovereign routing & zero-egress guardrails',
+              body: 'Live policy inspection showing how sensitive source code stays isolated inside EU cloud boundaries.',
+              tag: 'Chapter 01',
+            },
+            {
+              heading: '01:05 Reservoir version locking & budget caps',
+              body: 'Walkthrough of frozen v2.1 engineering methods, role-scoped permissions, and real-time spend ceilings.',
+              tag: 'Chapter 02',
+            },
+            {
+              heading: '02:10 Execution receipts & week-six handoff',
+              body: 'Tamper-evident audit ledger review built for CISO sign-off and automated compliance reporting.',
+              tag: 'Chapter 03',
             },
           ],
         },
@@ -462,12 +477,12 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
           kind: 'booking_embed',
           enabled: true,
           title: 'Schedule your technical scoping session',
-          subtitle: 'Meet directly with Rain principal architects to map Northwind deployment constraints.',
+          subtitle: 'Pick a live slot with Rain principal architects to map Northwind deployment boundaries and pilot milestones.',
           items: [
             {
-              heading: '30-minute Founders & Principal Architecture Call',
-              body: 'Review target workloads, GPU topology, and week-one readiness checklist.',
-              tag: 'Live Calendar',
+              heading: '30-minute Principal Architecture Session',
+              body: 'Review target workloads, VPC deployment topology, and the week-one security checklist.',
+              tag: 'Live 5-Day Slots',
             },
           ],
         },
@@ -475,13 +490,38 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
           id: 'sec_nw_docusign',
           kind: 'docusign_cta',
           enabled: true,
-          title: 'Ready to kick off Phase 1',
-          subtitle: 'Review and countersign the fixed-scope order form directly online.',
+          title: 'Fast-track Phase 1 kickoff in the Agreement Room',
+          subtitle: 'Review the fixed-scope order form, inspect SHA-256 verification, and countersign directly online.',
           items: [
             {
-              heading: 'Northwind Cloud Phase 1 Sovereign AI Order Form',
-              body: 'Includes mutual confidentiality terms, 6-week milestone schedule, and full IP ownership transfer.',
-              tag: 'Self-Serve E-Sign',
+              heading: 'Rain x Northwind Cloud Enterprise Order Form',
+              body: 'Includes mutual confidentiality terms, 6-week milestone acceptance criteria, and full IP ownership transfer.',
+              tag: 'Elephant Sign',
+            },
+          ],
+        },
+        {
+          id: 'sec_nw_faq',
+          kind: 'faq',
+          enabled: true,
+          title: 'Executive & architecture FAQ',
+          subtitle: 'Direct answers for Northwind engineering leadership, InfoSec, and procurement.',
+          items: [
+            {
+              heading: 'Does any Northwind source code or prompt data ever leave our EU cloud boundary?',
+              body: 'Never. All Reservoir methods and model inference execute inside tenant-isolated EU boundaries with zero external retention or third-party model training.',
+            },
+            {
+              heading: 'How does Reservoir versioning prevent silent workflow regressions?',
+              body: 'Every published engineering method is pinned to an immutable version such as v2.1. Squads promote upgrades through peer review and keep deterministic rollback receipts.',
+            },
+            {
+              heading: 'Who owns the playbooks and custom adapters delivered during the 6-week rollout?',
+              body: 'Northwind Cloud retains 100% ownership of all custom methods, evaluation harnesses, and integration adapters built in your private Reservoir.',
+            },
+            {
+              heading: 'What telemetry do InfoSec and FinOps receive each week?',
+              body: 'Both teams receive cryptographic execution receipts covering actor identity, method version, token spend against budget ceiling, and policy verification status.',
             },
           ],
         },
@@ -495,318 +535,545 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
         },
       ],
       embeds: {
-        video_id: null,
-        video_title: 'Rain Sovereign AI Architecture Reel',
+        video_id: 'vid_rain_northwind_arch',
+        video_title: 'Northwind Cloud Sovereign AI Architecture Walkthrough',
         booking_slug: 'founders-discovery',
         envelope_token: 'rain_northwind_order_demo_2026',
-        envelope_title: 'Northwind Cloud Phase 1 Sovereign AI Order Form',
+        envelope_title: 'Rain x Northwind Cloud Enterprise Order Form',
         lead_capture_enabled: true,
       },
       generated_by_model: 'Rain Editorial Core',
-      views_count: 148,
+      views_count: 184,
+      leads_count: 14,
+      created_at: nowStr,
+      updated_at: nowStr,
+      published_at: nowStr,
+    },
+    {
+      id: 'land_rain_qonto_revops',
+      slug: 'rain-qonto-revops',
+      title: 'Rain x Qonto: Pan-European Revenue Governance Across 5 Markets',
+      target_company: 'Qonto',
+      target_persona: 'VP of Revenue Operations',
+      status: 'published',
+      theme: 'bruine_editorial',
+      eyebrow: 'RAIN ENTERPRISE DOSSIER · QONTO · EMEA REVOPS',
+      headline: 'Pan-European revenue governance across 5 markets, built on one Reservoir.',
+      subheadline:
+        'Unify multi-country account research, cited outbound playbooks, and executive deal reviews inside a governed private Reservoir shared by commercial teams in France, Germany, Italy, Spain, and Austria.',
+      cta_primary_label: 'Book RevOps Architecture Review',
+      cta_primary_href: '/book/founders-discovery',
+      metrics: [
+        {
+          label: 'Qualified Pipeline Lift',
+          value: '€2.4M',
+          detail: 'Incremental enterprise pipeline attributed to governed multi-market revenue methods.',
+        },
+        {
+          label: 'Cycle Compression',
+          value: '42%',
+          detail: 'Faster progression from first executive buying signal to countersigned order form.',
+        },
+        {
+          label: 'EMEA Coverage',
+          value: '5 Markets',
+          detail: 'FR, DE, IT, ES, and AT playbooks governed under one versioned Reservoir.',
+        },
+      ],
+      sections: [
+        {
+          id: 'sec_qo_narrative',
+          kind: 'narrative',
+          enabled: true,
+          title: 'Calm revenue discipline across every European territory',
+          subtitle: 'Replace ad-hoc prompts and fragmented regional sheets with peer-reviewed commercial methods.',
+          items: [
+            {
+              heading: 'Cited account research before every commercial touch',
+              body: 'Every outbound brief and executive note cites verified company filings, hiring signals, and local market nuances before human approval.',
+              tag: 'Precision',
+            },
+            {
+              heading: 'One Reservoir, five localized market dialects',
+              body: 'RevOps locks core qualification standards at v2.1 while country leads maintain localized tone and compliance guardrails across France, Germany, Italy, Spain, and Austria.',
+              tag: 'Localization',
+            },
+            {
+              heading: 'Transparent attribution from signal to closed-won',
+              body: 'Every outreach touch, booked briefing, and signed agreement writes back to Qonto pipeline analytics with full execution receipts.',
+              tag: 'Attribution',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_proof',
+          kind: 'proof_grid',
+          enabled: true,
+          title: 'Verified EMEA RevOps pilot milestones',
+          subtitle: 'Structured rollout designed for multi-country commercial teams without disrupting active quarters.',
+          items: [
+            {
+              heading: 'Weeks 1 to 2: CRM Signal Mapping & GDPR Audit',
+              body: 'Connect existing account hierarchy, verify suppression rules across all five EU jurisdictions, and publish initial v2.0 outbound methods.',
+              tag: 'Phase 01 · FR + DE',
+            },
+            {
+              heading: 'Weeks 3 to 4: Live Multi-Market Pod Execution',
+              body: 'Enable 45 enterprise AEs and BDRs with human-approved drafting, live booking routing, and executive account microsites.',
+              tag: 'Phase 02 · IT + ES',
+            },
+            {
+              heading: 'Weeks 5 to 6: Full 5-Market Scale & Forecast Sync',
+              body: 'Standardize weekly executive pipeline reviews on live Reservoir conversion receipts with automated rep coaching signals.',
+              tag: 'Phase 03 · 5 Markets',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_video',
+          kind: 'video_reel',
+          enabled: true,
+          title: 'Qonto EMEA RevOps pilot walkthrough film',
+          subtitle: 'Inspect live multi-market playbook governance, human approval gates, and deal room conversion.',
+          items: [
+            {
+              heading: '00:00 Multi-country account briefing synthesis',
+              body: 'See how FR and DE squads generate cited executive dossiers in under 90 seconds.',
+              tag: 'Chapter 01',
+            },
+            {
+              heading: '01:12 Humanizer quality gate & GDPR suppression',
+              body: 'Every outbound note passes deterministic tone, citation, and regional opt-out checks before send.',
+              tag: 'Chapter 02',
+            },
+            {
+              heading: '02:05 Executive microsite to signed agreement',
+              body: 'Follow a live EMEA prospect from bespoke briefing link to booked call and signed NDA.',
+              tag: 'Chapter 03',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_booking',
+          kind: 'booking_embed',
+          enabled: true,
+          title: 'Review the 5-market Qonto blueprint',
+          subtitle: 'Choose a live 30-minute slot with Rain RevOps partners to inspect territory rollout metrics.',
+          items: [
+            {
+              heading: 'EMEA Revenue Governance Working Session',
+              body: 'Walk through country-specific playbooks, CRM sync architecture, and pilot success criteria.',
+              tag: 'Direct Availability',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_docusign',
+          kind: 'docusign_cta',
+          enabled: true,
+          title: 'Mutual NDA & RevOps pilot scope',
+          subtitle: 'Inspect the verified legal agreement room and execute online with cryptographic SHA-256 sealing.',
+          items: [
+            {
+              heading: 'Rain x Qonto Pan-European RevOps Mutual NDA',
+              body: 'Standard EU confidentiality protection, GDPR processing terms, and 6-week pilot boundaries.',
+              tag: 'Elephant Sign',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_faq',
+          kind: 'faq',
+          enabled: true,
+          title: 'RevOps & compliance clarity',
+          subtitle: 'Key answers for Qonto revenue leadership, legal counsel, and country general managers.',
+          items: [
+            {
+              heading: 'How does Rain handle strict GDPR opt-out rules across France and Germany?',
+              body: 'Regional suppression lists and automated unsubscribe detectors are enforced centrally before any draft enters the approval queue, leaving an immutable compliance receipt.',
+            },
+            {
+              heading: 'Can our country heads tailor messaging without breaking RevOps governance?',
+              body: 'Yes. Reservoir separates locked core qualification criteria from localized language modules so regional leaders keep authenticity while leadership keeps consistency.',
+            },
+            {
+              heading: 'Does Rain replace our existing CRM or enrich it in place?',
+              body: 'Rain operates cleanly alongside your existing CRM, syncing contacts, booked sessions, and conversion receipts without requiring a disruptive data migration.',
+            },
+            {
+              heading: 'How quickly do AEs and BDRs see measurable time savings?',
+              body: 'Pilot squads typically save 6 to 8 hours per rep per week by week two while lifting executive reply quality through cited account briefs.',
+            },
+          ],
+        },
+        {
+          id: 'sec_qo_lead',
+          kind: 'lead_form',
+          enabled: true,
+          title: 'Share your priority EMEA territories',
+          subtitle: 'Tell us which markets and commercial squads you want included in the initial pilot cohort.',
+          items: [],
+        },
+      ],
+      embeds: {
+        video_id: 'vid_rain_qonto_pilot',
+        video_title: 'Qonto Pan-European RevOps Governance Pilot Film',
+        booking_slug: 'founders-discovery',
+        envelope_token: 'rain_veridian_nda_signed_2026',
+        envelope_title: 'Rain x Qonto Pan-European RevOps Mutual NDA',
+        lead_capture_enabled: true,
+      },
+      generated_by_model: 'Rain Editorial Core',
+      views_count: 142,
       leads_count: 11,
       created_at: nowStr,
       updated_at: nowStr,
       published_at: nowStr,
     },
     {
-      id: 'land_rain_veridian_ops',
-      slug: 'rain-veridian-ops',
-      title: 'Rain x Veridian Logistics: Autonomous Supply-Chain Intelligence',
-      target_company: 'Veridian Logistics',
-      target_persona: 'Chief Operations Officer',
+      id: 'land_rain_spendesk_governance',
+      slug: 'rain-spendesk-governance',
+      title: 'Rain Enterprise for Spendesk: Governed Reservoir & AI Compliance',
+      target_company: 'Spendesk',
+      target_persona: 'CISO & VP of Procurement',
       status: 'published',
-      theme: 'bruine_editorial',
-      eyebrow: 'RAIN OPERATIONS DOSSIER · VERIDIAN LOGISTICS',
-      headline: 'Autonomous supply-chain intelligence across 18 European hubs.',
+      theme: 'pousse_daylight',
+      eyebrow: 'RAIN ENTERPRISE · RESERVOIR GOVERNANCE · SPENDESK',
+      headline: 'Your expertise, kept and raised under verifiable enterprise governance.',
       subheadline:
-        'Unify depot telemetry, predictive dispatch routing, and exception triage into one real-time operational layer built specifically for Veridian Logistics.',
-      cta_primary_label: 'Book Executive Walkthrough',
+        'Retain internal Spendesk finance, legal, and procurement methods inside a private Reservoir with role-scoped rights, frozen method versions, hard budget ceilings, and cryptographic execution receipts.',
+      cta_primary_label: 'Schedule Security & Governance Review',
       cta_primary_href: '/book/founders-discovery',
       metrics: [
         {
-          label: 'Depot Turnaround',
-          value: '-28%',
-          detail: 'Measured reduction in cross-dock dwell variance across European distribution centers.',
+          label: 'Governed SLA',
+          value: '99.9%',
+          detail: 'Deterministic policy enforcement with real-time execution receipt verification.',
         },
         {
-          label: 'Unified Sites',
-          value: '18 Hubs',
-          detail: 'Single live telemetry schema bridging legacy WMS feeds and carrier telematics.',
+          label: 'Compliance Posture',
+          value: 'Zero PII Leak',
+          detail: 'Strict EU boundary isolation with automated sensitive-field redaction before inference.',
         },
         {
-          label: 'Dispatch Reliability',
-          value: '99.95%',
-          detail: 'Continuous SLA monitoring with automated route recovery recommendations.',
+          label: 'Procurement Velocity',
+          value: '14 Days',
+          detail: 'Complete DPA execution, security review pack, and private Reservoir launch.',
         },
       ],
       sections: [
         {
-          id: 'sec_vo_narrative',
+          id: 'sec_sp_narrative',
           kind: 'narrative',
           enabled: true,
-          title: 'From fragmented depot signals to calm operational precision',
-          subtitle: 'Designed with Veridian regional planners rather than bolted on after the fact.',
+          title: 'You stay in command at every step: Rights, Versions, Budget, Receipts',
+          subtitle: 'Enterprise AI adoption succeeds when security, legal, and finance controls are built into the product architecture.',
           items: [
             {
-              heading: 'Predictive congestion detection before docks back up',
-              body: 'Fuse inbound carrier ETAs with warehouse labor rosters four hours ahead of shift transitions so supervisors rebalance lanes early.',
-              tag: 'Telemetry',
+              heading: 'Granular rights per business unit and method',
+              body: 'Assign publication, review, and execution permissions across Legal, Procurement, Finance, and Sales Ops with full SSO and RBAC alignment.',
+              tag: 'Rights',
             },
             {
-              heading: 'Human-in-the-loop dispatch recommendations',
-              body: 'Planners approve ranked rerouting actions with one click while the system captures operational rationale for continuous improvement.',
-              tag: 'Control',
+              heading: 'Frozen production versions (v2.1) with peer sign-off',
+              body: 'Lock high-stakes vendor review and contract workflows to audited revisions so no team executes unverified prompts in production.',
+              tag: 'Versions',
             },
             {
-              heading: 'Zero rip-and-replace on existing ERP systems',
-              body: 'Read-first adapters ingest live events from SAP, Manhattan, and regional freight APIs within the first ten days.',
-              tag: 'Integration',
+              heading: 'Hard budget ceilings and transparent full-cost reporting',
+              body: 'Enforce department-level inference caps with automatic alerting and per-execution cost attribution tied directly to accepted business outcomes.',
+              tag: 'Budget',
             },
           ],
         },
         {
-          id: 'sec_vo_proof',
+          id: 'sec_sp_proof',
           kind: 'proof_grid',
           enabled: true,
-          title: 'Proven outcomes across industrial freight networks',
-          subtitle: 'Verified operational benchmarks delivered by Rain industrial engineering pods.',
+          title: 'Spendesk Reservoir controls & compliance proof',
+          subtitle: 'Built to satisfy modern European fintech security, audit, and procurement standards.',
           items: [
             {
-              heading: 'Pilot depot live in 4 weeks',
-              body: 'Start with Veridian flagship hub, validate KPI lift against historical baselines, then replicate across all 18 depots.',
-              tag: 'Rollout',
+              heading: 'Automated PII & Secret Redaction Gate',
+              body: 'Inspect every payload before inference, scrubbing IBANs, employee identifiers, and confidential contract clauses automatically.',
+              tag: 'Verified · v2.1',
             },
             {
-              heading: '45 planners enabled on day one',
-              body: 'Role-specific operator views in English, French, and German with concise alert prioritization.',
-              tag: 'Adoption',
+              heading: 'Immutable SHA-256 Execution Receipts',
+              body: 'Every Reservoir method run produces a signed cryptographic audit record linking user, input policy check, version hash, and cost.',
+              tag: 'Verified · v3.0',
             },
             {
-              heading: 'EU data residency guaranteed',
-              body: 'All telemetry pipelines and inference workloads execute inside European jurisdictions with strict role isolation.',
-              tag: 'Compliance',
+              heading: '14-Day Procurement & DPA Fast-Track',
+              body: 'Pre-assembled EU Data Processing Addendum, sub-processor register, and architectural data-flow diagrams ready for legal review.',
+              tag: 'Procurement',
             },
           ],
         },
         {
-          id: 'sec_vo_booking',
+          id: 'sec_sp_video',
+          kind: 'video_reel',
+          enabled: true,
+          title: 'Spendesk security & Reservoir governance film',
+          subtitle: 'Inspect live RBAC controls, PII redaction, version locking, and cryptographic audit verification.',
+          items: [
+            {
+              heading: '00:00 Reservoir private vault & role boundaries',
+              body: 'Live walkthrough of department-level rights and internal Rainmaker publication approval.',
+              tag: 'Chapter 01',
+            },
+            {
+              heading: '01:08 Real-time PII firewall & budget ceilings',
+              body: 'Demonstration of deterministic policy blocking before any sensitive token leaves the boundary.',
+              tag: 'Chapter 02',
+            },
+            {
+              heading: '02:02 Verifiable SHA-256 receipt export',
+              body: 'Exporting complete audit trails for quarterly risk committees and external auditors.',
+              tag: 'Chapter 03',
+            },
+          ],
+        },
+        {
+          id: 'sec_sp_booking',
           kind: 'booking_embed',
           enabled: true,
-          title: 'Review the Veridian pilot blueprint',
-          subtitle: 'Reserve 30 minutes with Rain industrial AI leads to inspect the 12-week rollout plan.',
+          title: 'Book a joint CISO & Procurement walkthrough',
+          subtitle: 'Reserve 30 minutes with Rain security architects to inspect live controls and DPA clauses.',
           items: [
             {
-              heading: 'Executive Operations Briefing',
-              body: 'Live walkthrough of depot telemetry views, ERP connector readiness, and KPI measurement.',
-              tag: 'Scheduling',
+              heading: 'Security Architecture & Compliance Review',
+              body: 'Live Q&A covering EU residency, encryption keys, sub-processors, and budget controls.',
+              tag: 'CISO Briefing',
             },
           ],
         },
         {
-          id: 'sec_vo_faq',
+          id: 'sec_sp_docusign',
+          kind: 'docusign_cta',
+          enabled: true,
+          title: 'Review & countersign the Spendesk DPA',
+          subtitle: 'Open the Elephant Sign Agreement Room with locked SHA-256 integrity hash.',
+          items: [
+            {
+              heading: 'Rain Enterprise x Spendesk Data Processing Addendum (DPA)',
+              body: 'EU GDPR Article 28 compliant terms, zero training warranty, and 30-day data erasure SLA.',
+              tag: 'Elephant Sign',
+            },
+          ],
+        },
+        {
+          id: 'sec_sp_faq',
           kind: 'faq',
           enabled: true,
-          title: 'Frequently asked operational questions',
-          subtitle: 'Straight answers for Veridian operations, IT security, and regional site leads.',
+          title: 'Security, legal & procurement FAQ',
+          subtitle: 'Clear, verifiable answers prepared for Spendesk InfoSec and Legal Counsel.',
           items: [
             {
-              heading: 'How quickly can the first pilot depot go live?',
-              body: 'Connector ingestion and shadow-mode forecasting run in week two, with live planner decision support active by week four.',
+              heading: 'Are Spendesk workflows or documents ever used to train shared AI models?',
+              body: 'Strictly no. Zero training retention is contractually guaranteed inside the DPA and enforced technically via stateless EU inference gateways.',
             },
             {
-              heading: 'Does this require replacing our current WMS?',
-              body: 'No. Rain deploys an event-driven intelligence layer alongside your existing WMS and TMS platforms without disrupting daily freight movement.',
+              heading: 'How can Procurement enforce spend limits across multiple departments?',
+              body: 'Each Reservoir space carries an explicit monthly budget ceiling with soft alerts at 75% and hard enforcement at 100%, eliminating surprise AI invoices.',
             },
             {
-              heading: 'How are regional data residency rules enforced?',
-              body: 'Every data stream stays inside EU infrastructure with deterministic audit logging and role-based access scoped per hub.',
+              heading: 'What happens if an internal expert leaves Spendesk?',
+              body: 'Their peer-reviewed methods remain preserved and versioned inside the Spendesk private Reservoir, ensuring institutional expertise never walks out the door.',
+            },
+            {
+              heading: 'How fast can we execute the security questionnaire and DPA?',
+              body: 'Our pre-packaged EU security dossier and standard Article 28 DPA allow most fintech procurement teams to clear full review within 14 calendar days.',
             },
           ],
         },
         {
-          id: 'sec_vo_lead',
+          id: 'sec_sp_lead',
           kind: 'lead_form',
           enabled: true,
-          title: 'Share your hub priorities',
-          subtitle: 'Tell us which regional depots you want prioritized in the pilot scope.',
+          title: 'Request the Spendesk security & DPA pack',
+          subtitle: 'Invite InfoSec, DPO, or Legal stakeholders and receive the full compliance dossier immediately.',
           items: [],
         },
       ],
       embeds: {
-        video_id: null,
-        video_title: null,
+        video_id: 'vid_rain_spendesk_security',
+        video_title: 'Spendesk Reservoir Security, Rights & Audit Walkthrough',
+        booking_slug: 'founders-discovery',
+        envelope_token: 'rain_spendesk_dpa_sent_2026',
+        envelope_title: 'Rain Enterprise x Spendesk Data Processing Addendum (DPA)',
+        lead_capture_enabled: true,
+      },
+      generated_by_model: 'Rain Editorial Core',
+      views_count: 168,
+      leads_count: 13,
+      created_at: nowStr,
+      updated_at: nowStr,
+      published_at: nowStr,
+    },
+    {
+      id: 'land_rain_rainmakers_cohort_01',
+      slug: 'rain-rainmakers-cohort-01',
+      title: 'Rainmakers Cohort 01: Rain Falls. Expertise Rises.',
+      target_company: 'Rainmakers Cohort 01',
+      target_persona: 'Principal Operators & Method Creators',
+      status: 'published',
+      theme: 'ardoise_minimal',
+      eyebrow: 'DROP #01 · RAINMAKERS COHORT 01 · LIMITED SELECTION',
+      headline: 'Rain falls. Expertise rises. Turn lived mastery into signed Rain Drops.',
+      subheadline:
+        'Every great method carries a human signature. Join the founding cohort of 25 peer-reviewed practitioners launching curated Rain Drops with transparent 7.5% to 9.0% Ce qui pousse creator attribution.',
+      cta_primary_label: 'Book Cohort 01 Selection Call',
+      cta_primary_href: '/book/founders-discovery',
+      metrics: [
+        {
+          label: 'Ce Qui Pousse Share',
+          value: '7.5%-9.0%',
+          detail: 'Transparent, verifiable revenue attribution paid to named Rainmakers on every licensed run.',
+        },
+        {
+          label: 'Founding Selection',
+          value: '25 Seats',
+          detail: 'Curated Cohort 01 circle with peer review, attribution status badge, and dedicated Drop launch.',
+        },
+        {
+          label: 'Release Ritual',
+          value: 'Drop #01',
+          detail: 'Monthly curated releases featuring one named author, one peer review, and transparent proof.',
+        },
+      ],
+      sections: [
+        {
+          id: 'sec_rm_narrative',
+          kind: 'narrative',
+          enabled: true,
+          title: 'Le savoir-faire s’élève: why Rainmakers publish on Rain',
+          subtitle: 'The rain creates the conditions; human practitioners make the value rise. Never an anonymous prompt marketplace.',
+          items: [
+            {
+              heading: 'Signed methods with a real face and reputation',
+              body: 'Every skill published on Rain carries your name, years of craft, peer-review endorsements, and verified team adoption rather than an anonymous catalog ID.',
+              tag: '01 · Signature',
+            },
+            {
+              heading: 'Selection and peer review over raw volume',
+              body: 'Instead of ten thousand unverified templates, Rain launches curated monthly Rain Drops reviewed by seasoned operators before reaching enterprise teams.',
+              tag: '02 · Rain Drops',
+            },
+            {
+              heading: 'Ce qui pousse: radical reciprocity in the open',
+              body: 'Our public attribution ledger shows exactly how creators earn 7.5% to 9.0% recurring royalties on every verified enterprise execution of their methods.',
+              tag: '03 · Ce Qui Pousse',
+            },
+          ],
+        },
+        {
+          id: 'sec_rm_proof',
+          kind: 'proof_grid',
+          enabled: true,
+          title: 'Drop #01 cohort architecture & creator terms',
+          subtitle: 'Designed for VP Sales, Principal Architects, CFOs, and RevOps leaders ready to codify real operating craft.',
+          items: [
+            {
+              heading: 'Co-Editorial Production & Peer Review',
+              body: 'Rain editorial engineers pair with you to encode your methodology into a clean, versioned, testable skill package in under 10 days.',
+              tag: 'Drop #01 · Build',
+            },
+            {
+              heading: '7.5% to 9.0% Ce Qui Pousse Attribution',
+              body: 'Tiered creator royalties tracked cryptographically per execution receipt, settled monthly with full dashboard transparency.',
+              tag: 'Drop #01 · Reciprocity',
+            },
+            {
+              heading: 'Monthly Forecast Spotlight & Status Edition',
+              body: 'Featured across the monthly Rain Forecast executive briefing plus the limited non-commercial Rainmakers edition mark.',
+              tag: 'Drop #01 · Status',
+            },
+          ],
+        },
+        {
+          id: 'sec_rm_video',
+          kind: 'video_reel',
+          enabled: true,
+          title: 'Inside Drop #01: practitioner proof film',
+          subtitle: 'See how real enterprise operators transform lived domain playbooks into governed Rain methods.',
+          items: [
+            {
+              heading: '00:00 From operating craft to signed skill',
+              body: 'How founding practitioners structure discovery, qualification, and review methods for enterprise teams.',
+              tag: 'Chapter 01',
+            },
+            {
+              heading: '01:02 Peer review & Alan field validation',
+              body: 'Real-world validation showing how peer-reviewed methods outperform generic prompts.',
+              tag: 'Chapter 02',
+            },
+            {
+              heading: '01:58 Live Ce qui pousse royalty ledger',
+              body: 'Walkthrough of cryptographic usage receipts and monthly 7.5% to 9.0% creator attribution.',
+              tag: 'Chapter 03',
+            },
+          ],
+        },
+        {
+          id: 'sec_rm_booking',
+          kind: 'booking_embed',
+          enabled: true,
+          title: 'Book your Cohort 01 selection conversation',
+          subtitle: 'Meet directly with Tony, Vincent, or Yanez to pitch your signature method for Drop #01 or Drop #02.',
+          items: [
+            {
+              heading: '30-minute Rainmakers Selection Call',
+              body: 'Discuss your domain specialty, method structure, IP rights, and launch Drop calendar.',
+              tag: 'Cohort 01 Open',
+            },
+          ],
+        },
+        {
+          id: 'sec_rm_faq',
+          kind: 'faq',
+          enabled: true,
+          title: 'Rainmakers Cohort 01 FAQ',
+          subtitle: 'Transparent rules covering IP ownership, Ce qui pousse attribution, and peer review.',
+          items: [
+            {
+              heading: 'How is the 7.5% to 9.0% Ce qui pousse creator attribution calculated?',
+              body: 'Founding Cohort 01 creators start at 7.5% on licensed enterprise executions and rise to 9.0% once a method crosses three peer-verified enterprise deployments.',
+            },
+            {
+              heading: 'Do I retain intellectual property rights to my methodology?',
+              body: 'Yes. You keep full authorship and underlying IP ownership of your craft; Rain holds a clean distribution license to package, govern, and meter executions with enterprise teams.',
+            },
+            {
+              heading: 'Do I need to write code to publish a Rain Drop?',
+              body: 'No. Rain editorial engineers work alongside you to turn your frameworks, rubrics, and review checklists into structured, tested Reservoir methods.',
+            },
+            {
+              heading: 'How many practitioners are accepted into Cohort 01?',
+              body: 'Cohort 01 is strictly capped at 25 operators across GTM, Finance, Architecture, Legal, and Operations so every launch Drop receives dedicated editorial craft.',
+            },
+          ],
+        },
+        {
+          id: 'sec_rm_lead',
+          kind: 'lead_form',
+          enabled: true,
+          title: 'Apply for Rainmakers Cohort 01',
+          subtitle: 'Share your domain specialty and the signature method you want to launch as an upcoming Rain Drop.',
+          items: [],
+        },
+      ],
+      embeds: {
+        video_id: 'vid_rain_alan_proof',
+        video_title: 'Rainmakers Drop #01: Inside Alan & Founding Practitioner Proof',
         booking_slug: 'founders-discovery',
         envelope_token: null,
         envelope_title: null,
         lead_capture_enabled: true,
       },
       generated_by_model: 'Rain Editorial Core',
-      views_count: 94,
-      leads_count: 7,
-      created_at: nowStr,
-      updated_at: nowStr,
-      published_at: nowStr,
-    },
-    {
-      id: 'land_rain_founders_briefing',
-      slug: 'rain-founders-briefing',
-      title: 'Rain Executive Microsite: From Signal to Signed Revenue',
-      target_company: 'Enterprise Revenue Leaders',
-      target_persona: 'Chief Revenue Officer',
-      status: 'published',
-      theme: 'pousse_daylight',
-      eyebrow: 'RAIN BY ELEPHANT · EXECUTIVE MICROSITE',
-      headline: 'From verified buyer signal to signed revenue in one operating system.',
-      subheadline:
-        'Replace disconnected CRM tabs, stale slide decks, and unmanaged AI tools with a sovereign commercial cockpit uniting executive microsites, live booking, and self-serve signing.',
-      cta_primary_label: 'Book Founder Briefing',
-      cta_primary_href: '/book/founders-discovery',
-      metrics: [
-        {
-          label: 'Deal Cycle Compression',
-          value: '42 Days',
-          detail: 'Average days saved between executive discovery and countersigned commercial agreement.',
-        },
-        {
-          label: 'Executive Reply Rate',
-          value: '4.1x',
-          detail: 'Higher decision-maker engagement when outreach links to bespoke account microsites.',
-        },
-        {
-          label: 'AI Privacy Posture',
-          value: 'Zero Leak',
-          detail: 'Run local GPU inference through LM Studio or governed edge models with full auditability.',
-        },
-      ],
-      sections: [
-        {
-          id: 'sec_fb_narrative',
-          kind: 'narrative',
-          enabled: true,
-          title: 'One commercial rhythm for founders and enterprise teams',
-          subtitle: 'Every buyer touchpoint stays coherent from first observation to final signature.',
-          items: [
-            {
-              heading: 'Account microsites assembled in minutes',
-              body: 'Turn live CRM context, customer proof films, and commercial terms into a tailored executive briefing page ready to share.',
-              tag: 'Studio',
-            },
-            {
-              heading: 'Sovereign local AI with zero token anxiety',
-              body: 'Connect your local LM Studio workstation for private, zero-cost generation with automatic failover to governed edge inference.',
-              tag: 'Sovereign AI',
-            },
-            {
-              heading: 'Frictionless scheduling and contract closing',
-              body: 'Buyers watch the proof film, book a discovery slot, and sign the mutual NDA or order form on the exact same page.',
-              tag: 'Conversion',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_proof',
-          kind: 'proof_grid',
-          enabled: true,
-          title: 'Built for high-trust B2B buying committees',
-          subtitle: 'Everything a champion needs to align finance, legal, and technical leadership.',
-          items: [
-            {
-              heading: 'Live Vision Video Theater',
-              body: 'Embed chaptered customer case films directly inside the account briefing with clean executive framing.',
-              tag: 'Proof',
-            },
-            {
-              heading: 'Native Round-Robin Booking',
-              body: 'Connect buyers straight to founders or solution architects with instant calendar invites and CRM stage sync.',
-              tag: 'Velocity',
-            },
-            {
-              heading: 'Built-in E-Signature Room',
-              body: 'Attach ready-to-sign NDAs, pilot scopes, and order forms so champions never wait on email threads.',
-              tag: 'Closing',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_video',
-          kind: 'video_reel',
-          enabled: true,
-          title: 'Watch the Rain executive overview',
-          subtitle: 'A concise tour of how revenue teams compress enterprise sales cycles with Elephant.',
-          items: [
-            {
-              heading: 'Signal to signature walkthrough',
-              body: 'See live landing composition, sovereign LM Studio inference, and CRM lead sync.',
-              tag: 'Overview Film',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_booking',
-          kind: 'booking_embed',
-          enabled: true,
-          title: 'Meet the Rain leadership team',
-          subtitle: 'Pick a live slot to see Elephant configured around your top strategic accounts.',
-          items: [
-            {
-              heading: 'Founders Discovery Session',
-              body: 'Tailored live walkthrough with custom microsite generation for one of your active deals.',
-              tag: 'Direct Slot',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_docusign',
-          kind: 'docusign_cta',
-          enabled: true,
-          title: 'Start with a mutual pilot agreement',
-          subtitle: 'Inspect our standard commercial terms and sign directly in browser.',
-          items: [
-            {
-              heading: 'Rain Executive Pilot Mutual NDA & Scope',
-              body: 'Clear 30-day pilot deliverables, zero lock-in, and complete tenant data sovereignty.',
-              tag: 'E-Sign Ready',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_faq',
-          kind: 'faq',
-          enabled: true,
-          title: 'Executive briefing FAQ',
-          subtitle: 'Common questions from CROs, CIOs, and legal counsel.',
-          items: [
-            {
-              heading: 'Can we run AI generation strictly on our own hardware?',
-              body: 'Yes. Elephant connects directly from the browser to your local LM Studio server with zero cloud data egress, plus optional governed edge failover.',
-            },
-            {
-              heading: 'Where do leads submitted on a landing page go?',
-              body: 'Every submission automatically creates or updates the company, contact, deal, and activity timeline inside Elephant CRM.',
-            },
-          ],
-        },
-        {
-          id: 'sec_fb_lead',
-          kind: 'lead_form',
-          enabled: true,
-          title: 'Request a custom microsite for your next strategic deal',
-          subtitle: 'Tell us the target account and our team will prepare a live briefing.',
-          items: [],
-        },
-      ],
-      embeds: {
-        video_id: null,
-        video_title: 'Rain Executive Operating System Briefing',
-        booking_slug: 'founders-discovery',
-        envelope_token: 'rain_northwind_order_demo_2026',
-        envelope_title: 'Rain Executive Pilot Mutual NDA & Scope',
-        lead_capture_enabled: true,
-      },
-      generated_by_model: 'Rain Editorial Core',
-      views_count: 236,
-      leads_count: 19,
+      views_count: 274,
+      leads_count: 29,
       created_at: nowStr,
       updated_at: nowStr,
       published_at: nowStr,
@@ -815,8 +1082,75 @@ function buildSeededLandings(nowStr: string): StudioLandingRecord[] {
 }
 
 /**
- * Idempotently seeds the default AI profile (`ai_profiles`) and 3 flagship Rain
- * standalone landing pages (`studio_landings`) when empty.
+ * Idempotently upserts any missing seeded Rain showcase landing pages by ID/slug
+ * without ever overwriting existing user edits.
+ */
+export async function seedStudioLandings(
+  d1: D1Database,
+  tenantId: string,
+  nowMs: number,
+): Promise<void> {
+  let alreadySeededV2: string | null;
+  try {
+    alreadySeededV2 = await getMeta(d1, tenantId, STUDIO_LANDINGS_SHOWCASE_META_KEY);
+  } catch {
+    await ensureSchema(d1);
+    alreadySeededV2 = await getMeta(d1, tenantId, STUDIO_LANDINGS_SHOWCASE_META_KEY);
+  }
+  if (alreadySeededV2 === '1') {
+    return;
+  }
+
+  const nowStr = nowIso(nowMs);
+  const existingLandings = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
+  const existingById = new Map(existingLandings.map((item) => [item.id, item]));
+  const existingBySlug = new Map(
+    existingLandings.map((item) => [item.slug.trim().toLowerCase(), item]),
+  );
+
+  const toUpsert: StudioLandingRecord[] = [];
+  for (const template of buildSeededLandings(nowStr)) {
+    const existing =
+      existingById.get(template.id) ?? existingBySlug.get(template.slug.trim().toLowerCase());
+    if (!existing) {
+      toUpsert.push(template);
+      continue;
+    }
+    const hasLegacyVisionTag = existing.sections.some((sec) =>
+      sec.items.some((it) => (it.tag ?? '').toLowerCase().includes('vision film')),
+    );
+    const missingFaqOrVideo =
+      !existing.sections.some((sec) => sec.kind === 'faq') || !existing.embeds.video_id;
+    if (hasLegacyVisionTag || missingFaqOrVideo) {
+      toUpsert.push({
+        ...template,
+        id: existing.id,
+        views_count: Math.max(existing.views_count, template.views_count),
+        leads_count: Math.max(existing.leads_count, template.leads_count),
+        created_at: existing.created_at,
+        published_at: existing.published_at ?? template.published_at,
+      });
+    }
+  }
+
+  if (toUpsert.length > 0) {
+    await Promise.all(
+      toUpsert.map((landing) =>
+        putRecord(d1, tenantId, 'studio_landings', landing.id, landing, {
+          isSample: false,
+          createdAt: landing.created_at,
+          updatedAt: nowStr,
+        }),
+      ),
+    );
+  }
+
+  await setMeta(d1, tenantId, STUDIO_LANDINGS_SHOWCASE_META_KEY, '1');
+}
+
+/**
+ * Idempotently seeds the default AI profile (`ai_profiles`) and 4 showcase Rain
+ * standalone landing pages (`studio_landings`), upserting any missing showcase page cleanly.
  */
 export async function seedAiAndLandingsWorkspace(
   d1: D1Database,
@@ -824,27 +1158,20 @@ export async function seedAiAndLandingsWorkspace(
   nowMs: number,
 ): Promise<void> {
   const nowStr = nowIso(nowMs);
-  const existingProfiles = await listRecords<AiProfileRecord>(d1, tenantId, 'ai_profiles');
-  if (existingProfiles.length === 0) {
-    const profile = defaultAiProfile(nowStr);
-    await putRecord(d1, tenantId, 'ai_profiles', profile.id, profile, {
-      isSample: false,
-      createdAt: nowStr,
-      updatedAt: nowStr,
-    });
-  }
-
-  const existingLandings = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
-  if (existingLandings.length === 0) {
-    const seeded = buildSeededLandings(nowStr);
-    for (const landing of seeded) {
-      await putRecord(d1, tenantId, 'studio_landings', landing.id, landing, {
-        isSample: false,
-        createdAt: nowStr,
-        updatedAt: nowStr,
-      });
-    }
-  }
+  await Promise.all([
+    (async () => {
+      const existingProfiles = await listRecords<AiProfileRecord>(d1, tenantId, 'ai_profiles');
+      if (existingProfiles.length === 0) {
+        const profile = defaultAiProfile(nowStr);
+        await putRecord(d1, tenantId, 'ai_profiles', profile.id, profile, {
+          isSample: false,
+          createdAt: nowStr,
+          updatedAt: nowStr,
+        });
+      }
+    })(),
+    seedStudioLandings(d1, tenantId, nowMs),
+  ]);
 }
 
 async function fetchWithTimeout(
@@ -1022,22 +1349,22 @@ function buildEditorialBlueprint(input: {
       kind: 'narrative',
       enabled: true,
       title: `Designed specifically for ${company}`,
-      subtitle: `Built for ${persona} with a ${tone.toLowerCase()} focus on execution certainty.`,
+      subtitle: `Built for ${persona} with a ${tone.toLowerCase()} focus on Reservoir governance and execution certainty.`,
       items: [
         {
           heading: 'Clear commercial & technical scope from day one',
-          body: `${objective} Rain translates this directly into a phased six-week delivery cadence with transparent KPI gates.`,
+          body: `${objective} Rain Enterprise translates this directly into a phased six-week delivery cadence with transparent KPI gates.`,
           tag: 'Focus',
         },
         {
-          heading: 'Sovereign architecture with zero data leakage',
-          body: 'Combine private local GPU models via LM Studio with governed edge inference so proprietary business context remains strictly under your control.',
-          tag: 'Sovereignty',
+          heading: 'Private Reservoir with zero data leakage',
+          body: `Retain ${company} operating methods inside a tenant-isolated EU Reservoir governed by role-scoped rights, frozen versions, and budget ceilings.`,
+          tag: 'Reservoir',
         },
         {
-          heading: 'Co-owned handoff to your internal leads',
-          body: `Rain principal specialists work directly alongside ${company} stakeholders so capability compounds long after initial rollout.`,
-          tag: 'Enablement',
+          heading: 'Co-owned handoff with named Rainmakers',
+          body: `Rain principal specialists work directly alongside ${company} leads so institutional expertise rises and compounds long after initial rollout.`,
+          tag: 'Rainmakers',
         },
       ],
     },
@@ -1045,37 +1372,47 @@ function buildEditorialBlueprint(input: {
       id: 'sec_proof_grid',
       kind: 'proof_grid',
       enabled: true,
-      title: 'Execution milestones & measurable proof',
-      subtitle: 'Structured deliverables aligned to executive steering checkpoints.',
+      title: 'Execution milestones & Reservoir proof',
+      subtitle: 'Structured deliverables aligned to fortnightly executive steering checkpoints.',
       items: [
         {
           heading: 'Weeks 1 to 2: Alignment & Security Baseline',
-          body: `Map ${company} source systems, confirm data residency boundaries, and validate target workflow benchmarks.`,
-          tag: 'Phase 01',
+          body: `Map ${company} source systems, confirm EU data residency boundaries, and publish initial frozen v2.0 Reservoir methods.`,
+          tag: 'Phase 01 · v2.0',
         },
         {
           heading: 'Weeks 3 to 4: Live Production Pilot',
-          body: `Deploy the first production workflow for ${persona} teams with real telemetry and human-in-the-loop controls.`,
-          tag: 'Phase 02',
+          body: `Deploy the first production workflow for ${persona} teams with real-time execution receipts and human-in-the-loop review gates.`,
+          tag: 'Phase 02 · v2.1',
         },
         {
-          heading: 'Weeks 5 to 6: Scale & Governance Transfer',
-          body: 'Expand to full operational adoption with audit dashboards, cost caps, and internal champion documentation.',
-          tag: 'Phase 03',
+          heading: 'Weeks 5 to 6: Fleet Scale & Governance Transfer',
+          body: 'Expand to full operational adoption with budget ceilings, peer-review workflows, and internal Rainmaker certification.',
+          tag: 'Phase 03 · v3.0',
         },
       ],
     },
     {
       id: 'sec_video_reel',
       kind: 'video_reel',
-      enabled: Boolean(input.embeds.video_id || input.embeds.video_title),
-      title: 'Briefing film & live walkthrough',
-      subtitle: `Curated visual proof prepared for ${company}.`,
+      enabled: true,
+      title: 'Executive proof film & live walkthrough',
+      subtitle: `Curated visual walkthrough prepared specifically for ${company}.`,
       items: [
         {
-          heading: input.embeds.video_title || 'Rain Delivery Architecture Walkthrough',
-          body: 'Concise visual walkthrough highlighting live workflows, security posture, and deployment outcomes.',
-          tag: 'Vision Reel',
+          heading: '00:00 Sovereign Reservoir architecture overview',
+          body: 'Walkthrough of tenant-isolated EU boundaries, role-scoped permissions, and policy enforcement.',
+          tag: 'Chapter 01',
+        },
+        {
+          heading: '01:05 Live workflow execution & budget caps',
+          body: `See how ${persona} teams run verified methods with deterministic latency and spend controls.`,
+          tag: 'Chapter 02',
+        },
+        {
+          heading: '02:00 Cryptographic receipts & team handoff',
+          body: 'Inspect tamper-evident execution logs built for security, finance, and legal reviews.',
+          tag: 'Chapter 03',
         },
       ],
     },
@@ -1088,8 +1425,8 @@ function buildEditorialBlueprint(input: {
       items: [
         {
           heading: 'Executive Scoping & Architecture Review',
-          body: 'Direct live calendar availability with instant invite confirmation and video link.',
-          tag: 'Live Scheduling',
+          body: 'Direct 5-day live calendar availability with instant invite confirmation and video link.',
+          tag: 'Live 5-Day Slots',
         },
       ],
     },
@@ -1097,13 +1434,13 @@ function buildEditorialBlueprint(input: {
       id: 'sec_docusign_cta',
       kind: 'docusign_cta',
       enabled: Boolean(input.embeds.envelope_token),
-      title: 'Self-serve agreement room',
-      subtitle: 'Review commercial scope and countersign directly online with cryptographic audit trail.',
+      title: 'Self-serve Elephant Sign agreement room',
+      subtitle: 'Review commercial scope, inspect SHA-256 integrity seal, and countersign directly online.',
       items: [
         {
           heading: input.embeds.envelope_title || `${company} Pilot Scope & Mutual NDA`,
           body: 'Fixed-scope deliverables, clear milestone acceptance criteria, and full IP ownership.',
-          tag: 'E-Sign Ready',
+          tag: 'Elephant Sign',
         },
       ],
     },
@@ -1120,7 +1457,15 @@ function buildEditorialBlueprint(input: {
         },
         {
           heading: 'How is proprietary company data protected?',
-          body: 'Tenant-isolated storage, zero external model training retention, and optional local GPU execution ensure complete data sovereignty.',
+          body: 'Tenant-isolated EU storage, zero external model training retention, and deterministic policy gates ensure complete data sovereignty.',
+        },
+        {
+          heading: 'How are Reservoir versions and spend ceilings governed?',
+          body: 'Every published method carries an immutable version tag, role-scoped execution rights, and an enforceable monthly budget cap.',
+        },
+        {
+          heading: 'Who owns the custom workflows created during the engagement?',
+          body: `${company} retains 100% ownership of all custom methods, evaluation suites, and integration connectors stored in your private Reservoir.`,
         },
       ],
     },
@@ -1128,7 +1473,7 @@ function buildEditorialBlueprint(input: {
       id: 'sec_lead_form',
       kind: 'lead_form',
       enabled: input.embeds.lead_capture_enabled,
-      title: `Continue the conversation with Rain`,
+      title: 'Continue the conversation with Rain',
       subtitle: `Share priorities or invite colleagues from ${company} to receive the tailored briefing package.`,
       items: [],
     },
@@ -1139,7 +1484,7 @@ function buildEditorialBlueprint(input: {
     target_company: company,
     target_persona: persona,
     theme: input.theme,
-    eyebrow: `RAIN EXECUTIVE BRIEFING · ${company.toUpperCase()}`,
+    eyebrow: `RAIN ENTERPRISE BRIEFING · ${company.toUpperCase()}`,
     headline: `Accelerating ${company} with sovereign AI delivery built for ${persona}.`,
     subheadline: objective,
     cta_primary_label: ctaLabel,
@@ -1151,9 +1496,9 @@ function buildEditorialBlueprint(input: {
         detail: `Focused deployment roadmap tailored to ${company} priorities.`,
       },
       {
-        label: 'Data Sovereignty',
+        label: 'EU Data Residency',
         value: '100%',
-        detail: 'Zero external AI training leakage with verifiable audit trails.',
+        detail: 'Zero external AI training retention with cryptographic execution receipts.',
       },
       {
         label: 'Team Velocity',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SECTIONS } from '@vision/core';
-import { navFor } from './nav';
+import { navFor, unifiedSidebarFor } from './nav';
 
 describe('navFor', () => {
   it('shows Vision library, screenings, documents, and E-Signature to a manager without GTM or admin', () => {
@@ -71,5 +71,74 @@ describe('navFor', () => {
     expect(navFor(['platform.admin']).primary.map((item) => item.label)).not.toContain('Knowledge');
     expect(navFor([...SECTIONS]).primary.map((item) => item.label)).toContain('Knowledge');
     expect(navFor([...SECTIONS]).admin.map((item) => item.label)).not.toContain('Knowledge');
+  });
+});
+
+describe('unifiedSidebarFor', () => {
+  it('groups daily workspaces cleanly with zero duplicate paths across the unified sidebar', () => {
+    const sidebar = unifiedSidebarFor([...SECTIONS], { isGtmRuntime: true });
+
+    expect(sidebar.hasAnyGtm).toBe(true);
+    expect(sidebar.workspace.map((item) => item.label)).toEqual([
+      'Home',
+      'Messages',
+      'Inbox',
+      'Calendar',
+      'Docs',
+      'Tasks',
+    ]);
+    expect(sidebar.growth.map((item) => item.label)).toEqual([
+      'LinkedIn & Outreach',
+      'Contacts & Deals',
+      'Landing Pages',
+      'Elephant AI',
+    ]);
+    expect(sidebar.closingMediaTitle).toBe('Closing & Media');
+    expect(sidebar.closingMedia.map((item) => item.label)).toEqual([
+      'E-Signature',
+      'Videos',
+      'Screenings',
+      'Documents',
+    ]);
+    expect(sidebar.settingsTitle).toBe('Workspace Settings');
+    expect(sidebar.settings.map((item) => item.label)).toEqual([
+      'Integrations',
+      'Rain Playbooks',
+      'Knowledge',
+    ]);
+    expect(sidebar.admin.length).toBeGreaterThan(0);
+
+    const allPaths = [
+      ...sidebar.workspace,
+      ...sidebar.growth,
+      ...sidebar.closingMedia,
+      ...sidebar.settings,
+      ...sidebar.admin,
+    ].map((item) => item.to);
+    expect(new Set(allPaths).size).toBe(allPaths.length);
+    expect(sidebar.primaryAll.map((item) => item.to)).toEqual([
+      ...sidebar.workspace,
+      ...sidebar.growth,
+      ...sidebar.closingMedia,
+    ].map((item) => item.to));
+  });
+
+  it('never duplicates the root path when GTM sections exist without embedded GTM runtime', () => {
+    const sidebar = unifiedSidebarFor([...SECTIONS], { isGtmRuntime: false });
+    const rootItems = sidebar.primaryAll.filter((item) => item.to === '/');
+    expect(rootItems).toHaveLength(1);
+    expect(sidebar.closingMedia.find((item) => item.label === 'Library')?.to).toBe('/library');
+  });
+
+  it('returns Library & Media only for non-GTM staff without duplicate paths', () => {
+    const sidebar = unifiedSidebarFor(['videos', 'shares'], { isGtmRuntime: false });
+    expect(sidebar.hasAnyGtm).toBe(false);
+    expect(sidebar.workspace).toEqual([]);
+    expect(sidebar.growth).toEqual([]);
+    expect(sidebar.closingMediaTitle).toBe('Library & Media');
+    expect(sidebar.settings).toEqual([]);
+    expect(sidebar.admin).toEqual([]);
+    const paths = sidebar.primaryAll.map((item) => item.to);
+    expect(new Set(paths).size).toBe(paths.length);
   });
 });

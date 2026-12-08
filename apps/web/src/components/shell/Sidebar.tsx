@@ -1,53 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
-import { hasSection, type Section } from '@vision/core';
+import { hasSection } from '@vision/core';
 import type { InboxThreadRecord, OutboxMessageRecord } from '@vision/gtm-contract';
 import {
-  Bot,
-  Briefcase,
-  Building2,
-  Calendar,
-  CheckSquare,
   ChevronRight,
-  Clapperboard,
   Columns2,
-  FilePenLine,
-  Files,
-  FileText,
-  Globe,
-  Home,
-  Inbox,
-  Kanban,
-  Library,
-  MessageSquare,
-  MonitorPlay,
-  Plug,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
   Search,
-  Send,
+  Settings,
   Settings2,
-  ShieldCheck,
-  Sparkles,
-  type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { Lockup } from '@/components/brand/Logo';
+import { Lockup, Logo } from '@/components/brand/Logo';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
 import { useMacroChannels } from '@/lib/macro-workspace';
 import { canLoadShellGtmMeta, useViewerMeta } from '@/lib/viewer';
-import { navFor, type NavItem } from './nav';
+import { unifiedSidebarFor, type SidebarEntry } from './nav';
 import { useWorkspace } from './WorkspaceContext';
-
-interface SidebarEntry {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  section: Section;
-  altSection?: Section | undefined;
-  end?: boolean | undefined;
-  splitRoute?: string | undefined;
-}
 
 function itemMatchesPath(item: { to: string; end?: boolean | undefined }, pathname: string): boolean {
   if (item.to === '/') return pathname === '/';
@@ -55,7 +28,7 @@ function itemMatchesPath(item: { to: string; end?: boolean | undefined }, pathna
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
-function CompactNavList({
+function ExpandedNavList({
   items,
   onNavigate,
   badges,
@@ -70,6 +43,7 @@ function CompactNavList({
     <ul className="grid gap-0.5">
       {items.map(({ to, label, icon: Icon, end, splitRoute }) => {
         const count = badges?.[to];
+        const hasBadge = typeof count === 'number' && count > 0;
         return (
           <li key={to} className="group/row relative flex items-center">
             <NavLink
@@ -78,10 +52,10 @@ function CompactNavList({
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  'flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors duration-150 ease-standard',
+                  'flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   isActive
-                    ? 'bg-averse text-white shadow-xs dark:bg-pousse dark:text-averse'
-                    : 'text-foreground hover:bg-bruine/80 hover:text-heading dark:hover:bg-accent',
+                    ? 'bg-averse text-white shadow-xs dark:bg-pousse dark:font-semibold dark:text-averse'
+                    : 'text-foreground hover:bg-bruine/85 hover:text-heading dark:text-foreground/90 dark:hover:bg-accent dark:hover:text-heading',
                 )
               }
             >
@@ -89,17 +63,20 @@ function CompactNavList({
                 <>
                   <Icon
                     className={cn(
-                      'size-3.5 shrink-0',
-                      isActive ? 'text-pousse dark:text-averse' : 'text-ardoise dark:text-muted-foreground',
+                      'size-3.5 shrink-0 transition-colors',
+                      isActive
+                        ? 'text-pousse dark:text-averse'
+                        : 'text-ardoise group-hover/row:text-heading dark:text-muted-foreground dark:group-hover/row:text-heading',
                     )}
                     aria-hidden="true"
                   />
                   <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-                  {typeof count === 'number' && count > 0 ? (
+                  {hasBadge ? (
                     <span
                       aria-label={`${count} unread`}
                       className={cn(
-                        'inline-flex min-w-4 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums',
+                        'inline-flex min-w-4 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums transition-opacity',
+                        splitRoute && 'group-hover/row:opacity-0',
                         isActive
                           ? 'bg-pousse text-averse dark:bg-averse dark:text-pousse'
                           : 'bg-pousse-soft text-averse dark:bg-muted dark:text-pousse',
@@ -120,7 +97,7 @@ function CompactNavList({
                 }}
                 title={`Open ${label} in split view`}
                 aria-label={`Open ${label} in split view`}
-                className="pointer-events-none absolute right-1.5 inline-flex size-6 items-center justify-center rounded-md bg-card/90 text-ardoise opacity-0 shadow-xs transition-opacity hover:text-heading group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 dark:bg-averse dark:text-muted-foreground"
+                className="pointer-events-none absolute right-1.5 inline-flex size-6 items-center justify-center rounded-md border border-border/80 bg-card/95 text-ardoise opacity-0 shadow-xs transition-opacity hover:border-averse/40 hover:text-heading group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-averse-mid dark:text-foreground/85 dark:hover:text-pousse"
               >
                 <Columns2 className="size-3" aria-hidden="true" />
               </button>
@@ -149,7 +126,7 @@ function SidebarSectionGroup({
       <p className="px-2.5 pt-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
         {title}
       </p>
-      <CompactNavList items={items} onNavigate={onNavigate} badges={badges} />
+      <ExpandedNavList items={items} onNavigate={onNavigate} badges={badges} />
     </section>
   );
 }
@@ -164,7 +141,7 @@ function CollapsibleSettingsSection({
 }: {
   title: string;
   settingsItems: readonly SidebarEntry[];
-  adminItems: readonly NavItem[];
+  adminItems: readonly SidebarEntry[];
   defaultCollapsed: boolean;
   containsActiveRoute: boolean;
   onNavigate?: (() => void) | undefined;
@@ -187,14 +164,6 @@ function CollapsibleSettingsSection({
   const open = userToggled !== null ? userToggled : !defaultCollapsed || containsActiveRoute;
   const totalCount = settingsItems.length + adminItems.length;
 
-  const adminEntries: SidebarEntry[] = adminItems.map((item) => ({
-    to: item.to,
-    label: item.label,
-    icon: item.icon,
-    section: item.section,
-    end: item.end,
-  }));
-
   return (
     <section aria-label={title} className="grid gap-1 border-t border-border/70 pt-2.5">
       <button
@@ -202,7 +171,7 @@ function CollapsibleSettingsSection({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setUserToggled(!open)}
-        className="flex h-7 w-full items-center justify-between rounded-lg px-2.5 text-left transition-colors hover:bg-bruine/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
+        className="flex h-7 w-full items-center justify-between rounded-lg px-2.5 text-left transition-colors hover:bg-bruine/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
       >
         <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
           <Settings2 className="size-3" aria-hidden="true" />
@@ -224,16 +193,21 @@ function CollapsibleSettingsSection({
       {open ? (
         <div id={panelId} className="grid gap-2.5 pt-0.5">
           {settingsItems.length > 0 ? (
-            <CompactNavList items={settingsItems} onNavigate={onNavigate} />
+            <ExpandedNavList items={settingsItems} onNavigate={onNavigate} />
           ) : null}
-          {adminEntries.length > 0 ? (
-            <div className={cn('grid gap-1', settingsItems.length > 0 && 'border-t border-border/60 pt-2')}>
+          {adminItems.length > 0 ? (
+            <div
+              className={cn(
+                'grid gap-1',
+                settingsItems.length > 0 && 'border-t border-border/60 pt-2',
+              )}
+            >
               {settingsItems.length > 0 ? (
                 <p className="px-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-ardoise/80 dark:text-muted-foreground">
                   Administration
                 </p>
               ) : null}
-              <CompactNavList items={adminEntries} onNavigate={onNavigate} />
+              <ExpandedNavList items={adminItems} onNavigate={onNavigate} />
             </div>
           ) : null}
         </div>
@@ -242,26 +216,185 @@ function CollapsibleSettingsSection({
   );
 }
 
-/** Navigation shared by the collapsible desktop Elephant sidebar and the mobile sheet. */
-export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
+function CollapsedSidebarView({
+  groups,
+  badges,
+  settingsHref,
+  settingsTitle,
+  settingsContainsActive,
+  showSettingsGroup,
+  allowCollapse,
+  onNavigate,
+  onQuickCreate,
+  onQuickSearch,
+  onToggleCollapse,
+}: {
+  groups: readonly (readonly SidebarEntry[])[];
+  badges: Readonly<Record<string, number>>;
+  settingsHref: string;
+  settingsTitle: string;
+  settingsContainsActive: boolean;
+  showSettingsGroup: boolean;
+  allowCollapse: boolean;
+  onNavigate?: (() => void) | undefined;
+  onQuickCreate: () => void;
+  onQuickSearch: () => void;
+  onToggleCollapse: () => void;
+}) {
+  const nonEmptyGroups = groups.filter((group) => group.length > 0);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col items-center">
+      {/* Compact Elephant Mark */}
+      <div className="flex shrink-0 flex-col items-center gap-2 px-2 pb-2.5 pt-3">
+        <Link
+          to="/"
+          onClick={onNavigate}
+          title="Elephant"
+          aria-label="Elephant home"
+          className="inline-flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-bruine/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
+        >
+          <Logo decorative className="size-6" />
+        </Link>
+
+        {/* Compact Quick Create (+) & Search */}
+        <button
+          type="button"
+          onClick={onQuickCreate}
+          title="Quick Create (C)"
+          aria-label="Quick Create"
+          className="inline-flex size-10 items-center justify-center rounded-xl bg-pousse text-averse shadow-xs transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Plus className="size-4 stroke-[2.5]" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onQuickSearch}
+          title="Search & Elephant AI (Cmd+K)"
+          aria-label="Quick search"
+          className="inline-flex size-10 items-center justify-center rounded-xl border border-border/80 bg-bruine/55 text-ardoise transition-colors hover:border-averse/35 hover:bg-bruine hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:bg-muted/60 dark:text-muted-foreground dark:hover:border-pousse/40 dark:hover:bg-accent dark:hover:text-heading"
+        >
+          <Search className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="h-px w-8 shrink-0 bg-border/80" aria-hidden="true" />
+
+      {/* Centered 40x40 Workspace Icons */}
+      <nav
+        aria-label="Primary"
+        className="flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5"
+      >
+        {nonEmptyGroups.map((group, groupIndex) => (
+          <Fragment key={group[0]?.to ?? groupIndex}>
+            {groupIndex > 0 ? (
+              <div className="my-1 h-px w-6 shrink-0 bg-border/70" aria-hidden="true" />
+            ) : null}
+            <ul className="flex w-full flex-col items-center gap-1">
+              {group.map(({ to, label, icon: Icon, end }) => {
+                const count = badges[to];
+                const hasBadge = typeof count === 'number' && count > 0;
+                return (
+                  <li key={to} className="relative flex w-full items-center justify-center">
+                    <NavLink
+                      to={to}
+                      end={end ?? false}
+                      onClick={onNavigate}
+                      title={hasBadge ? `${label} (${count})` : label}
+                      aria-label={label}
+                      className={({ isActive }) =>
+                        cn(
+                          'relative inline-flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                          isActive
+                            ? 'bg-averse text-pousse shadow-xs dark:bg-pousse dark:text-averse'
+                            : 'text-ardoise hover:bg-bruine/85 hover:text-heading dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-heading',
+                        )
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          {isActive ? (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -left-3 top-2 h-6 w-1 rounded-r-full bg-averse dark:bg-pousse"
+                            />
+                          ) : null}
+                          <Icon className="size-[18px]" aria-hidden="true" />
+                          {hasBadge ? (
+                            <span
+                              data-unread-dot="true"
+                              data-badge-count={count}
+                              aria-hidden="true"
+                              className="absolute right-1.5 top-1.5 size-2 rounded-full bg-eclaircie ring-2 ring-card"
+                            />
+                          ) : null}
+                        </>
+                      )}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </Fragment>
+        ))}
+      </nav>
+
+      {/* Bottom Controls: Settings Gear + Expand Toggle */}
+      <div className="flex w-full shrink-0 flex-col items-center gap-1.5 border-t border-border/70 py-2.5">
+        {showSettingsGroup ? (
+          <Link
+            to={settingsHref}
+            onClick={onNavigate}
+            title={settingsTitle}
+            aria-label={settingsTitle}
+            className={cn(
+              'inline-flex size-10 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              settingsContainsActive
+                ? 'bg-averse text-pousse shadow-xs dark:bg-pousse dark:text-averse'
+                : 'text-ardoise hover:bg-bruine/85 hover:text-heading dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-heading',
+            )}
+          >
+            <Settings className="size-[18px]" aria-hidden="true" />
+          </Link>
+        ) : null}
+
+        {allowCollapse ? (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Expand sidebar (Cmd+.)"
+            aria-label="Expand sidebar menu"
+            className="inline-flex size-10 items-center justify-center rounded-xl text-ardoise transition-colors hover:bg-bruine/85 hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-heading"
+          >
+            <PanelLeftOpen className="size-[18px]" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Navigation shared by the unified collapsible desktop sidebar (256px / 64px) and the mobile sheet. */
+export function SidebarContent({
+  onNavigate,
+  collapsed = false,
+  allowCollapse = false,
+}: {
+  onNavigate?: (() => void) | undefined;
+  collapsed?: boolean | undefined;
+  allowCollapse?: boolean | undefined;
+}) {
   const { data: user } = useMe();
   const { pathname } = useLocation();
+  const { setCreateOpen, setPaletteOpen, toggleSidebar } = useWorkspace();
   const sections = user?.sections ?? [];
   const meta = useViewerMeta(canLoadShellGtmMeta(pathname, user?.sections));
   const isGtmRuntime = Boolean(meta.data?.gtmRuntime);
 
-  const nav = navFor(sections);
   const canCrm = hasSection(sections, 'gtm.crm');
   const canOutreach = hasSection(sections, 'gtm.outreach');
   const canInbox = hasSection(sections, 'gtm.inbox');
-  const canConnections = hasSection(sections, 'gtm.connections');
-  const canSkills = hasSection(sections, 'gtm.skills');
-  const canAgent = hasSection(sections, 'gtm.agent');
-  const hasAnyGtm = canCrm || canOutreach || canInbox || canConnections || canSkills || canAgent;
-
-  const allow = (entry: SidebarEntry) =>
-    hasSection(sections, entry.section) ||
-    (entry.altSection ? hasSection(sections, entry.altSection) : false);
 
   const outboxQuery = useQuery({
     queryKey: gtmV2Keys.outbox(),
@@ -293,234 +426,184 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
   if (isGtmRuntime && openThreads > 0) badges['/gtm/inbox'] = openThreads;
   if (isGtmRuntime && unreadChat > 0) badges['/chat'] = unreadChat;
 
-  const workspaceItems: SidebarEntry[] = hasAnyGtm
-    ? (
-        [
-          {
-            to: '/',
-            label: 'Home',
-            icon: Home,
-            section: 'gtm.crm' as Section,
-            altSection: 'gtm.agent' as Section,
-            end: true,
-          },
-          {
-            to: '/chat',
-            label: 'Messages',
-            icon: MessageSquare,
-            section: 'gtm.crm' as Section,
-            splitRoute: '/chat',
-          },
-          {
-            to: '/gtm/inbox',
-            label: 'Inbox',
-            icon: Inbox,
-            section: 'gtm.inbox' as Section,
-            splitRoute: '/gtm/inbox',
-          },
-          {
-            to: '/calendar',
-            label: 'Calendar',
-            icon: Calendar,
-            section: 'gtm.crm' as Section,
-            altSection: 'gtm.connections' as Section,
-            splitRoute: '/calendar',
-          },
-          {
-            to: '/docs',
-            label: 'Docs',
-            icon: FileText,
-            section: 'gtm.crm' as Section,
-            splitRoute: '/docs',
-          },
-          {
-            to: '/tasks',
-            label: 'Tasks',
-            icon: CheckSquare,
-            section: 'gtm.crm' as Section,
-            splitRoute: '/tasks',
-          },
-        ] satisfies SidebarEntry[]
-      ).filter(allow)
-    : [];
-
-  const growthItems: SidebarEntry[] = hasAnyGtm
-    ? (
-        [
-          {
-            to: '/gtm/outbound',
-            label: 'LinkedIn & Outreach',
-            icon: Send,
-            section: 'gtm.outreach' as Section,
-            splitRoute: '/gtm/outbound',
-          },
-          {
-            to: '/gtm/crm',
-            label: 'Contacts & Deals',
-            icon: Kanban,
-            section: 'gtm.crm' as Section,
-            splitRoute: '/gtm/crm',
-          },
-          {
-            to: '/landings',
-            label: 'Landing Pages',
-            icon: Globe,
-            section: 'gtm.outreach' as Section,
-            altSection: 'shares' as Section,
-            splitRoute: '/landings',
-          },
-          {
-            to: '/gtm/agent',
-            label: 'Elephant AI',
-            icon: Bot,
-            section: 'gtm.agent' as Section,
-            splitRoute: '/gtm/agent',
-          },
-        ] satisfies SidebarEntry[]
-      ).filter(allow)
-    : [];
-
-  const closingMediaItems: SidebarEntry[] = hasAnyGtm
-    ? (
-        [
-          {
-            to: '/sign',
-            label: 'E-Signature',
-            icon: FilePenLine,
-            section: 'shares' as Section,
-            splitRoute: '/sign',
-          },
-          {
-            to: isGtmRuntime ? '/library' : '/',
-            label: isGtmRuntime ? 'Videos' : 'Library',
-            icon: Clapperboard,
-            section: 'videos' as Section,
-            end: !isGtmRuntime,
-            splitRoute: '/library',
-          },
-          {
-            to: '/screenings',
-            label: 'Screenings',
-            icon: MonitorPlay,
-            section: 'shares' as Section,
-          },
-          {
-            to: '/documents',
-            label: 'Documents',
-            icon: Files,
-            section: 'shares' as Section,
-          },
-        ] satisfies SidebarEntry[]
-      ).filter(allow)
-    : (
-        [
-          { to: '/', label: 'Library', icon: Clapperboard, section: 'videos' as Section, end: true },
-          { to: '/customers', label: 'Customers', icon: Building2, section: 'videos' as Section },
-          { to: '/anonymised', label: 'Anonymised', icon: ShieldCheck, section: 'videos' as Section },
-          { to: '/search', label: 'Search', icon: Search, section: 'videos' as Section },
-          { to: '/screenings', label: 'My screenings', icon: MonitorPlay, section: 'shares' as Section },
-          { to: '/documents', label: 'Documents', icon: Files, section: 'shares' as Section },
-          { to: '/deal-rooms', label: 'Deal rooms', icon: Briefcase, section: 'shares' as Section },
-          { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' as Section },
-          { to: '/knowledge', label: 'Knowledge', icon: Library, section: 'knowledge' as Section },
-        ] satisfies SidebarEntry[]
-      ).filter(allow);
-
-  const settingsItems: SidebarEntry[] = hasAnyGtm
-    ? (
-        [
-          {
-            to: '/gtm/connections',
-            label: 'Integrations',
-            icon: Plug,
-            section: 'gtm.connections' as Section,
-            splitRoute: '/gtm/connections',
-          },
-          {
-            to: '/gtm/skills',
-            label: 'Rain Playbooks',
-            icon: Sparkles,
-            section: 'gtm.skills' as Section,
-            splitRoute: '/gtm/skills',
-          },
-          {
-            to: '/knowledge',
-            label: 'Knowledge',
-            icon: Library,
-            section: 'knowledge' as Section,
-          },
-        ] satisfies SidebarEntry[]
-      ).filter(allow)
-    : [];
+  const sidebarNav = unifiedSidebarFor(sections, { isGtmRuntime });
 
   const settingsContainsActive =
-    settingsItems.some((item) => itemMatchesPath(item, pathname)) ||
-    nav.admin.some((item) => itemMatchesPath(item, pathname));
+    sidebarNav.settings.some((item) => itemMatchesPath(item, pathname)) ||
+    sidebarNav.admin.some((item) => itemMatchesPath(item, pathname));
 
-  const showSettingsGroup = settingsItems.length > 0 || nav.admin.length > 0;
-  const settingsTitle = settingsItems.length > 0 ? 'Workspace Settings' : 'Administration';
+  const showSettingsGroup = sidebarNav.settings.length > 0 || sidebarNav.admin.length > 0;
+  const settingsHref =
+    sidebarNav.settings[0]?.to ?? sidebarNav.admin[0]?.to ?? '/admin/settings';
+
+  const handleQuickCreate = () => {
+    onNavigate?.();
+    setCreateOpen(true);
+  };
+
+  const handleQuickSearch = () => {
+    onNavigate?.();
+    setPaletteOpen(true);
+  };
+
+  if (collapsed) {
+    return (
+      <CollapsedSidebarView
+        groups={[sidebarNav.workspace, sidebarNav.growth, sidebarNav.closingMedia]}
+        badges={badges}
+        settingsHref={settingsHref}
+        settingsTitle={sidebarNav.settingsTitle}
+        settingsContainsActive={settingsContainsActive}
+        showSettingsGroup={showSettingsGroup}
+        allowCollapse={allowCollapse}
+        onNavigate={onNavigate}
+        onQuickCreate={handleQuickCreate}
+        onQuickSearch={handleQuickSearch}
+        onToggleCollapse={toggleSidebar}
+      />
+    );
+  }
 
   return (
-    <div className="flex h-full flex-col gap-5 overflow-y-auto px-3 py-4">
-      <div className="flex items-center justify-between px-2">
-        <Link
-          to="/"
-          onClick={onNavigate}
-          aria-label="Elephant home"
-          className="inline-flex rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <Lockup />
-        </Link>
-        {hasAnyGtm ? (
-          <span className="rounded-md bg-pousse-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-averse">
-            Rain
-          </span>
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Single Brand Header Row */}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-2.5 pt-3.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link
+            to="/"
+            onClick={onNavigate}
+            aria-label="Elephant home"
+            className="inline-flex shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Lockup />
+          </Link>
+          {sidebarNav.hasAnyGtm ? (
+            <span className="rounded-md bg-pousse-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-averse">
+              Rain
+            </span>
+          ) : null}
+        </div>
+        {allowCollapse ? (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Collapse sidebar (Cmd+.)"
+            aria-label="Collapse navigation"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-ardoise/75 opacity-60 transition-all hover:bg-bruine/85 hover:text-heading hover:opacity-100 group-hover/sidebar:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:text-muted-foreground/75 dark:hover:bg-accent dark:hover:text-heading"
+          >
+            <PanelLeftClose className="size-3.5" aria-hidden="true" />
+          </button>
         ) : null}
       </div>
 
-      <nav aria-label="Primary" className="grid gap-4">
+      {/* Quick Action Row: + Quick Create (C) & Search (Cmd+K) */}
+      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-3">
+        <button
+          type="button"
+          onClick={handleQuickCreate}
+          title="Quick Create (C)"
+          aria-label="Quick Create"
+          className="inline-flex h-8 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg bg-pousse px-2.5 text-xs font-semibold text-averse shadow-xs transition-all hover:brightness-95 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Plus className="size-3.5 shrink-0 stroke-[2.5]" aria-hidden="true" />
+            <span className="truncate">Quick Create</span>
+          </span>
+          <kbd className="rounded bg-averse/12 px-1 py-0.5 font-mono text-[10px] font-semibold leading-none text-averse/80">
+            C
+          </kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleQuickSearch}
+          title="Search & Elephant AI (Cmd+K)"
+          aria-label="Quick search"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-bruine/55 px-2 text-ardoise transition-colors hover:border-averse/35 hover:bg-bruine hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:bg-muted/60 dark:text-muted-foreground dark:hover:border-pousse/40 dark:hover:bg-accent dark:hover:text-heading"
+        >
+          <Search className="size-3.5 shrink-0" aria-hidden="true" />
+          <kbd className="font-mono text-[10px] font-medium leading-none">⌘K</kbd>
+        </button>
+      </div>
+
+      {/* Primary Workspace Navigation */}
+      <nav
+        aria-label="Primary"
+        className="flex-1 space-y-4 overflow-y-auto border-t border-border/60 px-3 py-3"
+      >
         <SidebarSectionGroup
           title="Workspace"
-          items={workspaceItems}
+          items={sidebarNav.workspace}
           onNavigate={onNavigate}
           badges={badges}
         />
 
         <SidebarSectionGroup
           title="Growth & Sales"
-          items={growthItems}
+          items={sidebarNav.growth}
           onNavigate={onNavigate}
           badges={badges}
         />
 
         <SidebarSectionGroup
-          title={hasAnyGtm ? 'Closing & Media' : 'Library & Media'}
-          items={closingMediaItems}
+          title={sidebarNav.closingMediaTitle}
+          items={sidebarNav.closingMedia}
           onNavigate={onNavigate}
         />
 
         {showSettingsGroup ? (
           <CollapsibleSettingsSection
-            title={settingsTitle}
-            settingsItems={settingsItems}
-            adminItems={nav.admin}
-            defaultCollapsed={hasAnyGtm && isGtmRuntime}
+            title={sidebarNav.settingsTitle}
+            settingsItems={sidebarNav.settings}
+            adminItems={sidebarNav.admin}
+            defaultCollapsed={sidebarNav.hasAnyGtm && isGtmRuntime}
             containsActiveRoute={settingsContainsActive}
             onNavigate={onNavigate}
           />
         ) : null}
       </nav>
+
+      {/* Footer Collapse Toggle */}
+      {allowCollapse ? (
+        <div className="shrink-0 border-t border-border/70 px-3 py-2">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Collapse sidebar (Cmd+.)"
+            aria-label="Collapse sidebar menu"
+            className="flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium text-ardoise transition-colors hover:bg-bruine/80 hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-heading"
+          >
+            <span className="inline-flex items-center gap-2">
+              <PanelLeftClose className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Collapse</span>
+            </span>
+            <kbd className="rounded border border-border/80 bg-bruine/70 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-ardoise dark:bg-muted dark:text-muted-foreground">
+              ⌘.
+            </kbd>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
+/** Single unified desktop sidebar that smoothly switches between expanded (256px) and compact (64px) icon mode. */
 export function Sidebar() {
   const { sidebarOpen, focusMode } = useWorkspace();
-  if (!sidebarOpen || focusMode) return null;
+  if (focusMode) return null;
+
+  const collapsed = !sidebarOpen;
 
   return (
-    <aside className="fixed inset-y-0 left-12 z-30 hidden w-64 border-r border-border bg-card lg:block">
-      <SidebarContent />
+    <aside
+      aria-label="Workspace navigation"
+      data-sidebar-state={collapsed ? 'collapsed' : 'expanded'}
+      className={cn(
+        'group/sidebar fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border bg-card transition-[width] duration-200 ease-standard lg:flex',
+        collapsed ? 'w-16' : 'w-64',
+      )}
+    >
+      <SidebarContent collapsed={collapsed} allowCollapse />
     </aside>
   );
 }

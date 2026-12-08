@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v5';
+export const SEED_VERSION = 'v6';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -267,16 +267,22 @@ async function runInitialize(
   const recheck = schemaEnsured ? seeded : await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
-  // Non-destructive one-time upgrade for existing v1/v2/v3/v4 tenants
-  if (recheck === 'v1' || recheck === 'v2' || recheck === 'v3' || recheck === 'v4') {
+  // Non-destructive one-time upgrade for existing v1/v2/v3/v4/v5 tenants
+  if (
+    recheck === 'v1' ||
+    recheck === 'v2' ||
+    recheck === 'v3' ||
+    recheck === 'v4' ||
+    recheck === 'v5'
+  ) {
     const upgradeLock = await d1
       .prepare(
-        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v5_lock', '1')",
+        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v6_lock', '1')",
       )
       .bind(tenantId)
       .run();
     if ((upgradeLock.meta.changes ?? 0) === 0) {
-      await waitForSeedCompletion(d1, tenantId, '_upgrade_v5_lock');
+      await waitForSeedCompletion(d1, tenantId, '_upgrade_v6_lock');
       return;
     }
     try {
@@ -284,7 +290,7 @@ async function runInitialize(
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
     } catch (err) {
       await d1
-        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v5_lock'")
+        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v6_lock'")
         .bind(tenantId)
         .run()
         .catch(() => undefined);
@@ -320,7 +326,7 @@ async function runInitialize(
 }
 
 /**
- * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v5'`).
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v6'`).
  * Runs entirely within the current request context with atomic SQLite locking so no Promise is shared across requests.
  */
 export async function ensureInitialized(
@@ -403,6 +409,83 @@ export async function putRecord<T>(
     .run();
 
   return data;
+}
+
+export interface BatchRecordInput<T = unknown> {
+  collection: GtmCollection;
+  id: string;
+  data: T;
+  isSample?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** Inserts or updates multiple records in chunked SQLite batch transactions. */
+export async function putRecordsBatch(
+  d1: D1Database,
+  tenantId: string,
+  items: readonly BatchRecordInput[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const fallbackIso = new Date().toISOString();
+  const stmtSql = `INSERT INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tenant_id, collection, id)
+       DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`;
+  const chunkSize = 50;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const stmts = chunk.map((item) => {
+      const createdAt = item.createdAt ?? fallbackIso;
+      const updatedAt = item.updatedAt ?? createdAt;
+      const isSampleInt = item.isSample ? 1 : 0;
+      return d1
+        .prepare(stmtSql)
+        .bind(
+          tenantId,
+          item.collection,
+          item.id,
+          JSON.stringify(item.data),
+          isSampleInt,
+          createdAt,
+          updatedAt,
+        );
+    });
+    await d1.batch(stmts);
+  }
+}
+
+/** Idempotently inserts records whose `(tenant_id, collection, id)` does not yet exist, never overwriting existing rows. */
+export async function putRecordsIfMissingBatch(
+  d1: D1Database,
+  tenantId: string,
+  items: readonly BatchRecordInput[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const fallbackIso = new Date().toISOString();
+  const stmtSql = `INSERT OR IGNORE INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`;
+  const chunkSize = 50;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const stmts = chunk.map((item) => {
+      const createdAt = item.createdAt ?? fallbackIso;
+      const updatedAt = item.updatedAt ?? createdAt;
+      const isSampleInt = item.isSample ? 1 : 0;
+      return d1
+        .prepare(stmtSql)
+        .bind(
+          tenantId,
+          item.collection,
+          item.id,
+          JSON.stringify(item.data),
+          isSampleInt,
+          createdAt,
+          updatedAt,
+        );
+    });
+    await d1.batch(stmts);
+  }
 }
 
 export async function deleteRecord(

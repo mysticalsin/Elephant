@@ -17,6 +17,8 @@ import {
   newPrefixedId,
   nowIso,
   putRecord,
+  putRecordsIfMissingBatch,
+  type BatchRecordInput,
 } from './store.js';
 
 export type MacroAiRunner = Ai | WorkersAiRunner;
@@ -479,9 +481,16 @@ function buildGroundedDocBlock(
   return lines.join('\n');
 }
 
-function isoAtDayHour(baseMs: number, dayOffset: number, hourUtc: number, minuteUtc = 0): string {
+function weekdayIsoInCurrentWeek(
+  baseMs: number,
+  weekdayIndex0To4: number,
+  hourUtc: number,
+  minuteUtc = 0,
+): string {
   const d = new Date(baseMs);
-  d.setUTCDate(d.getUTCDate() + dayOffset);
+  const utcDay = d.getUTCDay();
+  const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
+  d.setUTCDate(d.getUTCDate() + diffToMonday + weekdayIndex0To4);
   d.setUTCHours(hourUtc, minuteUtc, 0, 0);
   return d.toISOString();
 }
@@ -494,16 +503,18 @@ function dateOnlyAtOffset(baseMs: number, dayOffset: number): string {
 
 /**
  * Seeds the collaborative Elephant OS workspace (5 channels, 3 founder DMs, threaded messages
- * with curved-spine replies & structured mentions, 4 rich Docs, and 6 Tasks with
- * calendar time-blocks). Idempotent: exits immediately when channels already exist.
+ * with curved-spine replies & structured mentions, 5 rich Docs, and 8 Tasks with
+ * 4 workweek calendar time-blocks). Idempotent: exits immediately when channels already exist
+ * unless `opts.mergeMissing` is true (used once during non-destructive v6 upgrades).
  */
 export async function seedMacroWorkspace(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  opts?: { mergeMissing?: boolean },
 ): Promise<void> {
   const existingChannels = await listRecords<MacroChannel>(d1, tenantId, 'channels');
-  if (existingChannels.length > 0) return;
+  if (!opts?.mergeMissing && existingChannels.length > 0) return;
 
   const ts = (minutesAgo: number) => nowIso(nowMs - minutesAgo * 60_000);
 
@@ -519,7 +530,7 @@ export async function seedMacroWorkspace(
       pinned: true,
       created_by: 'tony.walteur@gmail.com',
       created_at: ts(420),
-      updated_at: ts(22),
+      updated_at: ts(18),
     },
     {
       id: 'chan_outbound',
@@ -532,7 +543,7 @@ export async function seedMacroWorkspace(
       pinned: true,
       created_by: 'tony.walteur@gmail.com',
       created_at: ts(415),
-      updated_at: ts(16),
+      updated_at: ts(14),
     },
     {
       id: 'chan_deals',
@@ -545,7 +556,7 @@ export async function seedMacroWorkspace(
       pinned: true,
       created_by: 'vincent.maquis@gmail.com',
       created_at: ts(410),
-      updated_at: ts(9),
+      updated_at: ts(8),
     },
     {
       id: 'chan_wins',
@@ -558,7 +569,7 @@ export async function seedMacroWorkspace(
       pinned: false,
       created_by: 'yanezsondagur@gmail.com',
       created_at: ts(405),
-      updated_at: ts(30),
+      updated_at: ts(22),
     },
     {
       id: 'chan_skills',
@@ -571,7 +582,7 @@ export async function seedMacroWorkspace(
       pinned: false,
       created_by: 'tony.walteur@gmail.com',
       created_at: ts(400),
-      updated_at: ts(55),
+      updated_at: ts(28),
     },
     {
       id: 'dm_tony_vincent',
@@ -610,17 +621,9 @@ export async function seedMacroWorkspace(
       pinned: true,
       created_by: 'ai@elephant.rain',
       created_at: ts(380),
-      updated_at: ts(12),
+      updated_at: ts(6),
     },
   ];
-
-  for (const ch of channels) {
-    await putRecord(d1, tenantId, 'channels', ch.id, ch, {
-      isSample: true,
-      createdAt: ch.created_at,
-      updatedAt: ch.updated_at,
-    });
-  }
 
   const messages: MacroChannelMessage[] = [
     // #deals - active enterprise threads with inline spines
@@ -633,7 +636,7 @@ export async function seedMacroWorkspace(
       author_name: 'Yanez Sondagur',
       author_email: 'yanezsondagur@gmail.com',
       author_role: 'founder',
-      body: 'Thomas Mercier reviewed our security brief for @Spendesk EMEA RevOps & Approval Governance ($96k). Procurement asked for the mutual NDA + MSA bundle today so we can lock Q2 signature.',
+      body: 'Thomas Mercier reviewed our security brief for @Spendesk EMEA RevOps & Approval Governance ($96k). Procurement asked for the Pilot & GDPR DPA envelope today so we can lock Q2 signature.',
       mentions: [
         {
           kind: 'deal',
@@ -651,10 +654,10 @@ export async function seedMacroWorkspace(
         },
         {
           kind: 'envelope',
-          id: 'env_spendesk_msa',
-          label: 'Spendesk Enterprise MSA + DPA',
-          subtitle: 'Elephant Sign',
-          href: '/sign',
+          id: 'env_spendesk_dpa',
+          label: 'Rain x Spendesk Enterprise Pilot & DPA',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_spendesk_dpa',
         },
       ],
       reactions: [
@@ -664,8 +667,8 @@ export async function seedMacroWorkspace(
       attachments: [
         {
           kind: 'envelope',
-          label: 'Open Spendesk Agreement in Elephant Sign',
-          href: '/sign',
+          label: 'Open Spendesk Pilot & DPA in Elephant Sign',
+          href: '/sign?envelope=env_spendesk_dpa',
         },
       ],
       converted_task_id: 'task_spendesk_msa',
@@ -771,8 +774,147 @@ export async function seedMacroWorkspace(
       created_at: ts(19),
       updated_at: ts(19),
     },
+    {
+      id: 'msg_deals_northwind_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: null,
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Clara Lindqvist at @Northwind Cloud just replied on LinkedIn asking for Thursday 14:00 CET to walk through their Q3 sovereign cloud compliance signoff. Linked @Northwind Cloud: 6-Week Sovereign AI Proposal and staged the EUR 145k Order Form in Elephant Sign.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'cmp_northwind',
+          label: 'Northwind Cloud',
+          subtitle: 'Sovereign Cloud Infrastructure | Fit 95',
+          href: '/gtm/crm?company=cmp_northwind',
+        },
+        {
+          kind: 'doc',
+          id: 'doc_northwind_proposal',
+          label: 'Northwind Cloud: 6-Week Sovereign AI Proposal',
+          subtitle: 'Deal Craft',
+          href: '/docs?doc=doc_northwind_proposal',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_northwind_order',
+          label: 'Rain x Northwind Cloud Enterprise Order Form',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_northwind_order',
+        },
+      ],
+      reactions: [
+        { emoji: '🚀', users: ['Vincent Maquis', 'Yanez Sondagur'] },
+        { emoji: '🔥', users: ['Tony Walteur', 'Vincent Maquis'] },
+      ],
+      attachments: [
+        {
+          kind: 'landing',
+          label: 'Northwind Cloud Microsite (/p/rain-northwind-cloud)',
+          href: '/p/rain-northwind-cloud',
+        },
+      ],
+      converted_task_id: 'task_northwind_order_close',
+      created_at: ts(16),
+      updated_at: ts(16),
+    },
+    {
+      id: 'msg_deals_northwind_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_northwind_root',
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Locked Thursday 13:00 UTC (14:00 CET) on our shared Calendar and verified their /p/rain-northwind-cloud briefing page loads cleanly with the live signing link.',
+      mentions: [],
+      reactions: [{ emoji: '✅', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(12),
+      updated_at: ts(12),
+    },
+    {
+      id: 'msg_deals_northwind_r2',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_northwind_root',
+      author_id: 'ai@elephant.rain',
+      author_name: 'Elephant AI',
+      author_email: 'ai@elephant.rain',
+      author_role: 'ai',
+      body: 'Synced Clara Lindqvist reply into Unified Inbox (intent: interested, confidence 97%). Ready to open the Northwind Cloud Order Form (/esign/rain_northwind_order_demo_2026) directly during Thursday call.',
+      mentions: [
+        {
+          kind: 'deal',
+          id: 'deal_northwind_sov',
+          label: 'Northwind Cloud 6-Week Sovereign AI Rollout',
+          subtitle: 'EUR 145,000 | proposal',
+          href: '/gtm/crm?deal=deal_northwind_sov',
+        },
+      ],
+      reactions: [{ emoji: '⚡', users: ['Tony Walteur', 'Yanez Sondagur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(9),
+      updated_at: ts(9),
+    },
+    {
+      id: 'msg_deals_helios_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Elena Rostova (CTO at @Helios Grid) referred us directly to Henrik Lind, their Head of Security, to review our zero-cookie browser relay ahead of the EUR 210k transformation MSA.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'cmp_helios',
+          label: 'Helios Grid',
+          subtitle: 'CleanTech Energy Platforms | Fit 89',
+          href: '/gtm/crm?company=cmp_helios',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_helios_msa',
+          label: 'Rain Advisory Master Services Agreement (Helios Grid)',
+          subtitle: 'Elephant Sign | draft',
+          href: '/sign?envelope=env_helios_msa',
+        },
+      ],
+      reactions: [{ emoji: '⚡', users: ['Tony Walteur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(11),
+      updated_at: ts(11),
+    },
+    {
+      id: 'msg_deals_helios_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_helios_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Awesome referral. Let us answer Henrik straight from Unified Inbox with the tenant isolation diagram and finalize the Helios Grid MSA clauses in Elephant Sign.',
+      mentions: [],
+      reactions: [{ emoji: '✅', users: ['Yanez Sondagur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(8),
+      updated_at: ts(8),
+    },
 
-    // #gtm-outbound - LinkedIn Sync + approvals
+    // #gtm-outbound - LinkedIn Sync + approvals + Rainmakers Cohort 01
     {
       id: 'msg_outbound_aria_root',
       tenant_id: tenantId,
@@ -850,6 +992,57 @@ export async function seedMacroWorkspace(
       created_at: ts(33),
       updated_at: ts(33),
     },
+    {
+      id: 'msg_outbound_cohort_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_outbound',
+      parent_id: null,
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Rainmakers Cohort 01: Expert Creator Invite is live in LinkedIn Autopilot (`review_first` mode). Camille Laurent at @Alan already replied positively to co-author an InsurTech skill, and automatic DM-to-Invite fallback handled Marcus Vance and Soren Lindholm cleanly.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_alan',
+          label: 'Alan',
+          subtitle: 'InsurTech | Fit 91',
+          href: '/gtm/crm?company=co_sample_alan',
+        },
+      ],
+      reactions: [
+        { emoji: '🔥', users: ['Tony Walteur', 'Yanez Sondagur'] },
+        { emoji: '✅', users: ['Tony Walteur'] },
+      ],
+      attachments: [
+        {
+          kind: 'landing',
+          label: 'Rainmakers Cohort 01 Brief (/p/rain-rainmakers-cohort-01)',
+          href: '/p/rain-rainmakers-cohort-01',
+        },
+      ],
+      converted_task_id: null,
+      created_at: ts(18),
+      updated_at: ts(18),
+    },
+    {
+      id: 'msg_outbound_cohort_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_outbound',
+      parent_id: 'msg_outbound_cohort_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Zero manual copy-pasting and full daily cap telemetry. Let us review Elena Rostova step 3 draft tomorrow morning before releasing.',
+      mentions: [],
+      reactions: [{ emoji: '👏', users: ['Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(14),
+      updated_at: ts(14),
+    },
 
     // #general - founders daily rhythm
     {
@@ -896,6 +1089,48 @@ export async function seedMacroWorkspace(
       converted_task_id: null,
       created_at: ts(125),
       updated_at: ts(125),
+    },
+    {
+      id: 'msg_general_v6_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_general',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Weekly board pulse: every Kanban stage from New to Won is populated across FinTech, Sovereign Cloud, CleanTech, and Logistics. Four prospect discovery calls and four deep-work closing blocks are live on /calendar this week.',
+      mentions: [
+        {
+          kind: 'doc',
+          id: 'doc_northwind_proposal',
+          label: 'Northwind Cloud: 6-Week Sovereign AI Proposal',
+          subtitle: 'Deal Craft',
+          href: '/docs?doc=doc_northwind_proposal',
+        },
+      ],
+      reactions: [{ emoji: '🚀', users: ['Tony Walteur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(24),
+      updated_at: ts(24),
+    },
+    {
+      id: 'msg_general_v6_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_general',
+      parent_id: 'msg_general_v6_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Let us keep Thursday afternoon clear for the Northwind Cloud architecture walk-through and Spendesk DPA countersignature.',
+      mentions: [],
+      reactions: [{ emoji: '✅', users: ['Yanez Sondagur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(18),
+      updated_at: ts(18),
     },
 
     // #wins - booked meetings & signed deals
@@ -951,6 +1186,71 @@ export async function seedMacroWorkspace(
       created_at: ts(98),
       updated_at: ts(98),
     },
+    {
+      id: 'msg_wins_veridian_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_wins',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Closed-Won & Sealed! @Veridian Logistics General Counsel countersigned @Rain x Veridian Logistics Mutual NDA in Elephant Sign with a verified SHA-256 certificate, locking EUR 82,000 Phase 1 freight telemetry rollout.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'cmp_veridian',
+          label: 'Veridian Logistics',
+          subtitle: 'Enterprise Logistics | Fit 87',
+          href: '/gtm/crm?company=cmp_veridian',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_veridian_nda',
+          label: 'Rain x Veridian Logistics Mutual NDA',
+          subtitle: 'Elephant Sign | signed',
+          href: '/sign?envelope=env_veridian_nda',
+        },
+        {
+          kind: 'deal',
+          id: 'deal_veridian_won',
+          label: 'Veridian Logistics European Telemetry & NDA Rollout',
+          subtitle: 'EUR 82,000 | won',
+          href: '/gtm/crm?deal=deal_veridian_won',
+        },
+      ],
+      reactions: [
+        { emoji: '🎉', users: ['Tony Walteur', 'Vincent Maquis', 'Yanez Sondagur'] },
+        { emoji: '🔥', users: ['Tony Walteur', 'Vincent Maquis'] },
+      ],
+      attachments: [
+        {
+          kind: 'envelope',
+          label: 'Inspect Veridian SHA-256 Completion Certificate',
+          href: '/sign?envelope=env_veridian_nda',
+        },
+      ],
+      converted_task_id: 'task_veridian_nda_closed',
+      created_at: ts(32),
+      updated_at: ts(32),
+    },
+    {
+      id: 'msg_wins_veridian_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_wins',
+      parent_id: 'msg_wins_veridian_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Cleanest closing cycle yet. Marcus Vance also confirmed Phase 2 expansion discussions for early Q3 once Rotterdam depot cutover completes.',
+      mentions: [],
+      reactions: [{ emoji: '👏', users: ['Yanez Sondagur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(22),
+      updated_at: ts(22),
+    },
 
     // #rain-skills
     {
@@ -977,6 +1277,65 @@ export async function seedMacroWorkspace(
       converted_task_id: null,
       created_at: ts(75),
       updated_at: ts(75),
+    },
+    {
+      id: 'msg_skills_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_skills',
+      parent_id: 'msg_skills_root',
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Royalty ledger is already tracking $18.40 across FinTech Vertical Playbook, Concise Email Framework, and Enterprise Objection Handler from our Qonto, Alan, and Payhawk threads.',
+      mentions: [],
+      reactions: [{ emoji: '🔥', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(60),
+      updated_at: ts(60),
+    },
+    {
+      id: 'msg_skills_cohort_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_skills',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Should we promote our pending GDPR & Human-Approval Proof Block memory candidate into a signed Rain Marketplace skill before Rainmakers Cohort 01 kicks off?',
+      mentions: [],
+      reactions: [{ emoji: '⚡', users: ['Tony Walteur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(34),
+      updated_at: ts(34),
+    },
+    {
+      id: 'msg_skills_cohort_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_skills',
+      parent_id: 'msg_skills_cohort_root',
+      author_id: 'ai@elephant.rain',
+      author_name: 'Elephant AI',
+      author_email: 'ai@elephant.rain',
+      author_role: 'ai',
+      body: 'Candidate `memc_sample_emea_gdpr_opener` scored 0.94 evidence and 0.95 task success across Payhawk and Spendesk security reviews. Approve and promote it from Elephant AI Memory to publish with 750 bps creator royalty.',
+      mentions: [
+        {
+          kind: 'agent',
+          id: 'elephant_ai',
+          label: 'Elephant AI',
+          subtitle: 'Memory & Skills',
+          href: '/gtm/agent',
+        },
+      ],
+      reactions: [{ emoji: '✅', users: ['Yanez Sondagur', 'Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(28),
+      updated_at: ts(28),
     },
 
     // DMs
@@ -1006,7 +1365,7 @@ export async function seedMacroWorkspace(
       author_name: 'Yanez Sondagur',
       author_email: 'yanezsondagur@gmail.com',
       author_role: 'founder',
-      body: 'Just refreshed the Spendesk redline notes. Ready to push the final MSA envelope in Elephant Sign once you give thumbs up.',
+      body: 'Just refreshed the Spendesk redline notes. Ready to push the final Pilot & DPA envelope in Elephant Sign once you give thumbs up.',
       mentions: [],
       reactions: [{ emoji: '🔥', users: ['Tony Walteur'] }],
       attachments: [],
@@ -1023,7 +1382,7 @@ export async function seedMacroWorkspace(
       author_name: 'Elephant AI',
       author_email: 'ai@elephant.rain',
       author_role: 'ai',
-      body: 'Ready when you are. Ask me anything about live Contacts & Deals pipeline ($284k across 4 deals), Rain skill routing, meeting prep, or type @Elephant inside any channel for a grounded thread reply.',
+      body: 'Ready when you are. Ask me anything about live Contacts & Deals pipeline, Rain skill routing, meeting prep, or type @Elephant inside any channel for a grounded thread reply.',
       mentions: [
         {
           kind: 'agent',
@@ -1039,17 +1398,136 @@ export async function seedMacroWorkspace(
       created_at: ts(15),
       updated_at: ts(15),
     },
+    {
+      id: 'msg_dm_selix_2',
+      tenant_id: tenantId,
+      channel_id: 'dm_selix',
+      parent_id: null,
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Give me a 3-bullet morning brief on our highest-leverage closing moves today.',
+      mentions: [],
+      reactions: [],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(8),
+      updated_at: ts(8),
+    },
+    {
+      id: 'msg_dm_selix_3',
+      tenant_id: tenantId,
+      channel_id: 'dm_selix',
+      parent_id: 'msg_dm_selix_2',
+      author_id: 'ai@elephant.rain',
+      author_name: 'Elephant AI',
+      author_email: 'ai@elephant.rain',
+      author_role: 'ai',
+      body: [
+        'Top 3 closing priorities grounded in your live workspace:',
+        '1. Confirm Thursday 14:00 CET with Clara Lindqvist at Northwind Cloud and walk through the EUR 145k Order Form (`/esign/rain_northwind_order_demo_2026`).',
+        '2. Follow up with Thomas Mercier on the sent Spendesk Pilot & GDPR DPA envelope (EUR 96k) ahead of Wednesday procurement signoff.',
+        '3. Reply to Elena Rostova referral at Helios Grid (EUR 210k) introducing Henrik Lind with our 2-page zero-egress security architecture brief.',
+      ].join('\n'),
+      mentions: [
+        {
+          kind: 'doc',
+          id: 'doc_northwind_proposal',
+          label: 'Northwind Cloud: 6-Week Sovereign AI Proposal',
+          subtitle: 'Deal Craft',
+          href: '/docs?doc=doc_northwind_proposal',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_spendesk_dpa',
+          label: 'Rain x Spendesk Enterprise Pilot & DPA',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_spendesk_dpa',
+        },
+        {
+          kind: 'deal',
+          id: 'deal_northwind_sov',
+          label: 'Northwind Cloud 6-Week Sovereign AI Rollout',
+          subtitle: 'EUR 145,000 | proposal',
+          href: '/gtm/crm?deal=deal_northwind_sov',
+        },
+      ],
+      reactions: [{ emoji: '⚡', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(6),
+      updated_at: ts(6),
+    },
   ];
 
-  for (const msg of messages) {
-    await putRecord(d1, tenantId, 'channel_messages', msg.id, msg, {
-      isSample: true,
-      createdAt: msg.created_at,
-      updatedAt: msg.updated_at,
-    });
-  }
-
   const docs: MacroDoc[] = [
+    {
+      id: 'doc_northwind_proposal',
+      tenant_id: tenantId,
+      title: 'Northwind Cloud: 6-Week Sovereign AI Proposal',
+      folder: 'Deal Craft',
+      tags: ['northwind', 'sovereign-ai', 'proposal', 'enterprise'],
+      content_md: `# Northwind Cloud: 6-Week Sovereign AI Proposal
+
+## Executive Summary
+Prepared for **Clara Lindqvist (VP Platform)** and the **@Northwind Cloud** security & commercial steering committee following Stockholm and Frankfurt EU region expansion.
+- **Commercial Investment:** EUR 145,000 annual Enterprise subscription (35 seats)
+- **Target Go-Live:** 6 weeks from Order Form execution (\`/esign/rain_northwind_order_demo_2026\`)
+- **Live Executive Microsite:** \`/p/rain-northwind-cloud\`
+
+## 6-Week Phased Architecture Milestones
+| Phase | Window | Deliverables | Exit Gate |
+| --- | --- | --- | --- |
+| Phase 1 | Weeks 1 to 2 | Sovereign tenant isolation setup, EU data residency verification, RBAC & audit chain validation | CISO signoff |
+| Phase 2 | Weeks 3 to 4 | Rain Playbook routing, Contacts & Deals migration, LinkedIn Sync browser relay pairing | 35 operators onboarded |
+| Phase 3 | Weeks 5 to 6 | Bespoke account microsites, native Elephant Sign closing rooms, executive ROI telemetry | Production acceptance |
+
+## Security & Data Sovereignty Commitments
+- Zero credentials or LinkedIn session cookies stored on third-party servers
+- Local GPU inference option with governed Edge AI failover and tamper-evident SHA-256 audit chain
+- One-click GDPR erasure with automatic suppression tombstones and eIDAS/ESIGN cryptographic signing certificates
+
+> Next Step: Review Milestone 1 exit criteria during Thursday 14:00 CET architecture session and countersign the Enterprise Order Form.
+
+/prompt Summarize the top 3 security assurances Clara Lindqvist should share with Northwind Cloud procurement.`,
+      mentions: [
+        {
+          kind: 'company',
+          id: 'cmp_northwind',
+          label: 'Northwind Cloud',
+          subtitle: 'Sovereign Cloud Infrastructure | Fit 95',
+          href: '/gtm/crm?company=cmp_northwind',
+        },
+        {
+          kind: 'deal',
+          id: 'deal_northwind_sov',
+          label: 'Northwind Cloud 6-Week Sovereign AI Rollout',
+          subtitle: 'EUR 145,000 | proposal',
+          href: '/gtm/crm?deal=deal_northwind_sov',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_northwind_order',
+          label: 'Rain x Northwind Cloud Enterprise Order Form',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_northwind_order',
+        },
+        {
+          kind: 'landing',
+          id: 'land_northwind_cloud',
+          label: 'Northwind Cloud Executive Microsite',
+          subtitle: '/p/rain-northwind-cloud',
+          href: '/landings?slug=rain-northwind-cloud',
+        },
+      ],
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      updated_by: 'Vincent Maquis',
+      pinned: true,
+      created_at: ts(170),
+      updated_at: ts(15),
+    },
     {
       id: 'doc_q2_outbound',
       tenant_id: tenantId,
@@ -1217,29 +1695,21 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
     },
   ];
 
-  for (const doc of docs) {
-    await putRecord(d1, tenantId, 'workspace_docs', doc.id, doc, {
-      isSample: true,
-      createdAt: doc.created_at,
-      updatedAt: doc.updated_at,
-    });
-  }
-
   const tasks: MacroTask[] = [
     {
       id: 'task_spendesk_msa',
       tenant_id: tenantId,
-      title: 'Send Spendesk MSA + DPA envelope via Elephant Sign',
+      title: 'Send Spendesk Enterprise Pilot & DPA envelope via Elephant Sign',
       description:
-        'Attach mutual NDA + MSA bundle for Thomas Mercier and link bespoke compliance briefing page before 16:00 CET.',
+        'Share signing room link (/esign/rain_spendesk_dpa_sent_2026) with Thomas Mercier and confirm GDPR DPA annex before 16:00 CET.',
       status: 'in_progress',
       priority: 'urgent',
       assignee_name: 'Yanez Sondagur',
       assignee_email: 'yanezsondagur@gmail.com',
       due_date: dateOnlyAtOffset(nowMs, 0),
       scheduled_slot: {
-        start_time: isoAtDayHour(nowMs, 0, 14, 0),
-        end_time: isoAtDayHour(nowMs, 0, 15, 0),
+        start_time: weekdayIsoInCurrentWeek(nowMs, 0, 14, 0),
+        end_time: weekdayIsoInCurrentWeek(nowMs, 0, 15, 0),
         duration_minutes: 60,
       },
       source_ref: {
@@ -1257,10 +1727,60 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
           subtitle: '$96,000 | proposal',
           href: '/gtm/crm?deal=deal_sample_spendesk',
         },
+        {
+          kind: 'envelope',
+          id: 'env_spendesk_dpa',
+          label: 'Rain x Spendesk Enterprise Pilot & DPA',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_spendesk_dpa',
+        },
       ],
       created_by: 'yanezsondagur@gmail.com',
       created_at: ts(88),
       updated_at: ts(25),
+    },
+    {
+      id: 'task_northwind_order_close',
+      tenant_id: tenantId,
+      title: 'Finalize Northwind Cloud 6-Week Sovereign AI proposal & EUR 145k Order Form',
+      description:
+        'Walk Clara Lindqvist through Phase 1 sovereign tenant isolation milestones and countersign /esign/rain_northwind_order_demo_2026.',
+      status: 'in_progress',
+      priority: 'urgent',
+      assignee_name: 'Tony Walteur',
+      assignee_email: 'tony.walteur@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 2),
+      scheduled_slot: {
+        start_time: weekdayIsoInCurrentWeek(nowMs, 3, 15, 0),
+        end_time: weekdayIsoInCurrentWeek(nowMs, 3, 16, 0),
+        duration_minutes: 60,
+      },
+      source_ref: {
+        kind: 'doc',
+        id: 'doc_northwind_proposal',
+        label: 'Northwind Cloud: 6-Week Sovereign AI Proposal',
+        href: '/docs?doc=doc_northwind_proposal',
+      },
+      tags: ['closing', 'northwind', 'sovereign-ai'],
+      mentions: [
+        {
+          kind: 'company',
+          id: 'cmp_northwind',
+          label: 'Northwind Cloud',
+          subtitle: 'Sovereign Cloud Infrastructure | Fit 95',
+          href: '/gtm/crm?company=cmp_northwind',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_northwind_order',
+          label: 'Rain x Northwind Cloud Enterprise Order Form',
+          subtitle: 'Elephant Sign | sent',
+          href: '/sign?envelope=env_northwind_order',
+        },
+      ],
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(42),
+      updated_at: ts(14),
     },
     {
       id: 'task_alan_landing',
@@ -1274,8 +1794,8 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       assignee_email: 'tony.walteur@gmail.com',
       due_date: dateOnlyAtOffset(nowMs, 1),
       scheduled_slot: {
-        start_time: isoAtDayHour(nowMs, 1, 10, 0),
-        end_time: isoAtDayHour(nowMs, 1, 11, 0),
+        start_time: weekdayIsoInCurrentWeek(nowMs, 1, 15, 0),
+        end_time: weekdayIsoInCurrentWeek(nowMs, 1, 16, 0),
         duration_minutes: 60,
       },
       source_ref: {
@@ -1310,8 +1830,8 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       assignee_email: 'vincent.maquis@gmail.com',
       due_date: dateOnlyAtOffset(nowMs, 1),
       scheduled_slot: {
-        start_time: isoAtDayHour(nowMs, 1, 15, 0),
-        end_time: isoAtDayHour(nowMs, 1, 15, 45),
+        start_time: weekdayIsoInCurrentWeek(nowMs, 2, 10, 0),
+        end_time: weekdayIsoInCurrentWeek(nowMs, 2, 10, 45),
         duration_minutes: 45,
       },
       source_ref: {
@@ -1339,7 +1859,7 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       tenant_id: tenantId,
       title: 'Review and approve pending Qonto email & LinkedIn drafts',
       description:
-        'Check citation links and SHA-256 approval scopes in Outbound Studio before releasing afternoon send window.',
+        'Check citation links and approval scopes in Outbound Studio before releasing afternoon send window.',
       status: 'todo',
       priority: 'medium',
       assignee_name: 'Tony Walteur',
@@ -1391,6 +1911,38 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       updated_at: ts(50),
     },
     {
+      id: 'task_veridian_nda_closed',
+      tenant_id: tenantId,
+      title: 'Seal Veridian Logistics Mutual NDA & launch Phase 1 telemetry onboarding',
+      description:
+        'Verify eIDAS SHA-256 completion certificate on env_veridian_nda and hand off Phase 1 depot blueprint to customer engineering.',
+      status: 'done',
+      priority: 'high',
+      assignee_name: 'Vincent Maquis',
+      assignee_email: 'vincent.maquis@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, -1),
+      scheduled_slot: null,
+      source_ref: {
+        kind: 'envelope',
+        id: 'env_veridian_nda',
+        label: 'Rain x Veridian Logistics Mutual NDA',
+        href: '/sign?envelope=env_veridian_nda',
+      },
+      tags: ['won', 'veridian', 'elephant-sign'],
+      mentions: [
+        {
+          kind: 'envelope',
+          id: 'env_veridian_nda',
+          label: 'Rain x Veridian Logistics Mutual NDA',
+          subtitle: 'Elephant Sign | signed',
+          href: '/sign?envelope=env_veridian_nda',
+        },
+      ],
+      created_by: 'yanezsondagur@gmail.com',
+      created_at: ts(210),
+      updated_at: ts(32),
+    },
+    {
       id: 'task_rain_skills_verify',
       tenant_id: tenantId,
       title: 'Verify Q2 Rain skill signatures and royalty metering',
@@ -1416,13 +1968,42 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
     },
   ];
 
-  for (const task of tasks) {
-    await putRecord(d1, tenantId, 'workspace_tasks', task.id, task, {
+  const batch: BatchRecordInput[] = [
+    ...channels.map((ch) => ({
+      collection: 'channels' as const,
+      id: ch.id,
+      data: ch,
+      isSample: true,
+      createdAt: ch.created_at,
+      updatedAt: ch.updated_at,
+    })),
+    ...messages.map((msg) => ({
+      collection: 'channel_messages' as const,
+      id: msg.id,
+      data: msg,
+      isSample: true,
+      createdAt: msg.created_at,
+      updatedAt: msg.updated_at,
+    })),
+    ...docs.map((doc) => ({
+      collection: 'workspace_docs' as const,
+      id: doc.id,
+      data: doc,
+      isSample: true,
+      createdAt: doc.created_at,
+      updatedAt: doc.updated_at,
+    })),
+    ...tasks.map((task) => ({
+      collection: 'workspace_tasks' as const,
+      id: task.id,
+      data: task,
       isSample: true,
       createdAt: task.created_at,
       updatedAt: task.updated_at,
-    });
-  }
+    })),
+  ];
+
+  await putRecordsIfMissingBatch(d1, tenantId, batch);
 }
 
 /**

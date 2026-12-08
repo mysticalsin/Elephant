@@ -4,6 +4,8 @@ import {
   ArrowUp,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -39,6 +41,7 @@ import {
   type StudioLandingMetric,
   type StudioLandingRecord,
   type StudioLandingSection,
+  type StudioLandingSectionItem,
   type StudioLandingTheme,
 } from '@/lib/lm-studio';
 import {
@@ -56,6 +59,12 @@ interface SignEnvelopeOption {
   status?: string;
 }
 
+interface VideoSelectOption {
+  id: string;
+  title: string;
+  badge?: string;
+}
+
 interface PromptPreset {
   id: string;
   label: string;
@@ -64,68 +73,73 @@ interface PromptPreset {
   objective: string;
   tone: string;
   theme: StudioLandingTheme;
+  videoId: string | null;
+  videoTitle: string | null;
   bookingSlug: string | null;
   envelopeToken: string | null;
   envelopeTitle: string | null;
-  videoTitle: string | null;
 }
 
 const PROMPT_PRESETS: readonly PromptPreset[] = [
   {
-    id: 'executive-ai-briefing',
-    label: 'Executive AI Briefing',
-    targetCompany: 'Meridian Financial Group',
-    targetPersona: 'Chief Technology Officer',
+    id: 'executive-sovereign-ai',
+    label: 'Sovereign AI Briefing',
+    targetCompany: 'Meridian Cloud',
+    targetPersona: 'VP of Platform Engineering',
     objective:
-      'Deploy a sovereign private AI engineering platform inside EU cloud boundaries in 6 weeks with full audit trails and measurable delivery acceleration.',
+      'Deploy a private Rain Reservoir inside EU cloud boundaries in 6 weeks with versioned engineering methods, hard budget caps, and cryptographic execution receipts.',
     tone: 'Executive Direct',
     theme: 'averse_noir',
+    videoId: 'vid_rain_northwind_arch',
+    videoTitle: 'Northwind Cloud Sovereign AI Architecture Walkthrough',
     bookingSlug: 'founders-discovery',
     envelopeToken: 'rain_northwind_order_demo_2026',
-    envelopeTitle: 'Meridian Phase 1 Sovereign AI Briefing & Scope',
-    videoTitle: 'Rain Sovereign AI Architecture Reel',
+    envelopeTitle: 'Meridian Phase 1 Sovereign AI Order Form',
   },
   {
-    id: 'abm-video-microsite',
-    label: 'Account-Based Video Microsite',
-    targetCompany: 'Aurelia Energy Systems',
-    targetPersona: 'VP of Digital Operations',
+    id: 'emea-revops-dossier',
+    label: 'EMEA RevOps Dossier',
+    targetCompany: 'Aurelia FinTech',
+    targetPersona: 'VP of Revenue Operations',
     objective:
-      'Showcase verified field telemetry case films and walk executive stakeholders through a 12-week predictive maintenance rollout.',
+      'Unify multi-country account research, GDPR-checked outbound playbooks, and executive deal reviews across France, Germany, Italy, Spain, and Austria.',
     tone: 'Consultative Partner',
     theme: 'bruine_editorial',
+    videoId: 'vid_rain_qonto_pilot',
+    videoTitle: 'Qonto Pan-European RevOps Governance Pilot Film',
     bookingSlug: 'founders-discovery',
-    envelopeToken: null,
-    envelopeTitle: null,
-    videoTitle: 'Field Operations Intelligence Walkthrough',
+    envelopeToken: 'rain_veridian_nda_signed_2026',
+    envelopeTitle: 'Aurelia Pan-European RevOps Mutual NDA',
   },
   {
-    id: 'founder-discovery',
-    label: 'Founder Discovery Page',
-    targetCompany: 'Kestrel BioLabs',
-    targetPersona: 'Founder & CEO',
+    id: 'reservoir-compliance-room',
+    label: 'Reservoir & DPA Room',
+    targetCompany: 'Helios Finance',
+    targetPersona: 'CISO & VP of Procurement',
     objective:
-      'Unite commercial proof, direct founder booking, and rapid pilot scoping so decision-makers move from first conversation to live workshop in days.',
-    tone: 'Founder Narrative',
-    theme: 'pousse_daylight',
-    bookingSlug: 'founders-discovery',
-    envelopeToken: null,
-    envelopeTitle: null,
-    videoTitle: 'Rain Executive Operating System Briefing',
-  },
-  {
-    id: 'closing-nda-room',
-    label: 'Closing & NDA Room',
-    targetCompany: 'Solstice Industrial Cloud',
-    targetPersona: 'VP of Procurement & Legal',
-    objective:
-      'Provide one clean commercial closing room combining security FAQ, fixed-scope milestone proof, and instant online signature for mutual NDA and pilot order form.',
+      'Retain internal finance and procurement expertise inside a governed Reservoir with role-scoped rights, frozen v2.1 methods, and 14-day DPA clearance.',
     tone: 'Technical Architectural',
-    theme: 'ardoise_minimal',
+    theme: 'pousse_daylight',
+    videoId: 'vid_rain_spendesk_security',
+    videoTitle: 'Spendesk Reservoir Security, Rights & Audit Walkthrough',
     bookingSlug: 'founders-discovery',
-    envelopeToken: 'rain_northwind_order_demo_2026',
-    envelopeTitle: 'Solstice Mutual NDA & 6-Week Pilot Order Form',
-    videoTitle: null,
+    envelopeToken: 'rain_spendesk_dpa_sent_2026',
+    envelopeTitle: 'Helios Enterprise Data Processing Addendum (DPA)',
+  },
+  {
+    id: 'rainmakers-drop-launch',
+    label: 'Rainmakers Drop #01',
+    targetCompany: 'Rainmakers Cohort 02',
+    targetPersona: 'Principal Operators & Creators',
+    objective:
+      'Recruit 25 peer-reviewed enterprise practitioners to publish signed Rain Drops with transparent 7.5% to 9.0% Ce qui pousse creator attribution.',
+    tone: 'Founder Narrative',
+    theme: 'ardoise_minimal',
+    videoId: 'vid_rain_alan_proof',
+    videoTitle: 'Rainmakers Drop #01: Inside Alan & Founding Practitioner Proof',
+    bookingSlug: 'founders-discovery',
+    envelopeToken: null,
+    envelopeTitle: null,
   },
 ];
 
@@ -143,10 +157,43 @@ const THEME_KEYS: readonly StudioLandingTheme[] = [
   'ardoise_minimal',
 ];
 
+const SHOWCASE_VIDEO_OPTIONS: readonly VideoSelectOption[] = [
+  {
+    id: 'vid_rain_northwind_arch',
+    title: 'Northwind Cloud Sovereign AI Architecture Walkthrough',
+    badge: 'Showcase',
+  },
+  {
+    id: 'vid_rain_qonto_pilot',
+    title: 'Qonto Pan-European RevOps Governance Pilot Film',
+    badge: 'Showcase',
+  },
+  {
+    id: 'vid_rain_spendesk_security',
+    title: 'Spendesk Reservoir Security, Rights & Audit Walkthrough',
+    badge: 'Showcase',
+  },
+  {
+    id: 'vid_rain_alan_proof',
+    title: 'Rainmakers Drop #01: Inside Alan & Founding Practitioner Proof',
+    badge: 'Showcase',
+  },
+];
+
 const FALLBACK_ENVELOPES: readonly SignEnvelopeOption[] = [
   {
     token: 'rain_northwind_order_demo_2026',
-    title: 'Northwind Cloud Phase 1 Sovereign AI Order Form',
+    title: 'Rain x Northwind Cloud Enterprise Order Form',
+    status: 'sent',
+  },
+  {
+    token: 'rain_veridian_nda_signed_2026',
+    title: 'Rain x Qonto Pan-European RevOps Mutual NDA',
+    status: 'signed',
+  },
+  {
+    token: 'rain_spendesk_dpa_sent_2026',
+    title: 'Rain Enterprise x Spendesk Data Processing Addendum (DPA)',
     status: 'sent',
   },
 ];
@@ -154,13 +201,22 @@ const FALLBACK_ENVELOPES: readonly SignEnvelopeOption[] = [
 function extractSignEnvelopes(raw: unknown): SignEnvelopeOption[] {
   const list = Array.isArray(raw)
     ? raw
-    : raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown[] }).items)
-      ? (raw as { items: unknown[] }).items
-      : [];
-  const parsed: SignEnvelopeOption[] = [];
+    : raw && typeof raw === 'object' && Array.isArray((raw as { envelopes?: unknown[] }).envelopes)
+      ? (raw as { envelopes: unknown[] }).envelopes
+      : raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown[] }).items)
+        ? (raw as { items: unknown[] }).items
+        : [];
+
+  const byToken = new Map<string, SignEnvelopeOption>();
+
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
+    const signers = Array.isArray(obj.signers) ? obj.signers : [];
+    const firstSigner =
+      signers[0] && typeof signers[0] === 'object'
+        ? (signers[0] as Record<string, unknown>)
+        : null;
     const token =
       typeof obj.signing_token === 'string'
         ? obj.signing_token
@@ -168,7 +224,9 @@ function extractSignEnvelopes(raw: unknown): SignEnvelopeOption[] {
           ? obj.token
           : typeof obj.public_token === 'string'
             ? obj.public_token
-            : '';
+            : typeof firstSigner?.token === 'string'
+              ? firstSigner.token
+              : '';
     const title =
       typeof obj.title === 'string'
         ? obj.title
@@ -176,30 +234,38 @@ function extractSignEnvelopes(raw: unknown): SignEnvelopeOption[] {
           ? obj.subject
           : 'Agreement';
     if (token.trim()) {
-      parsed.push({
+      byToken.set(token.trim(), {
         token: token.trim(),
         title: title.trim(),
         ...(typeof obj.status === 'string' ? { status: obj.status } : {}),
       });
     }
   }
-  return parsed.length > 0 ? parsed : [...FALLBACK_ENVELOPES];
+
+  for (const fallback of FALLBACK_ENVELOPES) {
+    if (!byToken.has(fallback.token)) {
+      byToken.set(fallback.token, fallback);
+    }
+  }
+
+  return [...byToken.values()];
 }
 
 const SECTION_KIND_LABELS: Record<StudioLandingSection['kind'], string> = {
   narrative: 'Narrative',
-  proof_grid: 'Proof Grid',
-  video_reel: 'Video Library',
-  booking_embed: 'Booking Page',
+  proof_grid: 'Reservoir & Proof',
+  video_reel: 'Video Proof Reel',
+  booking_embed: 'Live 5-Day Booking',
   docusign_cta: 'Elephant Sign',
-  lead_form: 'Lead Capture',
-  faq: 'FAQ',
+  lead_form: 'CRM Lead Capture',
+  faq: 'FAQ Accordion',
 };
 
 /**
- * Standalone Rain Editorial Landing Page Studio.
- * Split-pane visual builder with Elephant AI generation, 4 Rain Soul themes,
- * inline stage editing, Video Library embeds, Booking Pages, Elephant Sign rooms, and CRM lead capture.
+ * Designer-grade Rain Editorial Landing Page Studio.
+ * Split-pane visual builder with 1-Click Showcase Gallery, Elephant AI Cloud generation,
+ * 4 Rain Soul theme swatch cards, inline section & item editing, live Video Library embeds,
+ * 5-day Booking Pools, Elephant Sign rooms, and publication-grade standalone HTML export.
  */
 export function AmazingLandingStudio() {
   const [landings, setLandings] = useState<StudioLandingRecord[]>([]);
@@ -214,10 +280,11 @@ export function AmazingLandingStudio() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<InspectorTab>('generate');
+  const [tab, setTab] = useState<InspectorTab>('design');
   const [viewport, setViewport] = useState<StageViewport>('desktop');
   const [fullscreen, setFullscreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [expandedSectionId, setExpandedSectionId] = useState<string | null>(null);
 
   // Connected platform catalogs for Embeds & Proof
   const [videos, setVideos] = useState<VideoCard[]>([]);
@@ -228,7 +295,7 @@ export function AmazingLandingStudio() {
   const [genCompany, setGenCompany] = useState('Northwind Cloud');
   const [genPersona, setGenPersona] = useState('VP of Platform Engineering');
   const [genObjective, setGenObjective] = useState(
-    'Deliver sovereign AI workflows inside enterprise VPC boundaries in 6 weeks with zero third-party data retention.',
+    'Deliver sovereign AI workflows inside enterprise EU cloud boundaries in 6 weeks with a private Reservoir and cryptographic execution receipts.',
   );
   const [genTone, setGenTone] = useState<string>(TONE_OPTIONS[0]);
   const [genTheme, setGenTheme] = useState<StudioLandingTheme>('averse_noir');
@@ -272,7 +339,7 @@ export function AmazingLandingStudio() {
         if (Array.isArray(res?.items)) setVideos(res.items);
       })
       .catch(() => {
-        // Users without library access still use the Rain briefing film cleanly.
+        // Gracefully fall back to curated Rain showcase films when library is empty or restricted.
       });
 
     void gtmV2Fetch<SchedulingPoolRecord[]>('/scheduling/pools')
@@ -296,6 +363,7 @@ export function AmazingLandingStudio() {
     if (selected) {
       setDraft(selected);
       setDirty(false);
+      setExpandedSectionId(null);
     }
   }, [activeId, landings]);
 
@@ -434,7 +502,7 @@ export function AmazingLandingStudio() {
     anchor.download = `${draft.slug}.html`;
     anchor.click();
     URL.revokeObjectURL(url);
-    flashStatus(`Exported ${draft.slug}.html`);
+    flashStatus(`Exported standalone ${draft.slug}.html`);
   }, [draft, flashStatus]);
 
   const handleApplyPreset = useCallback((preset: PromptPreset) => {
@@ -455,8 +523,8 @@ export function AmazingLandingStudio() {
     setErrorMessage(null);
 
     const activeEmbeds = draft?.embeds ?? {
-      video_id: null,
-      video_title: null,
+      video_id: 'vid_rain_northwind_arch',
+      video_title: 'Northwind Cloud Sovereign AI Architecture Walkthrough',
       booking_slug: 'founders-discovery',
       envelope_token: null,
       envelope_title: null,
@@ -482,7 +550,8 @@ export function AmazingLandingStudio() {
       setActiveId(generated.id);
       setDraft(generated);
       setDirty(false);
-      flashStatus(`Generated "${generated.title}" via ${generated.generated_by_model}`);
+      setTab('design');
+      flashStatus(`Generated "${generated.title}" via Elephant AI`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to generate landing page right now.',
@@ -519,11 +588,64 @@ export function AmazingLandingStudio() {
     [patchDraft],
   );
 
-  const handleUpdateSectionTitle = useCallback(
-    (sectionId: string, title: string) => {
+  const handleUpdateSectionField = useCallback(
+    (sectionId: string, field: 'title' | 'subtitle', value: string) => {
       patchDraft((prev) => ({
         ...prev,
-        sections: prev.sections.map((s) => (s.id === sectionId ? { ...s, title } : s)),
+        sections: prev.sections.map((s) => (s.id === sectionId ? { ...s, [field]: value } : s)),
+      }));
+    },
+    [patchDraft],
+  );
+
+  const handleUpdateSectionItem = useCallback(
+    (sectionId: string, itemIdx: number, patch: Partial<StudioLandingSectionItem>) => {
+      patchDraft((prev) => ({
+        ...prev,
+        sections: prev.sections.map((s) => {
+          if (s.id !== sectionId) return s;
+          return {
+            ...s,
+            items: s.items.map((item, idx) => (idx === itemIdx ? { ...item, ...patch } : item)),
+          };
+        }),
+      }));
+    },
+    [patchDraft],
+  );
+
+  const handleAddSectionItem = useCallback(
+    (sectionId: string) => {
+      patchDraft((prev) => ({
+        ...prev,
+        sections: prev.sections.map((s) => {
+          if (s.id !== sectionId) return s;
+          const newItem: StudioLandingSectionItem = {
+            ...(s.kind === 'faq' ? {} : { tag: `Item 0${s.items.length + 1}` }),
+            heading: s.kind === 'faq' ? 'New executive question?' : 'New proof point',
+            body: 'Concise, verifiable detail tailored for this stakeholder group.',
+          };
+          return {
+            ...s,
+            items: [...s.items, newItem].slice(0, 6),
+          };
+        }),
+      }));
+    },
+    [patchDraft],
+  );
+
+  const handleRemoveSectionItem = useCallback(
+    (sectionId: string, itemIdx: number) => {
+      patchDraft((prev) => ({
+        ...prev,
+        sections: prev.sections.map((s) => {
+          if (s.id !== sectionId) return s;
+          return {
+            ...s,
+            items: s.items.filter((_, idx) => idx !== itemIdx),
+          };
+        }),
       }));
     },
     [patchDraft],
@@ -565,6 +687,19 @@ export function AmazingLandingStudio() {
     },
     [patchDraft],
   );
+
+  const videoOptions = useMemo<VideoSelectOption[]>(() => {
+    const map = new Map<string, VideoSelectOption>();
+    for (const v of videos) {
+      map.set(v.id, { id: v.id, title: v.title, badge: 'Library' });
+    }
+    for (const fallback of SHOWCASE_VIDEO_OPTIONS) {
+      if (!map.has(fallback.id)) {
+        map.set(fallback.id, fallback);
+      }
+    }
+    return [...map.values()];
+  }, [videos]);
 
   const poolOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -626,14 +761,17 @@ export function AmazingLandingStudio() {
             aria-label="Select saved landing page"
             value={activeId}
             onChange={(e) => setActiveId(e.target.value)}
-            className="h-8 min-w-0 max-w-[230px] rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/70 px-2.5 text-xs font-semibold text-[#16232A] focus-visible:outline-2 focus-visible:outline-[#16232A] sm:max-w-[260px] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#FFFFFF]"
+            className="h-8 min-w-0 max-w-[230px] rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/70 px-2.5 text-xs font-semibold text-[#16232A] focus-visible:outline-2 focus-visible:outline-[#16232A] sm:max-w-[290px] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#FFFFFF]"
           >
-            {landings.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.status === 'published' ? '[LIVE] ' : '[DRAFT] '}
-                {item.title}
-              </option>
-            ))}
+            {landings.map((item) => {
+              const themeName = STUDIO_THEMES[item.theme]?.name ?? item.theme;
+              return (
+                <option key={item.id} value={item.id}>
+                  {item.status === 'published' ? '[LIVE] ' : '[DRAFT] '}
+                  {item.title} ({themeName})
+                </option>
+              );
+            })}
           </select>
 
           <button
@@ -723,6 +861,71 @@ export function AmazingLandingStudio() {
         </div>
       </header>
 
+      {/* ================================================================= */}
+      {/* 1-CLICK RAIN SHOWCASE GALLERY STRIP                               */}
+      {/* ================================================================= */}
+      {!fullscreen && landings.length > 0 ? (
+        <div
+          aria-label="Rain Showcase Gallery Switcher"
+          className="flex items-center gap-2 overflow-x-auto border-b border-[#CCD5D0] bg-[#F4F7F5] px-3.5 py-2 dark:border-[#2A3E48] dark:bg-[#111D23]"
+        >
+          <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#5B6B70]">
+            Showcase ({landings.length})
+          </span>
+          <div className="flex items-center gap-1.5">
+            {landings.map((item) => {
+              const t = STUDIO_THEMES[item.theme] ?? STUDIO_THEMES.averse_noir;
+              const isSelected = item.id === activeId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveId(item.id)}
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-all',
+                    isSelected
+                      ? 'border-[#16232A] bg-[#16232A] text-[#FFFFFF] shadow-sm dark:border-[#C7DF4E]'
+                      : 'border-[#CCD5D0] bg-[#FFFFFF] text-[#16232A] hover:border-[#16232A] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]',
+                  )}
+                >
+                  {/* Theme Duo Swatch */}
+                  <span
+                    className="inline-flex h-4 w-6 shrink-0 overflow-hidden rounded border border-black/15"
+                    aria-hidden="true"
+                  >
+                    <span className="w-1/2" style={{ backgroundColor: t.heroBg }} />
+                    <span className="w-1/2" style={{ backgroundColor: t.swatches[2] }} />
+                  </span>
+                  <span className="max-w-[140px] truncate text-xs font-semibold">
+                    {item.target_company}
+                  </span>
+                  <span
+                    className={cn(
+                      'hidden font-mono text-[9px] uppercase tracking-wider sm:inline',
+                      isSelected ? 'text-[#A8B7BC]' : 'text-[#5B6B70]',
+                    )}
+                  >
+                    {t.name}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
+                      item.status === 'published'
+                        ? 'bg-[#C7DF4E] text-[#16232A]'
+                        : isSelected
+                          ? 'bg-white/15 text-[#E9EEEA]'
+                          : 'bg-[#E9EEEA] text-[#5B6B70]',
+                    )}
+                  >
+                    {item.status === 'published' ? 'LIVE' : 'DRAFT'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       {/* Feedback Banner */}
       {statusMessage || errorMessage ? (
         <div
@@ -751,10 +954,15 @@ export function AmazingLandingStudio() {
       {/* ================================================================= */}
       {/* SPLIT-PANE STUDIO BODY                                            */}
       {/* ================================================================= */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_1fr]">
+      <div
+        className={cn(
+          'grid min-h-0 min-w-0 flex-1 grid-cols-1',
+          !fullscreen && 'lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)]',
+        )}
+      >
         {/* LEFT CONTROL INSPECTOR */}
         {!fullscreen ? (
-          <aside className="flex min-h-0 flex-col border-b border-[#CCD5D0] bg-[#FFFFFF] lg:border-b-0 lg:border-r dark:border-[#2A3E48] dark:bg-[#16232A]">
+          <aside className="flex min-h-0 min-w-0 flex-col border-b border-[#CCD5D0] bg-[#FFFFFF] lg:border-b-0 lg:border-r dark:border-[#2A3E48] dark:bg-[#16232A]">
             {/* Inspector Tabs */}
             <div
               role="tablist"
@@ -763,8 +971,8 @@ export function AmazingLandingStudio() {
             >
               {(
                 [
-                  { id: 'generate', label: 'Generate', icon: Sparkles },
                   { id: 'design', label: 'Design', icon: Palette },
+                  { id: 'generate', label: 'Generate', icon: Sparkles },
                   { id: 'embeds', label: 'Embeds', icon: Layers },
                 ] as const
               ).map((item) => {
@@ -800,7 +1008,7 @@ export function AmazingLandingStudio() {
                 <div className="grid gap-4">
                   <div>
                     <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
-                      1-Click Editorial Presets
+                      1-Click Rain Enterprise Presets
                     </p>
                     <div className="mt-2 grid grid-cols-2 gap-1.5">
                       {PROMPT_PRESETS.map((preset) => (
@@ -810,7 +1018,10 @@ export function AmazingLandingStudio() {
                           onClick={() => handleApplyPreset(preset)}
                           className="rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/50 px-2.5 py-2 text-left text-xs font-medium text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
                         >
-                          {preset.label}
+                          <span className="block font-semibold">{preset.label}</span>
+                          <span className="mt-0.5 block font-mono text-[9px] text-[#5B6B70]">
+                            {STUDIO_THEMES[preset.theme].name}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -865,47 +1076,62 @@ export function AmazingLandingStudio() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="grid gap-1">
-                      <label
-                        htmlFor="gen-tone"
-                        className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]"
-                      >
-                        Editorial Tone
-                      </label>
-                      <select
-                        id="gen-tone"
-                        value={genTone}
-                        onChange={(e) => setGenTone(e.target.value)}
-                        className="h-9 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs text-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
-                      >
-                        {TONE_OPTIONS.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div className="grid gap-1">
+                    <label
+                      htmlFor="gen-tone"
+                      className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]"
+                    >
+                      Editorial Tone
+                    </label>
+                    <select
+                      id="gen-tone"
+                      value={genTone}
+                      onChange={(e) => setGenTone(e.target.value)}
+                      className="h-9 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs text-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+                    >
+                      {TONE_OPTIONS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                    <div className="grid gap-1">
-                      <label
-                        htmlFor="gen-theme"
-                        className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]"
-                      >
-                        Initial Theme
-                      </label>
-                      <select
-                        id="gen-theme"
-                        value={genTheme}
-                        onChange={(e) => setGenTheme(e.target.value as StudioLandingTheme)}
-                        className="h-9 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs text-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
-                      >
-                        {THEME_KEYS.map((key) => (
-                          <option key={key} value={key}>
-                            {STUDIO_THEMES[key].name}
-                          </option>
-                        ))}
-                      </select>
+                  {/* Visual Theme Picker in Generate */}
+                  <div className="grid gap-1.5">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                      Initial Rain Theme
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {THEME_KEYS.map((key) => {
+                        const t = STUDIO_THEMES[key];
+                        const active = genTheme === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setGenTheme(key)}
+                            className={cn(
+                              'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-all',
+                              active
+                                ? 'border-[#16232A] bg-[#16232A] text-[#FFFFFF] ring-2 ring-[#C7DF4E]'
+                                : 'border-[#CCD5D0] bg-[#FFFFFF] text-[#16232A] hover:border-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]',
+                            )}
+                          >
+                            <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+                              <span
+                                className="size-3.5 rounded-full border border-black/15"
+                                style={{ backgroundColor: t.swatches[0] }}
+                              />
+                              <span
+                                className="size-3.5 rounded-full border border-black/15"
+                                style={{ backgroundColor: t.swatches[2] }}
+                              />
+                            </span>
+                            <span className="truncate font-semibold">{t.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -920,8 +1146,8 @@ export function AmazingLandingStudio() {
                   </button>
 
                   <p className="text-[11px] leading-relaxed text-[#5B6B70]">
-                    Powered by Elephant AI. Generates tailored Rain copy, metrics, video reels, and
-                    booking embeds in seconds.
+                    Powered by Elephant Cloud AI. Generates complete Rain Enterprise copy, metrics,
+                    Reservoir proof, 3-chapter video reels, live 5-day booking, and executive FAQs.
                   </p>
                 </div>
               ) : null}
@@ -931,11 +1157,16 @@ export function AmazingLandingStudio() {
               {/* --------------------------------------------------------- */}
               {tab === 'design' && draft ? (
                 <div className="grid gap-5">
-                  {/* 4-Theme Visual Swatch Gallery */}
+                  {/* 4 Visual Theme Swatch Cards */}
                   <div className="grid gap-2">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
-                      Rain Soul Editorial Theme
-                    </span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                        Rain Soul Editorial Theme
+                      </span>
+                      <span className="font-mono text-[10px] text-[#5B6B70]">
+                        {STUDIO_THEMES[draft.theme]?.editorialMode}
+                      </span>
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       {THEME_KEYS.map((themeKey) => {
                         const t = STUDIO_THEMES[themeKey];
@@ -946,43 +1177,81 @@ export function AmazingLandingStudio() {
                             type="button"
                             onClick={() => patchDraft((prev) => ({ ...prev, theme: themeKey }))}
                             className={cn(
-                              'overflow-hidden rounded-xl border text-left transition-all',
+                              'group overflow-hidden rounded-xl border text-left transition-all',
                               selected
                                 ? 'border-[#16232A] ring-2 ring-[#C7DF4E] dark:border-[#C7DF4E]'
                                 : 'border-[#CCD5D0] hover:border-[#16232A] dark:border-[#2A3E48]',
                             )}
                           >
-                            {/* Crisp Architectural Miniature Preview */}
+                            {/* Miniature Architectural Theme Preview */}
                             <div
-                              className="flex h-14 flex-col justify-between p-2.5"
+                              className="relative flex h-16 flex-col justify-between overflow-hidden p-2.5"
                               style={{ backgroundColor: t.heroBg }}
                             >
-                              <div className="flex items-center justify-between">
+                              {themeKey === 'pousse_daylight' ? (
                                 <span
-                                  className="h-1.5 w-10 rounded-full"
-                                  style={{ backgroundColor: t.heroText, opacity: 0.85 }}
+                                  className="absolute inset-x-0 top-0 h-1 bg-[#C7DF4E]"
+                                  aria-hidden="true"
                                 />
+                              ) : null}
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1">
+                                  <span
+                                    className="h-2 w-0.5 rounded-full"
+                                    style={{ backgroundColor: t.heroText, opacity: 0.9 }}
+                                  />
+                                  <span
+                                    className="h-2.5 w-0.5 rounded-full"
+                                    style={{ backgroundColor: t.heroText, opacity: 0.9 }}
+                                  />
+                                  <span className="size-1 rounded-full bg-[#FF9A62]" />
+                                </div>
                                 <span
                                   className="h-2 w-5 rounded-full"
                                   style={{ backgroundColor: t.ctaBg }}
                                 />
                               </div>
-                              <div className="flex items-end gap-1.5">
-                                <span
-                                  className="h-2 w-16 rounded-sm"
-                                  style={{ backgroundColor: t.heroText }}
-                                />
-                                <span
-                                  className="h-2 w-6 rounded-sm"
-                                  style={{ backgroundColor: t.accentBar }}
+
+                              <div className="grid grid-cols-3 items-end gap-1.5">
+                                <div className="col-span-2 grid gap-1">
+                                  <span
+                                    className="h-1.5 w-full rounded-sm"
+                                    style={{ backgroundColor: t.heroText }}
+                                  />
+                                  <span
+                                    className="h-1 w-3/4 rounded-sm"
+                                    style={{ backgroundColor: t.heroMuted, opacity: 0.7 }}
+                                  />
+                                </div>
+                                <div
+                                  className="h-5 rounded border"
+                                  style={{
+                                    backgroundColor: t.dossierBg,
+                                    borderColor: t.dossierBorder,
+                                  }}
                                 />
                               </div>
                             </div>
+
+                            {/* Palette Swatch Bar + Name */}
                             <div className="bg-[#FFFFFF] px-2.5 py-2 dark:bg-[#0E171C]">
-                              <p className="text-xs font-semibold text-[#16232A] dark:text-[#FFFFFF]">
-                                {t.name}
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
+                                  {t.name}
+                                </p>
+                                <div className="flex items-center gap-0.5" aria-hidden="true">
+                                  {t.swatches.map((hex, sIdx) => (
+                                    <span
+                                      key={`${themeKey}_sw_${sIdx}`}
+                                      className="size-2.5 rounded-full border border-black/15"
+                                      style={{ backgroundColor: hex }}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                              <p className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-wider text-[#5B6B70]">
+                                {t.editorialMode}
                               </p>
-                              <p className="truncate text-[10px] text-[#5B6B70]">{t.tagline}</p>
                             </div>
                           </button>
                         );
@@ -1171,57 +1440,171 @@ export function AmazingLandingStudio() {
                     ))}
                   </div>
 
-                  {/* Section Order & Visibility Controls */}
+                  {/* Section Order, Visibility & Inline Item Editor */}
                   <div className="grid gap-2 border-t border-[#CCD5D0] pt-4 dark:border-[#2A3E48]">
                     <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
-                      Sections Order &amp; Visibility
+                      Sections Order, Visibility &amp; Inline Editor
                     </span>
-                    <div className="grid gap-1.5">
-                      {draft.sections.map((sec: StudioLandingSection, idx: number) => (
-                        <div
-                          key={sec.id}
-                          className="flex items-center gap-2 rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/40 px-2.5 py-2 dark:border-[#2A3E48] dark:bg-[#0E171C]"
-                        >
-                          <input
-                            type="checkbox"
-                            aria-label={`Show ${sec.title}`}
-                            checked={sec.enabled}
-                            onChange={() => handleToggleSection(sec.id)}
-                            className="size-3.5 accent-[#16232A]"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <input
-                              type="text"
-                              value={sec.title}
-                              onChange={(e) => handleUpdateSectionTitle(sec.id, e.target.value)}
-                              className="w-full truncate bg-transparent text-xs font-semibold text-[#16232A] outline-none dark:text-[#FFFFFF]"
-                            />
-                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B6B70]">
-                              {SECTION_KIND_LABELS[sec.kind] ?? sec.kind.replace('_', ' ')}
-                            </span>
+                    <div className="grid gap-2">
+                      {draft.sections.map((sec: StudioLandingSection, idx: number) => {
+                        const isExpanded = expandedSectionId === sec.id;
+                        return (
+                          <div
+                            key={sec.id}
+                            className="overflow-hidden rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/40 dark:border-[#2A3E48] dark:bg-[#0E171C]"
+                          >
+                            <div className="flex items-center gap-2 px-2.5 py-2">
+                              <input
+                                type="checkbox"
+                                aria-label={`Show ${sec.title}`}
+                                checked={sec.enabled}
+                                onChange={() => handleToggleSection(sec.id)}
+                                className="size-3.5 accent-[#16232A]"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <input
+                                  type="text"
+                                  aria-label={`Section title for ${sec.kind}`}
+                                  value={sec.title}
+                                  onChange={(e) =>
+                                    handleUpdateSectionField(sec.id, 'title', e.target.value)
+                                  }
+                                  className="w-full truncate bg-transparent text-xs font-semibold text-[#16232A] outline-none dark:text-[#FFFFFF]"
+                                />
+                                <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B6B70]">
+                                  {SECTION_KIND_LABELS[sec.kind] ?? sec.kind.replace('_', ' ')}
+                                  {sec.items.length > 0 ? ` · ${sec.items.length} items` : ''}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  aria-label={`Edit items for ${sec.title}`}
+                                  onClick={() =>
+                                    setExpandedSectionId((prev) => (prev === sec.id ? null : sec.id))
+                                  }
+                                  className="inline-flex size-7 items-center justify-center rounded text-[#5B6B70] hover:bg-[#E9EEEA] dark:hover:bg-[#16232A]"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronUp className="size-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronDown className="size-3.5" aria-hidden="true" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  aria-label={`Move ${sec.title} up`}
+                                  onClick={() => handleMoveSection(idx, -1)}
+                                  className="inline-flex size-7 items-center justify-center rounded text-[#5B6B70] hover:bg-[#E9EEEA] disabled:opacity-30"
+                                >
+                                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === draft.sections.length - 1}
+                                  aria-label={`Move ${sec.title} down`}
+                                  onClick={() => handleMoveSection(idx, 1)}
+                                  className="inline-flex size-7 items-center justify-center rounded text-[#5B6B70] hover:bg-[#E9EEEA] disabled:opacity-30"
+                                >
+                                  <ArrowDown className="size-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isExpanded ? (
+                              <div className="grid gap-2.5 border-t border-[#CCD5D0] bg-[#FFFFFF] p-2.5 dark:border-[#2A3E48] dark:bg-[#16232A]">
+                                <div className="grid gap-1">
+                                  <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[#5B6B70]">
+                                    Section Subtitle
+                                  </span>
+                                  <Input
+                                    aria-label={`Subtitle for ${sec.title}`}
+                                    value={sec.subtitle}
+                                    onChange={(e) =>
+                                      handleUpdateSectionField(sec.id, 'subtitle', e.target.value)
+                                    }
+                                    placeholder="Section subtitle..."
+                                    className="h-8 rounded-md text-xs"
+                                  />
+                                </div>
+
+                                {sec.kind !== 'lead_form' ? (
+                                  <div className="grid gap-2">
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[#5B6B70]">
+                                        Items ({sec.items.length})
+                                      </span>
+                                      {sec.items.length < 6 ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAddSectionItem(sec.id)}
+                                          className="font-mono text-[10px] font-semibold text-[#16232A] underline dark:text-[#C7DF4E]"
+                                        >
+                                          + Add item
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                    {sec.items.map((item, itemIdx) => (
+                                      <div
+                                        key={`${sec.id}_edit_${itemIdx}`}
+                                        className="grid gap-1.5 rounded-md border border-[#CCD5D0] bg-[#E9EEEA]/40 p-2 dark:border-[#2A3E48] dark:bg-[#0E171C]"
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          {sec.kind !== 'faq' ? (
+                                            <Input
+                                              aria-label={`Item ${itemIdx + 1} tag`}
+                                              value={item.tag ?? ''}
+                                              onChange={(e) =>
+                                                handleUpdateSectionItem(sec.id, itemIdx, {
+                                                  tag: e.target.value,
+                                                })
+                                              }
+                                              placeholder="Tag"
+                                              className="h-7 w-24 shrink-0 rounded font-mono text-[10px]"
+                                            />
+                                          ) : null}
+                                          <Input
+                                            aria-label={`Item ${itemIdx + 1} heading`}
+                                            value={item.heading}
+                                            onChange={(e) =>
+                                              handleUpdateSectionItem(sec.id, itemIdx, {
+                                                heading: e.target.value,
+                                              })
+                                            }
+                                            placeholder="Heading"
+                                            className="h-7 flex-1 rounded text-xs font-medium"
+                                          />
+                                          <button
+                                            type="button"
+                                            aria-label={`Remove item ${itemIdx + 1}`}
+                                            onClick={() => handleRemoveSectionItem(sec.id, itemIdx)}
+                                            className="inline-flex size-7 shrink-0 items-center justify-center rounded text-[#5B6B70] hover:bg-[#FFE5D5] hover:text-[#16232A]"
+                                          >
+                                            <Trash2 className="size-3" aria-hidden="true" />
+                                          </button>
+                                        </div>
+                                        <textarea
+                                          rows={2}
+                                          aria-label={`Item ${itemIdx + 1} body`}
+                                          value={item.body}
+                                          onChange={(e) =>
+                                            handleUpdateSectionItem(sec.id, itemIdx, {
+                                              body: e.target.value,
+                                            })
+                                          }
+                                          className="w-full rounded border border-[#CCD5D0] bg-[#FFFFFF] px-2 py-1 text-[11px] leading-relaxed text-[#16232A] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              aria-label={`Move ${sec.title} up`}
-                              onClick={() => handleMoveSection(idx, -1)}
-                              className="inline-flex size-7 items-center justify-center rounded text-[#5B6B70] hover:bg-[#E9EEEA] disabled:opacity-30"
-                            >
-                              <ArrowUp className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === draft.sections.length - 1}
-                              aria-label={`Move ${sec.title} down`}
-                              onClick={() => handleMoveSection(idx, 1)}
-                              className="inline-flex size-7 items-center justify-center rounded text-[#5B6B70] hover:bg-[#E9EEEA] disabled:opacity-30"
-                            >
-                              <ArrowDown className="size-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -1234,28 +1617,34 @@ export function AmazingLandingStudio() {
                 <div className="grid gap-5">
                   {/* Video Library Embed */}
                   <div className="grid gap-2 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/50 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
-                    <div className="flex items-center gap-2">
-                      <Film className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
-                      <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
-                        Video Library Reel
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Film className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
+                        <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
+                          Embedded Proof Video
+                        </span>
+                      </div>
+                      <span className="rounded-[6px] bg-[#C7DF4E] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#16232A]">
+                        {videoOptions.length} Ready
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Attach a published Video Library film or Rain briefing reel right inside the
-                      landing page.
+                      Pick any published Video Library film or Rain showcase reel to embed in the
+                      widescreen 16:9 proof theater.
                     </p>
                     <select
                       aria-label="Choose Video Library video"
                       value={draft.embeds.video_id ?? ''}
                       onChange={(e) => {
                         const val = e.target.value || null;
-                        const found = videos.find((v) => v.id === val);
+                        const found = videoOptions.find((v) => v.id === val);
                         patchDraft((prev) => ({
                           ...prev,
                           embeds: {
                             ...prev.embeds,
                             video_id: val,
-                            video_title: found?.title ?? prev.embeds.video_title ?? 'Rain Executive Briefing Film',
+                            video_title:
+                              found?.title ?? prev.embeds.video_title ?? 'Rain Executive Proof Film',
                           },
                           sections: prev.sections.map((s) =>
                             s.kind === 'video_reel' ? { ...s, enabled: true } : s,
@@ -1265,8 +1654,9 @@ export function AmazingLandingStudio() {
                       className="h-9 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs text-[#16232A] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]"
                     >
                       <option value="">Rain Built-In Executive Film (/landings/rain.mp4)</option>
-                      {videos.map((v) => (
+                      {videoOptions.map((v) => (
                         <option key={v.id} value={v.id}>
+                          {v.badge ? `[${v.badge}] ` : ''}
                           {v.title}
                         </option>
                       ))}
@@ -1290,11 +1680,12 @@ export function AmazingLandingStudio() {
                     <div className="flex items-center gap-2">
                       <Calendar className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
                       <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
-                        Booking Page
+                        Live 5-Day Booking Pool
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Connect any Elephant booking pool so prospects schedule directly at `/book/:slug`.
+                      Connect any Elephant booking pool to render live 5-day weekday slots directly
+                      inside the landing page and at /book/:slug.
                     </p>
                     <select
                       aria-label="Choose booking page pool"
@@ -1324,13 +1715,14 @@ export function AmazingLandingStudio() {
                   {/* Elephant Sign CTA */}
                   <div className="grid gap-2 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/50 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
                     <div className="flex items-center gap-2">
-                      <FileSignature className="size-4 text-[#16232A] dark:text-[#FF9A62]" aria-hidden="true" />
+                      <FileSignature className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
                       <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
                         Elephant Sign Room
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Attach a sent agreement so buyers review and sign directly at `/esign/:token`.
+                      Attach a verified agreement so buyers inspect SHA-256 integrity and sign
+                      directly at /esign/:token.
                     </p>
                     <select
                       aria-label="Choose Elephant Sign agreement"
@@ -1445,15 +1837,15 @@ export function AmazingLandingStudio() {
         {/* ================================================================= */}
         <section
           aria-label="Live interactive landing page stage"
-          className="flex min-h-0 flex-col bg-[#E9EEEA] dark:bg-[#0E171C]"
+          className="flex min-h-0 min-w-0 flex-col bg-[#E9EEEA] dark:bg-[#0E171C]"
         >
           {/* Slim Preview Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CCD5D0] bg-[#FFFFFF]/90 px-3.5 py-1.5 text-xs dark:border-[#2A3E48] dark:bg-[#16232A]/95">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CCD5D0] bg-[#FFFFFF]/90 px-3 py-1.5 text-xs dark:border-[#2A3E48] dark:bg-[#16232A]/95">
             {/* Left: Desktop / Tablet / Mobile Viewport Toggle */}
             <div
               role="group"
               aria-label="Preview viewport width"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-[#CCD5D0] bg-[#E9EEEA] p-0.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[#CCD5D0] bg-[#E9EEEA] p-0.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
             >
               {(
                 [
@@ -1472,36 +1864,36 @@ export function AmazingLandingStudio() {
                     aria-pressed={active}
                     onClick={() => setViewport(item.id)}
                     className={cn(
-                      'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                      'inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors',
                       active
                         ? 'bg-[#16232A] text-[#FFFFFF] dark:bg-[#C7DF4E] dark:text-[#16232A]'
                         : 'text-[#5B6B70] hover:text-[#16232A] dark:text-[#9FB0B5]',
                     )}
                   >
                     <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="hidden sm:inline">{item.label}</span>
+                    <span className="hidden xl:inline">{item.label}</span>
                   </button>
                 );
               })}
             </div>
 
             {/* Right: Compact Views / Leads Metrics + Export HTML + Fullscreen */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {draft ? (
                 <div
-                  className="inline-flex items-center gap-2 rounded-md bg-[#E9EEEA]/70 px-2.5 py-1 font-mono text-[11px] text-[#5B6B70] dark:bg-[#0E171C] dark:text-[#9FB0B5]"
-                  title={`Model: ${draft.generated_by_model} · Click hero text to edit inline`}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#E9EEEA]/70 px-2 py-1 font-mono text-[11px] text-[#5B6B70] dark:bg-[#0E171C] dark:text-[#9FB0B5]"
+                  title="Click any hero text on stage to edit inline"
                 >
                   <span className="inline-flex items-center gap-1">
                     <Eye className="size-3 shrink-0" aria-hidden="true" />
                     <strong className="text-[#16232A] dark:text-[#E9EEEA]">{draft.views_count}</strong>
-                    <span className="hidden md:inline">views</span>
+                    <span className="hidden xl:inline">views</span>
                   </span>
                   <span className="text-[#CCD5D0] dark:text-[#2A3E48]" aria-hidden="true">/</span>
                   <span className="inline-flex items-center gap-1">
                     <Users className="size-3 shrink-0" aria-hidden="true" />
                     <strong className="text-[#16232A] dark:text-[#E9EEEA]">{draft.leads_count}</strong>
-                    <span className="hidden md:inline">leads</span>
+                    <span className="hidden xl:inline">leads</span>
                   </span>
                 </div>
               ) : null}
@@ -1510,7 +1902,7 @@ export function AmazingLandingStudio() {
                 type="button"
                 disabled={!draft}
                 onClick={handleExportHtml}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] disabled:opacity-50 dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] disabled:opacity-50 dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
               >
                 <Download className="size-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Export HTML</span>
@@ -1520,7 +1912,7 @@ export function AmazingLandingStudio() {
                 type="button"
                 onClick={() => setFullscreen((f) => !f)}
                 aria-label={fullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
               >
                 {fullscreen ? (
                   <Minimize2 className="size-3.5 shrink-0" aria-hidden="true" />

@@ -14,8 +14,10 @@ import {
   newPrefixedId,
   nowIso,
   putRecord,
+  putRecordsBatch,
   randomChars,
   setMeta,
+  type BatchRecordInput,
 } from './store.js';
 
 export type SignTemplateKind = 'nda' | 'msa' | 'order_form' | 'advisory_sow' | 'custom_pdf';
@@ -847,149 +849,165 @@ function defaultStarterFieldsForSigner(signerId: string): SignFieldPlacement[] {
 }
 
 /**
- * Idempotently seeds 3 authentic Rain e-signature agreements:
+ * Idempotently seeds 4 authentic Rain e-signature agreements:
  * 1. `env_northwind_order` (sent, stable signing token `rain_northwind_order_demo_2026`, EUR 145,000)
  * 2. `env_veridian_nda` (signed, real SHA-256 document & completion seal + verifiable certificate)
  * 3. `env_helios_msa` (draft, EUR 210,000, ready for field placement, AI drafting, and send)
+ * 4. `env_spendesk_dpa` (sent, stable signing token `rain_spendesk_dpa_sent_2026`, EUR 96,000, 3 fields)
  */
 export async function seedDocuSignWorkspace(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  opts?: { mergeMissing?: boolean },
 ): Promise<void> {
   await ensureSchema(d1);
   const existing = await listRecords<SignEnvelopeRecord>(d1, tenantId, 'sign_envelopes');
-  if (existing.length > 0) {
+  if (!opts?.mergeMissing && existing.length > 0) {
     await setMeta(d1, tenantId, SIGN_SEEDED_META_KEY, '1');
     return;
   }
 
+  const existingIds = new Set(existing.map((env) => env.id));
   const ts = (offsetMinutes: number) => nowIso(nowMs - offsetMinutes * 60_000);
   const expiresIso = nowIso(nowMs + 30 * 24 * 60 * 60_000);
-
-  // 1. Sent Enterprise Order Form (ready for immediate live signing room test!)
-  const northwindTemplate = buildRainAgreementTemplate('order_form', {
-    companyName: 'Northwind Cloud',
-    dealValueEur: 145000,
-    scope:
-      'pan-European Elephant Enterprise deployment across 35 commercial seats, Rain Playbook Marketplace access, and native e-signature governance',
-    commercialTerms:
-      'Annual commitment of EUR 145,000 invoiced annually in advance, payable net thirty (30) days via SEPA transfer.',
-    jurisdiction: 'Paris, France',
-  });
-  const northwindDocSha = await computeDocumentSha256({
-    title: 'Rain x Northwind Cloud Enterprise Order Form',
-    template_kind: 'order_form',
-    document_markdown: northwindTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-  });
-  const northwindSignerId = 'sgn_clara_northwind';
-  const northwindEnvelope: SignEnvelopeRecord = {
-    id: 'env_northwind_order',
-    title: 'Rain x Northwind Cloud Enterprise Order Form',
-    template_kind: 'order_form',
-    status: 'sent',
-    document_markdown: northwindTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-    document_sha256: northwindDocSha,
-    completion_sha256: null,
-    deal_id: null,
-    company_name: 'Northwind Cloud',
-    deal_value_eur: 145000,
-    signers: [
-      {
-        id: northwindSignerId,
-        name: 'Clara Lindqvist',
-        email: 'clara@northwind.cloud',
-        role: 'Chief Revenue Officer',
-        order: 1,
-        status: 'pending',
-        token: 'rain_northwind_order_demo_2026',
-        signed_at: null,
-        ip_prefix: null,
-        user_agent: null,
-        consent_accepted: false,
-        signature_data_url: null,
-        signature_type: null,
-        typed_name: null,
-      },
-    ],
-    fields: [
-      {
-        id: 'fld_nw_sig',
-        signer_id: northwindSignerId,
-        kind: 'signature',
-        label: 'Authorized Signature',
-        page: 1,
-        x_pct: 8,
-        y_pct: 77,
-        width_pct: 36,
-        height_pct: 9,
-        required: true,
-        value: null,
-      },
-      {
-        id: 'fld_nw_init',
-        signer_id: northwindSignerId,
-        kind: 'initials',
-        label: 'Initials',
-        page: 1,
-        x_pct: 48,
-        y_pct: 77,
-        width_pct: 16,
-        height_pct: 9,
-        required: true,
-        value: null,
-      },
-      {
-        id: 'fld_nw_date',
-        signer_id: northwindSignerId,
-        kind: 'date',
-        label: 'Date Signed',
-        page: 1,
-        x_pct: 68,
-        y_pct: 78,
-        width_pct: 24,
-        height_pct: 7,
-        required: true,
-        value: null,
-      },
-      {
-        id: 'fld_nw_title',
-        signer_id: northwindSignerId,
-        kind: 'text',
-        label: 'Title & Signing Authority',
-        page: 1,
-        x_pct: 8,
-        y_pct: 88,
-        width_pct: 42,
-        height_pct: 6,
-        required: true,
-        value: 'Chief Revenue Officer',
-      },
-    ],
-    message:
-      'Hi Clara, please review and execute the Rain x Northwind Cloud Enterprise Order Form to kick off onboarding next Monday.',
-    expires_at: expiresIso,
-    created_by: 'tony.walteur@gmail.com',
-    created_at: ts(220),
-    sent_at: ts(190),
-    completed_at: null,
-    updated_at: ts(190),
+  const seedBatch: BatchRecordInput[] = [];
+  const queueEvent = (input: Omit<SignEventRecord, 'id'>): SignEventRecord => {
+    const rec: SignEventRecord = { id: newPrefixedId('sev'), ...input };
+    seedBatch.push({
+      collection: 'sign_events',
+      id: rec.id,
+      data: rec,
+      isSample: true,
+      createdAt: rec.created_at,
+      updatedAt: rec.created_at,
+    });
+    return rec;
   };
 
-  await putRecord(d1, tenantId, 'sign_envelopes', northwindEnvelope.id, northwindEnvelope, {
-    isSample: true,
-    createdAt: northwindEnvelope.created_at,
-    updatedAt: northwindEnvelope.updated_at,
-  });
+  // 1. Sent Enterprise Order Form (ready for immediate live signing room test!)
+  if (!existingIds.has('env_northwind_order')) {
+    const northwindTemplate = buildRainAgreementTemplate('order_form', {
+      companyName: 'Northwind Cloud',
+      dealValueEur: 145000,
+      scope:
+        'pan-European Elephant Enterprise deployment across 35 commercial seats, Rain Playbook Marketplace access, and native e-signature governance',
+      commercialTerms:
+        'Annual commitment of EUR 145,000 invoiced annually in advance, payable net thirty (30) days via SEPA transfer.',
+      jurisdiction: 'Paris, France',
+    });
+    const northwindDocSha = await computeDocumentSha256({
+      title: 'Rain x Northwind Cloud Enterprise Order Form',
+      template_kind: 'order_form',
+      document_markdown: northwindTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+    });
+    const northwindSignerId = 'sgn_clara_northwind';
+    const northwindEnvelope: SignEnvelopeRecord = {
+      id: 'env_northwind_order',
+      title: 'Rain x Northwind Cloud Enterprise Order Form',
+      template_kind: 'order_form',
+      status: 'sent',
+      document_markdown: northwindTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+      document_sha256: northwindDocSha,
+      completion_sha256: null,
+      deal_id: null,
+      company_name: 'Northwind Cloud',
+      deal_value_eur: 145000,
+      signers: [
+        {
+          id: northwindSignerId,
+          name: 'Clara Lindqvist',
+          email: 'clara@northwind.cloud',
+          role: 'Chief Revenue Officer',
+          order: 1,
+          status: 'pending',
+          token: 'rain_northwind_order_demo_2026',
+          signed_at: null,
+          ip_prefix: null,
+          user_agent: null,
+          consent_accepted: false,
+          signature_data_url: null,
+          signature_type: null,
+          typed_name: null,
+        },
+      ],
+      fields: [
+        {
+          id: 'fld_nw_sig',
+          signer_id: northwindSignerId,
+          kind: 'signature',
+          label: 'Authorized Signature',
+          page: 1,
+          x_pct: 8,
+          y_pct: 77,
+          width_pct: 36,
+          height_pct: 9,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_nw_init',
+          signer_id: northwindSignerId,
+          kind: 'initials',
+          label: 'Initials',
+          page: 1,
+          x_pct: 48,
+          y_pct: 77,
+          width_pct: 16,
+          height_pct: 9,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_nw_date',
+          signer_id: northwindSignerId,
+          kind: 'date',
+          label: 'Date Signed',
+          page: 1,
+          x_pct: 68,
+          y_pct: 78,
+          width_pct: 24,
+          height_pct: 7,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_nw_title',
+          signer_id: northwindSignerId,
+          kind: 'text',
+          label: 'Title & Signing Authority',
+          page: 1,
+          x_pct: 8,
+          y_pct: 88,
+          width_pct: 42,
+          height_pct: 6,
+          required: true,
+          value: 'Chief Revenue Officer',
+        },
+      ],
+      message:
+        'Hi Clara, please review and execute the Rain x Northwind Cloud Enterprise Order Form to kick off onboarding next Monday.',
+      expires_at: expiresIso,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(220),
+      sent_at: ts(190),
+      completed_at: null,
+      updated_at: ts(190),
+    };
 
-  await appendSignEvent(
-    d1,
-    tenantId,
-    {
+    seedBatch.push({
+      collection: 'sign_envelopes',
+      id: northwindEnvelope.id,
+      data: northwindEnvelope,
+      isSample: true,
+      createdAt: northwindEnvelope.created_at,
+      updatedAt: northwindEnvelope.updated_at,
+    });
+    queueEvent({
       envelope_id: northwindEnvelope.id,
       event_type: 'envelope.created',
       actor_name: 'Tony Walteur',
@@ -1000,13 +1018,8 @@ export async function seedDocuSignWorkspace(
       detail: 'Created Enterprise Order Form for Northwind Cloud (EUR 145,000).',
       document_sha256: northwindDocSha,
       created_at: ts(220),
-    },
-    true,
-  );
-  await appendSignEvent(
-    d1,
-    tenantId,
-    {
+    });
+    queueEvent({
       envelope_id: northwindEnvelope.id,
       event_type: 'envelope.sent',
       actor_name: 'Tony Walteur',
@@ -1017,115 +1030,111 @@ export async function seedDocuSignWorkspace(
       detail: 'Locked document SHA-256 and dispatched signing link to Clara Lindqvist.',
       document_sha256: northwindDocSha,
       created_at: ts(190),
-    },
-    true,
-  );
+    });
+  }
 
   // 2. Signed Mutual NDA (full cryptographic SHA-256 seal + verifiable Certificate of Completion)
-  const veridianTemplate = buildRainAgreementTemplate('nda', {
-    companyName: 'Veridian Logistics',
-    scope:
-      'evaluation of Rain Elephant commercial governance, multi-country freight revenue workflows, and security architecture',
-    jurisdiction: 'Paris, France',
-  });
-  const veridianDocSha = await computeDocumentSha256({
-    title: 'Rain x Veridian Logistics Mutual NDA',
-    template_kind: 'nda',
-    document_markdown: veridianTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-  });
-  const veridianSignerId = 'sgn_marcus_veridian';
-  const veridianSignedAt = ts(480);
-  const veridianSignedDate = veridianSignedAt.slice(0, 10);
+  if (!existingIds.has('env_veridian_nda')) {
+    const veridianTemplate = buildRainAgreementTemplate('nda', {
+      companyName: 'Veridian Logistics',
+      scope:
+        'evaluation of Rain Elephant commercial governance, multi-country freight revenue workflows, and security architecture',
+      jurisdiction: 'Paris, France',
+    });
+    const veridianDocSha = await computeDocumentSha256({
+      title: 'Rain x Veridian Logistics Mutual NDA',
+      template_kind: 'nda',
+      document_markdown: veridianTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+    });
+    const veridianSignerId = 'sgn_marcus_veridian';
+    const veridianSignedAt = ts(480);
+    const veridianSignedDate = veridianSignedAt.slice(0, 10);
 
-  const veridianEnvelope: SignEnvelopeRecord = {
-    id: 'env_veridian_nda',
-    title: 'Rain x Veridian Logistics Mutual NDA',
-    template_kind: 'nda',
-    status: 'signed',
-    document_markdown: veridianTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-    document_sha256: veridianDocSha,
-    completion_sha256: null,
-    deal_id: null,
-    company_name: 'Veridian Logistics',
-    deal_value_eur: 82000,
-    signers: [
-      {
-        id: veridianSignerId,
-        name: 'Marcus Lindholm',
-        email: 'm.lindholm@veridian-logistics.eu',
-        role: 'General Counsel',
-        order: 1,
-        status: 'signed',
-        token: 'rain_veridian_nda_sealed_2026',
-        signed_at: veridianSignedAt,
-        ip_prefix: '185.42.19.0/24',
-        user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) Elephant-Signing-Room/1.0',
-        consent_accepted: true,
-        signature_data_url: SEEDED_VERIDIAN_SIGNATURE_DATA_URL,
-        signature_type: 'drawn',
-        typed_name: 'Marcus Lindholm',
-      },
-    ],
-    fields: [
-      {
-        id: 'fld_ver_sig',
-        signer_id: veridianSignerId,
-        kind: 'signature',
-        label: 'Authorized Signature',
-        page: 1,
-        x_pct: 10,
-        y_pct: 79,
-        width_pct: 36,
-        height_pct: 9,
-        required: true,
-        value: SEEDED_VERIDIAN_SIGNATURE_DATA_URL,
-      },
-      {
-        id: 'fld_ver_init',
-        signer_id: veridianSignerId,
-        kind: 'initials',
-        label: 'Initials',
-        page: 1,
-        x_pct: 50,
-        y_pct: 79,
-        width_pct: 14,
-        height_pct: 9,
-        required: true,
-        value: 'ML',
-      },
-      {
-        id: 'fld_ver_date',
-        signer_id: veridianSignerId,
-        kind: 'date',
-        label: 'Date Signed',
-        page: 1,
-        x_pct: 68,
-        y_pct: 80,
-        width_pct: 22,
-        height_pct: 7,
-        required: true,
-        value: veridianSignedDate,
-      },
-    ],
-    message: 'Mutual confidentiality agreement ahead of our joint technical architecture review.',
-    expires_at: null,
-    created_by: 'vincent.maquis@gmail.com',
-    created_at: ts(720),
-    sent_at: ts(660),
-    completed_at: veridianSignedAt,
-    updated_at: veridianSignedAt,
-  };
+    const veridianEnvelope: SignEnvelopeRecord = {
+      id: 'env_veridian_nda',
+      title: 'Rain x Veridian Logistics Mutual NDA',
+      template_kind: 'nda',
+      status: 'signed',
+      document_markdown: veridianTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+      document_sha256: veridianDocSha,
+      completion_sha256: null,
+      deal_id: null,
+      company_name: 'Veridian Logistics',
+      deal_value_eur: 82000,
+      signers: [
+        {
+          id: veridianSignerId,
+          name: 'Marcus Lindholm',
+          email: 'm.lindholm@veridian-logistics.eu',
+          role: 'General Counsel',
+          order: 1,
+          status: 'signed',
+          token: 'rain_veridian_nda_sealed_2026',
+          signed_at: veridianSignedAt,
+          ip_prefix: '185.42.19.0/24',
+          user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) Elephant-Signing-Room/1.0',
+          consent_accepted: true,
+          signature_data_url: SEEDED_VERIDIAN_SIGNATURE_DATA_URL,
+          signature_type: 'drawn',
+          typed_name: 'Marcus Lindholm',
+        },
+      ],
+      fields: [
+        {
+          id: 'fld_ver_sig',
+          signer_id: veridianSignerId,
+          kind: 'signature',
+          label: 'Authorized Signature',
+          page: 1,
+          x_pct: 10,
+          y_pct: 79,
+          width_pct: 36,
+          height_pct: 9,
+          required: true,
+          value: SEEDED_VERIDIAN_SIGNATURE_DATA_URL,
+        },
+        {
+          id: 'fld_ver_init',
+          signer_id: veridianSignerId,
+          kind: 'initials',
+          label: 'Initials',
+          page: 1,
+          x_pct: 50,
+          y_pct: 79,
+          width_pct: 14,
+          height_pct: 9,
+          required: true,
+          value: 'ML',
+        },
+        {
+          id: 'fld_ver_date',
+          signer_id: veridianSignerId,
+          kind: 'date',
+          label: 'Date Signed',
+          page: 1,
+          x_pct: 68,
+          y_pct: 80,
+          width_pct: 22,
+          height_pct: 7,
+          required: true,
+          value: veridianSignedDate,
+        },
+      ],
+      message: 'Mutual confidentiality agreement ahead of our joint technical architecture review.',
+      expires_at: null,
+      created_by: 'vincent.maquis@gmail.com',
+      created_at: ts(720),
+      sent_at: ts(660),
+      completed_at: veridianSignedAt,
+      updated_at: veridianSignedAt,
+    };
 
-  const veridianEvents: SignEventRecord[] = [];
-  veridianEvents.push(
-    await appendSignEvent(
-      d1,
-      tenantId,
-      {
+    const veridianEvents: SignEventRecord[] = [
+      queueEvent({
         envelope_id: veridianEnvelope.id,
         event_type: 'envelope.created',
         actor_name: 'Vincent Maquis',
@@ -1136,15 +1145,8 @@ export async function seedDocuSignWorkspace(
         detail: 'Created Mutual NDA for Veridian Logistics.',
         document_sha256: veridianDocSha,
         created_at: ts(720),
-      },
-      true,
-    ),
-  );
-  veridianEvents.push(
-    await appendSignEvent(
-      d1,
-      tenantId,
-      {
+      }),
+      queueEvent({
         envelope_id: veridianEnvelope.id,
         event_type: 'envelope.sent',
         actor_name: 'Vincent Maquis',
@@ -1155,15 +1157,8 @@ export async function seedDocuSignWorkspace(
         detail: 'Locked document SHA-256 and sent signing invitation to Marcus Lindholm.',
         document_sha256: veridianDocSha,
         created_at: ts(660),
-      },
-      true,
-    ),
-  );
-  veridianEvents.push(
-    await appendSignEvent(
-      d1,
-      tenantId,
-      {
+      }),
+      queueEvent({
         envelope_id: veridianEnvelope.id,
         event_type: 'recipient.viewed',
         actor_name: 'Marcus Lindholm',
@@ -1174,15 +1169,8 @@ export async function seedDocuSignWorkspace(
         detail: 'Marcus Lindholm opened the live signing room.',
         document_sha256: veridianDocSha,
         created_at: ts(505),
-      },
-      true,
-    ),
-  );
-  veridianEvents.push(
-    await appendSignEvent(
-      d1,
-      tenantId,
-      {
+      }),
+      queueEvent({
         envelope_id: veridianEnvelope.id,
         event_type: 'recipient.signed',
         actor_name: 'Marcus Lindholm',
@@ -1193,15 +1181,8 @@ export async function seedDocuSignWorkspace(
         detail: 'Marcus Lindholm accepted eIDAS/ESIGN electronic consent and applied drawn signature.',
         document_sha256: veridianDocSha,
         created_at: veridianSignedAt,
-      },
-      true,
-    ),
-  );
-  veridianEvents.push(
-    await appendSignEvent(
-      d1,
-      tenantId,
-      {
+      }),
+      queueEvent({
         envelope_id: veridianEnvelope.id,
         event_type: 'envelope.completed',
         actor_name: 'Elephant Sign (Rain E-Signature)',
@@ -1212,118 +1193,120 @@ export async function seedDocuSignWorkspace(
         detail: 'All signatories completed. Tamper-evident SHA-256 completion seal computed.',
         document_sha256: veridianDocSha,
         created_at: ts(479),
-      },
-      true,
-    ),
-  );
+      }),
+    ];
 
-  veridianEnvelope.completion_sha256 = await computeCompletionSha256(
-    veridianEnvelope,
-    veridianEvents,
-  );
-  await putRecord(d1, tenantId, 'sign_envelopes', veridianEnvelope.id, veridianEnvelope, {
-    isSample: true,
-    createdAt: veridianEnvelope.created_at,
-    updatedAt: veridianEnvelope.updated_at,
-  });
+    veridianEnvelope.completion_sha256 = await computeCompletionSha256(
+      veridianEnvelope,
+      veridianEvents,
+    );
+    seedBatch.push({
+      collection: 'sign_envelopes',
+      id: veridianEnvelope.id,
+      data: veridianEnvelope,
+      isSample: true,
+      createdAt: veridianEnvelope.created_at,
+      updatedAt: veridianEnvelope.updated_at,
+    });
+  }
 
   // 3. Draft Advisory MSA (ready for founders to drag/place fields, customize with AI, and send!)
-  const heliosTemplate = buildRainAgreementTemplate('msa', {
-    companyName: 'Helios Grid',
-    dealValueEur: 210000,
-    scope:
-      'Rain multi-region commercial transformation, energy grid enterprise GTM architecture, and dedicated Elephant platform enablement',
-    commercialTerms:
-      'Annual framework fee of EUR 210,000 payable in quarterly installments of EUR 52,500 net thirty (30) days.',
-    jurisdiction: 'Paris, France',
-  });
-  const heliosDocSha = await computeDocumentSha256({
-    title: 'Rain Advisory Master Services Agreement (Helios Grid)',
-    template_kind: 'msa',
-    document_markdown: heliosTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-  });
-  const heliosSignerId = 'sgn_elena_helios';
-  const heliosEnvelope: SignEnvelopeRecord = {
-    id: 'env_helios_msa',
-    title: 'Rain Advisory Master Services Agreement (Helios Grid)',
-    template_kind: 'msa',
-    status: 'draft',
-    document_markdown: heliosTemplate.markdown,
-    pdf_data_url: null,
-    pdf_filename: null,
-    document_sha256: heliosDocSha,
-    completion_sha256: null,
-    deal_id: null,
-    company_name: 'Helios Grid',
-    deal_value_eur: 210000,
-    signers: [
-      {
-        id: heliosSignerId,
-        name: 'Elena Rostova',
-        email: 'elena.rostova@heliosgrid.io',
-        role: 'VP Strategy & Transformation',
-        order: 1,
-        status: 'pending',
-        token: null,
-        signed_at: null,
-        ip_prefix: null,
-        user_agent: null,
-        consent_accepted: false,
-        signature_data_url: null,
-        signature_type: null,
-        typed_name: null,
-      },
-    ],
-    fields: [
-      {
-        id: 'fld_hel_sig',
-        signer_id: heliosSignerId,
-        kind: 'signature',
-        label: 'Authorized Signature',
-        page: 1,
-        x_pct: 10,
-        y_pct: 80,
-        width_pct: 36,
-        height_pct: 9,
-        required: true,
-        value: null,
-      },
-      {
-        id: 'fld_hel_date',
-        signer_id: heliosSignerId,
-        kind: 'date',
-        label: 'Date Signed',
-        page: 1,
-        x_pct: 64,
-        y_pct: 81,
-        width_pct: 24,
-        height_pct: 7,
-        required: true,
-        value: null,
-      },
-    ],
-    message:
-      'Draft Master Services Agreement for Helios Grid transformation engagement. Customize clauses or field placements before sending.',
-    expires_at: expiresIso,
-    created_by: 'tony.walteur@gmail.com',
-    created_at: ts(65),
-    sent_at: null,
-    completed_at: null,
-    updated_at: ts(65),
-  };
+  if (!existingIds.has('env_helios_msa')) {
+    const heliosTemplate = buildRainAgreementTemplate('msa', {
+      companyName: 'Helios Grid',
+      dealValueEur: 210000,
+      scope:
+        'Rain multi-region commercial transformation, energy grid enterprise GTM architecture, and dedicated Elephant platform enablement',
+      commercialTerms:
+        'Annual framework fee of EUR 210,000 payable in quarterly installments of EUR 52,500 net thirty (30) days.',
+      jurisdiction: 'Paris, France',
+    });
+    const heliosDocSha = await computeDocumentSha256({
+      title: 'Rain Advisory Master Services Agreement (Helios Grid)',
+      template_kind: 'msa',
+      document_markdown: heliosTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+    });
+    const heliosSignerId = 'sgn_elena_helios';
+    const heliosEnvelope: SignEnvelopeRecord = {
+      id: 'env_helios_msa',
+      title: 'Rain Advisory Master Services Agreement (Helios Grid)',
+      template_kind: 'msa',
+      status: 'draft',
+      document_markdown: heliosTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+      document_sha256: heliosDocSha,
+      completion_sha256: null,
+      deal_id: null,
+      company_name: 'Helios Grid',
+      deal_value_eur: 210000,
+      signers: [
+        {
+          id: heliosSignerId,
+          name: 'Elena Rostova',
+          email: 'elena.rostova@heliosgrid.io',
+          role: 'VP Strategy & Transformation',
+          order: 1,
+          status: 'pending',
+          token: null,
+          signed_at: null,
+          ip_prefix: null,
+          user_agent: null,
+          consent_accepted: false,
+          signature_data_url: null,
+          signature_type: null,
+          typed_name: null,
+        },
+      ],
+      fields: [
+        {
+          id: 'fld_hel_sig',
+          signer_id: heliosSignerId,
+          kind: 'signature',
+          label: 'Authorized Signature',
+          page: 1,
+          x_pct: 10,
+          y_pct: 80,
+          width_pct: 36,
+          height_pct: 9,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_hel_date',
+          signer_id: heliosSignerId,
+          kind: 'date',
+          label: 'Date Signed',
+          page: 1,
+          x_pct: 64,
+          y_pct: 81,
+          width_pct: 24,
+          height_pct: 7,
+          required: true,
+          value: null,
+        },
+      ],
+      message:
+        'Draft Master Services Agreement for Helios Grid transformation engagement. Customize clauses or field placements before sending.',
+      expires_at: expiresIso,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(65),
+      sent_at: null,
+      completed_at: null,
+      updated_at: ts(65),
+    };
 
-  await putRecord(d1, tenantId, 'sign_envelopes', heliosEnvelope.id, heliosEnvelope, {
-    isSample: true,
-    createdAt: heliosEnvelope.created_at,
-    updatedAt: heliosEnvelope.updated_at,
-  });
-
-  await appendSignEvent(
-    d1,
-    tenantId,
-    {
+    seedBatch.push({
+      collection: 'sign_envelopes',
+      id: heliosEnvelope.id,
+      data: heliosEnvelope,
+      isSample: true,
+      createdAt: heliosEnvelope.created_at,
+      updatedAt: heliosEnvelope.updated_at,
+    });
+    queueEvent({
       envelope_id: heliosEnvelope.id,
       event_type: 'envelope.created',
       actor_name: 'Tony Walteur',
@@ -1334,10 +1317,148 @@ export async function seedDocuSignWorkspace(
       detail: 'Prepared draft MSA for Helios Grid (EUR 210,000).',
       document_sha256: heliosDocSha,
       created_at: ts(65),
-    },
-    true,
-  );
+    });
+  }
 
+  // 4. Sent Spendesk Enterprise Pilot & GDPR DPA (ready to open in /esign/rain_spendesk_dpa_sent_2026)
+  if (!existingIds.has('env_spendesk_dpa')) {
+    const spendeskTemplate = buildRainAgreementTemplate('msa', {
+      companyName: 'Spendesk',
+      dealValueEur: 96000,
+      scope:
+        'EMEA RevOps outbound approval governance, GDPR Data Processing Addendum (EU SCCs & tenant-isolated storage), and executive closing rooms for 25 Spendesk commercial operators',
+      commercialTerms:
+        'Annual pilot-to-enterprise commitment of EUR 96,000 invoiced semi-annually net thirty (30) days via SEPA transfer.',
+      jurisdiction: 'Paris, France',
+    });
+    const spendeskTitle = 'Rain x Spendesk Enterprise Pilot & DPA';
+    const spendeskDocSha = await computeDocumentSha256({
+      title: spendeskTitle,
+      template_kind: 'msa',
+      document_markdown: spendeskTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+    });
+    const spendeskSignerId = 'sgn_thomas_spendesk';
+    const spendeskEnvelope: SignEnvelopeRecord = {
+      id: 'env_spendesk_dpa',
+      title: spendeskTitle,
+      template_kind: 'msa',
+      status: 'sent',
+      document_markdown: spendeskTemplate.markdown,
+      pdf_data_url: null,
+      pdf_filename: null,
+      document_sha256: spendeskDocSha,
+      completion_sha256: null,
+      deal_id: 'deal_sample_spendesk',
+      company_name: 'Spendesk',
+      deal_value_eur: 96000,
+      signers: [
+        {
+          id: spendeskSignerId,
+          name: 'Thomas Mercier',
+          email: 'thomas.mercier@spendesk.com',
+          role: 'VP Sales EMEA',
+          order: 1,
+          status: 'pending',
+          token: 'rain_spendesk_dpa_sent_2026',
+          signed_at: null,
+          ip_prefix: null,
+          user_agent: null,
+          consent_accepted: false,
+          signature_data_url: null,
+          signature_type: null,
+          typed_name: null,
+        },
+      ],
+      fields: [
+        {
+          id: 'fld_sp_sig',
+          signer_id: spendeskSignerId,
+          kind: 'signature',
+          label: 'Authorized Signature',
+          page: 1,
+          x_pct: 8,
+          y_pct: 78,
+          width_pct: 36,
+          height_pct: 9,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_sp_date',
+          signer_id: spendeskSignerId,
+          kind: 'date',
+          label: 'Date Signed',
+          page: 1,
+          x_pct: 48,
+          y_pct: 79,
+          width_pct: 22,
+          height_pct: 7,
+          required: true,
+          value: null,
+        },
+        {
+          id: 'fld_sp_dpa_check',
+          signer_id: spendeskSignerId,
+          kind: 'checkbox',
+          label: 'GDPR DPA Annex Accepted',
+          page: 1,
+          x_pct: 73,
+          y_pct: 80,
+          width_pct: 20,
+          height_pct: 6,
+          required: true,
+          value: null,
+        },
+      ],
+      message:
+        'Hi Thomas, please review and execute the Rain x Spendesk Enterprise Pilot & GDPR DPA so we can kick off your EMEA RevOps rollout.',
+      expires_at: expiresIso,
+      created_by: 'yanezsondagur@gmail.com',
+      created_at: ts(150),
+      sent_at: ts(120),
+      completed_at: null,
+      updated_at: ts(120),
+    };
+
+    seedBatch.push({
+      collection: 'sign_envelopes',
+      id: spendeskEnvelope.id,
+      data: spendeskEnvelope,
+      isSample: true,
+      createdAt: spendeskEnvelope.created_at,
+      updatedAt: spendeskEnvelope.updated_at,
+    });
+    queueEvent({
+      envelope_id: spendeskEnvelope.id,
+      event_type: 'envelope.created',
+      actor_name: 'Yanez Sondagur',
+      actor_email: 'yanezsondagur@gmail.com',
+      signer_id: null,
+      ip_prefix: '10.0.0.0/24',
+      user_agent: 'Elephant Sign',
+      detail: 'Created Enterprise Pilot & GDPR DPA for Spendesk (EUR 96,000).',
+      document_sha256: spendeskDocSha,
+      created_at: ts(150),
+    });
+    queueEvent({
+      envelope_id: spendeskEnvelope.id,
+      event_type: 'envelope.sent',
+      actor_name: 'Yanez Sondagur',
+      actor_email: 'yanezsondagur@gmail.com',
+      signer_id: spendeskSignerId,
+      ip_prefix: '10.0.0.0/24',
+      user_agent: 'Elephant Sign',
+      detail: 'Locked document SHA-256 and dispatched signing link to Thomas Mercier.',
+      document_sha256: spendeskDocSha,
+      created_at: ts(120),
+    });
+  }
+
+  if (seedBatch.length > 0) {
+    await putRecordsBatch(d1, tenantId, seedBatch);
+  }
   await setMeta(d1, tenantId, SIGN_SEEDED_META_KEY, '1');
 }
 

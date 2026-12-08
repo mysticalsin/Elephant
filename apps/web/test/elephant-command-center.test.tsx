@@ -434,4 +434,113 @@ describe('Elephant Command Center & Global Shell', () => {
     // Secondary sections remain expanded in Vision mode
     expect(screen.getByRole('link', { name: 'Upload' })).toBeInTheDocument();
   });
+
+  it('renders ONE single unified collapsible sidebar (w-64 <-> w-16) with zero duplicate icon rail, auto-collapsing in Split View and hiding in Focus Mode', async () => {
+    const user = userEvent.setup();
+    stubEmbeddedElephant();
+
+    const { container } = renderRoutes(createRoutes, ['/']);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Elephant Command Center' }),
+    ).toBeInTheDocument();
+
+    // Wait for live badge counts (2 pending approvals on LinkedIn & Outreach, 1 open thread on Inbox)
+    expect(await screen.findByText('$240,000')).toBeInTheDocument();
+
+    // Only ONE desktop sidebar <aside> exists (no duplicate icon rail or second nav)
+    const asides = screen.getAllByRole('complementary');
+    expect(asides).toHaveLength(1);
+    const sidebar = screen.getByRole('complementary', { name: 'Workspace navigation' });
+    expect(screen.queryByRole('complementary', { name: 'Workspace icon rail' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Quick switcher' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('navigation', { name: 'Primary' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Elephant home' })).toHaveLength(1);
+    expect(within(sidebar).getAllByRole('link', { name: 'Messages' })).toHaveLength(1);
+
+    // Expanded state: w-64 sidebar + lg:pl-64 stage padding + Quick Create & Search row
+    expect(sidebar).toHaveAttribute('data-sidebar-state', 'expanded');
+    expect(sidebar.className).toContain('w-64');
+    expect(sidebar.className).toContain('left-0');
+    const stage = container.querySelector('[data-shell-stage]') as HTMLElement;
+    expect(stage).not.toBeNull();
+    expect(stage.className).toContain('lg:pl-64');
+
+    // Quick Create inside sidebar opens Create Launcher
+    await user.click(within(sidebar).getByRole('button', { name: 'Quick Create' }));
+    expect(await screen.findByText('Create in Elephant')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByText('Create in Elephant')).not.toBeInTheDocument());
+
+    // Quick Search inside sidebar opens Command Palette
+    await user.click(within(sidebar).getByRole('button', { name: 'Quick search' }));
+    expect(
+      await screen.findByRole('combobox', { name: 'Command palette search' }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('combobox', { name: 'Command palette search' }),
+      ).not.toBeInTheDocument(),
+    );
+
+    // Collapse via Topbar toggle button -> same single <aside> shrinks to w-16 and stage shifts to lg:pl-16
+    const header = screen.getByRole('banner');
+    const collapseBtn = within(header).getByRole('button', { name: 'Collapse sidebar' });
+    expect(collapseBtn).toHaveAttribute('title', 'Collapse sidebar (Cmd+.)');
+    await user.click(collapseBtn);
+
+    expect(sidebar).toHaveAttribute('data-sidebar-state', 'collapsed');
+    expect(sidebar.className).toContain('w-16');
+    expect(stage.className).toContain('lg:pl-16');
+    expect(screen.getAllByRole('complementary')).toHaveLength(1);
+
+    // Compact icon mode keeps Primary nav, 40x40 icons with tooltips, unread dots, Settings gear, and Expand toggle
+    const compactNav = within(sidebar).getByRole('navigation', { name: 'Primary' });
+    const inboxIconLink = within(compactNav).getByRole('link', { name: 'Inbox' });
+    expect(inboxIconLink.className).toContain('size-10');
+    expect(inboxIconLink).toHaveAttribute('title', 'Inbox (1)');
+    expect(inboxIconLink.querySelector('[data-unread-dot="true"]')).not.toBeNull();
+    const outreachIconLink = within(compactNav).getByRole('link', { name: 'LinkedIn & Outreach' });
+    expect(outreachIconLink).toHaveAttribute('title', 'LinkedIn & Outreach (2)');
+    expect(outreachIconLink.querySelector('[data-unread-dot="true"]')).not.toBeNull();
+    expect(within(sidebar).getByRole('link', { name: 'Workspace Settings' })).toBeInTheDocument();
+
+    // Expand back via sidebar footer button
+    const topbarExpandBtn = within(header).getByRole('button', { name: 'Expand sidebar' });
+    expect(topbarExpandBtn).toHaveAttribute('title', 'Expand sidebar (Cmd+.)');
+    await user.click(within(sidebar).getByRole('button', { name: 'Expand sidebar menu' }));
+
+    expect(sidebar).toHaveAttribute('data-sidebar-state', 'expanded');
+    expect(sidebar.className).toContain('w-64');
+    expect(stage.className).toContain('lg:pl-64');
+
+    // Opening Split View (\) auto-collapses the unified sidebar to w-16 (lg:pl-16) and closing restores w-64 (lg:pl-64)
+    await user.click(within(header).getByRole('button', { name: /Toggle split view/i }));
+    await waitFor(() => {
+      expect(sidebar).toHaveAttribute('data-sidebar-state', 'collapsed');
+      expect(stage.className).toContain('lg:pl-16');
+    });
+
+    await user.click(within(header).getByRole('button', { name: /Toggle split view/i }));
+    await waitFor(() => {
+      expect(sidebar).toHaveAttribute('data-sidebar-state', 'expanded');
+      expect(stage.className).toContain('lg:pl-64');
+    });
+
+    // Focus Mode (Shift+Escape) hides sidebar cleanly and sets lg:pl-0
+    fireEvent.keyDown(window, { key: 'Escape', shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Workspace navigation' })).not.toBeInTheDocument();
+      expect(stage.className).toContain('lg:pl-0');
+    });
+    await user.click(screen.getByRole('button', { name: /Exit Focus Mode/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('complementary', { name: 'Workspace navigation' })).toHaveAttribute(
+        'data-sidebar-state',
+        'expanded',
+      );
+      expect(stage.className).toContain('lg:pl-64');
+    });
+  }, 15_000);
 });

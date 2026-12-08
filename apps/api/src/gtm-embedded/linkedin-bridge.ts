@@ -25,8 +25,10 @@ import {
   newPrefixedId,
   nowIso,
   putRecord,
+  putRecordsIfMissingBatch,
   randomChars,
   randomHex,
+  type BatchRecordInput,
 } from './store.js';
 import { buildElephantExtensionZip } from './linkedin-extension-zip.js';
 
@@ -2014,25 +2016,29 @@ export async function seedLinkedinBridgeWorkspace(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  opts?: { mergeMissing?: boolean },
 ): Promise<void> {
-  await seedLinkedinAutopilot(d1, tenantId, nowMs);
+  await seedLinkedinAutopilot(d1, tenantId, nowMs, opts);
 
   const existingConversations = await listRecords<LinkedinConversationRecord>(
     d1,
     tenantId,
     'linkedin_conversations',
   );
-  if (existingConversations.length > 0) return;
+  if (!opts?.mergeMissing && existingConversations.length > 0) return;
 
   await getOrInitBridgeConfig(d1, tenantId, nowMs);
 
   const hour = 60 * 60 * 1000;
   const min = 60 * 1000;
 
-  // 1. Seed 3 realistic synced LinkedIn conversations (zero em dashes)
+  // 1. Seed 6 realistic synced 2-way LinkedIn conversations (zero em dashes)
   const conv1Id = 'lconv_clara_northwind';
   const conv2Id = 'lconv_marcus_veridian';
   const conv3Id = 'lconv_elena_helios';
+  const conv4Id = 'lconv_soren_nordic';
+  const conv5Id = 'lconv_camille_alan';
+  const conv6Id = 'lconv_julien_qonto';
 
   const t1Start = nowIso(nowMs - 18 * hour);
   const t1Reply = nowIso(nowMs - 45 * min);
@@ -2041,6 +2047,14 @@ export async function seedLinkedinBridgeWorkspace(
   const t3Start = nowIso(nowMs - 26 * hour);
   const t3Reply = nowIso(nowMs - 11 * hour);
   const t3Followup = nowIso(nowMs - 3 * hour);
+  const t4Attempt = nowIso(nowMs - 8 * hour);
+  const t4Fallback = nowIso(nowMs - 8 * hour + 2 * min);
+  const t5Start = nowIso(nowMs - 22 * hour);
+  const t5Reply = nowIso(nowMs - 2 * hour);
+  const t5Followup = nowIso(nowMs - 55 * min);
+  const t6Start = nowIso(nowMs - 34 * hour);
+  const t6Reply = nowIso(nowMs - 16 * hour);
+  const t6Confirm = nowIso(nowMs - 4 * hour);
 
   const conversations: LinkedinConversationRecord[] = [
     {
@@ -2158,19 +2172,128 @@ export async function seedLinkedinBridgeWorkspace(
       created_at: t3Start,
       updated_at: t3Followup,
     },
+    {
+      id: conv4Id,
+      tenant_id: tenantId,
+      conversation_urn:
+        'urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAElephantOwner01,2-NordicSoren004)',
+      contact_id: null,
+      candidate_id: 'lcand_soren_nordic',
+      participant_name: 'Soren Lindholm',
+      participant_headline: 'VP Engineering at Nordic Ledger',
+      participant_company: 'Nordic Ledger',
+      participant_member_id: 'ACoAASorenNordic04',
+      participant_public_id: 'soren-lindholm-eng',
+      participant_profile_url: 'https://www.linkedin.com/in/soren-lindholm-eng',
+      relationship: 'pending',
+      participants: [
+        {
+          member_id: 'ACoAASorenNordic04',
+          public_identifier: 'soren-lindholm-eng',
+          name: 'Soren Lindholm',
+          headline: 'VP Engineering at Nordic Ledger',
+          company: 'Nordic Ledger',
+          profile_url: 'https://www.linkedin.com/in/soren-lindholm-eng',
+        },
+      ],
+      unread: false,
+      unread_count: 0,
+      last_message_preview:
+        'Hi Soren, noticed Nordic Ledger scaling EU payments compliance. Would love to connect and share our 2-min sovereign GTM briefing.',
+      last_message_direction: 'outbound',
+      last_message_sender: 'You',
+      last_activity_at: t4Fallback,
+      needs_message_sync: false,
+      messages_synced_at: t4Fallback,
+      fallback_triggered: true,
+      fallback_note:
+        'DM rejected (NOT_CONNECTED, HTTP 422). Automatically converted to a 131-char personalized connection invite.',
+      created_at: t4Attempt,
+      updated_at: t4Fallback,
+    },
+    {
+      id: conv5Id,
+      tenant_id: tenantId,
+      conversation_urn:
+        'urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAElephantOwner01,2-AlanCamille005)',
+      contact_id: 'ct_sample_camille',
+      candidate_id: null,
+      participant_name: 'Camille Laurent',
+      participant_headline: 'Chief Revenue Officer at Alan',
+      participant_company: 'Alan',
+      participant_member_id: 'ACoAACamilleAlan05',
+      participant_public_id: 'camille-laurent-cro',
+      participant_profile_url: 'https://www.linkedin.com/in/camille-laurent-cro',
+      relationship: 'connected',
+      participants: [
+        {
+          member_id: 'ACoAACamilleAlan05',
+          public_identifier: 'camille-laurent-cro',
+          name: 'Camille Laurent',
+          headline: 'Chief Revenue Officer at Alan',
+          company: 'Alan',
+          profile_url: 'https://www.linkedin.com/in/camille-laurent-cro',
+        },
+      ],
+      unread: true,
+      unread_count: 1,
+      last_message_preview:
+        'Love the Rainmakers Cohort 01 royalty structure. Let us cover both our Paris enterprise proof room and a co-authored InsurTech skill on Tuesday.',
+      last_message_direction: 'inbound',
+      last_message_sender: 'Camille Laurent',
+      last_activity_at: t5Followup,
+      needs_message_sync: false,
+      messages_synced_at: t5Followup,
+      fallback_triggered: false,
+      fallback_note: null,
+      created_at: t5Start,
+      updated_at: t5Followup,
+    },
+    {
+      id: conv6Id,
+      tenant_id: tenantId,
+      conversation_urn:
+        'urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAElephantOwner01,2-QontoJulien006)',
+      contact_id: 'ct_sample_julien',
+      candidate_id: null,
+      participant_name: 'Julien Delacroix',
+      participant_headline: 'Head of Enterprise Sales at Qonto',
+      participant_company: 'Qonto',
+      participant_member_id: 'ACoAAJulienQonto06',
+      participant_public_id: 'julien-delacroix-sales',
+      participant_profile_url: 'https://www.linkedin.com/in/julien-delacroix-sales',
+      relationship: 'connected',
+      participants: [
+        {
+          member_id: 'ACoAAJulienQonto06',
+          public_identifier: 'julien-delacroix-sales',
+          name: 'Julien Delacroix',
+          headline: 'Head of Enterprise Sales at Qonto',
+          company: 'Qonto',
+          profile_url: 'https://www.linkedin.com/in/julien-delacroix-sales',
+        },
+      ],
+      unread: false,
+      unread_count: 0,
+      last_message_preview:
+        'Booked our Founders Discovery slot for Tuesday morning with Vincent. Bringing Claire from RevOps so we can review the multi-country rollout together.',
+      last_message_direction: 'inbound',
+      last_message_sender: 'Julien Delacroix',
+      last_activity_at: t6Confirm,
+      needs_message_sync: false,
+      messages_synced_at: t6Confirm,
+      fallback_triggered: false,
+      fallback_note: null,
+      created_at: t6Start,
+      updated_at: t6Confirm,
+    },
   ];
 
-  for (const conv of conversations) {
-    await putRecord(d1, tenantId, 'linkedin_conversations', conv.id, conv, {
-      isSample: true,
-      createdAt: conv.created_at,
-      updatedAt: conv.updated_at,
-    });
-  }
-
-  // 2. Seed multi-turn messages (including automatic DM -> Invite fallback on Marcus Vance)
+  // 2. Seed multi-turn messages (including automatic DM -> Invite fallback on Marcus Vance & Soren Lindholm)
   const dmFallbackJobId = 'ljob_marcus_dm_orig';
   const inviteFallbackJobId = 'ljob_marcus_invite_fb';
+  const sorenDmFallbackJobId = 'ljob_soren_dm_orig';
+  const sorenInviteFallbackJobId = 'ljob_soren_invite_fb';
 
   const messages: LinkedinMessageRecord[] = [
     {
@@ -2292,17 +2415,145 @@ export async function seedLinkedinBridgeWorkspace(
       sent_at: t3Followup,
       created_at: t3Followup,
     },
+    {
+      id: 'lmsg_soren_1',
+      tenant_id: tenantId,
+      conversation_id: conv4Id,
+      message_urn: null,
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'dm',
+      body: 'Hi Soren, noticed Nordic Ledger scaling EU payments compliance across Stockholm and Frankfurt. Would love to share our 2-minute sovereign GTM briefing and walkthrough.',
+      delivery_status: 'fallback_queued',
+      job_id: sorenDmFallbackJobId,
+      fallback_from_job_id: null,
+      error_detail: 'NOT_CONNECTED (HTTP 422): Automatically converted to personalized connection invite.',
+      sent_at: t4Attempt,
+      created_at: t4Attempt,
+    },
+    {
+      id: 'lmsg_soren_2',
+      tenant_id: tenantId,
+      conversation_id: conv4Id,
+      message_urn: 'urn:li:msg_message:seed-soren-fb',
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'invite_fallback',
+      body: 'Hi Soren, noticed Nordic Ledger scaling EU payments compliance. Would love to connect and share our 2-min sovereign GTM briefing.',
+      delivery_status: 'sent',
+      job_id: sorenInviteFallbackJobId,
+      fallback_from_job_id: sorenDmFallbackJobId,
+      error_detail: null,
+      sent_at: t4Fallback,
+      created_at: t4Fallback,
+    },
+    {
+      id: 'lmsg_camille_1',
+      tenant_id: tenantId,
+      conversation_id: conv5Id,
+      message_urn: 'urn:li:msg_message:seed-camille-1',
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'dm',
+      body: 'Hi Camille, we are inviting 20 founding European revenue leaders into Rainmakers Cohort 01 to publish signed enterprise GTM playbooks with automatic royalty metering. Would love your perspective given Alan scaling across France, Belgium, and Spain.',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t5Start,
+      created_at: t5Start,
+    },
+    {
+      id: 'lmsg_camille_2',
+      tenant_id: tenantId,
+      conversation_id: conv5Id,
+      message_urn: 'urn:li:msg_message:seed-camille-2',
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'dm',
+      body: 'Shared the private Rainmakers Cohort 01 creator brief here: /p/rain-rainmakers-cohort-01. Zero lock-in and full cryptographic attribution per verified send.',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t5Reply,
+      created_at: t5Reply,
+    },
+    {
+      id: 'lmsg_camille_3',
+      tenant_id: tenantId,
+      conversation_id: conv5Id,
+      message_urn: 'urn:li:msg_message:seed-camille-3',
+      sender_member_id: 'ACoAACamilleAlan05',
+      sender_name: 'Camille Laurent',
+      direction: 'inbound',
+      kind: 'dm',
+      body: 'Love the Rainmakers Cohort 01 royalty structure. Let us cover both our Paris enterprise proof room and a co-authored InsurTech skill on Tuesday.',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t5Followup,
+      created_at: t5Followup,
+    },
+    {
+      id: 'lmsg_julien_1',
+      tenant_id: tenantId,
+      conversation_id: conv6Id,
+      message_urn: 'urn:li:msg_message:seed-julien-1',
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'dm',
+      body: 'Hi Julien, congrats on Qonto crossing 500k European SMEs. We built Elephant to give pan-EU sales teams cited account research, bespoke landing rooms, and native e-sign under one roof. Open to a quick demo?',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t6Start,
+      created_at: t6Start,
+    },
+    {
+      id: 'lmsg_julien_2',
+      tenant_id: tenantId,
+      conversation_id: conv6Id,
+      message_urn: 'urn:li:msg_message:seed-julien-2',
+      sender_member_id: 'ACoAAElephantOwner01',
+      sender_name: 'You',
+      direction: 'outbound',
+      kind: 'dm',
+      body: 'Here is our direct founders booking link if you want to pick a 30-minute slot with Vincent and Tony: /book/founders-discovery',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t6Reply,
+      created_at: t6Reply,
+    },
+    {
+      id: 'lmsg_julien_3',
+      tenant_id: tenantId,
+      conversation_id: conv6Id,
+      message_urn: 'urn:li:msg_message:seed-julien-3',
+      sender_member_id: 'ACoAAJulienQonto06',
+      sender_name: 'Julien Delacroix',
+      direction: 'inbound',
+      kind: 'dm',
+      body: 'Booked our Founders Discovery slot for Tuesday morning with Vincent. Bringing Claire from RevOps so we can review the multi-country rollout together.',
+      delivery_status: 'delivered',
+      job_id: null,
+      fallback_from_job_id: null,
+      error_detail: null,
+      sent_at: t6Confirm,
+      created_at: t6Confirm,
+    },
   ];
 
-  for (const msg of messages) {
-    await putRecord(d1, tenantId, 'linkedin_messages', msg.id, msg, {
-      isSample: true,
-      createdAt: msg.created_at,
-      updatedAt: msg.created_at,
-    });
-  }
-
-  // 3. Seed job history showcasing the automatic DM -> Invite fallback
+  // 3. Seed job history showcasing automatic DM -> Invite fallbacks (zero queued jobs so live leasing stays clean)
   const seedJobs: LinkedinBridgeJobRecord[] = [
     {
       id: dmFallbackJobId,
@@ -2364,15 +2615,67 @@ export async function seedLinkedinBridgeWorkspace(
       updated_at: t2Fallback,
       completed_at: t2Fallback,
     },
+    {
+      id: sorenDmFallbackJobId,
+      tenant_id: tenantId,
+      op: 'send_dm',
+      status: 'fallback_superseded',
+      conversation_id: conv4Id,
+      conversation_urn: conversations[3]!.conversation_urn,
+      message_id: 'lmsg_soren_1',
+      outbox_id: null,
+      candidate_id: 'lcand_soren_nordic',
+      contact_id: null,
+      recipient_name: 'Soren Lindholm',
+      recipient_public_id: 'soren-lindholm-eng',
+      recipient_member_id: 'ACoAASorenNordic04',
+      body_text: messages[7]!.body,
+      is_fallback: false,
+      fallback_from_job_id: null,
+      fallback_child_job_id: sorenInviteFallbackJobId,
+      lease_id: null,
+      leased_until: null,
+      leased_by_token_id: null,
+      attempts: 1,
+      max_attempts: DEFAULT_MAX_JOB_ATTEMPTS,
+      outcome_kind: 'not_connected',
+      error_detail: 'DM rejected (NOT_CONNECTED, HTTP 422). Superseded by automatic invite fallback.',
+      created_by: 'system',
+      created_at: t4Attempt,
+      updated_at: t4Fallback,
+      completed_at: t4Fallback,
+    },
+    {
+      id: sorenInviteFallbackJobId,
+      tenant_id: tenantId,
+      op: 'send_invite',
+      status: 'completed',
+      conversation_id: conv4Id,
+      conversation_urn: conversations[3]!.conversation_urn,
+      message_id: 'lmsg_soren_2',
+      outbox_id: null,
+      candidate_id: 'lcand_soren_nordic',
+      contact_id: null,
+      recipient_name: 'Soren Lindholm',
+      recipient_public_id: 'soren-lindholm-eng',
+      recipient_member_id: 'ACoAASorenNordic04',
+      body_text: messages[8]!.body,
+      is_fallback: true,
+      fallback_from_job_id: sorenDmFallbackJobId,
+      fallback_child_job_id: null,
+      lease_id: null,
+      leased_until: null,
+      leased_by_token_id: null,
+      attempts: 1,
+      max_attempts: DEFAULT_MAX_JOB_ATTEMPTS,
+      outcome_kind: 'ok',
+      error_detail: null,
+      created_by: 'system',
+      created_at: t4Fallback,
+      updated_at: t4Fallback,
+      completed_at: t4Fallback,
+    },
   ];
-
-  for (const job of seedJobs) {
-    await putRecord(d1, tenantId, 'linkedin_jobs', job.id, job, {
-      isSample: true,
-      createdAt: job.created_at,
-      updatedAt: job.updated_at,
-    });
-  }
 
   // 4. Seed 3 clipped LinkedIn candidates ready for 1-click CRM promotion
   const candTs1 = nowIso(nowMs - 4 * hour);
@@ -2457,13 +2760,42 @@ export async function seedLinkedinBridgeWorkspace(
     },
   ];
 
-  for (const cand of candidates) {
-    await putRecord(d1, tenantId, 'linkedin_candidates', cand.id, cand, {
+  const batch: BatchRecordInput[] = [
+    ...conversations.map((conv) => ({
+      collection: 'linkedin_conversations' as const,
+      id: conv.id,
+      data: conv,
+      isSample: true,
+      createdAt: conv.created_at,
+      updatedAt: conv.updated_at,
+    })),
+    ...messages.map((msg) => ({
+      collection: 'linkedin_messages' as const,
+      id: msg.id,
+      data: msg,
+      isSample: true,
+      createdAt: msg.created_at,
+      updatedAt: msg.created_at,
+    })),
+    ...seedJobs.map((job) => ({
+      collection: 'linkedin_jobs' as const,
+      id: job.id,
+      data: job,
+      isSample: true,
+      createdAt: job.created_at,
+      updatedAt: job.updated_at,
+    })),
+    ...candidates.map((cand) => ({
+      collection: 'linkedin_candidates' as const,
+      id: cand.id,
+      data: cand,
       isSample: true,
       createdAt: cand.created_at,
       updatedAt: cand.updated_at,
-    });
-  }
+    })),
+  ];
+
+  await putRecordsIfMissingBatch(d1, tenantId, batch);
 }
 
 // ===========================================================================
@@ -2657,20 +2989,21 @@ function renderAutopilotTemplate(opts: {
 }
 
 /**
- * Idempotently seeds two ready-to-use Rain Automatic Reach-Out sequences
- * and realistic live prospect progress stages.
+ * Idempotently seeds three ready-to-use Rain Automatic Reach-Out sequences
+ * and 8 realistic live prospect progress stages.
  */
 export async function seedLinkedinAutopilot(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  opts?: { mergeMissing?: boolean },
 ): Promise<void> {
   const existing = await listRecords<LinkedinAutopilotCampaign>(
     d1,
     tenantId,
     'linkedin_autopilot_campaigns',
   );
-  if (existing.length > 0) return;
+  if (!opts?.mergeMissing && existing.length > 0) return;
 
   const hour = 60 * 60 * 1000;
   const min = 60 * 1000;
@@ -2679,7 +3012,7 @@ export async function seedLinkedinAutopilot(
 
   const camp1: LinkedinAutopilotCampaign = {
     id: 'lap_eu_fintech_founders',
-    name: 'European FinTech Founders: Connect -> Video -> Booking',
+    name: 'European FinTech Founders: Connect → Video → Booking',
     status: 'active',
     mode: 'autopilot',
     target_persona:
@@ -2729,7 +3062,7 @@ export async function seedLinkedinAutopilot(
 
   const camp2: LinkedinAutopilotCampaign = {
     id: 'lap_enterprise_platform',
-    name: 'Enterprise Platform Leaders: Warm DM -> Agreement',
+    name: 'Enterprise Platform Leaders: Warm DM → Agreement',
     status: 'paused',
     mode: 'review_first',
     target_persona: 'CTOs, CISOs & Chief Revenue Officers at Enterprise Infrastructure companies',
@@ -2765,13 +3098,54 @@ export async function seedLinkedinAutopilot(
     updated_at: nowIso(nowMs - 4 * hour),
   };
 
-  for (const camp of [camp1, camp2]) {
-    await putRecord(d1, tenantId, 'linkedin_autopilot_campaigns', camp.id, camp, {
-      isSample: true,
-      createdAt: camp.created_at,
-      updatedAt: camp.updated_at,
-    });
-  }
+  const camp3: LinkedinAutopilotCampaign = {
+    id: 'lap_rainmakers_cohort_01',
+    name: 'Rainmakers Cohort 01: Expert Creator Invite',
+    status: 'active',
+    mode: 'review_first',
+    target_persona: 'Enterprise CROs & Sales Architects publishing verified B2B revenue playbooks',
+    fallback_dm_to_invite: true,
+    stop_on_reply: true,
+    daily_new_prospects_cap: 12,
+    steps: [
+      {
+        step_number: 1,
+        kind: 'connect_or_dm',
+        delay_days: 0,
+        template:
+          'Hi {{first_name}}, we have followed your enterprise GTM leadership at {{company}}. We are inviting 20 founding operators into Rainmakers Cohort 01 to publish signed Rain playbooks with automatic royalty metering. Open to connecting?',
+        attach_booking_slug: null,
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+      {
+        step_number: 2,
+        kind: 'video_or_landing_touch',
+        delay_days: 2,
+        template:
+          'Thanks for connecting {{first_name}}. Here is the private Rainmakers Cohort 01 creator brief and royalty model for {{company}}: {{landing_link}}. Curious which playbook you would publish first.',
+        attach_booking_slug: null,
+        attach_landing_slug: 'rain-rainmakers-cohort-01',
+        attach_video_title: 'Rainmakers Cohort 01 Creator Preview',
+        auto_personalize: true,
+      },
+      {
+        step_number: 3,
+        kind: 'booking_nudge',
+        delay_days: 3,
+        template:
+          'Hi {{first_name}}, we have 4 founding Rainmaker spots remaining for Cohort 01 this month. Pick a direct 15-minute slot with Tony and Vincent here: {{booking_link}}',
+        attach_booking_slug: 'founders-discovery',
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+    ],
+    stats: { enrolled: 3, active: 1, sent: 7, replied: 1, booked: 1 },
+    created_at: nowIso(nowMs - 30 * hour),
+    updated_at: nowIso(nowMs - 55 * min),
+  };
 
   const enrollments: LinkedinAutopilotEnrollment[] = [
     {
@@ -2899,15 +3273,144 @@ export async function seedLinkedinAutopilot(
       created_at: nowIso(nowMs - 20 * hour),
       updated_at: nowIso(nowMs - 14 * hour),
     },
+    {
+      id: 'lap_enr_camille',
+      campaign_id: camp3.id,
+      contact_id: 'ct_sample_camille',
+      candidate_id: null,
+      full_name: 'Camille Laurent',
+      headline: 'Chief Revenue Officer at Alan',
+      company: 'Alan',
+      linkedin_url: 'https://www.linkedin.com/in/camille-laurent-cro',
+      status: 'replied',
+      current_step: 2,
+      next_run_at: null,
+      last_job_id: null,
+      last_message_preview:
+        'Love the Rainmakers Cohort 01 royalty structure. Let us cover a co-authored InsurTech skill on Tuesday.',
+      history: [
+        {
+          step: 1,
+          action: 'dm_sent',
+          preview:
+            'Hi Camille, inviting 20 founding European revenue leaders into Rainmakers Cohort 01.',
+          at: nowIso(nowMs - 22 * hour),
+        },
+        {
+          step: 2,
+          action: 'dm_sent',
+          preview:
+            'Shared the private Rainmakers Cohort 01 creator brief: /p/rain-rainmakers-cohort-01.',
+          at: nowIso(nowMs - 2 * hour),
+        },
+        {
+          step: 2,
+          action: 'replied_stopped',
+          preview:
+            'Love the Rainmakers Cohort 01 royalty structure. Let us cover a co-authored InsurTech skill on Tuesday.',
+          at: nowIso(nowMs - 55 * min),
+        },
+      ],
+      created_at: nowIso(nowMs - 26 * hour),
+      updated_at: nowIso(nowMs - 55 * min),
+    },
+    {
+      id: 'lap_enr_julien',
+      campaign_id: camp3.id,
+      contact_id: 'ct_sample_julien',
+      candidate_id: null,
+      full_name: 'Julien Delacroix',
+      headline: 'Head of Enterprise Sales at Qonto',
+      company: 'Qonto',
+      linkedin_url: 'https://www.linkedin.com/in/julien-delacroix-sales',
+      status: 'completed',
+      current_step: 3,
+      next_run_at: null,
+      last_job_id: null,
+      last_message_preview:
+        'Booked our Founders Discovery slot for Tuesday morning with Vincent. Bringing Claire from RevOps.',
+      history: [
+        {
+          step: 1,
+          action: 'dm_sent',
+          preview:
+            'Hi Julien, congrats on Qonto crossing 500k European SMEs. Open to Rainmakers Cohort 01?',
+          at: nowIso(nowMs - 34 * hour),
+        },
+        {
+          step: 2,
+          action: 'dm_sent',
+          preview:
+            'Shared the Rainmakers Cohort 01 brief and FinTech playbook attribution model.',
+          at: nowIso(nowMs - 20 * hour),
+        },
+        {
+          step: 3,
+          action: 'dm_sent',
+          preview:
+            'Shared direct founders booking link: /book/founders-discovery (booked Tuesday 10:00 UTC).',
+          at: nowIso(nowMs - 16 * hour),
+        },
+      ],
+      created_at: nowIso(nowMs - 36 * hour),
+      updated_at: nowIso(nowMs - 4 * hour),
+    },
+    {
+      id: 'lap_enr_elena',
+      campaign_id: camp3.id,
+      contact_id: null,
+      candidate_id: null,
+      full_name: 'Elena Rostova',
+      headline: 'CTO at Helios Grid',
+      company: 'Helios Grid',
+      linkedin_url: 'https://www.linkedin.com/in/elena-rostova-cto',
+      status: 'waiting_delay',
+      current_step: 3,
+      next_run_at: nowIso(nowMs + 28 * hour),
+      last_job_id: null,
+      last_message_preview:
+        'Queued Cohort 01 architecture brief and local browser relay whitepaper for founder review.',
+      history: [
+        {
+          step: 1,
+          action: 'dm_sent',
+          preview:
+            'Hi Elena, congrats on Helios Grid closing the Nordic substation telemetry deployment.',
+          at: nowIso(nowMs - 26 * hour),
+        },
+        {
+          step: 2,
+          action: 'queued_for_review',
+          preview:
+            'Prepared Rainmakers Cohort 01 creator brief and zero-cookie browser relay summary.',
+          at: nowIso(nowMs - 5 * hour),
+        },
+      ],
+      created_at: nowIso(nowMs - 28 * hour),
+      updated_at: nowIso(nowMs - 5 * hour),
+    },
   ];
 
-  for (const enr of enrollments) {
-    await putRecord(d1, tenantId, 'linkedin_autopilot_enrollments', enr.id, enr, {
+  const autopilotBatch: BatchRecordInput[] = [
+    ...[camp1, camp2, camp3].map((camp) => ({
+      collection: 'linkedin_autopilot_campaigns' as const,
+      id: camp.id,
+      data: camp,
+      isSample: true,
+      createdAt: camp.created_at,
+      updatedAt: camp.updated_at,
+    })),
+    ...enrollments.map((enr) => ({
+      collection: 'linkedin_autopilot_enrollments' as const,
+      id: enr.id,
+      data: enr,
       isSample: true,
       createdAt: enr.created_at,
       updatedAt: enr.updated_at,
-    });
-  }
+    })),
+  ];
+
+  await putRecordsIfMissingBatch(d1, tenantId, autopilotBatch);
 }
 
 /**

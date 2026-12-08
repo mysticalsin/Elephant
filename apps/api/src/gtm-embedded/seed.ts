@@ -44,12 +44,16 @@ import {
   listRecordsWithMeta,
   nowIso,
   putRecord,
+  putRecordsBatch,
+  putRecordsIfMissingBatch,
   setMeta,
+  type BatchRecordInput,
+  type GtmCollection,
   type SkillTelemetryEntry,
 } from './store.js';
 import { seedAiAndLandingsWorkspace } from './ai-gateway.js';
 import { seedDocuSignWorkspace } from './docusign.js';
-import { seedLinkedinBridgeWorkspace } from './linkedin-bridge.js';
+import { seedLinkedinAutopilot, seedLinkedinBridgeWorkspace } from './linkedin-bridge.js';
 import {
   seedMacroWorkspace,
   type MacroChannel,
@@ -395,6 +399,20 @@ export function resolveCalBaseUrl(appOrigin?: string | null): string {
   return `${normalized}/book`;
 }
 
+function weekdayIsoInCurrentWeek(
+  baseMs: number,
+  weekdayIndex0To4: number,
+  hourUtc: number,
+  minuteUtc = 0,
+): string {
+  const d = new Date(baseMs);
+  const utcDay = d.getUTCDay();
+  const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
+  d.setUTCDate(d.getUTCDate() + diffToMonday + weekdayIndex0To4);
+  d.setUTCHours(hourUtc, minuteUtc, 0, 0);
+  return d.toISOString();
+}
+
 export async function seedTenantWorkspace(
   d1: D1Database,
   tenantId: string,
@@ -404,14 +422,23 @@ export async function seedTenantWorkspace(
   const baseTs = (offsetMin: number) => nowIso(clockMs - offsetMin * 60_000);
   const createdAt = baseTs(180);
   const calBaseUrl = resolveCalBaseUrl(appOrigin);
+  const seedBatch: BatchRecordInput[] = [];
+  const queueRecord = <T>(
+    collection: GtmCollection,
+    id: string,
+    data: T,
+    opts: { isSample?: boolean; createdAt?: string; updatedAt?: string } = {},
+  ): void => {
+    seedBatch.push({ collection, id, data, ...opts });
+  };
 
   // -------------------------------------------------------------------------
-  // 1. Platform Primitives (isSample: false — kept across clear-sample)
+  // 1. Platform Primitives (isSample: false - kept across clear-sample)
   // -------------------------------------------------------------------------
 
   const rainSkills = await buildRainCatalogSkills(tenantId, createdAt);
   for (const skill of rainSkills) {
-    await putRecord(d1, tenantId, 'skills', skill.id, skill, {
+    queueRecord('skills', skill.id, skill, {
       isSample: false,
       createdAt,
       updatedAt: createdAt,
@@ -425,7 +452,7 @@ export async function seedTenantWorkspace(
     stages_json: ['new', 'talking', 'meeting_booked', 'sql', 'proposal', 'won', 'lost'],
     created_at: createdAt,
   };
-  await putRecord(d1, tenantId, 'pipelines', defaultPipeline.id, defaultPipeline, {
+  queueRecord('pipelines', defaultPipeline.id, defaultPipeline, {
     isSample: false,
     createdAt,
   });
@@ -461,7 +488,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const sig of signalCodes) {
-    await putRecord(d1, tenantId, 'signals', sig.code, sig, {
+    queueRecord('signals', sig.code, sig, {
       isSample: false,
       createdAt,
     });
@@ -482,7 +509,7 @@ export async function seedTenantWorkspace(
     round_robin_cursor: 0,
     created_at: createdAt,
   };
-  await putRecord(d1, tenantId, 'scheduling_pools', calPool.id, calPool, {
+  queueRecord('scheduling_pools', calPool.id, calPool, {
     isSample: false,
     createdAt,
   });
@@ -541,7 +568,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const conn of starterConnections) {
-    await putRecord(d1, tenantId, 'connections', conn.id, conn, {
+    queueRecord('connections', conn.id, conn, {
       isSample: false,
       createdAt,
       updatedAt: conn.updated_at,
@@ -577,7 +604,7 @@ export async function seedTenantWorkspace(
     },
     created_at: createdAt,
   };
-  await putRecord(d1, tenantId, 'mailboxes', healthyMailbox.id, healthyMailbox, {
+  queueRecord('mailboxes', healthyMailbox.id, healthyMailbox, {
     isSample: false,
     createdAt,
   });
@@ -600,14 +627,14 @@ export async function seedTenantWorkspace(
     last_restriction_reason: '',
     created_at: createdAt,
   };
-  await putRecord(d1, tenantId, 'linkedin_accounts', linkedinAccount.id, linkedinAccount, {
+  queueRecord('linkedin_accounts', linkedinAccount.id, linkedinAccount, {
     isSample: false,
     createdAt,
   });
 
   // Default Sender Voice Profile (Elephant Voice email_style + Send Window, preserved across clear-sample)
   const defaultVoice = buildDefaultVoiceProfile(tenantId, createdAt);
-  await putRecord(d1, tenantId, 'voice_profiles', 'default', defaultVoice, {
+  queueRecord('voice_profiles', 'default', defaultVoice, {
     isSample: false,
     createdAt,
     updatedAt: createdAt,
@@ -688,7 +715,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const co of companies) {
-    await putRecord(d1, tenantId, 'companies', co.id, co, {
+    queueRecord('companies', co.id, co, {
       isSample: true,
       createdAt: co.created_at,
       updatedAt: co.updated_at,
@@ -849,7 +876,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const ct of contacts) {
-    await putRecord(d1, tenantId, 'contacts', ct.id, ct, {
+    queueRecord('contacts', ct.id, ct, {
       isSample: true,
       createdAt: ct.created_at,
       updatedAt: ct.updated_at,
@@ -919,7 +946,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const obs of observations) {
-    await putRecord(d1, tenantId, 'observations', obs.id, obs, {
+    queueRecord('observations', obs.id, obs, {
       isSample: true,
       createdAt: obs.observed_at,
       updatedAt: obs.observed_at,
@@ -1002,7 +1029,7 @@ export async function seedTenantWorkspace(
     },
   ];
   for (const deal of deals) {
-    await putRecord(d1, tenantId, 'deals', deal.id, deal, {
+    queueRecord('deals', deal.id, deal, {
       isSample: true,
       createdAt: deal.created_at,
       updatedAt: deal.updated_at,
@@ -1038,7 +1065,7 @@ export async function seedTenantWorkspace(
     created_at: baseTs(90),
     updated_at: baseTs(90),
   };
-  await putRecord(d1, tenantId, 'campaigns', campaign.id, campaign, {
+  queueRecord('campaigns', campaign.id, campaign, {
     isSample: true,
     createdAt: campaign.created_at,
     updatedAt: campaign.updated_at,
@@ -1229,7 +1256,7 @@ Tony`;
   };
 
   for (const draft of [draft1, draft2, draft3]) {
-    await putRecord(d1, tenantId, 'outbox', draft.id, draft, {
+    queueRecord('outbox', draft.id, draft, {
       isSample: true,
       createdAt: draft.created_at,
       updatedAt: draft.approved_at ?? draft.created_at,
@@ -1275,7 +1302,7 @@ Tony`;
   };
 
   for (const thr of [thread1, thread2]) {
-    await putRecord(d1, tenantId, 'inbox_threads', thr.id, thr, {
+    queueRecord('inbox_threads', thr.id, thr, {
       isSample: true,
       createdAt: thr.last_message_at,
       updatedAt: thr.last_message_at,
@@ -1345,38 +1372,100 @@ Tony`;
     },
   ];
   for (const msg of inboxMessages) {
-    await putRecord(d1, tenantId, 'inbox_messages', msg.id, msg, {
+    queueRecord('inbox_messages', msg.id, msg, {
       isSample: true,
       createdAt: msg.occurred_at,
       updatedAt: msg.occurred_at,
     });
   }
 
-  // 1 Sample BookingRecord
-  const sampleBooking: BookingRecord = {
-    id: 'bk_sample_qonto_discovery',
-    tenant_id: tenantId,
-    pool_id: calPool.id,
-    contact_id: 'ct_sample_julien',
-    company_id: 'co_sample_qonto',
-    deal_id: 'deal_sample_qonto',
-    external_uid: 'elephant_evt_qonto_01',
-    title: 'Elephant x Qonto - Enterprise GTM Walkthrough',
-    attendee_name: 'Julien Delacroix',
-    attendee_email: 'julien.delacroix@qonto.com',
-    host_user_id: 'vincent.maquis@gmail.com',
-    start_time: nowIso(clockMs + 24 * 60 * 60_000),
-    end_time: nowIso(clockMs + 24 * 60 * 60_000 + 30 * 60_000),
-    status: 'confirmed',
-    video_url: 'https://meet.google.com/elp-qont-oai',
-    created_at: baseTs(50),
-    updated_at: baseTs(50),
-  };
-  await putRecord(d1, tenantId, 'bookings', sampleBooking.id, sampleBooking, {
-    isSample: true,
-    createdAt: sampleBooking.created_at,
-    updatedAt: sampleBooking.updated_at,
-  });
+  // 4 Realistic Weekday Discovery Bookings across Mon-Thu for Tony, Vincent, and Yanez
+  const sampleBookings: BookingRecord[] = [
+    {
+      id: 'bk_sample_alan_proof',
+      tenant_id: tenantId,
+      pool_id: calPool.id,
+      contact_id: 'ct_sample_camille',
+      company_id: 'co_sample_alan',
+      deal_id: 'deal_sample_alan',
+      external_uid: 'elephant_evt_alan_01',
+      title: 'Rain x Alan - Multi-Country Proof Room Review',
+      attendee_name: 'Camille Laurent',
+      attendee_email: 'camille.laurent@alan.com',
+      host_user_id: 'tony.walteur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 0, 10, 30),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 0, 11, 0),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-alan-prf',
+      created_at: baseTs(62),
+      updated_at: baseTs(62),
+    },
+    {
+      id: 'bk_sample_qonto_discovery',
+      tenant_id: tenantId,
+      pool_id: calPool.id,
+      contact_id: 'ct_sample_julien',
+      company_id: 'co_sample_qonto',
+      deal_id: 'deal_sample_qonto',
+      external_uid: 'elephant_evt_qonto_01',
+      title: 'Elephant x Qonto - Enterprise GTM Walkthrough',
+      attendee_name: 'Julien Delacroix',
+      attendee_email: 'julien.delacroix@qonto.com',
+      host_user_id: 'vincent.maquis@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 1, 10, 0),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 1, 10, 30),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-qont-oai',
+      created_at: baseTs(50),
+      updated_at: baseTs(50),
+    },
+    {
+      id: 'bk_sample_spendesk_legal',
+      tenant_id: tenantId,
+      pool_id: calPool.id,
+      contact_id: 'ct_sample_thomas',
+      company_id: 'co_sample_spendesk',
+      deal_id: 'deal_sample_spendesk',
+      external_uid: 'elephant_evt_spendesk_01',
+      title: 'Spendesk Procurement & GDPR DPA Signoff',
+      attendee_name: 'Thomas Mercier',
+      attendee_email: 'thomas.mercier@spendesk.com',
+      host_user_id: 'yanezsondagur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 2, 14, 30),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 2, 15, 0),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-spdk-dpa',
+      created_at: baseTs(42),
+      updated_at: baseTs(42),
+    },
+    {
+      id: 'bk_sample_northwind_arch',
+      tenant_id: tenantId,
+      pool_id: calPool.id,
+      contact_id: null,
+      company_id: null,
+      deal_id: null,
+      external_uid: 'elephant_evt_northwind_01',
+      title: 'Northwind Cloud - Sovereign AI Architecture Session',
+      attendee_name: 'Clara Lindqvist',
+      attendee_email: 'clara@northwind.cloud',
+      host_user_id: 'tony.walteur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 3, 13, 0),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 3, 13, 30),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-nrth-sov',
+      created_at: baseTs(34),
+      updated_at: baseTs(34),
+    },
+  ];
+  for (const bk of sampleBookings) {
+    queueRecord('bookings', bk.id, bk, {
+      isSample: true,
+      createdAt: bk.created_at,
+      updatedAt: bk.updated_at,
+    });
+  }
+  const sampleBooking = sampleBookings[1]!;
 
   // Sample CRM Activities
   const activities: ActivityRecord[] = [
@@ -1421,7 +1510,7 @@ Tony`;
     },
   ];
   for (const act of activities) {
-    await putRecord(d1, tenantId, 'activities', act.id, act, {
+    queueRecord('activities', act.id, act, {
       isSample: true,
       createdAt: act.occurred_at,
       updatedAt: act.occurred_at,
@@ -1455,7 +1544,7 @@ Tony`;
     created_at: baseTs(70),
     updated_at: baseTs(64),
   };
-  await putRecord(d1, tenantId, 'agent_runs', agentRun.id, agentRun, {
+  queueRecord('agent_runs', agentRun.id, agentRun, {
     isSample: true,
     createdAt: agentRun.created_at,
     updatedAt: agentRun.updated_at,
@@ -1609,7 +1698,7 @@ Tony`;
       truncated: false,
       occurred_at: t.occurredAt,
     };
-    await putRecord(d1, tenantId, 'agent_traces', traceRec.id, traceRec, {
+    queueRecord('agent_traces', traceRec.id, traceRec, {
       isSample: true,
       createdAt: traceRec.occurred_at,
       updatedAt: traceRec.occurred_at,
@@ -1673,7 +1762,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     },
   ];
   for (const mc of memCandidates) {
-    await putRecord(d1, tenantId, 'memory_candidates', mc.id, mc, {
+    queueRecord('memory_candidates', mc.id, mc, {
       isSample: true,
       createdAt: mc.created_at,
       updatedAt: mc.updated_at,
@@ -1703,7 +1792,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     blocked_egress: false,
     created_at: baseTs(56),
   };
-  await putRecord(d1, tenantId, 'security_findings', sampleFinding.id, sampleFinding, {
+  queueRecord('security_findings', sampleFinding.id, sampleFinding, {
     isSample: true,
     createdAt: sampleFinding.created_at,
     updatedAt: sampleFinding.created_at,
@@ -1725,7 +1814,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     },
     created_at: baseTs(40),
   };
-  await putRecord(d1, tenantId, 'agent_proposals', sampleProposal.id, sampleProposal, {
+  queueRecord('agent_proposals', sampleProposal.id, sampleProposal, {
     isSample: true,
     createdAt: sampleProposal.created_at,
     updatedAt: sampleProposal.created_at,
@@ -1785,7 +1874,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     },
   ];
   for (const tel of seedTelemetry) {
-    await putRecord(d1, tenantId, 'skill_telemetry', tel.id, tel, {
+    queueRecord('skill_telemetry', tel.id, tel, {
       isSample: true,
       createdAt: tel.created_at,
       updatedAt: tel.created_at,
@@ -1827,12 +1916,14 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     },
   ];
   for (const chatMsg of starterChat) {
-    await putRecord(d1, tenantId, 'agent_chat', chatMsg.id, chatMsg, {
+    queueRecord('agent_chat', chatMsg.id, chatMsg, {
       isSample: true,
       createdAt: chatMsg.created_at,
       updatedAt: chatMsg.created_at,
     });
   }
+
+  await putRecordsBatch(d1, tenantId, seedBatch);
 
   // Hash-chained Audit Log entries (verified chain from seq 1)
   await appendAudit(d1, {
@@ -1866,11 +1957,12 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     createdAt: baseTs(45),
   });
 
-  await seedMacroWorkspace(d1, tenantId, clockMs);
-  await seedDocuSignWorkspace(d1, tenantId, clockMs);
-  await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs);
-  await polishSeededAutopilotCampaignTitle(d1, tenantId, nowIso(clockMs));
-  await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
+  await Promise.all([
+    seedMacroWorkspace(d1, tenantId, clockMs),
+    seedDocuSignWorkspace(d1, tenantId, clockMs),
+    seedLinkedinBridgeWorkspace(d1, tenantId, clockMs),
+    seedAiAndLandingsWorkspace(d1, tenantId, clockMs),
+  ]);
 }
 
 function cleanLegacyBrandText(input: string): string {
@@ -1947,32 +2039,656 @@ async function polishSeededAutopilotCampaignTitle(
     tenantId,
     'linkedin_autopilot_campaigns',
   );
-  const target = rows.find((row) => row.id === 'lap_eu_fintech_founders');
-  if (
-    target &&
-    target.data.name === 'European FinTech Founders: Connect -> Video -> Booking'
-  ) {
-    await putRecord(
-      d1,
-      tenantId,
-      'linkedin_autopilot_campaigns',
-      target.id,
-      {
-        ...target.data,
-        name: 'European FinTech Founders: Connect → Video → Booking',
-        updated_at: updatedAt,
-      },
-      { isSample: target.isSample, createdAt: target.createdAt, updatedAt },
-    );
+  const arrowUpdates: Readonly<Record<string, { from: string; to: string }>> = {
+    lap_eu_fintech_founders: {
+      from: 'European FinTech Founders: Connect -> Video -> Booking',
+      to: 'European FinTech Founders: Connect → Video → Booking',
+    },
+    lap_enterprise_platform: {
+      from: 'Enterprise Platform Leaders: Warm DM -> Agreement',
+      to: 'Enterprise Platform Leaders: Warm DM → Agreement',
+    },
+  };
+  for (const row of rows) {
+    const rule = arrowUpdates[row.id];
+    if (rule && row.data.name === rule.from) {
+      await putRecord(
+        d1,
+        tenantId,
+        'linkedin_autopilot_campaigns',
+        row.id,
+        {
+          ...row.data,
+          name: rule.to,
+          updated_at: updatedAt,
+        },
+        { isSample: row.isSample, createdAt: row.createdAt, updatedAt },
+      );
+    }
   }
 }
 
 /**
- * Non-destructive one-time upgrade for existing v1/v2/v3/v4 tenants -> v5:
+ * Idempotently populates the v6 enterprise showcase records (Northwind Cloud, Helios Grid,
+ * Veridian Logistics, 3 verified executive contacts, 3 observations, 3 deals completing every
+ * Kanban stage from `new` through `won`, 3 rich Unified Inbox threads, CRM activities, and
+ * weekday discovery bookings) without overwriting existing records or touching `_gtm_edge_audit`.
+ */
+export async function seedV6ShowcaseExpansion(
+  d1: D1Database,
+  tenantId: string,
+  clockMs: number,
+  appOrigin: string = DEFAULT_ELEPHANT_ORIGIN,
+): Promise<void> {
+  const baseTs = (offsetMin: number) => nowIso(clockMs - offsetMin * 60_000);
+  const calBaseUrl = resolveCalBaseUrl(appOrigin);
+  const bookingUrl = `${calBaseUrl}/founders-discovery`;
+  const v6Batch: BatchRecordInput[] = [];
+  const queueV6 = <T>(
+    collection: GtmCollection,
+    id: string,
+    data: T,
+    opts: { isSample?: boolean; createdAt?: string; updatedAt?: string } = {},
+  ): void => {
+    v6Batch.push({ collection, id, data, ...opts });
+  };
+
+  // 1. New enterprise showcase companies
+  const v6Companies: CompanyRecord[] = [
+    {
+      id: 'cmp_northwind',
+      tenant_id: tenantId,
+      name: 'Northwind Cloud',
+      custom_name: null,
+      primary_domain: 'northwind.cloud',
+      industry: 'Sovereign Cloud Infrastructure',
+      country_code: 'SE',
+      employee_band: '501-1000',
+      fit_score: 95,
+      email_sync_enabled: true,
+      hidden: false,
+      custom_props: { hq: 'Stockholm', region: 'EU', segment: 'Sovereign Cloud Infrastructure' },
+      created_at: baseTs(142),
+      updated_at: baseTs(45),
+    },
+    {
+      id: 'cmp_helios',
+      tenant_id: tenantId,
+      name: 'Helios Grid',
+      custom_name: null,
+      primary_domain: 'heliosgrid.io',
+      industry: 'CleanTech Energy Platforms',
+      country_code: 'DE',
+      employee_band: '201-500',
+      fit_score: 89,
+      email_sync_enabled: true,
+      hidden: false,
+      custom_props: { hq: 'Munich', region: 'EU', segment: 'CleanTech Energy Platforms' },
+      created_at: baseTs(140),
+      updated_at: baseTs(110),
+    },
+    {
+      id: 'cmp_veridian',
+      tenant_id: tenantId,
+      name: 'Veridian Logistics',
+      custom_name: null,
+      primary_domain: 'veridian-logistics.eu',
+      industry: 'Enterprise Logistics',
+      country_code: 'NL',
+      employee_band: '501-1000',
+      fit_score: 87,
+      email_sync_enabled: true,
+      hidden: false,
+      custom_props: { hq: 'Rotterdam', region: 'EU', segment: 'European Freight Telemetry' },
+      created_at: baseTs(138),
+      updated_at: baseTs(160),
+    },
+  ];
+  for (const co of v6Companies) {
+    queueV6('companies', co.id, co, {
+      isSample: true,
+      createdAt: co.created_at,
+      updatedAt: co.updated_at,
+    });
+  }
+
+  // 2. Three new verified executive contacts
+  const claraFit = computeFitScore({
+    skills: { state: 'scored', score: 96 },
+    role: { state: 'scored', score: 95 },
+    industry: { state: 'scored', score: 96 },
+    company_stage: { state: 'scored', score: 94 },
+    activity: { state: 'scored', score: 95 },
+    location: { state: 'scored', score: 94 },
+  });
+  const elenaFit = computeFitScore({
+    skills: { state: 'scored', score: 91 },
+    role: { state: 'scored', score: 92 },
+    industry: { state: 'scored', score: 88 },
+    company_stage: { state: 'scored', score: 89 },
+    activity: { state: 'scored', score: 88 },
+    location: { state: 'scored', score: 91 },
+  });
+  const marcusFit = computeFitScore({
+    skills: { state: 'scored', score: 88 },
+    role: { state: 'scored', score: 89 },
+    industry: { state: 'scored', score: 87 },
+    company_stage: { state: 'scored', score: 88 },
+    activity: { state: 'scored', score: 84 },
+    location: { state: 'scored', score: 90 },
+  });
+
+  const v6Contacts: ContactRecord[] = [
+    {
+      id: 'cnt_clara_nw',
+      tenant_id: tenantId,
+      company_id: 'cmp_northwind',
+      full_name: 'Clara Lindqvist',
+      title: 'VP Platform',
+      primary_email: 'clara@northwind.cloud',
+      email_status: 'verified',
+      linkedin_slug: 'clara-lindqvist-platform',
+      linkedin_url: 'https://www.linkedin.com/in/clara-lindqvist-platform',
+      country_code: 'SE',
+      timezone: 'Europe/Stockholm',
+      stage: 'proposal',
+      fit_score: claraFit.total,
+      fit_breakdown_json: claraFit,
+      last_contacted_at: baseTs(240),
+      last_replied_at: baseTs(45),
+      hidden: false,
+      custom_props: { language: 'en' },
+      created_at: baseTs(136),
+      updated_at: baseTs(45),
+    },
+    {
+      id: 'cnt_elena_hg',
+      tenant_id: tenantId,
+      company_id: 'cmp_helios',
+      full_name: 'Elena Rostova',
+      title: 'CTO',
+      primary_email: 'elena.rostova@heliosgrid.io',
+      email_status: 'verified',
+      linkedin_slug: 'elena-rostova-cto',
+      linkedin_url: 'https://www.linkedin.com/in/elena-rostova-cto',
+      country_code: 'DE',
+      timezone: 'Europe/Berlin',
+      stage: 'new',
+      fit_score: elenaFit.total,
+      fit_breakdown_json: elenaFit,
+      last_contacted_at: baseTs(300),
+      last_replied_at: baseTs(110),
+      hidden: false,
+      custom_props: { language: 'en' },
+      created_at: baseTs(134),
+      updated_at: baseTs(110),
+    },
+    {
+      id: 'cnt_marcus_vl',
+      tenant_id: tenantId,
+      company_id: 'cmp_veridian',
+      full_name: 'Marcus Vance',
+      title: 'Head of Data',
+      primary_email: 'marcus.vance@veridian-logistics.eu',
+      email_status: 'verified',
+      linkedin_slug: 'marcus-vance-data',
+      linkedin_url: 'https://www.linkedin.com/in/marcus-vance-data',
+      country_code: 'NL',
+      timezone: 'Europe/Amsterdam',
+      stage: 'won',
+      fit_score: marcusFit.total,
+      fit_breakdown_json: marcusFit,
+      last_contacted_at: baseTs(360),
+      last_replied_at: baseTs(160),
+      hidden: false,
+      custom_props: { language: 'en' },
+      created_at: baseTs(132),
+      updated_at: baseTs(160),
+    },
+  ];
+  for (const ct of v6Contacts) {
+    queueV6('contacts', ct.id, ct, {
+      isSample: true,
+      createdAt: ct.created_at,
+      updatedAt: ct.updated_at,
+    });
+  }
+
+  // 3. Verified public observations for the new showcase accounts
+  const v6Observations: ObservationRecord[] = [
+    {
+      id: 'obs_sample_northwind_sov',
+      tenant_id: tenantId,
+      company_id: 'cmp_northwind',
+      contact_id: 'cnt_clara_nw',
+      signal_code: 'eu_compliance_launch',
+      source_provider: 'public_newsroom',
+      evidence_url: 'https://northwind.cloud/news/sovereign-eu-regions',
+      verbatim_quote:
+        'Launched two new sovereign EU cloud regions in Stockholm and Frankfurt with mandatory tenant-isolated vendor governance.',
+      confidence: 0.96,
+      observed_at: baseTs(128),
+    },
+    {
+      id: 'obs_sample_helios_grid',
+      tenant_id: tenantId,
+      company_id: 'cmp_helios',
+      contact_id: 'cnt_elena_hg',
+      signal_code: 'series_funding_expansion',
+      source_provider: 'public_newsroom',
+      evidence_url: 'https://heliosgrid.io/press/nordic-substation-telemetry',
+      verbatim_quote:
+        'Closed Series C expansion to deploy utility grid telemetry across Germany, Denmark, and Sweden with strict security review gates.',
+      confidence: 0.93,
+      observed_at: baseTs(124),
+    },
+    {
+      id: 'obs_sample_veridian_telemetry',
+      tenant_id: tenantId,
+      company_id: 'cmp_veridian',
+      contact_id: 'cnt_marcus_vl',
+      signal_code: 'enterprise_platform_migration',
+      source_provider: 'public_blog',
+      evidence_url: 'https://veridian-logistics.eu/engineering/freight-ai',
+      verbatim_quote:
+        'Modernizing European depot telemetry across 18 hubs with zero-egress AI analytics and signed partner agreements.',
+      confidence: 0.91,
+      observed_at: baseTs(120),
+    },
+  ];
+  for (const obs of v6Observations) {
+    queueV6('observations', obs.id, obs, {
+      isSample: true,
+      createdAt: obs.observed_at,
+      updatedAt: obs.observed_at,
+    });
+  }
+
+  // 4. Three enterprise deals ensuring EVERY Kanban column (`new`, `talking`, `meeting_booked`, `sql`, `proposal`, `won`) is populated
+  const v6Deals: DealRecord[] = [
+    {
+      id: 'deal_helios_grid',
+      tenant_id: tenantId,
+      pipeline_id: 'pipe_enterprise_gtm',
+      company_id: 'cmp_helios',
+      primary_contact_id: 'cnt_elena_hg',
+      title: 'Helios Grid Sovereign Utility GTM Architecture',
+      stage: 'new',
+      amount_minor: 21000000, // EUR 210,000
+      currency: 'EUR',
+      lane_position: 'm001',
+      owner_user_id: 'tony.walteur@gmail.com',
+      revision: 1,
+      vision_deal_room_id: null,
+      custom_props: { source: 'executive_referral', envelope_id: 'env_helios_msa' },
+      created_at: baseTs(118),
+      updated_at: baseTs(65),
+    },
+    {
+      id: 'deal_northwind_sov',
+      tenant_id: tenantId,
+      pipeline_id: 'pipe_enterprise_gtm',
+      company_id: 'cmp_northwind',
+      primary_contact_id: 'cnt_clara_nw',
+      title: 'Northwind Cloud 6-Week Sovereign AI Rollout',
+      stage: 'proposal',
+      amount_minor: 14500000, // EUR 145,000
+      currency: 'EUR',
+      lane_position: 'm002',
+      owner_user_id: 'vincent.maquis@gmail.com',
+      revision: 2,
+      vision_deal_room_id: null,
+      custom_props: {
+        source: 'linkedin_autopilot',
+        envelope_id: 'env_northwind_order',
+        landing_slug: 'rain-northwind-cloud',
+      },
+      created_at: baseTs(114),
+      updated_at: baseTs(45),
+    },
+    {
+      id: 'deal_veridian_won',
+      tenant_id: tenantId,
+      pipeline_id: 'pipe_enterprise_gtm',
+      company_id: 'cmp_veridian',
+      primary_contact_id: 'cnt_marcus_vl',
+      title: 'Veridian Logistics European Telemetry & NDA Rollout',
+      stage: 'won',
+      amount_minor: 8200000, // EUR 82,000
+      currency: 'EUR',
+      lane_position: 'm001',
+      owner_user_id: 'yanezsondagur@gmail.com',
+      revision: 3,
+      vision_deal_room_id: null,
+      custom_props: {
+        source: 'elephant_sign_closed',
+        envelope_id: 'env_veridian_nda',
+        landing_slug: 'rain-veridian-ops',
+      },
+      created_at: baseTs(180),
+      updated_at: baseTs(32),
+    },
+  ];
+  for (const deal of v6Deals) {
+    queueV6('deals', deal.id, deal, {
+      isSample: true,
+      createdAt: deal.created_at,
+      updatedAt: deal.updated_at,
+    });
+  }
+
+  // 5. Three rich Unified Inbox threads (interested LinkedIn, referral Email, not_now Email)
+  const v6Threads: InboxThreadRecord[] = [
+    {
+      id: 'thr_sample_northwind_interested',
+      tenant_id: tenantId,
+      channel: 'linkedin',
+      contact_id: 'cnt_clara_nw',
+      company_id: 'cmp_northwind',
+      campaign_id: 'camp_sample_emea_fintech',
+      subject: 'LinkedIn: Northwind Cloud Q3 compliance signoff bottlenecks',
+      status: 'open',
+      latest_intent: 'interested',
+      prompt_injection_flagged: false,
+      suggested_reply: `Hi Clara, Thursday at 14:00 CET works cleanly on our side. You can lock the exact 15-minute slot directly here so the invite lands with our architecture deck: ${bookingUrl}`,
+      suggested_skills_json: [
+        'rain.elephant.linkedin-human-etiquette',
+        'rain.elephant.meddpicc-sales-methodology',
+      ],
+      last_message_at: baseTs(45),
+    },
+    {
+      id: 'thr_sample_helios_referral',
+      tenant_id: tenantId,
+      channel: 'email',
+      contact_id: 'cnt_elena_hg',
+      company_id: 'cmp_helios',
+      campaign_id: 'camp_sample_emea_fintech',
+      subject: 'Re: Helios Grid zero-egress architecture briefing',
+      status: 'open',
+      latest_intent: 'referral',
+      prompt_injection_flagged: false,
+      suggested_reply: `Thanks for the warm handoff Elena. Reaching out to Henrik right away with our 2-page zero-egress security architecture brief and a direct founders booking slot: ${bookingUrl}`,
+      suggested_skills_json: [
+        'rain.elephant.enterprise-objection-handler',
+        'rain.elephant.concise-email-framework',
+      ],
+      last_message_at: baseTs(110),
+    },
+    {
+      id: 'thr_sample_veridian_not_now',
+      tenant_id: tenantId,
+      channel: 'email',
+      contact_id: 'cnt_marcus_vl',
+      company_id: 'cmp_veridian',
+      campaign_id: 'camp_sample_emea_fintech',
+      subject: 'Re: Veridian Logistics Phase 2 outbound rollout',
+      status: 'open',
+      latest_intent: 'not_now',
+      prompt_injection_flagged: false,
+      suggested_reply:
+        'Makes complete sense Marcus. I will keep Phase 2 expansion paused until your Rotterdam hub cutover wraps and reconnect in early Q3 with fresh telemetry benchmarks.',
+      suggested_skills_json: [
+        'rain.elephant.concise-email-framework',
+        'rain.elephant.icp-offer-positioning',
+      ],
+      last_message_at: baseTs(160),
+    },
+  ];
+  for (const thr of v6Threads) {
+    queueV6('inbox_threads', thr.id, thr, {
+      isSample: true,
+      createdAt: thr.last_message_at,
+      updatedAt: thr.last_message_at,
+    });
+  }
+
+  const v6InboxMessages: SeededInboxMessageRecord[] = [
+    {
+      id: 'im_sample_t3_out',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_northwind_interested',
+      direction: 'outbound',
+      sender_address: 'tony-walteur',
+      body_text:
+        'Hi Clara, saw Northwind Cloud opened two new sovereign EU regions in Stockholm and Frankfurt. Teams running multi-region rollouts use Rain inside Elephant to cut buyer security signoff cycles in half. Worth a quick look?',
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
+      injection_detected: false,
+      occurred_at: baseTs(240),
+    },
+    {
+      id: 'im_sample_t3_in',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_northwind_interested',
+      direction: 'inbound',
+      sender_address: 'clara-lindqvist-platform',
+      body_text:
+        'Happy to walk through our Q3 compliance signoff bottlenecks. Does Thursday at 14:00 CET work for 15 minutes?',
+      intent: 'interested',
+      confidence: 0.97,
+      intent_label: 'interested',
+      intent_confidence: 0.97,
+      injection_detected: false,
+      occurred_at: baseTs(45),
+    },
+    {
+      id: 'im_sample_t4_out',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_helios_referral',
+      direction: 'outbound',
+      sender_address: 'founders@elephant-gtm.io',
+      body_text:
+        'Hi Elena, congrats on Helios Grid closing the Nordic substation telemetry expansion. Happy to send our 2-page zero-egress architecture overview showing how credentials stay strictly in the local browser relay.',
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
+      injection_detected: false,
+      occurred_at: baseTs(300),
+    },
+    {
+      id: 'im_sample_t4_in',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_helios_referral',
+      direction: 'inbound',
+      sender_address: 'elena.rostova@heliosgrid.io',
+      body_text:
+        'Hi Tony, thanks for sending the local-relay overview. I am introducing Henrik Lind (our Head of Security, henrik.lind@heliosgrid.io) who owns vendor architecture signoff for our German and Nordic grid rollouts. Please walk him through the brief directly.',
+      intent: 'referral',
+      confidence: 0.94,
+      intent_label: 'referral',
+      intent_confidence: 0.94,
+      injection_detected: false,
+      occurred_at: baseTs(110),
+    },
+    {
+      id: 'im_sample_t5_out',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_veridian_not_now',
+      direction: 'outbound',
+      sender_address: 'founders@elephant-gtm.io',
+      body_text:
+        'Hi Marcus, now that our Mutual NDA is sealed and Phase 1 depot telemetry is underway, would you like to scope Phase 2 commercial outbound enablement for your Benelux account directors this month?',
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
+      injection_detected: false,
+      occurred_at: baseTs(360),
+    },
+    {
+      id: 'im_sample_t5_in',
+      tenant_id: tenantId,
+      thread_id: 'thr_sample_veridian_not_now',
+      direction: 'inbound',
+      sender_address: 'marcus.vance@veridian-logistics.eu',
+      body_text:
+        'Thanks Vincent. Phase 1 is running smoothly, though our commercial team is fully focused on the Rotterdam hub cutover through this quarter. Let us reconnect in early Q3 to plan Phase 2.',
+      intent: 'not_now',
+      confidence: 0.92,
+      intent_label: 'not_now',
+      intent_confidence: 0.92,
+      injection_detected: false,
+      occurred_at: baseTs(160),
+    },
+  ];
+  for (const msg of v6InboxMessages) {
+    queueV6('inbox_messages', msg.id, msg, {
+      isSample: true,
+      createdAt: msg.occurred_at,
+      updatedAt: msg.occurred_at,
+    });
+  }
+
+  // 6. CRM Activities for the new showcase accounts
+  const v6Activities: ActivityRecord[] = [
+    {
+      id: 'act_sample_04',
+      tenant_id: tenantId,
+      company_id: 'cmp_northwind',
+      contact_id: 'cnt_clara_nw',
+      deal_id: 'deal_northwind_sov',
+      actor_id: 'system:linkedin',
+      kind: 'inbound_reply',
+      channel: 'linkedin',
+      summary: 'Clara Lindqvist (Northwind Cloud) replied on LinkedIn requesting Thursday 14:00 CET slot.',
+      metadata_json: { thread_id: 'thr_sample_northwind_interested', intent: 'interested' },
+      occurred_at: baseTs(45),
+    },
+    {
+      id: 'act_sample_05',
+      tenant_id: tenantId,
+      company_id: 'cmp_helios',
+      contact_id: 'cnt_elena_hg',
+      deal_id: 'deal_helios_grid',
+      actor_id: 'system:inbox',
+      kind: 'inbound_reply',
+      channel: 'email',
+      summary: 'Elena Rostova (Helios Grid) referred Head of Security Henrik Lind for zero-egress review.',
+      metadata_json: { thread_id: 'thr_sample_helios_referral', intent: 'referral' },
+      occurred_at: baseTs(110),
+    },
+    {
+      id: 'act_sample_06',
+      tenant_id: tenantId,
+      company_id: 'cmp_veridian',
+      contact_id: 'cnt_marcus_vl',
+      deal_id: 'deal_veridian_won',
+      actor_id: 'yanezsondagur@gmail.com',
+      kind: 'deal_won',
+      channel: 'elephant_sign',
+      summary: 'Veridian Logistics Mutual NDA sealed via Elephant Sign; EUR 82,000 Phase 1 deal marked Won.',
+      metadata_json: { envelope_id: 'env_veridian_nda' },
+      occurred_at: baseTs(32),
+    },
+  ];
+  for (const act of v6Activities) {
+    queueV6('activities', act.id, act, {
+      isSample: true,
+      createdAt: act.occurred_at,
+      updatedAt: act.occurred_at,
+    });
+  }
+
+  // 7. Weekday Calendar Bookings across Mon-Thu for Tony, Vincent, and Yanez
+  const v6Bookings: BookingRecord[] = [
+    {
+      id: 'bk_sample_alan_proof',
+      tenant_id: tenantId,
+      pool_id: 'pool_founders_discovery',
+      contact_id: 'ct_sample_camille',
+      company_id: 'co_sample_alan',
+      deal_id: 'deal_sample_alan',
+      external_uid: 'elephant_evt_alan_01',
+      title: 'Rain x Alan - Multi-Country Proof Room Review',
+      attendee_name: 'Camille Laurent',
+      attendee_email: 'camille.laurent@alan.com',
+      host_user_id: 'tony.walteur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 0, 10, 30),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 0, 11, 0),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-alan-prf',
+      created_at: baseTs(62),
+      updated_at: baseTs(62),
+    },
+    {
+      id: 'bk_sample_qonto_discovery',
+      tenant_id: tenantId,
+      pool_id: 'pool_founders_discovery',
+      contact_id: 'ct_sample_julien',
+      company_id: 'co_sample_qonto',
+      deal_id: 'deal_sample_qonto',
+      external_uid: 'elephant_evt_qonto_01',
+      title: 'Elephant x Qonto - Enterprise GTM Walkthrough',
+      attendee_name: 'Julien Delacroix',
+      attendee_email: 'julien.delacroix@qonto.com',
+      host_user_id: 'vincent.maquis@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 1, 10, 0),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 1, 10, 30),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-qont-oai',
+      created_at: baseTs(50),
+      updated_at: baseTs(50),
+    },
+    {
+      id: 'bk_sample_spendesk_legal',
+      tenant_id: tenantId,
+      pool_id: 'pool_founders_discovery',
+      contact_id: 'ct_sample_thomas',
+      company_id: 'co_sample_spendesk',
+      deal_id: 'deal_sample_spendesk',
+      external_uid: 'elephant_evt_spendesk_01',
+      title: 'Spendesk Procurement & GDPR DPA Signoff',
+      attendee_name: 'Thomas Mercier',
+      attendee_email: 'thomas.mercier@spendesk.com',
+      host_user_id: 'yanezsondagur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 2, 14, 30),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 2, 15, 0),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-spdk-dpa',
+      created_at: baseTs(42),
+      updated_at: baseTs(42),
+    },
+    {
+      id: 'bk_sample_northwind_arch',
+      tenant_id: tenantId,
+      pool_id: 'pool_founders_discovery',
+      contact_id: 'cnt_clara_nw',
+      company_id: 'cmp_northwind',
+      deal_id: 'deal_northwind_sov',
+      external_uid: 'elephant_evt_northwind_01',
+      title: 'Northwind Cloud - Sovereign AI Architecture Session',
+      attendee_name: 'Clara Lindqvist',
+      attendee_email: 'clara@northwind.cloud',
+      host_user_id: 'tony.walteur@gmail.com',
+      start_time: weekdayIsoInCurrentWeek(clockMs, 3, 13, 0),
+      end_time: weekdayIsoInCurrentWeek(clockMs, 3, 13, 30),
+      status: 'confirmed',
+      video_url: 'https://meet.google.com/elp-nrth-sov',
+      created_at: baseTs(34),
+      updated_at: baseTs(34),
+    },
+  ];
+  for (const bk of v6Bookings) {
+    queueV6('bookings', bk.id, bk, {
+      isSample: true,
+      createdAt: bk.created_at,
+      updatedAt: bk.updated_at,
+    });
+  }
+
+  await putRecordsIfMissingBatch(d1, tenantId, v6Batch);
+}
+
+/**
+ * Non-destructive one-time upgrade for existing v1/v2/v3/v4/v5 tenants -> v6:
  * updates starter pool URL to real /book, sets starter connections to 'connected',
  * clears bogus intent on seeded outbound inbox messages, populates default voice profile /
- * starter chat / Rain royalty attribution / workspace modules if missing, and refreshes
- * seeded sample & Rain catalog copy to pure Elephant branding and clear founder-English copy.
+ * starter chat / Rain royalty attribution / rich v6 showcase records / workspace modules if
+ * missing, and refreshes seeded sample & Rain catalog copy to pure Elephant branding.
  * Never deletes user records and never modifies the `_gtm_edge_audit` hash chain.
  */
 export async function upgradeTenantWorkspaceV1ToV2(
@@ -2184,10 +2900,12 @@ export async function upgradeTenantWorkspaceV1ToV2(
     }
   }
 
-  // 8. Seed Elephant OS Chat/Docs/Tasks, Elephant Sign Envelopes, LinkedIn Sync & Autopilot, and Landing Pages (idempotent)
-  await seedMacroWorkspace(d1, tenantId, clockMs);
-  await seedDocuSignWorkspace(d1, tenantId, clockMs);
-  await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs);
+  // 8. Non-destructive v6 showcase expansion + idempotent upsert of workspace modules (never overwrites user records)
+  await seedV6ShowcaseExpansion(d1, tenantId, clockMs, appOrigin);
+  await seedMacroWorkspace(d1, tenantId, clockMs, { mergeMissing: true });
+  await seedDocuSignWorkspace(d1, tenantId, clockMs, { mergeMissing: true });
+  await seedLinkedinAutopilot(d1, tenantId, clockMs, { mergeMissing: true });
+  await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs, { mergeMissing: true });
   await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
 
   // -------------------------------------------------------------------------

@@ -1,11 +1,10 @@
-// Elephant LinkedIn Bridge - MV3 service worker.
+// Elephant LinkedIn Sync - Chrome MV3 service worker.
 //
-// Polls `${baseUrl}/bridge/linkedin/poll` using the long-lived `elbr_` Bearer token,
-// executes allowlisted LinkedIn Voyager requests inside a local `www.linkedin.com` tab
-// using the user's own session & JSESSIONID CSRF token, and reports outcomes to
-// `/bridge/linkedin/result`, `/bridge/linkedin/profile-read`, and `/bridge/linkedin/clip`.
+// Polls `${baseUrl}/bridge/linkedin/poll` using your private Connect Token,
+// executes allowlisted LinkedIn requests inside a local `www.linkedin.com` tab
+// using your own browser session, and reports outcomes back to Elephant.
 //
-// Zero eval. Zero LinkedIn session cookies ever leave this browser.
+// Zero eval. Your LinkedIn cookies never leave this browser.
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
 import { parseCapturedQuery } from "./queries.js";
@@ -305,7 +304,7 @@ async function callElephant(cfg, path, body) {
   const json = await response.json().catch(() => ({}));
   if (response.status === 401) {
     throw new ElephantError(
-      "Bridge token was rejected or revoked. Generate a fresh elbr_ token in Elephant Outbound Studio.",
+      "Connect Token was rejected or revoked. Generate a fresh Connect Token in Elephant LinkedIn & Outreach.",
     );
   }
   if (!response.ok || json.ok === false) {
@@ -320,14 +319,14 @@ async function callElephant(cfg, path, body) {
   return json;
 }
 
-// -- "Clip Current LinkedIn Profile to Elephant CRM" -------------------------
+// -- "Save LinkedIn Profile to Elephant CRM" ---------------------------------
 
 async function clip(body) {
   const cfg = await settings();
   if (!BRIDGE_TOKEN_PATTERN.test(cfg.token)) {
     return {
       ok: false,
-      error: "Pair the extension with an elbr_ token in Elephant Outbound Studio first.",
+      error: "Connect the extension with a Connect Token in Elephant LinkedIn & Outreach first.",
     };
   }
   try {
@@ -492,7 +491,7 @@ async function cycle() {
     if (!BRIDGE_TOKEN_PATTERN.test(cfg.token)) {
       await setStatus({
         state: "unpaired",
-        message: "Open Elephant Outbound Studio to generate an elbr_ bridge token.",
+        message: "Open Elephant LinkedIn & Outreach to generate a Connect Token.",
       });
       await setBadge("unpaired", 0);
       return;
@@ -600,7 +599,7 @@ async function handleMessage(message, sender) {
         return { ok: false, error: "This page is not an authorized Elephant address." };
       }
       if (typeof message.token !== "string" || !BRIDGE_TOKEN_PATTERN.test(message.token.trim())) {
-        return { ok: false, error: "Invalid bridge token. Expected an elbr_... token." };
+        return { ok: false, error: "Invalid Connect Token. Copy a fresh token from Elephant." };
       }
       await chrome.storage.local.set({ token: message.token.trim(), elephantUrl: senderOrigin });
       await setStatus({ state: "pairing", message: "", account: null, stats: null });

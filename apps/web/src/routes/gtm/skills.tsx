@@ -50,7 +50,7 @@ channels: [email, linkedin]
 
 # Executive Trigger Opener
 
-Open with one verbatim researched quote and close with a single Cal.diy scheduling question.
+Open with one researched insight and close with a single Booking link question.
 `;
 
 const SKILL_CATEGORY_FILTERS = [
@@ -374,27 +374,27 @@ export default function GtmSkillsPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Skills & Rain"
-        description="Signed Rain Marketplace GTM playbooks, static prompt-injection linting, wasmtime scoring sandbox, Glass-Box routing, and real-vs-simulated royalty ledger."
+        title="Rain Playbooks"
+        description="Reusable outreach playbooks and scoring rules that guide Elephant AI across Email and LinkedIn."
         actions={
           <Button size="sm" loading={syncRain.isPending} onClick={() => void handleSyncRain()}>
             <RefreshCw aria-hidden="true" />
-            Sync Rain Marketplace
+            Sync Rain Playbooks
           </Button>
         }
       />
 
       <GtmCoreStatusBanner errors={[catalog.error, experiments.error, royalties.error]} />
 
-      {/* Enterprise Reservoir & Rain Drops governance strip */}
+      {/* Rain Playbook Library status strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-averse-mid/40 bg-averse px-5 py-3.5 text-xs text-white shadow-xs">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <span className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.14em] text-pousse">
             <span className="size-1.5 rounded-full bg-pousse" aria-hidden="true" />
-            Reservoir · {cachedSkills.length} governed method(s)
+            Active Library · {cachedSkills.length} playbook(s)
           </span>
           <span className="font-mono text-bruine/85">
-            Rain Drops · {rainCatalog.length} signed release(s)
+            Rain Catalog · {rainCatalog.length} verified release(s)
           </span>
           <span className="inline-flex items-center gap-1.5 font-mono text-bruine/85">
             <span className="size-1.5 rounded-full bg-eclaircie" aria-hidden="true" />
@@ -402,7 +402,7 @@ export default function GtmSkillsPage() {
           </span>
         </div>
         <span className="inline-flex items-center rounded-[6px] bg-pousse px-2.5 py-1 font-mono text-[11px] font-semibold text-averse">
-          Ed25519 · Trace-Backed
+          Verified &amp; Signed
         </span>
       </div>
 
@@ -410,15 +410,15 @@ export default function GtmSkillsPage() {
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="catalog">
             <Sparkles className="mr-1.5 size-4" aria-hidden="true" />
-            Catalog ({cachedSkills.length + rainCatalog.length})
+            Playbooks ({cachedSkills.length + rainCatalog.length})
           </TabsTrigger>
           <TabsTrigger value="upload">
             <Upload className="mr-1.5 size-4" aria-hidden="true" />
-            Upload SKILL.md
+            Add Playbook
           </TabsTrigger>
           <TabsTrigger value="testers">
             <Cpu className="mr-1.5 size-4" aria-hidden="true" />
-            WASM Sandbox &amp; Router
+            Test &amp; Preview
           </TabsTrigger>
           <TabsTrigger value="experiments">
             <FlaskConical className="mr-1.5 size-4" aria-hidden="true" />
@@ -426,13 +426,13 @@ export default function GtmSkillsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Marketplace & Cached Catalog */}
+        {/* Tab 1: Playbook Catalog */}
         <TabsContent value="catalog" className="space-y-6">
           {/* Category Filter Pills */}
           <div
             className="flex flex-wrap items-center gap-2"
             role="group"
-            aria-label="Filter skills by GTM category"
+            aria-label="Filter playbooks by category"
           >
             {SKILL_CATEGORY_FILTERS.map((cat) => {
               const active = categoryFilter === cat.id;
@@ -452,10 +452,10 @@ export default function GtmSkillsPage() {
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">
-                Installed &amp; Cached Skills ({filteredCachedSkills.length})
+                Installed Playbooks ({filteredCachedSkills.length})
               </h2>
               <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
-                Reservoir · Click any skill card to inspect full SKILL.md playbook
+                Click any playbook card to read its instructions and routing rules
               </span>
             </div>
             {filteredCachedSkills.length === 0 ? (
@@ -463,13 +463,13 @@ export default function GtmSkillsPage() {
                 icon={Sparkles}
                 title={
                   categoryFilter === 'all'
-                    ? 'No cached skills yet'
-                    : 'No installed skills match this category'
+                    ? 'No playbooks installed yet'
+                    : 'No installed playbooks match this category'
                 }
                 description={
                   categoryFilter === 'all'
-                    ? 'Click Sync Rain Marketplace or upload a custom SKILL.md to get started.'
-                    : 'Select All or another GTM category filter above.'
+                    ? 'Click Sync Rain Playbooks or add a custom playbook to get started.'
+                    : 'Select All or another category filter above.'
                 }
                 className="py-8"
               />
@@ -483,7 +483,7 @@ export default function GtmSkillsPage() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-[0.7rem] text-muted-foreground">
-                        Drop #{String(idx + 1).padStart(2, '0')} · v{skill.version}
+                        Playbook #{String(idx + 1).padStart(2, '0')} · v{skill.version}
                       </span>
                       {skill.kill_switch_revoked ? (
                         <Badge tone="danger" className="shrink-0 rounded-[6px]">
@@ -493,7 +493,7 @@ export default function GtmSkillsPage() {
                       ) : (
                         <Badge tone="success" className="shrink-0 rounded-[6px]">
                           <ShieldCheck aria-hidden="true" />
-                          Ed25519 Verified
+                          Verified
                         </Badge>
                       )}
                     </div>
@@ -536,8 +536,7 @@ export default function GtmSkillsPage() {
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <p className="min-w-0 truncate font-mono text-[0.7rem] text-muted-foreground">
-                        sig: {skill.ed25519_signature.slice(0, 20)}... · sha:
-                        {skill.sha256.slice(0, 12)}
+                        sha:{skill.sha256.slice(0, 12)}
                       </p>
                       <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
                         <BookOpen className="size-3" aria-hidden="true" />
@@ -554,10 +553,10 @@ export default function GtmSkillsPage() {
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-heading">
-                  Rain Marketplace Directory ({filteredRainCatalog.length})
+                  Rain Playbook Directory ({filteredRainCatalog.length})
                 </h2>
                 <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
-                  Signed Rain Drops · Attribution &amp; Royalties
+                  Verified Rain Drops · Attribution &amp; Royalties
                 </span>
               </div>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -619,22 +618,22 @@ export default function GtmSkillsPage() {
           ) : null}
         </TabsContent>
 
-        {/* Tab 2: Upload Custom SKILL.md */}
+        {/* Tab 2: Add Custom Playbook */}
         <TabsContent value="upload" className="space-y-4">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-heading">Upload Custom SKILL.md</h2>
+                <h2 className="text-lg font-semibold text-heading">Add Custom Playbook (SKILL.md)</h2>
                 <p className="text-xs text-muted-foreground">
-                  Server-side static prompt-injection &amp; exfiltration linter verifies every upload
-                  before caching in your Reservoir.
+                  Every uploaded playbook is checked automatically by Elephant Safety before being
+                  added to your workspace library.
                 </p>
               </div>
               <Badge
                 tone="neutral"
                 className="rounded-[6px] bg-accent font-mono text-accent-foreground"
               >
-                Static Linter Enforced
+                Safety Check Enforced
               </Badge>
             </div>
 
@@ -660,7 +659,7 @@ export default function GtmSkillsPage() {
             </div>
 
             <div>
-              <Label htmlFor="skill-md-input">SKILL.md Source</Label>
+              <Label htmlFor="skill-md-input">Playbook Markdown (SKILL.md)</Label>
               <textarea
                 id="skill-md-input"
                 rows={10}
@@ -677,7 +676,7 @@ export default function GtmSkillsPage() {
               >
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <div>
-                  <p className="font-semibold">Linter Finding</p>
+                  <p className="font-semibold">Safety Check Finding</p>
                   <p className="mt-0.5">{uploadError}</p>
                 </div>
               </div>
@@ -690,26 +689,25 @@ export default function GtmSkillsPage() {
                 onClick={() => void handleUploadSkill()}
               >
                 <Upload aria-hidden="true" />
-                Lint &amp; Upload Skill
+                Validate &amp; Save Playbook
               </Button>
             </div>
           </section>
         </TabsContent>
 
-        {/* Tab 3: WASM Sandbox Evaluator & Glass-Box Skill Router */}
+        {/* Tab 3: Scoring Sandbox & Playbook Router Preview */}
         <TabsContent value="testers" className="grid gap-6 lg:grid-cols-2">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
               <Cpu className="size-5 text-primary" aria-hidden="true" />
-              wasmtime Sandbox Scoring Evaluator
+              Scoring Rule Sandbox
             </h2>
             <p className="text-xs text-muted-foreground">
-              Fuel-metered, memory-capped, zero-network WASM execution for deterministic fit score
-              adjustments.
+              Test deterministic fit score rules inside an isolated, zero-network execution sandbox.
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <Label htmlFor="wasm-skill-id">Skill ID</Label>
+                <Label htmlFor="wasm-skill-id">Playbook ID</Label>
                 <Input
                   id="wasm-skill-id"
                   value={wasmSkillId}
@@ -757,10 +755,11 @@ export default function GtmSkillsPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
               <Route className="size-5 text-primary" aria-hidden="true" />
-              Glass-Box Skill Router
+              Playbook Router Preview
             </h2>
             <p className="text-xs text-muted-foreground">
-              Inspect exact skill ranking, match reasons, SHA-256 hashes, and A/B arm assignment.
+              Preview which Rain playbooks Elephant AI picks for any industry, buyer role, channel,
+              and region.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
@@ -798,7 +797,7 @@ export default function GtmSkillsPage() {
               loading={routeSkills.isPending}
               onClick={() => void handleRouteSkills()}
             >
-              Simulate Skill Routing
+              Preview Playbook Routing
             </Button>
             {routeResult ? (
               <div className="space-y-2">

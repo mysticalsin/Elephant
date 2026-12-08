@@ -113,6 +113,7 @@ function MentionChip({
   onInspect: (mention: MacroMention) => void;
 }) {
   const Icon = mentionIcon(mention.kind);
+  const displayLabel = mention.kind === 'agent' ? 'Elephant AI' : mention.label;
   return (
     <span
       className={cn(
@@ -123,11 +124,11 @@ function MentionChip({
       <Icon className="size-3 shrink-0" aria-hidden="true" />
       <button
         type="button"
-        onClick={() => onInspect(mention)}
+        onClick={() => onInspect({ ...mention, label: displayLabel })}
         className="truncate text-left font-semibold hover:underline"
         title="Inspect backlinks in right drawer"
       >
-        @{mention.label}
+        @{displayLabel}
       </button>
       {mention.subtitle ? (
         <span className="hidden font-mono text-[10px] opacity-75 sm:inline">
@@ -137,8 +138,8 @@ function MentionChip({
       <button
         type="button"
         onClick={() => onSplit(normalizeSplitRoute(mention.href))}
-        title={`Open ${mention.label} in Split Pane`}
-        aria-label={`Open ${mention.label} in split pane`}
+        title={`Open ${displayLabel} in Split View`}
+        aria-label={`Open ${displayLabel} in split view`}
         className="ml-0.5 inline-flex size-4 items-center justify-center rounded hover:bg-averse/15"
       >
         <Columns2 className="size-2.5" aria-hidden="true" />
@@ -147,7 +148,7 @@ function MentionChip({
   );
 }
 
-/** Curved SVG connector for Macro's inline thread spines. */
+/** Curved SVG connector for Elephant inline thread spines. */
 function ThreadSpineElbow({ hasMoreBelow }: { hasMoreBelow: boolean }) {
   return (
     <svg
@@ -175,6 +176,20 @@ function ThreadSpineElbow({ hasMoreBelow }: { hasMoreBelow: boolean }) {
   );
 }
 
+function isAiDirectChannel(dm: {
+  id: string;
+  slug: string;
+  name: string;
+  created_by: string;
+}): boolean {
+  return (
+    dm.slug === 'elephant-ai' ||
+    dm.id === 'dm_elephant' ||
+    dm.created_by.endsWith('@elephant.rain') ||
+    /\bai\b/i.test(dm.name)
+  );
+}
+
 function MessageRow({
   msg,
   isReply,
@@ -195,6 +210,7 @@ function MessageRow({
   convertingId: string | null;
 }) {
   const isAi = msg.author_role === 'ai';
+  const authorLabel = isAi ? 'Elephant AI' : msg.author_name;
   const replyRootId = msg.parent_id ?? msg.id;
 
   return (
@@ -214,17 +230,21 @@ function MessageRow({
             : 'bg-averse text-white dark:bg-averse-mid dark:text-pousse',
         )}
       >
-        {isAi ? <Bot className={isReply ? 'size-3.5' : 'size-4'} aria-hidden="true" /> : initialsFromName(msg.author_name)}
+        {isAi ? (
+          <Bot className={isReply ? 'size-3.5' : 'size-4'} aria-hidden="true" />
+        ) : (
+          initialsFromName(authorLabel)
+        )}
       </div>
 
       {/* Message Body */}
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-heading">{msg.author_name}</span>
+          <span className="text-xs font-semibold text-heading">{authorLabel}</span>
           {isAi ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-pousse px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-averse">
               <Sparkles className="size-2.5" aria-hidden="true" />
-              Selix AI
+              Elephant AI
             </span>
           ) : null}
           <span className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
@@ -322,7 +342,7 @@ function MessageRow({
           type="button"
           disabled={convertingId === msg.id}
           onClick={() => onConvertTask(msg.id)}
-          title="Convert message to Macro Task"
+          title="Convert message to Task"
           aria-label="Convert to task"
           className="inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-foreground hover:bg-pousse-soft hover:text-averse disabled:opacity-50"
         >
@@ -332,7 +352,7 @@ function MessageRow({
         <button
           type="button"
           onClick={() => onSplit(splitTargetForMessage(msg))}
-          title="Open context beside in Split Pane"
+          title="Open context beside in Split View"
           aria-label="Split beside"
           className="inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-foreground hover:bg-bruine dark:hover:bg-muted"
         >
@@ -344,7 +364,7 @@ function MessageRow({
   );
 }
 
-export default function MacroChatPage() {
+export default function MessagesPage() {
   const [params, setParams] = useSearchParams();
   const { openSplit, inspectEntity } = useWorkspace();
 
@@ -399,6 +419,10 @@ export default function MacroChatPage() {
 
   const activeChannel =
     messagesQuery.data?.channel ?? channels.find((ch) => ch.id === activeChannelId) ?? null;
+  const activeChannelName =
+    activeChannel && activeChannel.kind === 'dm' && isAiDirectChannel(activeChannel)
+      ? 'Elephant AI'
+      : (activeChannel?.name ?? '#deals');
   const threads = messagesQuery.data?.threads ?? [];
 
   const publicChannels = channels.filter((ch) => ch.kind === 'channel');
@@ -425,9 +449,12 @@ export default function MacroChatPage() {
   };
 
   const insertMention = (mention: MacroMention) => {
-    setDraft((prev) => prev.replace(/@[a-zA-Z0-9._-]{0,30}$/, `@${mention.label} `));
+    const cleanLabel = mention.kind === 'agent' ? 'Elephant' : mention.label;
+    setDraft((prev) => prev.replace(/@[a-zA-Z0-9._-]{0,30}$/, `@${cleanLabel} `));
     setSelectedMentions((prev) =>
-      prev.some((m) => m.id === mention.id && m.kind === mention.kind) ? prev : [...prev, mention],
+      prev.some((m) => m.id === mention.id && m.kind === mention.kind)
+        ? prev
+        : [...prev, { ...mention, label: cleanLabel }],
     );
     setMentionQuery(null);
     queueMicrotask(() => composerRef.current?.focus());
@@ -447,7 +474,7 @@ export default function MacroChatPage() {
       setMentionQuery(null);
       if (res.ai_reply) {
         toast.success({
-          title: 'Selix AI replied in thread',
+          title: 'Elephant AI replied in thread',
           description: 'Grounded response attached using live workspace context.',
         });
       }
@@ -515,7 +542,7 @@ export default function MacroChatPage() {
     try {
       const res = await convertToTask.mutateAsync({ messageId });
       toast.success({
-        title: 'Converted message to Macro Task',
+        title: 'Added to Tasks',
         description: `"${res.task.title}" added to Tasks with backlink to this thread.`,
       });
     } catch (err) {
@@ -555,10 +582,10 @@ export default function MacroChatPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Elephant Macro OS
+            Elephant Workspace
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-heading">
-            Team Chat
+            Messages
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -568,7 +595,7 @@ export default function MacroChatPage() {
             className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-bruine/60 dark:hover:bg-accent"
           >
             <Columns2 className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
-            <span>Split CRM beside</span>
+            <span>Split Contacts &amp; Deals</span>
           </button>
           <button
             type="button"
@@ -581,7 +608,7 @@ export default function MacroChatPage() {
         </div>
       </div>
 
-      {/* Main Two-Column Chat Surface */}
+      {/* Main Two-Column Messages Surface */}
       <div className="grid min-h-[72vh] overflow-hidden rounded-2xl border border-border bg-card shadow-card lg:grid-cols-[15.5rem_1fr]">
         {/* Left Channel List */}
         <aside className="flex flex-col border-b border-border bg-bruine/35 p-3 lg:border-b-0 lg:border-r dark:bg-averse-deep/50">
@@ -662,7 +689,8 @@ export default function MacroChatPage() {
               <ul className="grid gap-0.5">
                 {directMessages.map((dm) => {
                   const active = dm.id === activeChannelId;
-                  const isSelix = dm.id === 'dm_selix';
+                  const isAiAssistant = isAiDirectChannel(dm);
+                  const displayName = isAiAssistant ? 'Elephant AI' : dm.name;
                   return (
                     <li key={dm.id}>
                       <button
@@ -675,7 +703,7 @@ export default function MacroChatPage() {
                             : 'text-foreground hover:bg-card dark:hover:bg-muted',
                         )}
                       >
-                        {isSelix ? (
+                        {isAiAssistant ? (
                           <Bot
                             className={cn(
                               'size-3.5 shrink-0',
@@ -692,8 +720,8 @@ export default function MacroChatPage() {
                             aria-hidden="true"
                           />
                         )}
-                        <span className="min-w-0 flex-1 truncate">{dm.name}</span>
-                        {isSelix ? (
+                        <span className="min-w-0 flex-1 truncate">{displayName}</span>
+                        {isAiAssistant ? (
                           <span className="rounded bg-pousse/25 px-1 font-mono text-[9px] font-semibold text-averse dark:text-pousse">
                             AI
                           </span>
@@ -714,7 +742,7 @@ export default function MacroChatPage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h2 className="truncate font-display text-base font-bold text-heading">
-                  {activeChannel?.name ?? '#deals'}
+                  {activeChannelName}
                 </h2>
                 <span className="rounded-full bg-bruine px-2 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
                   {activeChannel?.member_emails.length ?? 3} founders
@@ -731,13 +759,13 @@ export default function MacroChatPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setDraft((prev) => (prev.includes('@Selix') ? prev : `@Selix ${prev}`));
+                  setDraft((prev) => (/@elephant\b/i.test(prev) ? prev : `@Elephant ${prev}`));
                   composerRef.current?.focus();
                 }}
                 className="inline-flex h-7 items-center gap-1 rounded-full bg-pousse px-3 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90"
               >
                 <Sparkles className="size-3" aria-hidden="true" />
-                <span>Ask @Selix</span>
+                <span>Ask @Elephant</span>
               </button>
             </div>
           </div>
@@ -753,10 +781,10 @@ export default function MacroChatPage() {
               <div className="flex flex-col items-center justify-center py-14 text-center">
                 <MessageSquare className="size-8 text-ardoise/60" aria-hidden="true" />
                 <p className="mt-3 text-sm font-semibold text-heading">
-                  Start the conversation in {activeChannel?.name ?? 'this channel'}
+                  Start the conversation in {activeChannelName}
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-ardoise dark:text-muted-foreground">
-                  Type @ to reference any company, deal, doc, or agreement, or mention @Selix for an instant grounded brief.
+                  Type @ to reference any company, deal, doc, or agreement, or mention @Elephant for an instant grounded brief.
                 </p>
               </div>
             ) : (
@@ -788,7 +816,7 @@ export default function MacroChatPage() {
                       convertingId={convertingId}
                     />
 
-                    {/* Inline Threaded Replies with Macro Curved SVG Thread Spines */}
+                    {/* Inline Threaded Replies with Curved SVG Thread Spines */}
                     {(visibleReplies.length > 0 || isReplyingHere) ? (
                       <div className="ml-4 grid">
                         {visibleReplies.map((reply, index) => {
@@ -857,7 +885,7 @@ export default function MacroChatPage() {
                                 autoFocus
                                 value={replyDraft}
                                 onChange={(e) => setReplyDraft(e.target.value)}
-                                placeholder="Reply in thread... (type @Selix for AI synthesis)"
+                                placeholder="Reply in thread... (type @Elephant for AI help)"
                                 className="h-7 min-w-0 flex-1 bg-transparent px-2 text-xs text-foreground placeholder:text-ardoise focus:outline-none dark:placeholder:text-muted-foreground"
                               />
                               <button
@@ -906,12 +934,13 @@ export default function MacroChatPage() {
                 </div>
                 {mentionSuggestions.length === 0 ? (
                   <p className="px-3 py-3 text-xs text-ardoise dark:text-muted-foreground">
-                    No matching companies, deals, docs, or envelopes.
+                    No matching companies, deals, docs, or agreements.
                   </p>
                 ) : (
                   mentionSuggestions.slice(0, 8).map((item, idx) => {
                     const Icon = mentionIcon(item.kind);
                     const active = idx === mentionActiveIdx;
+                    const itemLabel = item.kind === 'agent' ? 'Elephant AI' : item.label;
                     return (
                       <button
                         key={`${item.kind}-${item.id}`}
@@ -928,7 +957,7 @@ export default function MacroChatPage() {
                         )}
                       >
                         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{itemLabel}</span>
                         {item.subtitle ? (
                           <span
                             className={cn(
@@ -993,7 +1022,7 @@ export default function MacroChatPage() {
                 value={draft}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onKeyDown={handleComposerKeyDown}
-                placeholder={`Message ${activeChannel?.name ?? '#deals'}... Type @ to link CRM deals, docs, or @Selix`}
+                placeholder={`Message ${activeChannelName}... Type @ to link deals, docs, or @Elephant`}
                 aria-label="Message composer"
                 className="min-h-[2.5rem] min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-sm text-foreground placeholder:text-ardoise focus:outline-none dark:placeholder:text-muted-foreground"
               />

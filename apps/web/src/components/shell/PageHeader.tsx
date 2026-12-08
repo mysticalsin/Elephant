@@ -12,7 +12,7 @@ export interface PageHeaderProps {
 /**
  * Nested headers (Settings, then the open tab) each used to remember the title they replaced.
  * Leaving the page unmounts both at once, and the inner cleanup ran last, writing
- * "Settings · Vision" onto the library and the sign-in page. The stack lets the header that
+ * "Settings · Elephant" onto the home and sign-in pages. The stack lets the header that
  * unmounts last reveal the one still on screen, or the base title when none remain.
  */
 const titleStack: string[] = [];
@@ -21,13 +21,13 @@ const titleStack: string[] = [];
 export function PageHeader({ title, description, actions, level = 1, titleRef }: PageHeaderProps) {
   const Title = level === 2 ? 'h2' : 'h1';
   useEffect(() => {
-    const next = `${title} · Vision`;
+    const next = `${title} · Elephant`;
     titleStack.push(next);
     document.title = next;
     return () => {
       const index = titleStack.lastIndexOf(next);
       if (index !== -1) titleStack.splice(index, 1);
-      document.title = titleStack[titleStack.length - 1] ?? 'Vision';
+      document.title = titleStack[titleStack.length - 1] ?? 'Elephant';
     };
   }, [title]);
   return (

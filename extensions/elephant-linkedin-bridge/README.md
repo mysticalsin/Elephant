@@ -1,40 +1,28 @@
-# Elephant LinkedIn Bridge (Chrome MV3 Extension)
+# Elephant LinkedIn Sync (Chrome Extension)
 
-Connects your Elephant + Rain workspace with your own LinkedIn session in Chrome using long-lived
-`elbr_` Bearer tokens so you can send approved invitations and direct messages, sync live threads,
-handle automatic DM-to-Invite fallback, and clip active LinkedIn profiles into Elephant CRM in one
-click.
+Connects your Elephant and Rain workspace with your own LinkedIn session in Chrome using a private
+Connect Token so you can run Automatic Reach-Out sequences, send warm connection invites and direct
+messages, sync conversations, and save LinkedIn profiles to Elephant CRM in one click.
 
-LinkedIn's User Agreement restricts automated access. Use this bridge only on your own account,
-with human review, daily safety caps, quiet hours, and the emergency kill-switch enabled in
-Elephant Outbound Studio.
+Use Elephant LinkedIn Sync only on your own LinkedIn account with daily pacing limits enabled in
+Elephant LinkedIn & Outreach.
 
-## Install (Chrome Unpacked)
+## 30-Second Setup
 
-1. Open `chrome://extensions` in Chrome.
-2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select `extensions/elephant-linkedin-bridge`.
-4. Stay signed in to `https://www.linkedin.com` in the same Chrome profile.
-5. Open Elephant Outbound Studio (`https://elephant.tony-walteur.workers.dev/gtm/outbound` or
-   `http://localhost:5173/gtm/outbound`), open the LinkedIn Bridge panel, and click
-   **Generate Aria `elbr_` Token**.
-6. Paste the `elbr_` token into the extension popup under **Bridge Settings** (or pair in one click
-   when the extension is detected on the page).
+1. Open `chrome://extensions` in Google Chrome.
+2. Turn **Developer mode** ON (top right corner).
+3. Click **Load unpacked** and select this extension folder.
+4. Keep `https://www.linkedin.com` signed in on the same Chrome profile.
+5. Open Elephant LinkedIn & Outreach (`https://elephant.tony-walteur.workers.dev/gtm/outbound`),
+   open the **Setup & Connect Token** tab, and click **Generate Connect Token**.
+6. Click **Auto-Pair Now** (or paste the Connect Token into this extension popup under
+   **Connection Settings & Connect Token**) and click **Sync LinkedIn Now**.
 
-## Bridge Endpoints (Outside `/api/*`)
+## Privacy & Security
 
-All extension requests authenticate with `Authorization: Bearer elbr_...` and
-`X-Elephant-Extension-Version` against strict `chrome-extension://` CORS endpoints:
-
-- `POST ${baseUrl}/bridge/linkedin/poll`
-- `POST ${baseUrl}/bridge/linkedin/result`
-- `POST ${baseUrl}/bridge/linkedin/profile-read`
-- `POST ${baseUrl}/bridge/linkedin/clip`
-
-## Security Architecture
-
-- **Zero cookie exfiltration**: Your `li_at` and `JSESSIONID` cookies never leave Chrome.
-- **SHA-256 hashed tokens**: Elephant stores only the SHA-256 digest of your `elbr_` token and
-  verifies it in constant time. Tokens can be revoked immediately from Outbound Studio.
-- **Strict Voyager allowlist**: `allowlist.js` permits only approved LinkedIn Voyager paths.
-- **Zero `eval`**: No dynamic code execution anywhere in the extension.
+- **Your LinkedIn cookies stay in Chrome**: Session cookies never leave your browser.
+- **Hashed Connect Tokens**: Elephant stores only a one-way SHA-256 hash of your Connect Token and
+  lets you revoke access in one click.
+- **Strict request allowlist**: `allowlist.js` permits only approved LinkedIn messaging, profile,
+  and connection invite paths.
+- **Zero dynamic code execution**: No `eval` or remote scripts anywhere in the extension.

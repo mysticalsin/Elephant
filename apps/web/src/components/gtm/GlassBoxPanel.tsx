@@ -198,10 +198,10 @@ export interface GlassBoxPanelProps {
 }
 
 /**
- * Ported Aria Glass-Box Approval companion adapted for Elephant GTM v2.
- * Surfaces exact Rain/local skills pinned, verbatim researched observations & source URLs,
- * inline draft editing with live humanizer re-check, Cal.diy booking URL, dwell-time telemetry,
- * and hash-pinned Approve / Reject / Dry-run-or-Live Dispatch actions.
+ * Elephant Draft Review & Approval companion.
+ * Surfaces applied Rain playbooks, cited research notes & source links,
+ * inline draft editing with live writing-quality checks, booking links, review dwell telemetry,
+ * and hash-verified Approve / Reject / Dispatch actions.
  */
 export function GlassBoxPanel({
   message,
@@ -209,7 +209,7 @@ export function GlassBoxPanel({
   observations = [],
   routedSkills = [],
   liveSendEnabled = false,
-  defaultBookingUrl = 'https://cal.diy/elephant/founders-discovery',
+  defaultBookingUrl = '/book/founders-discovery',
   busy = false,
   savingDraft = false,
   onApprove,
@@ -309,7 +309,7 @@ export function GlassBoxPanel({
 
   return (
     <section
-      aria-label="Glass-Box approval inspector"
+      aria-label="Draft approval inspector"
       className={cn(
         'space-y-5 rounded-3xl border border-primary/25 bg-card p-6 shadow-(--shadow-card)',
         className,
@@ -320,7 +320,7 @@ export function GlassBoxPanel({
         <div>
           <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
             <ShieldCheck className="size-3.5" aria-hidden="true" />
-            Glass-Box Approval
+            Draft Review &amp; Approval
           </p>
           <h3 className="mt-1 text-lg font-semibold text-heading">
             {message.subject || `${message.channel} outreach draft`}
@@ -357,11 +357,11 @@ export function GlassBoxPanel({
           <Badge tone={hasBlock ? 'danger' : 'success'} className="rounded-[6px]">
             {hasBlock ? (
               <>
-                <XCircle aria-hidden="true" /> Gate blocked
+                <XCircle aria-hidden="true" /> Check flagged
               </>
             ) : (
               <>
-                <CheckCircle2 aria-hidden="true" /> Humanizer passed
+                <CheckCircle2 aria-hidden="true" /> Quality check passed
                 {gateReport.score !== null ? ` · ${gateReport.score}/100` : ''}
               </>
             )}
@@ -380,8 +380,8 @@ export function GlassBoxPanel({
         >
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span>
-            Mindful review active ({dwellSeconds}s): inspect pinned skills and verbatim quotes for
-            at least 1.0s before approving to protect review health.
+            Quick review check ({dwellSeconds}s): review the applied playbooks and research notes
+            before approving.
           </span>
         </div>
       ) : null}
@@ -390,7 +390,7 @@ export function GlassBoxPanel({
       <div className="rounded-2xl border border-border bg-background/70 p-4">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Draft Copy · {displayWordCount} words
+            Draft Message · {displayWordCount} words
           </p>
           {onUpdateDraft && actionable ? (
             <Button
@@ -455,7 +455,7 @@ export function GlassBoxPanel({
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-[220px] flex-1">
                 <Label htmlFor={`edit-booking-${message.id}`} className="text-xs">
-                  Cal.diy Booking URL
+                  Booking Page URL
                 </Label>
                 <Input
                   id={`edit-booking-${message.id}`}
@@ -483,7 +483,7 @@ export function GlassBoxPanel({
                 onClick={() => void handleSaveEdit()}
               >
                 <Save className="size-3.5" aria-hidden="true" />
-                Save &amp; Re-Check Humanizer
+                Save &amp; Re-Check Draft
               </Button>
             </div>
           </div>
@@ -499,7 +499,7 @@ export function GlassBoxPanel({
                   className="rounded-[6px] border border-averse/15 bg-pousse-soft text-averse dark:border-pousse/30 dark:bg-averse-mid dark:text-pousse"
                 >
                   <Calendar aria-hidden="true" />
-                  Cal.diy booking link
+                  Booking link
                 </Badge>
                 {isSafeHttpUrl(message.booking_url) ? (
                   <a
@@ -520,11 +520,11 @@ export function GlassBoxPanel({
         )}
       </div>
 
-      {/* Anti-AI-tell Humanizer & Policy Gate Checklist */}
+      {/* Writing Quality & Policy Check */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Anti-AI-Tell Humanizer &amp; Policy Gate
+            Writing Quality &amp; Safety Check
           </p>
           {gateReport.score !== null ? (
             <span className="font-mono text-xs font-semibold text-heading">
@@ -536,8 +536,7 @@ export function GlassBoxPanel({
           <div className="flex items-center gap-2 rounded-[6px] border border-success-text/20 bg-success-soft/55 px-3.5 py-2.5 text-xs font-medium text-success-text">
             <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
             <span>
-              Zero AI-tell clichés, valid booking link host allowlist, and compliant opt-out
-              signature.
+              Natural writing style, verified booking link, and compliant opt-out signature.
             </span>
           </div>
         ) : (
@@ -566,15 +565,15 @@ export function GlassBoxPanel({
         )}
       </div>
 
-      {/* Pinned Rain / Local Skills + Verbatim Observations */}
+      {/* Applied Rain Playbooks + Cited Research Notes */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4">
           <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-            Pinned Rain &amp; Local Skills ({skillPins.length})
+            Applied Rain Playbooks ({skillPins.length})
           </p>
           {skillPins.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No skill pins recorded on this draft.</p>
+            <p className="text-xs text-muted-foreground">No playbooks pinned to this draft.</p>
           ) : (
             <ul className="space-y-2">
               {skillPins.map((pin) => (
@@ -602,7 +601,7 @@ export function GlassBoxPanel({
                   </div>
                   {pin.reasons.length > 0 ? (
                     <p className="mt-1 text-[0.7rem] text-muted-foreground">
-                      Why routed: {pin.reasons.join(' · ')}
+                      Why selected: {pin.reasons.join(' · ')}
                     </p>
                   ) : null}
                 </li>
@@ -613,13 +612,13 @@ export function GlassBoxPanel({
 
         <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4">
           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Verbatim Evidence Cited ({citedObservations.length})
+            Research Evidence Cited ({citedObservations.length})
           </p>
           {citedObservations.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               {parseObservationIds(message.observation_ids_json).length > 0
-                ? `${parseObservationIds(message.observation_ids_json).length} observation ID(s) linked.`
-                : 'No verbatim observations linked to this draft.'}
+                ? `${parseObservationIds(message.observation_ids_json).length} research note(s) linked.`
+                : 'No research notes linked to this draft.'}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -662,7 +661,7 @@ export function GlassBoxPanel({
         <div className="rounded-2xl border border-border bg-background/60 p-4">
           <p className="mb-2 inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <RadarIcon className="size-3.5 text-primary" aria-hidden="true" />
-            <span>Contact Tri-State Fit Radar</span>
+            <span>Contact Fit Score Breakdown</span>
             {contact ? (
               <span className="inline-flex items-center gap-1.5 font-sans normal-case tracking-normal text-heading">
                 <span>·</span>
@@ -697,7 +696,7 @@ export function GlassBoxPanel({
                   isEditing
                     ? 'Save or cancel draft edits before approving'
                     : hasBlock
-                      ? 'Resolve blocking humanizer violations first'
+                      ? 'Resolve flagged writing checks first'
                       : undefined
                 }
               >
@@ -735,8 +734,8 @@ export function GlassBoxPanel({
         </div>
         <span className="text-xs text-muted-foreground">
           {liveSendEnabled
-            ? 'Live sending gate enabled: real external delivery.'
-            : 'Dry-run mode active: records simulated send telemetry without external delivery.'}
+            ? 'Live sending enabled: delivers externally upon dispatch.'
+            : 'Dry-run mode active: previews delivery without sending externally.'}
         </span>
       </div>
 

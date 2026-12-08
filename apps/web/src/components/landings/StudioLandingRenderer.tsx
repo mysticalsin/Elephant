@@ -522,7 +522,7 @@ export function StudioLandingRenderer({
                     style={{ color: palette.indexColor }}
                   >
                     <Film className="size-3.5" aria-hidden="true" />
-                    <span>Vision Video Theater</span>
+                    <span>Video Library Showcase</span>
                   </p>
                   <h2
                     className="mt-2 font-display text-2xl font-bold leading-tight tracking-tight sm:text-3xl"
@@ -544,7 +544,7 @@ export function StudioLandingRenderer({
                     className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-opacity hover:opacity-85"
                     style={{ borderColor: palette.border, color: palette.rootText }}
                   >
-                    <span>Open Full Vision Player</span>
+                    <span>Open Video Player</span>
                     <ArrowUpRight className="size-3.5" aria-hidden="true" />
                   </a>
                 ) : null}
@@ -569,7 +569,7 @@ export function StudioLandingRenderer({
                     <p className="font-display text-sm font-semibold text-[#FFFFFF]">{videoTitle}</p>
                     <p className="text-xs text-[#A8B7BC]">
                       {section.items[0]?.body ||
-                        'Prepared by Rain through the Elephant Vision Library.'}
+                        'Prepared by Rain through the Elephant Video Library.'}
                     </p>
                   </div>
                   <span className="font-mono text-[11px] uppercase tracking-wider text-[#C7DF4E]">
@@ -608,7 +608,7 @@ export function StudioLandingRenderer({
                   style={{ color: palette.indexColor }}
                 >
                   <Calendar className="size-3.5" aria-hidden="true" />
-                  <span>Live Scheduling Pool · {bookingSlug}</span>
+                  <span>Booking Page · {bookingSlug}</span>
                 </p>
                 <h2
                   className="mt-2 font-display text-2xl font-bold leading-tight tracking-tight"
@@ -689,7 +689,7 @@ export function StudioLandingRenderer({
                 <div className={isCompact ? '' : 'md:col-span-8'}>
                   <p className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#FF9A62]">
                     <FileSignature className="size-3.5" aria-hidden="true" />
-                    <span>Self-Serve Agreement Room</span>
+                    <span>Elephant Sign · Agreement Room</span>
                   </p>
                   <h2 className="mt-2 font-display text-2xl font-bold leading-tight text-[#FFFFFF]">
                     {section.title}
@@ -700,7 +700,7 @@ export function StudioLandingRenderer({
                   <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-lg border border-white/15 bg-[#0E171C] px-3.5 py-2 text-xs">
                     <span className="font-semibold text-[#C7DF4E]">{envelopeTitle}</span>
                     <span className="font-mono text-[11px] text-[#A8B7BC]">
-                      SHA-256 Audited E-Sign
+                      SHA-256 Verified E-Sign
                     </span>
                   </div>
                 </div>

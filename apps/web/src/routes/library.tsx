@@ -1,6 +1,6 @@
 import { VisionLibraryView } from './home';
 
-/** Dedicated Vision Video Library page, always reachable at `/library` inside Elephant Macro OS. */
+/** Dedicated Elephant Video Library page, always reachable at `/library`. */
 export default function LibraryPage() {
   return <VisionLibraryView />;
 }

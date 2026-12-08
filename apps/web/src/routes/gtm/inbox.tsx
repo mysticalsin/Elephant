@@ -49,7 +49,7 @@ function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
   const fallback = origin ? `${origin}/book/founders-discovery` : '/book/founders-discovery';
   if (!pool) return fallback;
   const base = pool.cal_base_url.replace(/\/+$/, '');
-  if (!base || base === 'https://cal.diy/elephant') {
+  if (!base || base.endsWith('/elephant')) {
     return origin ? `${origin}/book/${pool.slug}` : `/book/${pool.slug}`;
   }
   return `${base}/${pool.slug}`;
@@ -141,11 +141,11 @@ export default function GtmInboxPage() {
   const [replyDraft, setReplyDraft] = useState<string>('');
   const [bookingUrlOverride, setBookingUrlOverride] = useState<string | null>(null);
 
-  // Inbound reply ingestion modal
+  // Inbound reply logging modal
   const [ingestOpen, setIngestOpen] = useState(false);
   const [ingestChannel, setIngestChannel] = useState('email');
   const [ingestSender, setIngestSender] = useState('prospect@northwind.io');
-  const [ingestSubject, setIngestSubject] = useState('Re: Elephant AI Outbound + Rain Skills');
+  const [ingestSubject, setIngestSubject] = useState('Re: Elephant AI Outbound + Rain Playbooks');
   const [ingestBody, setIngestBody] = useState(
     'Looks interesting. Can we find 20 minutes next Tuesday?',
   );
@@ -198,9 +198,9 @@ export default function GtmInboxPage() {
 
   function handleInsertBookingLink() {
     const base = activeReplyText.trim();
-    const insertion = `Here is a direct scheduling link if easier: ${bookingUrl}`;
+    const insertion = `Here is a direct booking link if easier: ${bookingUrl}`;
     setReplyDraft(base ? `${base}\n\n${insertion}` : insertion);
-    toast.success({ title: 'Cal.diy booking link inserted' });
+    toast.success({ title: 'Booking link inserted' });
   }
 
   async function handleSendReply() {
@@ -218,8 +218,8 @@ export default function GtmInboxPage() {
       toast.success({
         title: 'Reply sent & thread marked handled',
         description: attachedBooking
-          ? 'Attached Cal.diy booking link and logged to timeline.'
-          : 'Outbound reply appended to conversation timeline.',
+          ? 'Attached booking link and logged to conversation timeline.'
+          : 'Outbound reply added to conversation timeline.',
       });
     } catch (err) {
       toast.error({
@@ -241,7 +241,7 @@ export default function GtmInboxPage() {
     setBookTitle(
       selectedThread.subject
         ? `Discovery: ${selectedThread.subject.replace(/^Re:\s*/i, '')}`
-        : 'Elephant GTM Discovery Call',
+        : 'Elephant Discovery Call',
     );
     setBookStartAt(slot.startIso);
     setBookEndAt(slot.endIso);
@@ -259,7 +259,7 @@ export default function GtmInboxPage() {
         company_id: selectedThread?.company_id ?? null,
         attendee_email: bookAttendeeEmail.trim(),
         attendee_name: bookAttendeeName.trim() || inferNameFromEmail(bookAttendeeEmail.trim()),
-        title: bookTitle.trim() || 'Elephant GTM Discovery Call',
+        title: bookTitle.trim() || 'Elephant Discovery Call',
         start_at: bookStartAt.trim(),
         end_at: bookEndAt.trim(),
         video_provider: bookVideoProvider,
@@ -267,8 +267,8 @@ export default function GtmInboxPage() {
       });
       setBookModalOpen(false);
       toast.success({
-        title: 'Meeting booked on Cal.diy pool',
-        description: `Recorded booking for ${bookAttendeeEmail.trim()} and synced to CRM.`,
+        title: 'Meeting booked & synced',
+        description: `Recorded booking for ${bookAttendeeEmail.trim()} and synced to Contacts & Deals.`,
       });
     } catch (err) {
       toast.error({
@@ -312,12 +312,12 @@ export default function GtmInboxPage() {
       toast.success({
         title: `Classified as ${res.classification.intent}`,
         description: res.classification.injection_detected
-          ? 'Prompt-injection quarantined automatically.'
+          ? 'Safety check isolated suspicious instructions automatically.'
           : `Confidence ${Math.round(res.classification.confidence * 100)}%.`,
       });
     } catch (err) {
       toast.error({
-        title: 'Inbound reply ingestion failed',
+        title: 'Could not log inbound reply',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -326,30 +326,30 @@ export default function GtmInboxPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Unified Inbox"
-        description="Unified Email and LinkedIn reply triage with 7-intent classification, untrusted prompt-injection quarantine, direct reply dispatch, Cal.diy meeting booking, and Rain-routed replies."
+        title="Inbox"
+        description="All Email and LinkedIn prospect replies in one place, automatically sorted by buyer intent."
         actions={
           <Button size="sm" variant="secondary" onClick={() => setIngestOpen(true)}>
             <MailPlus aria-hidden="true" />
-            Ingest Inbound Reply
+            Log Inbound Reply
           </Button>
         }
       />
 
       <GtmCoreStatusBanner errors={[threads.error, messages.error]} />
 
-      {/* 7-Intent Filter Bar */}
+      {/* Buyer Intent Filter Bar */}
       <div
         className="flex flex-wrap items-center gap-2"
         role="group"
-        aria-label="Filter by reply intent"
+        aria-label="Filter by buyer intent"
       >
         <Button
           size="sm"
           variant={intentFilter === '' ? 'primary' : 'secondary'}
           onClick={() => setIntentFilter('')}
         >
-          All Intents ({threadList.length})
+          All Replies ({threadList.length})
         </Button>
         {ALL_INTENTS.map((intent) => (
           <Button
@@ -369,8 +369,8 @@ export default function GtmInboxPage() {
           {threadList.length === 0 ? (
             <EmptyState
               icon={Inbox}
-              title="No inbox threads yet"
-              description="Inbound Email and LinkedIn replies appear here with automatic intent badges and security quarantine."
+              title="No replies yet"
+              description="Email and LinkedIn prospect replies appear here automatically, grouped by buyer intent."
               className="py-10"
             />
           ) : (
@@ -406,7 +406,7 @@ export default function GtmInboxPage() {
                     {thread.prompt_injection_flagged ? (
                       <Badge tone="danger" className="rounded-[6px]">
                         <ShieldAlert aria-hidden="true" />
-                        Quarantined
+                        Safety Check
                       </Badge>
                     ) : null}
                   </div>
@@ -422,7 +422,7 @@ export default function GtmInboxPage() {
           )}
         </aside>
 
-        {/* Thread Inspector + Rain Suggested Reply */}
+        {/* Thread Inspector + Suggested Reply */}
         <div className="space-y-5">
           {selectedThread ? (
             <>
@@ -434,21 +434,20 @@ export default function GtmInboxPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-2 text-sm font-semibold">
                       <ShieldAlert className="size-5 shrink-0" aria-hidden="true" />
-                      Prompt-Injection Quarantine Active
+                      Safety Check Active
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       <Badge tone="danger" className="rounded-[6px] font-mono">
-                        OWASP LLM01: Prompt Injection
+                        Prompt Safety Isolation
                       </Badge>
                       <Badge tone="danger" className="rounded-[6px] font-mono">
-                        Rule: BEACON-INJ-001
+                        Rule: ELEPHANT-SAFE-001
                       </Badge>
                     </div>
                   </div>
                   <p className="leading-relaxed">
-                    Untrusted prospect text in this thread matched prompt-injection heuristics and
-                    is strictly isolated from GTM agent instructions, skill routing, and automatic
-                    egress. Review manually before replying.
+                    Suspicious instructions in this reply were isolated so Elephant AI cannot act on
+                    them automatically. Review the message manually before replying.
                   </p>
                   {lastSecurityRules.length > 0 ? (
                     <ul className="list-disc space-y-1 pl-5">
@@ -564,7 +563,7 @@ export default function GtmInboxPage() {
                               )}
                               {isInbound && msg.injection_detected ? (
                                 <Badge tone="danger" className="rounded-[6px]">
-                                  Untrusted Input Isolated
+                                  Safety Isolated
                                 </Badge>
                               ) : null}
                             </div>
@@ -578,12 +577,12 @@ export default function GtmInboxPage() {
                   )}
                 </div>
 
-                {/* Rain-Routed Suggested Reply + Live Send Composer */}
+                {/* Suggested Reply + Live Send Composer */}
                 <div className="space-y-3 rounded-2xl border border-primary/25 bg-accent/30 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
                       <Sparkles className="size-3.5" aria-hidden="true" />
-                      Rain-Routed Suggested Reply
+                      Suggested Reply (Rain Playbook)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {suggestedSkills.map((sk) => (
@@ -602,20 +601,20 @@ export default function GtmInboxPage() {
                     rows={4}
                     value={activeReplyText}
                     onChange={(e) => setReplyDraft(e.target.value)}
-                    placeholder="Edit, send, or copy the Rain-routed reply..."
+                    placeholder="Edit, copy, or send your reply..."
                     className="w-full rounded-xl border border-input bg-card p-3 text-sm text-foreground"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-1 flex-wrap items-center gap-2">
                       <Input
-                        aria-label="Cal.diy booking link to insert"
+                        aria-label="Booking link to insert"
                         value={bookingUrl}
                         onChange={(e) => setBookingUrlOverride(e.target.value)}
                         className="h-9 max-w-xs font-mono text-xs"
                       />
                       <Button size="sm" variant="secondary" onClick={handleInsertBookingLink}>
                         <CalendarPlus aria-hidden="true" />
-                        Insert Cal.diy Link
+                        Insert Booking Link
                       </Button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -649,20 +648,20 @@ export default function GtmInboxPage() {
             <EmptyState
               icon={Inbox}
               title="Select a conversation"
-              description="Inspect intent tags, prompt-injection quarantine alerts, and Rain-routed reply suggestions."
+              description="Review buyer intent, safety checks, and suggested replies tailored to this prospect."
             />
           )}
         </div>
       </div>
 
-      {/* Quick Cal.diy Booking Dialog */}
+      {/* Quick Booking Dialog */}
       <Dialog open={bookModalOpen} onOpenChange={setBookModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Book Meeting on Cal.diy Pool</DialogTitle>
+            <DialogTitle>Book a Meeting</DialogTitle>
             <DialogDescription>
-              Record a confirmed discovery meeting linked to this thread and automatically synced to
-              your CRM and scheduling pool.
+              Schedule a meeting linked to this conversation and sync it automatically to Contacts
+              &amp; Deals.
             </DialogDescription>
           </DialogHeader>
 
@@ -698,7 +697,7 @@ export default function GtmInboxPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <Label htmlFor="inbox-book-pool">Scheduling Pool</Label>
+                <Label htmlFor="inbox-book-pool">Booking Pool</Label>
                 <select
                   id="inbox-book-pool"
                   value={bookPoolId}
@@ -724,7 +723,7 @@ export default function GtmInboxPage() {
                   <option value="google_meet">Google Meet</option>
                   <option value="zoom">Zoom</option>
                   <option value="microsoft_teams">Microsoft Teams</option>
-                  <option value="cal_video">Cal Video</option>
+                  <option value="cal_video">Elephant Video</option>
                 </select>
               </div>
             </div>
@@ -764,14 +763,14 @@ export default function GtmInboxPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Inbound Reply Ingestion Dialog */}
+      {/* Log Inbound Reply Dialog */}
       <Dialog open={ingestOpen} onOpenChange={setIngestOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Ingest Inbound Reply</DialogTitle>
+            <DialogTitle>Log Inbound Reply</DialogTitle>
             <DialogDescription>
-              Run real-time 7-intent classification, prompt-injection scanning, and automatic
-              unsubscribe suppression.
+              Classify a prospect reply by buyer intent, run automatic safety checks, and handle
+              unsubscribes.
             </DialogDescription>
           </DialogHeader>
 
@@ -826,7 +825,7 @@ export default function GtmInboxPage() {
               loading={ingestReply.isPending}
               onClick={() => void handleIngestReply()}
             >
-              Classify &amp; Ingest Reply
+              Classify &amp; Log Reply
             </Button>
           </DialogFooter>
         </DialogContent>

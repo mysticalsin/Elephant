@@ -82,23 +82,23 @@ const LazyAgent = lazy(() => import('@/routes/gtm/agent'));
 const LazySkills = lazy(() => import('@/routes/gtm/skills'));
 const LazyConnections = lazy(() => import('@/routes/gtm/connections'));
 const LazyLibrary = lazy(() => import('@/routes/library'));
-const LazySign = makeOptionalLazy('../../routes/sign-studio.tsx', 'DocuSign Studio', '/sign');
-const LazyLandings = makeOptionalLazy('../../routes/landings.tsx', 'Landing Studio', '/landings');
+const LazySign = makeOptionalLazy('../../routes/sign-studio.tsx', 'E-Signature', '/sign');
+const LazyLandings = makeOptionalLazy('../../routes/landings.tsx', 'Landing Pages', '/landings');
 
 export const SPLIT_ROUTE_SPECS: readonly SplitRouteSpec[] = [
-  { path: '/chat', label: 'Team Chat', icon: MessageSquare, Component: LazyChat },
-  { path: '/gtm/crm', label: 'CRM & Pipeline', icon: Kanban, Component: LazyCrm },
-  { path: '/sign', label: 'DocuSign Studio', icon: FilePenLine, Component: LazySign },
-  { path: '/landings', label: 'Landing Studio', icon: Globe, Component: LazyLandings },
-  { path: '/docs', label: 'Docs & Notes', icon: FileText, Component: LazyDocs },
+  { path: '/chat', label: 'Messages', icon: MessageSquare, Component: LazyChat },
+  { path: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, Component: LazyCrm },
+  { path: '/sign', label: 'E-Signature', icon: FilePenLine, Component: LazySign },
+  { path: '/landings', label: 'Landing Pages', icon: Globe, Component: LazyLandings },
+  { path: '/docs', label: 'Docs', icon: FileText, Component: LazyDocs },
   { path: '/tasks', label: 'Tasks', icon: CheckSquare, Component: LazyTasks },
-  { path: '/calendar', label: 'Calendar & Booking', icon: Calendar, Component: LazyCalendar },
-  { path: '/gtm/inbox', label: 'Unified Inbox', icon: Inbox, Component: LazyInbox },
-  { path: '/gtm/outbound', label: 'LinkedIn & Outbound', icon: Send, Component: LazyOutbound },
-  { path: '/gtm/agent', label: 'Selix AI', icon: Bot, Component: LazyAgent },
-  { path: '/gtm/skills', label: 'Rain Skills', icon: Sparkles, Component: LazySkills },
-  { path: '/gtm/connections', label: 'Connections & Aria', icon: Plug, Component: LazyConnections },
-  { path: '/library', label: 'Video Library', icon: Clapperboard, Component: LazyLibrary },
+  { path: '/calendar', label: 'Calendar', icon: Calendar, Component: LazyCalendar },
+  { path: '/gtm/inbox', label: 'Inbox', icon: Inbox, Component: LazyInbox },
+  { path: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, Component: LazyOutbound },
+  { path: '/gtm/agent', label: 'Elephant AI', icon: Bot, Component: LazyAgent },
+  { path: '/gtm/skills', label: 'Rain Playbooks', icon: Sparkles, Component: LazySkills },
+  { path: '/gtm/connections', label: 'Integrations', icon: Plug, Component: LazyConnections },
+  { path: '/library', label: 'Videos', icon: Clapperboard, Component: LazyLibrary },
 ];
 
 class SplitErrorBoundary extends Component<
@@ -121,14 +121,14 @@ class SplitErrorBoundary extends Component<
   }
 
   override componentDidCatch() {
-    // Error is safely contained within the split pane so the primary pane stays usable.
+    // Error is safely contained within the split view so the primary pane stays usable.
   }
 
   override render() {
     if (this.state.hasError) {
       return (
         <div className="rounded-2xl border border-border bg-card p-6 text-center">
-          <p className="text-sm font-semibold text-heading">Could not render split pane view</p>
+          <p className="text-sm font-semibold text-heading">Could not render split view</p>
           <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
             Try switching to another workspace in the pane header above.
           </p>
@@ -142,7 +142,7 @@ class SplitErrorBoundary extends Component<
 function SplitSkeleton() {
   return (
     <div role="status" aria-live="polite" className="grid gap-4 p-4">
-      <span className="sr-only">Loading split pane</span>
+      <span className="sr-only">Loading split view</span>
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-36 w-full rounded-2xl" />
       <Skeleton className="h-44 w-full rounded-2xl" />
@@ -184,14 +184,14 @@ export function SplitPaneView() {
 
   return (
     <section
-      aria-label={`Split pane: ${currentSpec.label}`}
+      aria-label={`Split view: ${currentSpec.label}`}
       onMouseDown={() => setActivePane('right')}
       className={cn(
         'flex h-full min-w-0 flex-col bg-background transition-opacity duration-150',
         isRightActive ? 'opacity-100' : 'opacity-90',
       )}
     >
-      {/* Slim 40px Macro Tiling Pane Header */}
+      {/* Slim 40px Split View Header */}
       <div
         className={cn(
           'flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3',
@@ -209,11 +209,11 @@ export function SplitPaneView() {
             )}
           />
           <ActiveIcon className="size-3.5 shrink-0 text-ardoise dark:text-pousse" aria-hidden="true" />
-          <label className="sr-only" htmlFor="macro-split-route-select">
-            Switch split pane workspace
+          <label className="sr-only" htmlFor="elephant-split-route-select">
+            Switch split view workspace
           </label>
           <select
-            id="macro-split-route-select"
+            id="elephant-split-route-select"
             value={currentSpec.path}
             onChange={(event) => setSplitRoute(event.target.value)}
             className="h-7 max-w-[12rem] truncate rounded-md border border-transparent bg-transparent pr-5 text-xs font-semibold text-heading transition-colors hover:border-border hover:bg-accent focus-visible:border-ring focus-visible:outline-none"

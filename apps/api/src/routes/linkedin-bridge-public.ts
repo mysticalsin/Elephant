@@ -112,7 +112,7 @@ async function authenticateExtension(
         {
           ok: false,
           code: 'unauthorized',
-          error: 'Valid Authorization: Bearer elbr_... token is required.',
+          error: 'Valid Elephant Connect Token (Authorization: Bearer elbr_...) is required.',
         },
         401,
       ),

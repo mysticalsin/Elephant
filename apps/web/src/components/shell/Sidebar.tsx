@@ -14,15 +14,16 @@ import {
   Files,
   FileText,
   Globe,
+  Home,
   Inbox,
   Kanban,
-  LayoutDashboard,
   Library,
   MessageSquare,
   MonitorPlay,
   Plug,
   Search,
   Send,
+  Settings2,
   ShieldCheck,
   Sparkles,
   type LucideIcon,
@@ -48,7 +49,7 @@ interface SidebarEntry {
   splitRoute?: string | undefined;
 }
 
-function itemMatchesPath(item: { to: string; end?: boolean }, pathname: string): boolean {
+function itemMatchesPath(item: { to: string; end?: boolean | undefined }, pathname: string): boolean {
   if (item.to === '/') return pathname === '/';
   if (item.end) return pathname === item.to;
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
@@ -117,8 +118,8 @@ function CompactNavList({
                   event.stopPropagation();
                   openSplit(splitRoute);
                 }}
-                title={`Open ${label} in split pane`}
-                aria-label={`Open ${label} in split pane`}
+                title={`Open ${label} in split view`}
+                aria-label={`Open ${label} in split view`}
                 className="pointer-events-none absolute right-1.5 inline-flex size-6 items-center justify-center rounded-md bg-card/90 text-ardoise opacity-0 shadow-xs transition-opacity hover:text-heading group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 dark:bg-averse dark:text-muted-foreground"
               >
                 <Columns2 className="size-3" aria-hidden="true" />
@@ -153,15 +154,17 @@ function SidebarSectionGroup({
   );
 }
 
-function CollapsibleAdminSection({
+function CollapsibleSettingsSection({
   title,
-  items,
+  settingsItems,
+  adminItems,
   defaultCollapsed,
   containsActiveRoute,
   onNavigate,
 }: {
   title: string;
-  items: readonly NavItem[];
+  settingsItems: readonly SidebarEntry[];
+  adminItems: readonly NavItem[];
   defaultCollapsed: boolean;
   containsActiveRoute: boolean;
   onNavigate?: (() => void) | undefined;
@@ -182,8 +185,9 @@ function CollapsibleAdminSection({
   }, [containsActiveRoute]);
 
   const open = userToggled !== null ? userToggled : !defaultCollapsed || containsActiveRoute;
+  const totalCount = settingsItems.length + adminItems.length;
 
-  const entries: SidebarEntry[] = items.map((item) => ({
+  const adminEntries: SidebarEntry[] = adminItems.map((item) => ({
     to: item.to,
     label: item.label,
     icon: item.icon,
@@ -192,7 +196,7 @@ function CollapsibleAdminSection({
   }));
 
   return (
-    <section aria-label={title} className="grid gap-1">
+    <section aria-label={title} className="grid gap-1 border-t border-border/70 pt-2.5">
       <button
         type="button"
         aria-expanded={open}
@@ -200,12 +204,13 @@ function CollapsibleAdminSection({
         onClick={() => setUserToggled(!open)}
         className="flex h-7 w-full items-center justify-between rounded-lg px-2.5 text-left transition-colors hover:bg-bruine/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
       >
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-          {title}
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+          <Settings2 className="size-3" aria-hidden="true" />
+          <span>{title}</span>
         </span>
         <span className="flex items-center gap-1.5 text-ardoise dark:text-muted-foreground">
           {!open ? (
-            <span className="font-mono text-[10px] tabular-nums opacity-75">{items.length}</span>
+            <span className="font-mono text-[10px] tabular-nums opacity-75">{totalCount}</span>
           ) : null}
           <ChevronRight
             aria-hidden="true"
@@ -217,15 +222,27 @@ function CollapsibleAdminSection({
         </span>
       </button>
       {open ? (
-        <div id={panelId} className="pt-0.5">
-          <CompactNavList items={entries} onNavigate={onNavigate} />
+        <div id={panelId} className="grid gap-2.5 pt-0.5">
+          {settingsItems.length > 0 ? (
+            <CompactNavList items={settingsItems} onNavigate={onNavigate} />
+          ) : null}
+          {adminEntries.length > 0 ? (
+            <div className={cn('grid gap-1', settingsItems.length > 0 && 'border-t border-border/60 pt-2')}>
+              {settingsItems.length > 0 ? (
+                <p className="px-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-ardoise/80 dark:text-muted-foreground">
+                  Administration
+                </p>
+              ) : null}
+              <CompactNavList items={adminEntries} onNavigate={onNavigate} />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>
   );
 }
 
-/** Navigation shared by the collapsible desktop Macro sidebar and the mobile sheet. */
+/** Navigation shared by the collapsible desktop Elephant sidebar and the mobile sheet. */
 export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const { data: user } = useMe();
   const { pathname } = useLocation();
@@ -281,29 +298,29 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
         [
           {
             to: '/',
-            label: 'Command Center',
-            icon: LayoutDashboard,
+            label: 'Home',
+            icon: Home,
             section: 'gtm.crm' as Section,
             altSection: 'gtm.agent' as Section,
             end: true,
           },
           {
             to: '/chat',
-            label: 'Team Chat',
+            label: 'Messages',
             icon: MessageSquare,
             section: 'gtm.crm' as Section,
             splitRoute: '/chat',
           },
           {
             to: '/gtm/inbox',
-            label: 'Unified Inbox',
+            label: 'Inbox',
             icon: Inbox,
             section: 'gtm.inbox' as Section,
             splitRoute: '/gtm/inbox',
           },
           {
             to: '/calendar',
-            label: 'Calendar & Booking',
+            label: 'Calendar',
             icon: Calendar,
             section: 'gtm.crm' as Section,
             altSection: 'gtm.connections' as Section,
@@ -311,7 +328,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
           },
           {
             to: '/docs',
-            label: 'Docs & Notes',
+            label: 'Docs',
             icon: FileText,
             section: 'gtm.crm' as Section,
             splitRoute: '/docs',
@@ -327,40 +344,34 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
       ).filter(allow)
     : [];
 
-  const revenueItems: SidebarEntry[] = hasAnyGtm
+  const growthItems: SidebarEntry[] = hasAnyGtm
     ? (
         [
           {
-            to: '/gtm/crm',
-            label: 'CRM & Pipeline',
-            icon: Kanban,
-            section: 'gtm.crm' as Section,
-            splitRoute: '/gtm/crm',
-          },
-          {
             to: '/gtm/outbound',
-            label: 'LinkedIn & Outbound',
+            label: 'LinkedIn & Outreach',
             icon: Send,
             section: 'gtm.outreach' as Section,
             splitRoute: '/gtm/outbound',
           },
           {
-            to: '/gtm/connections',
-            label: 'Connections & Aria',
-            icon: Plug,
-            section: 'gtm.connections' as Section,
-            splitRoute: '/gtm/connections',
+            to: '/gtm/crm',
+            label: 'Contacts & Deals',
+            icon: Kanban,
+            section: 'gtm.crm' as Section,
+            splitRoute: '/gtm/crm',
           },
           {
-            to: '/gtm/skills',
-            label: 'Rain Skills',
-            icon: Sparkles,
-            section: 'gtm.skills' as Section,
-            splitRoute: '/gtm/skills',
+            to: '/landings',
+            label: 'Landing Pages',
+            icon: Globe,
+            section: 'gtm.outreach' as Section,
+            altSection: 'shares' as Section,
+            splitRoute: '/landings',
           },
           {
             to: '/gtm/agent',
-            label: 'Selix AI',
+            label: 'Elephant AI',
             icon: Bot,
             section: 'gtm.agent' as Section,
             splitRoute: '/gtm/agent',
@@ -369,27 +380,19 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
       ).filter(allow)
     : [];
 
-  const proofItems: SidebarEntry[] = hasAnyGtm
+  const closingMediaItems: SidebarEntry[] = hasAnyGtm
     ? (
         [
           {
-            to: '/landings',
-            label: 'Landing Studio',
-            icon: Globe,
-            section: 'gtm.outreach' as Section,
-            altSection: 'shares' as Section,
-            splitRoute: '/landings',
-          },
-          {
             to: '/sign',
-            label: 'DocuSign Studio',
+            label: 'E-Signature',
             icon: FilePenLine,
             section: 'shares' as Section,
             splitRoute: '/sign',
           },
           {
             to: isGtmRuntime ? '/library' : '/',
-            label: isGtmRuntime ? 'Video Library' : 'Library',
+            label: isGtmRuntime ? 'Videos' : 'Library',
             icon: Clapperboard,
             section: 'videos' as Section,
             end: !isGtmRuntime,
@@ -407,12 +410,6 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
             icon: Files,
             section: 'shares' as Section,
           },
-          {
-            to: '/knowledge',
-            label: 'Knowledge',
-            icon: Library,
-            section: 'knowledge' as Section,
-          },
         ] satisfies SidebarEntry[]
       ).filter(allow)
     : (
@@ -424,15 +421,47 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
           { to: '/screenings', label: 'My screenings', icon: MonitorPlay, section: 'shares' as Section },
           { to: '/documents', label: 'Documents', icon: Files, section: 'shares' as Section },
           { to: '/deal-rooms', label: 'Deal rooms', icon: Briefcase, section: 'shares' as Section },
-          { to: '/sign', label: 'DocuSign Studio', icon: FilePenLine, section: 'shares' as Section },
+          { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' as Section },
           { to: '/knowledge', label: 'Knowledge', icon: Library, section: 'knowledge' as Section },
         ] satisfies SidebarEntry[]
       ).filter(allow);
 
-  const adminContainsActive = nav.admin.some((item) => itemMatchesPath(item, pathname));
+  const settingsItems: SidebarEntry[] = hasAnyGtm
+    ? (
+        [
+          {
+            to: '/gtm/connections',
+            label: 'Integrations',
+            icon: Plug,
+            section: 'gtm.connections' as Section,
+            splitRoute: '/gtm/connections',
+          },
+          {
+            to: '/gtm/skills',
+            label: 'Rain Playbooks',
+            icon: Sparkles,
+            section: 'gtm.skills' as Section,
+            splitRoute: '/gtm/skills',
+          },
+          {
+            to: '/knowledge',
+            label: 'Knowledge',
+            icon: Library,
+            section: 'knowledge' as Section,
+          },
+        ] satisfies SidebarEntry[]
+      ).filter(allow)
+    : [];
+
+  const settingsContainsActive =
+    settingsItems.some((item) => itemMatchesPath(item, pathname)) ||
+    nav.admin.some((item) => itemMatchesPath(item, pathname));
+
+  const showSettingsGroup = settingsItems.length > 0 || nav.admin.length > 0;
+  const settingsTitle = settingsItems.length > 0 ? 'Workspace Settings' : 'Administration';
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">
+    <div className="flex h-full flex-col gap-5 overflow-y-auto px-3 py-4">
       <div className="flex items-center justify-between px-2">
         <Link
           to="/"
@@ -444,12 +473,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
         </Link>
         {hasAnyGtm ? (
           <span className="rounded-md bg-pousse-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-averse">
-            Rain OS
+            Rain
           </span>
         ) : null}
       </div>
 
-      <nav aria-label="Primary" className="grid gap-3.5">
+      <nav aria-label="Primary" className="grid gap-4">
         <SidebarSectionGroup
           title="Workspace"
           items={workspaceItems}
@@ -458,24 +487,25 @@ export function SidebarContent({ onNavigate }: { onNavigate?: (() => void) | und
         />
 
         <SidebarSectionGroup
-          title="Revenue & GTM"
-          items={revenueItems}
+          title="Growth & Sales"
+          items={growthItems}
           onNavigate={onNavigate}
           badges={badges}
         />
 
         <SidebarSectionGroup
-          title={hasAnyGtm ? 'Proof & Closing' : 'Library & Proof'}
-          items={proofItems}
+          title={hasAnyGtm ? 'Closing & Media' : 'Library & Media'}
+          items={closingMediaItems}
           onNavigate={onNavigate}
         />
 
-        {nav.admin.length > 0 ? (
-          <CollapsibleAdminSection
-            title="Administration"
-            items={nav.admin}
+        {showSettingsGroup ? (
+          <CollapsibleSettingsSection
+            title={settingsTitle}
+            settingsItems={settingsItems}
+            adminItems={nav.admin}
             defaultCollapsed={hasAnyGtm && isGtmRuntime}
-            containsActiveRoute={adminContainsActive}
+            containsActiveRoute={settingsContainsActive}
             onNavigate={onNavigate}
           />
         ) : null}

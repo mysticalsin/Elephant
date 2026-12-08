@@ -65,7 +65,7 @@ const AGENT_CHAT_SUGGESTIONS = [
   'What replies need attention today?',
 ] as const;
 
-const PROPOSE_ONLY_MCP_TOOLS = [
+const SCOPED_MCP_TOOLS = [
   'crm.query_pipeline',
   'crm.list_companies',
   'memory.recall',
@@ -89,7 +89,7 @@ const BRIEF_PRESETS: readonly BriefPreset[] = [
     label: 'Series B FinTech CROs (EMEA)',
     campaignName: 'Series B FinTech CROs (EMEA)',
     offerSummary:
-      'Elephant AI outbound platform powered by Rain expert playbooks and Cal.diy scheduling for high-velocity EMEA FinTech revenue teams.',
+      'Elephant AI outbound platform powered by Rain playbooks and built-in booking links for high-velocity EMEA FinTech revenue teams.',
     industry: 'FinTech',
     persona: 'Chief Revenue Officer',
     region: 'EMEA',
@@ -99,7 +99,7 @@ const BRIEF_PRESETS: readonly BriefPreset[] = [
     label: 'SaaS VP RevOps Scaling Outbound',
     campaignName: 'SaaS VP RevOps Scaling Outbound',
     offerSummary:
-      'Glass-Box outbound engine with Rain skill routing, anti-AI-tell humanizer checks, and Cal.diy round-robin scheduling pools.',
+      'Transparent outbound workflow with Rain playbook matching, natural writing checks, and round-robin booking links.',
     industry: 'B2B SaaS',
     persona: 'VP Revenue Operations',
     region: 'NA / EMEA',
@@ -109,7 +109,7 @@ const BRIEF_PRESETS: readonly BriefPreset[] = [
     label: 'Enterprise AI Security Buyers',
     campaignName: 'Enterprise AI Security Buyers',
     offerSummary:
-      'Human-gated enterprise GTM agents with Lethal-Trifecta runtime isolation, Ed25519 signed Rain playbooks, and hash-chained audit trails.',
+      'Approval-gated enterprise GTM workflows with Elephant Safety isolation, verified Rain playbooks, and tamper-evident audit logs.',
     industry: 'Enterprise Security',
     persona: 'CISO / VP Security',
     region: 'Global',
@@ -141,18 +141,18 @@ function parsePlanSteps(raw: unknown): string[] {
 }
 
 export default function GtmAgentPage() {
-  const [activeTab, setActiveTab] = useState('console');
+  const [activeTab, setActiveTab] = useState('copilot');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [handoffRequested, setHandoffRequested] = useState(false);
 
-  // Selix multi-turn chat state
+  // Elephant AI multi-turn chat state
   const [chatInput, setChatInput] = useState('');
   const [chatLanguage, setChatLanguage] = useState<'en' | 'fr' | 'es' | 'pt'>('en');
 
-  // Brief console state
+  // Quick Campaign Brief state
   const [campaignName, setCampaignName] = useState('EMEA FinTech Executive Outreach');
   const [offerSummary, setOfferSummary] = useState(
-    'Elephant AI outbound platform powered by Rain expert playbooks and Cal.diy scheduling.',
+    'Elephant AI outbound platform powered by Rain playbooks and built-in booking links.',
   );
   const [icpIndustry, setIcpIndustry] = useState('FinTech');
   const [icpPersona, setIcpPersona] = useState('VP Revenue Operations');
@@ -167,12 +167,12 @@ export default function GtmAgentPage() {
   const [promoteSlugs, setPromoteSlugs] = useState<Record<string, string>>({});
   const [lastPromoted, setLastPromoted] = useState<PromoteMemoryResponse | null>(null);
 
-  // Analytics, MCP Keys, Audit state
+  // Audit Verification, ROI, and API Keys state
   const [mcpKeyName, setMcpKeyName] = useState('');
   const [createdMcpKey, setCreatedMcpKey] = useState<CreatedMcpApiKey | null>(null);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
-  const agentChat = useGtmAgentChat(activeTab === 'console');
+  const agentChat = useGtmAgentChat(activeTab === 'copilot');
   const sendAgentChat = useSendGtmAgentChat();
   const runs = useGtmAgentRuns();
   const runBrief = useRunGtmAgentBrief();
@@ -187,9 +187,9 @@ export default function GtmAgentPage() {
   const createMcpKey = useCreateGtmMcpKey();
   const revokeMcpKey = useRevokeGtmMcpKey();
 
-  const analyticsEnabled = activeTab === 'analytics';
-  const analytics = useGtmAnalyticsOverview(analyticsEnabled);
-  const auditLog = useGtmAuditLog(analyticsEnabled);
+  const auditTabEnabled = activeTab === 'audit';
+  const analytics = useGtmAnalyticsOverview(auditTabEnabled);
+  const auditLog = useGtmAuditLog(auditTabEnabled);
   const verifyAudit = useVerifyGtmAuditChain();
 
   const runList = runs.data ?? [];
@@ -216,7 +216,7 @@ export default function GtmAgentPage() {
       });
     } catch (err) {
       toast.error({
-        title: 'Selix chat request failed',
+        title: 'Elephant AI request failed',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -249,12 +249,12 @@ export default function GtmAgentPage() {
       setSelectedRunId(res.run.id);
       setHandoffRequested(false);
       toast.success({
-        title: `Agent run ${res.run.id} completed`,
-        description: `Scored ${res.contact_scores.length} contact(s), generated ${res.drafts.length} approval-gated draft(s).`,
+        title: `Campaign brief completed (${res.run.id})`,
+        description: `Scored ${res.contact_scores.length} contact(s) and queued ${res.drafts.length} draft(s) for review.`,
       });
     } catch (err) {
       toast.error({
-        title: 'Brief execution failed',
+        title: 'Campaign brief failed',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -270,7 +270,7 @@ export default function GtmAgentPage() {
       const reason =
         reviewReasons[id]?.trim() ||
         (action === 'approve'
-          ? 'Verified against trace evidence'
+          ? 'Verified against campaign activity'
           : action === 'reject'
             ? 'Not generalizable across accounts'
             : 'Superseded by newer finding');
@@ -281,7 +281,7 @@ export default function GtmAgentPage() {
             ? { action, superseded_by_id: supersededById, review_reason: reason }
             : { action, review_reason: reason },
       });
-      toast.success({ title: `Memory candidate ${action}d` });
+      toast.success({ title: `Memory item ${action}d` });
     } catch (err) {
       toast.error({
         title: 'Review action failed',
@@ -311,13 +311,13 @@ export default function GtmAgentPage() {
       });
       setLastPromoted(res);
       toast.success({
-        title: `Promoted to signed SKILL.md (${res.cached_skill.skill_id})`,
+        title: `Saved as Rain Playbook (${res.cached_skill.skill_id})`,
         description: `SHA-256: ${res.promoted.sha256.slice(0, 12)}`,
       });
     } catch (err) {
       toast.error({
         title: 'Promotion failed',
-        description: err instanceof Error ? err.message : 'Approve candidate first.',
+        description: err instanceof Error ? err.message : 'Approve this insight first.',
       });
     }
   }
@@ -327,14 +327,14 @@ export default function GtmAgentPage() {
     try {
       const created = await createMcpKey.mutateAsync({
         name: mcpKeyName.trim(),
-        allowed_tools: [...PROPOSE_ONLY_MCP_TOOLS],
+        allowed_tools: [...SCOPED_MCP_TOOLS],
       });
       setCreatedMcpKey(created);
       setMcpKeyName('');
-      toast.success({ title: 'Propose-only MCP key issued' });
+      toast.success({ title: 'Workspace API key issued' });
     } catch (err) {
       toast.error({
-        title: 'Could not issue MCP key',
+        title: 'Could not issue API key',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -345,7 +345,7 @@ export default function GtmAgentPage() {
       const verification = await verifyAudit.mutateAsync();
       setAuditVerification(verification);
       toast.success({
-        title: verification.verified ? 'Audit hash chain verified' : 'Audit chain mismatch detected',
+        title: verification.verified ? 'Audit log verified' : 'Audit mismatch detected',
         description: `${verification.entry_count} entries · head seq #${verification.head_seq}`,
       });
     } catch (err) {
@@ -365,8 +365,8 @@ export default function GtmAgentPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="GTM Agent & Lenses"
-        description="Selix-class campaign brief execution, 6 Beacon-inspired Glass-Box Trace Lenses, review-gated Memory-to-Skill promotion, and real-only ROI & audit verification."
+        title="Elephant AI"
+        description="Chat with your workspace copilot to research accounts, launch campaigns, and draft personalized outreach."
       />
 
       <GtmCoreStatusBanner
@@ -384,39 +384,43 @@ export default function GtmAgentPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
-          <TabsTrigger value="console">
-            <Bot className="mr-1.5 size-4" aria-hidden="true" />
-            Brief Console &amp; Trace Lenses
+          <TabsTrigger value="copilot">
+            <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
+            Copilot &amp; Campaigns
+          </TabsTrigger>
+          <TabsTrigger value="logs">
+            <ShieldCheck className="mr-1.5 size-4" aria-hidden="true" />
+            Activity &amp; Safety Logs ({runList.length})
           </TabsTrigger>
           <TabsTrigger value="memory">
             <Brain className="mr-1.5 size-4" aria-hidden="true" />
-            Memory -&gt; Skill Promotion ({candidateList.length})
+            Memory ({candidateList.length})
           </TabsTrigger>
-          <TabsTrigger value="analytics">
+          <TabsTrigger value="audit">
             <Activity className="mr-1.5 size-4" aria-hidden="true" />
-            Analytics, Exec ROI &amp; Audit
+            Audit Verification
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Selix Multi-Turn Chat, Brief Console & 6 Glass-Box Trace Lenses */}
-        <TabsContent value="console" className="space-y-6">
-          {/* Selix Conversational AI GTM Engineer */}
+        {/* Tab 1: Primary Conversational AI Chat & Quick Campaign Brief */}
+        <TabsContent value="copilot" className="space-y-6">
+          {/* Elephant AI Conversational Copilot */}
           <section
-            aria-label="Selix Conversational AI GTM Engineer"
+            aria-label="Elephant AI Copilot"
             className="space-y-4 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <MessageSquare className="size-3.5" aria-hidden="true" />
-                  Selix Conversational AI GTM Engineer
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  Elephant AI Copilot
                 </p>
                 <h2 className="mt-0.5 text-lg font-semibold text-heading">
-                  Ask, Analyze &amp; Draft Across Your Live GTM Workspace
+                  Ask, Research &amp; Draft Across Your Workspace
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Multi-turn GTM copilot grounded in live CRM accounts, verified Rain playbooks,
-                  inbox replies, and Cal.diy booking pools. Every drafted touch stays approval-gated.
+                  Grounded in your live Contacts &amp; Deals, Rain playbooks, Inbox replies, and
+                  booking links. Every draft waits for your approval before sending.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -441,7 +445,7 @@ export default function GtmAgentPage() {
             <div
               className="flex flex-wrap items-center gap-2"
               role="group"
-              aria-label="Selix chat prompt suggestions"
+              aria-label="Elephant AI prompt suggestions"
             >
               {AGENT_CHAT_SUGGESTIONS.map((suggestion) => (
                 <Button
@@ -459,15 +463,15 @@ export default function GtmAgentPage() {
             </div>
 
             {/* Multi-Turn Message History */}
-            <div className="max-h-[380px] space-y-3 overflow-y-auto rounded-2xl border border-border bg-background/60 p-4">
+            <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-2xl border border-border bg-background/60 p-4">
               {chatMessages.length === 0 ? (
-                <div className="space-y-1.5 py-4 text-center text-xs text-muted-foreground">
-                  <p className="font-medium text-heading">
-                    Start a conversation with Selix AI GTM Engineer
+                <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
+                  <p className="text-sm font-semibold text-heading">
+                    Start a conversation with Elephant AI
                   </p>
                   <p>
-                    Click a suggestion above or ask about pipeline health, inbox replies, or
-                    multilingual email and LinkedIn outreach drafts.
+                    Click a starter prompt above or ask about your pipeline, recent replies, or
+                    multilingual Email and LinkedIn drafts.
                   </p>
                 </div>
               ) : (
@@ -491,7 +495,7 @@ export default function GtmAgentPage() {
                           }
                         >
                           {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
-                          {isUser ? 'You' : 'Selix AI GTM Engineer'}
+                          {isUser ? 'You' : 'Elephant AI'}
                         </span>
                         <span
                           className={
@@ -566,8 +570,8 @@ export default function GtmAgentPage() {
             {/* Chat Composer */}
             <form onSubmit={handleChatSubmit} className="flex flex-wrap items-center gap-2">
               <Input
-                aria-label="Message Selix AI GTM Engineer"
-                placeholder="Ask Selix to inspect pipeline, triage replies, or draft a message with your booking link..."
+                aria-label="Message Elephant AI"
+                placeholder="Ask Elephant AI to inspect pipeline, summarize replies, or draft outreach with your booking link..."
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 className="h-10 min-w-0 flex-1 text-sm"
@@ -584,22 +588,21 @@ export default function GtmAgentPage() {
             </form>
           </section>
 
+          {/* Quick Campaign Brief */}
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-heading">
-                  Selix-Class Campaign Brief Console
-                </h2>
+                <h2 className="text-lg font-semibold text-heading">Quick Campaign Brief</h2>
                 <p className="text-xs text-muted-foreground">
-                  Describe your Offer, ICP, and Channels. The GTM Agent scores accounts, routes
-                  verified Rain skills, enforces security checks, and queues approval-gated drafts.
+                  Describe your offer, ideal customer, and channels. Elephant AI scores accounts,
+                  applies matching Rain playbooks, and prepares drafts for your review.
                 </p>
               </div>
               <Badge
                 tone="neutral"
                 className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
               >
-                Zero Auto-Send · Human Gate Required
+                Human Approval Required
               </Badge>
             </div>
 
@@ -610,7 +613,7 @@ export default function GtmAgentPage() {
               aria-label="Campaign brief presets"
             >
               <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                Quick Presets:
+                Quick Templates:
               </span>
               {BRIEF_PRESETS.map((preset) => (
                 <Button
@@ -626,7 +629,7 @@ export default function GtmAgentPage() {
                     setIcpRegion(preset.region);
                     setChannelEmail(true);
                     setChannelLinkedin(true);
-                    toast.success({ title: `Loaded preset: ${preset.label}` });
+                    toast.success({ title: `Loaded template: ${preset.label}` });
                   }}
                 >
                   <Sparkles className="size-3" aria-hidden="true" />
@@ -646,7 +649,7 @@ export default function GtmAgentPage() {
                 />
               </div>
               <div>
-                <Label htmlFor="brief-industry">ICP Industry</Label>
+                <Label htmlFor="brief-industry">Target Industry</Label>
                 <Input
                   id="brief-industry"
                   value={icpIndustry}
@@ -655,7 +658,7 @@ export default function GtmAgentPage() {
                 />
               </div>
               <div>
-                <Label htmlFor="brief-persona">ICP Persona</Label>
+                <Label htmlFor="brief-persona">Target Buyer Role</Label>
                 <Input
                   id="brief-persona"
                   value={icpPersona}
@@ -667,7 +670,7 @@ export default function GtmAgentPage() {
 
             <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
               <div>
-                <Label htmlFor="brief-offer">Offer &amp; Proof Summary</Label>
+                <Label htmlFor="brief-offer">Offer &amp; Key Proof Points</Label>
                 <textarea
                   id="brief-offer"
                   rows={3}
@@ -707,37 +710,13 @@ export default function GtmAgentPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor="agent-run-select" className="mb-0 text-xs">
-                  Inspect Run:
-                </Label>
-                <select
-                  id="agent-run-select"
-                  value={activeRunId ?? ''}
-                  onChange={(e) => {
-                    setSelectedRunId(e.target.value || null);
-                    setHandoffRequested(false);
-                  }}
-                  className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
-                >
-                  {runList.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.id} · {r.state} ({r.created_at})
-                    </option>
-                  ))}
-                  {runList.length === 0 ? <option value="">No runs yet</option> : null}
-                </select>
-                {activeRunId ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setHandoffRequested(true)}
-                  >
-                    <FileText aria-hidden="true" />
-                    48 KiB Redacted Handoff Brief
-                  </Button>
-                ) : null}
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('logs')}
+                className="text-xs font-medium text-muted-foreground underline decoration-border underline-offset-4 hover:text-heading"
+              >
+                Inspect past runs &amp; Elephant Safety logs ({runList.length})
+              </button>
 
               <Button
                 size="sm"
@@ -745,12 +724,85 @@ export default function GtmAgentPage() {
                 onClick={() => void handleLaunchBrief()}
               >
                 <Rocket aria-hidden="true" />
-                Launch Agent Brief
+                Launch Campaign Brief
               </Button>
+            </div>
+
+            {lastBriefResult ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pousse/50 bg-pousse-soft/25 px-4 py-3 text-xs dark:bg-averse-mid/40">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="success" className="rounded-[6px] font-mono">
+                    {lastBriefResult.contact_scores.length} Contact(s) Scored
+                  </Badge>
+                  <Badge
+                    tone="neutral"
+                    className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                  >
+                    {lastBriefResult.drafts.length} Draft(s) Queued
+                  </Badge>
+                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                    {lastBriefResult.routed_skills.length} Rain Playbook(s) Applied
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setActiveTab('logs')}>
+                    View Safety &amp; Activity Logs
+                  </Button>
+                  <Button size="sm" variant="primary" asChild>
+                    <Link to="/gtm/outbound">Review Queued Drafts →</Link>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </TabsContent>
+
+        {/* Tab 2: Activity & Safety Logs */}
+        <TabsContent value="logs" className="space-y-6">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <div>
+              <h2 className="text-base font-semibold text-heading">
+                Elephant Safety &amp; Campaign Activity
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Inspect step-by-step plans, playbooks applied, safety checks, tool calls, and AI
+                usage for any run.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="agent-run-select" className="mb-0 text-xs">
+                Select Run:
+              </Label>
+              <select
+                id="agent-run-select"
+                value={activeRunId ?? ''}
+                onChange={(e) => {
+                  setSelectedRunId(e.target.value || null);
+                  setHandoffRequested(false);
+                }}
+                className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+              >
+                {runList.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.id} · {r.state} ({r.created_at})
+                  </option>
+                ))}
+                {runList.length === 0 ? <option value="">No runs yet</option> : null}
+              </select>
+              {activeRunId ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setHandoffRequested(true)}
+                >
+                  <FileText aria-hidden="true" />
+                  Export Redacted Summary
+                </Button>
+              ) : null}
             </div>
           </section>
 
-          {/* Plan & Brief Output Summary */}
+          {/* Plan Steps Summary */}
           {activeRun ? (
             <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -769,37 +821,16 @@ export default function GtmAgentPage() {
                   <li key={`${step}-${i}`}>{step}</li>
                 ))}
               </ol>
-              {lastBriefResult && lastBriefResult.run.id === activeRun.id ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pousse/50 bg-pousse-soft/25 px-4 py-3 text-xs dark:bg-averse-mid/40">
-                  <div className="flex flex-wrap gap-2">
-                    <Badge tone="success" className="rounded-[6px] font-mono">
-                      {lastBriefResult.contact_scores.length} Contact(s) Scored
-                    </Badge>
-                    <Badge
-                      tone="neutral"
-                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                    >
-                      {lastBriefResult.drafts.length} Draft(s) Queued
-                    </Badge>
-                    <Badge tone="neutral" className="rounded-[6px] font-mono">
-                      {lastBriefResult.routed_skills.length} Rain Skill(s) Routed
-                    </Badge>
-                  </div>
-                  <Button size="sm" variant="primary" asChild>
-                    <Link to="/gtm/outbound">Review Queued Drafts →</Link>
-                  </Button>
-                </div>
-              ) : null}
             </section>
           ) : null}
 
-          {/* 48 KiB Redacted Handoff Brief */}
+          {/* Redacted Handoff Summary */}
           {handoff.data ? (
             <section className="space-y-3 rounded-3xl border border-primary/25 bg-card p-5 shadow-(--shadow-card)">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-semibold text-heading">
-                    48 KiB Redacted Handoff Brief
+                    Redacted Run Summary Brief
                   </h3>
                   <p className="font-mono text-xs text-muted-foreground">
                     {handoff.data.byte_len.toLocaleString()} bytes · {handoff.data.included_steps}{' '}
@@ -811,7 +842,7 @@ export default function GtmAgentPage() {
                   variant="secondary"
                   onClick={() => {
                     void navigator.clipboard?.writeText(handoff.data.markdown);
-                    toast.success({ title: 'Redacted Handoff Brief copied' });
+                    toast.success({ title: 'Run summary copied' });
                   }}
                 >
                   <Copy aria-hidden="true" />
@@ -824,7 +855,7 @@ export default function GtmAgentPage() {
             </section>
           ) : null}
 
-          {/* 6 First-Party Glass-Box Trace Lenses */}
+          {/* Elephant Safety & Activity Inspector */}
           {lenses.data ? (
             <TraceLensesPanel
               lenses={lenses.data}
@@ -835,48 +866,48 @@ export default function GtmAgentPage() {
                   id,
                   input: { disposition, review_note },
                 });
-                toast.success({ title: `Finding marked ${disposition}` });
+                toast.success({ title: `Safety finding marked ${disposition}` });
               }}
             />
           ) : (
             <EmptyState
               icon={ShieldCheck}
-              title="Run a brief or select a run to open the 6 Trace Lenses"
-              description="Inspect Skills Loaded, Approvals & Policy, Security Review (Lethal-Trifecta), MCP Calls, Token Bill, and Failures & Retries."
+              title="Run a campaign brief to view Activity & Safety Logs"
+              description="Inspect playbooks applied, approvals, Elephant Safety checks, tool calls, and AI usage."
               className="py-10"
             />
           )}
         </TabsContent>
 
-        {/* Tab 2: Review-Gated Self-Improving Memory -> Rain Skill Promotion */}
+        {/* Tab 3: Memory & Playbook Promotion */}
         <TabsContent value="memory" className="space-y-6">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  Reservoir · Governed Memory Pipeline
+                  Elephant AI · Workspace Memory
                 </p>
                 <h2 className="mt-0.5 text-lg font-semibold text-heading">
-                  Memory Candidates Queue ({candidateList.length})
+                  Pending Insights ({candidateList.length})
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Every proposed lesson must cite exact trace event IDs and pass human review before
-                  entering your Reservoir or being promoted into a signed Rain SKILL.md.
+                  Review lessons Elephant AI learned from past campaigns before saving them to
+                  workspace memory or promoting them into reusable Rain playbooks.
                 </p>
               </div>
               <Badge
                 tone="neutral"
                 className="rounded-[6px] bg-accent font-mono text-accent-foreground"
               >
-                Review-Gated Learning
+                Human Reviewed
               </Badge>
             </div>
 
             {candidateList.length === 0 ? (
               <EmptyState
                 icon={Brain}
-                title="No memory candidates awaiting review"
-                description="Agent runs propose trace-backed lessons here after evaluating outcomes."
+                title="No pending insights to review"
+                description="Elephant AI suggests workspace lessons here after evaluating campaign results."
                 className="py-8"
               />
             ) : (
@@ -894,14 +925,14 @@ export default function GtmAgentPage() {
                           <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                             <span>Kind: {cand.kind}</span>
                             <span>·</span>
-                            <span>Applicability: {cand.applicability}</span>
+                            <span>Scope: {cand.applicability}</span>
                             <span>·</span>
                             <span className="inline-flex items-center gap-1 text-foreground">
                               <span
                                 className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
                                 aria-hidden="true"
                               />
-                              Created by {cand.created_by}
+                              Suggested by {cand.created_by}
                             </span>
                           </p>
                         </div>
@@ -926,7 +957,7 @@ export default function GtmAgentPage() {
                       </p>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="text-muted-foreground">Cited trace events:</span>
+                        <span className="text-muted-foreground">Supporting activity:</span>
                         {traceIds.map((evId) => (
                           <code
                             key={evId}
@@ -947,7 +978,7 @@ export default function GtmAgentPage() {
                         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                           <Input
                             aria-label={`Review reason for ${cand.title}`}
-                            placeholder="Review reason..."
+                            placeholder="Review note..."
                             value={reviewReasons[cand.id] ?? ''}
                             onChange={(e) =>
                               setReviewReasons((prev) => ({ ...prev, [cand.id]: e.target.value }))
@@ -1006,8 +1037,8 @@ export default function GtmAgentPage() {
                       {cand.state === 'approved' ? (
                         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                           <Input
-                            aria-label={`Skill slug for ${cand.title}`}
-                            placeholder="rain-skill-slug"
+                            aria-label={`Playbook slug for ${cand.title}`}
+                            placeholder="rain-playbook-slug"
                             value={promoteSlugs[cand.id] ?? ''}
                             onChange={(e) =>
                               setPromoteSlugs((prev) => ({ ...prev, [cand.id]: e.target.value }))
@@ -1021,14 +1052,14 @@ export default function GtmAgentPage() {
                             onClick={() => void handlePromoteMemory(cand.id, cand.title)}
                           >
                             <Sparkles aria-hidden="true" />
-                            Promote to Signed SKILL.md
+                            Promote to Rain Playbook
                           </Button>
                         </div>
                       ) : null}
 
                       {cand.promoted_skill_id ? (
                         <p className="text-xs font-medium text-success-text">
-                          Promoted to skill{' '}
+                          Saved as Rain Playbook{' '}
                           <code className="font-mono">
                             {cand.promoted_skill_id}@{cand.promoted_skill_version}
                           </code>
@@ -1044,11 +1075,11 @@ export default function GtmAgentPage() {
               <div className="space-y-2 rounded-2xl border border-success-text/25 bg-success-soft/45 p-4 text-xs">
                 <p className="inline-flex items-center gap-1.5 font-semibold text-success-text">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
-                  Promoted Signed SKILL.md: {lastPromoted.cached_skill.skill_id}@
+                  Saved Rain Playbook: {lastPromoted.cached_skill.skill_id}@
                   {lastPromoted.cached_skill.version}
                 </p>
                 <p className="font-mono text-muted-foreground">
-                  SHA-256: {lastPromoted.promoted.sha256} · Redacted PII categories:{' '}
+                  SHA-256: {lastPromoted.promoted.sha256} · Redacted categories:{' '}
                   {lastPromoted.promoted.redacted_categories.join(', ') || 'none'}
                 </p>
                 <pre className="max-h-44 overflow-auto rounded-xl bg-card p-3 font-mono text-[0.7rem] text-foreground">
@@ -1061,10 +1092,10 @@ export default function GtmAgentPage() {
           <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">
-                Approved Active Memories ({approvedList.length})
+                Approved Workspace Memories ({approvedList.length})
               </h2>
               <Badge tone="success" className="rounded-[6px] font-mono">
-                Reservoir · Validated
+                Active
               </Badge>
             </div>
             {approvedList.length === 0 ? (
@@ -1098,8 +1129,8 @@ export default function GtmAgentPage() {
           </section>
         </TabsContent>
 
-        {/* Tab 3: Analytics, Exec ROI, Proposals, MCP Keys & Hash-Chained Audit */}
-        <TabsContent value="analytics" className="space-y-6">
+        {/* Tab 4: Audit Verification, ROI & API Keys */}
+        <TabsContent value="audit" className="space-y-6">
           {analyticsForbidden ? (
             <div
               role="status"
@@ -1110,20 +1141,20 @@ export default function GtmAgentPage() {
             </div>
           ) : (
             <>
-              {/* Real-vs-Simulated Funnel Honesty Card */}
+              {/* Verified Performance Ledger */}
               <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-semibold text-heading">
-                      Real-vs-Simulated Funnel Honesty Ledger
+                      Verified Performance Ledger
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      Dry-run simulation counts are tracked in a separate column and never inflated
-                      into real conversion metrics.
+                      Dry-run previews are tracked separately and never mixed into live outreach
+                      conversion metrics.
                     </p>
                   </div>
                   <Badge tone="success" className="rounded-[6px]">
-                    Zero Metric Contamination
+                    Real Metrics Only
                   </Badge>
                 </div>
 
@@ -1135,7 +1166,7 @@ export default function GtmAgentPage() {
                     </p>
                   </div>
                   <div className="rounded-2xl border border-border bg-background/60 p-4">
-                    <p className="text-xs text-muted-foreground">Simulated (Dry-run) Sends</p>
+                    <p className="text-xs text-muted-foreground">Dry-run Previews</p>
                     <p className="mt-1 text-2xl font-bold tabular-nums text-muted-foreground">
                       {analytics.data?.exec_roi.simulated_sends ?? 0}
                     </p>
@@ -1159,14 +1190,14 @@ export default function GtmAgentPage() {
             </>
           )}
 
-          {/* Proactive Proposals & Propose-Only MCP Keys */}
+          {/* AI Suggestions & Workspace API Keys */}
           <div className="grid gap-6 lg:grid-cols-2">
             <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
               <h2 className="text-lg font-semibold text-heading">
-                Proactive Agent Proposals ({proposalList.length})
+                Elephant AI Suggestions ({proposalList.length})
               </h2>
               {proposalList.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No pending agent proposals.</p>
+                <p className="text-sm text-muted-foreground">No pending suggestions.</p>
               ) : (
                 <ul className="space-y-3">
                   {proposalList.map((prop) => (
@@ -1192,7 +1223,7 @@ export default function GtmAgentPage() {
                             onClick={() =>
                               void decideProposal
                                 .mutateAsync({ id: prop.id, input: { status: 'approved' } })
-                                .then(() => toast.success({ title: 'Proposal approved' }))
+                                .then(() => toast.success({ title: 'Suggestion approved' }))
                             }
                           >
                             Approve
@@ -1204,7 +1235,7 @@ export default function GtmAgentPage() {
                             onClick={() =>
                               void decideProposal
                                 .mutateAsync({ id: prop.id, input: { status: 'dismissed' } })
-                                .then(() => toast.success({ title: 'Proposal dismissed' }))
+                                .then(() => toast.success({ title: 'Suggestion dismissed' }))
                             }
                           >
                             Dismiss
@@ -1221,7 +1252,7 @@ export default function GtmAgentPage() {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
                   <KeyRound className="size-5 text-primary" aria-hidden="true" />
-                  Propose-Only MCP API Keys
+                  Workspace API Keys
                 </h2>
                 <Badge
                   tone="neutral"
@@ -1233,7 +1264,7 @@ export default function GtmAgentPage() {
               <div className="flex gap-2">
                 <Input
                   aria-label="MCP API key name"
-                  placeholder="Key label (e.g. IDE Agent)"
+                  placeholder="Key label (e.g. IDE Copilot)"
                   value={mcpKeyName}
                   onChange={(e) => setMcpKeyName(e.target.value)}
                   className="h-10 text-sm"
@@ -1276,7 +1307,7 @@ export default function GtmAgentPage() {
                         onClick={() =>
                           void revokeMcpKey
                             .mutateAsync(k.id)
-                            .then(() => toast.success({ title: 'MCP key revoked' }))
+                            .then(() => toast.success({ title: 'API key revoked' }))
                         }
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />
@@ -1293,18 +1324,18 @@ export default function GtmAgentPage() {
             </section>
           </div>
 
-          {/* Hash-Chained Audit Log Verifier */}
+          {/* Tamper-Evident Audit Verification */}
           {!analyticsForbidden ? (
             <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
                     <Lock className="size-5 text-primary" aria-hidden="true" />
-                    Hash-Chained Audit Ledger ({auditLog.data?.length ?? 0})
+                    Audit Log Verification ({auditLog.data?.length ?? 0})
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Tamper-evident SHA-256 chain covering approvals, merges, memory reviews, and
-                    skill promotions.
+                    Tamper-evident SHA-256 history covering draft approvals, company merges, memory
+                    reviews, and Rain playbook updates.
                   </p>
                 </div>
                 <Button
@@ -1314,7 +1345,7 @@ export default function GtmAgentPage() {
                   onClick={() => void handleVerifyAudit()}
                 >
                   <ShieldCheck aria-hidden="true" />
-                  Verify Hash Chain
+                  Verify Audit Chain
                 </Button>
               </div>
 
@@ -1328,7 +1359,7 @@ export default function GtmAgentPage() {
                   }`}
                 >
                   <strong>
-                    {auditVerification.verified ? 'Chain Verified Intact' : 'Chain Broken'}
+                    {auditVerification.verified ? 'Audit Chain Verified' : 'Audit Mismatch Detected'}
                   </strong>{' '}
                   · {auditVerification.entry_count} entries · head seq #{auditVerification.head_seq}{' '}
                   · head hash{' '}

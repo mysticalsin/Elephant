@@ -10,6 +10,7 @@ import {
   Kanban,
   MonitorPlay,
   Plus,
+  Send,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -37,17 +38,17 @@ interface CreateCardSpec {
 const CREATE_CARDS: readonly CreateCardSpec[] = [
   {
     keyHint: '1',
-    label: 'New Chat Channel',
-    description: 'Start a founder channel or deal war-room thread',
-    icon: Hash,
-    to: '/chat?new=1',
-    splitRoute: '/chat',
+    label: 'Start LinkedIn Autopilot',
+    description: 'Launch safe outreach sequences and review pending drafts',
+    icon: Send,
+    to: '/gtm/outbound',
+    splitRoute: '/gtm/outbound',
     accent: 'pousse',
   },
   {
     keyHint: '2',
-    label: 'New DocuSign Agreement',
-    description: 'Author an NDA, MSA, or order form for e-signature',
+    label: 'New E-Signature Agreement',
+    description: 'Send an NDA, MSA, or order form with Elephant Sign',
     icon: FilePenLine,
     to: '/sign?new=1',
     splitRoute: '/sign',
@@ -55,8 +56,8 @@ const CREATE_CARDS: readonly CreateCardSpec[] = [
   },
   {
     keyHint: '3',
-    label: 'New Landing Page',
-    description: 'Build a bespoke Rain Soul buyer room with proof reel',
+    label: 'Build AI Landing Page',
+    description: 'Publish a tailored buyer page with videos and booking',
     icon: Globe,
     to: '/landings?new=1',
     splitRoute: '/landings',
@@ -64,51 +65,51 @@ const CREATE_CARDS: readonly CreateCardSpec[] = [
   },
   {
     keyHint: '4',
-    label: 'New Video Screening',
+    label: 'Send Video Screening',
     description: 'Share tracked customer proof videos with a buyer',
     icon: MonitorPlay,
     to: '/screenings/new',
   },
   {
     keyHint: '5',
-    label: 'New CRM Deal',
-    description: 'Log a new opportunity on the Enterprise pipeline',
+    label: 'New Deal',
+    description: 'Add a new opportunity to Contacts & Deals',
     icon: Kanban,
     to: '/gtm/crm?new=deal',
     splitRoute: '/gtm/crm',
   },
   {
     keyHint: '6',
-    label: 'New Macro Doc',
-    description: 'Create a collaborative brief with runnable /prompt blocks',
+    label: 'New Message Channel',
+    description: 'Start a team channel or deal conversation thread',
+    icon: Hash,
+    to: '/chat?new=1',
+    splitRoute: '/chat',
+  },
+  {
+    keyHint: '7',
+    label: 'New Doc',
+    description: 'Write a playbook or brief with runnable /prompt AI blocks',
     icon: FileText,
     to: '/docs?new=1',
     splitRoute: '/docs',
   },
   {
-    keyHint: '7',
+    keyHint: '8',
     label: 'New Task',
-    description: 'Assign a founder action and time-block on Calendar',
+    description: 'Add a founder action and time-block it on Calendar',
     icon: CheckSquare,
     to: '/tasks?new=1',
     splitRoute: '/tasks',
   },
   {
-    keyHint: '8',
-    label: 'New Selix Brief',
-    description: 'Route signed Rain skills and draft cited outreach',
+    keyHint: '9',
+    label: 'Ask Elephant AI',
+    description: 'Route Rain playbooks, score accounts, and draft outreach',
     icon: Bot,
     to: '/gtm/agent',
     splitRoute: '/gtm/agent',
     accent: 'pousse',
-  },
-  {
-    keyHint: '9',
-    label: 'Open LM Studio Generator',
-    description: 'Run local GPU or Edge AI synthesis right from Elephant',
-    icon: Cpu,
-    action: 'lm-studio',
-    accent: 'eclaircie',
   },
 ];
 
@@ -154,10 +155,10 @@ export function CreateLauncher() {
             </span>
             <div>
               <DialogTitle className="font-display text-base font-bold text-white">
-                Create in Elephant Macro OS
+                Create in Elephant
               </DialogTitle>
               <DialogDescription className="text-xs text-white/70">
-                Press 1 to 9 to launch immediately, or Shift + number to tile in the split pane.
+                Press 1 to 9 to start right away, or Shift + number to open side by side.
               </DialogDescription>
             </div>
           </div>
@@ -205,7 +206,7 @@ export function CreateLauncher() {
                   <button
                     type="button"
                     onClick={() => launchCard(card, true)}
-                    title="Open in right split pane"
+                    title="Open in right split view"
                     className="mt-2.5 inline-flex items-center gap-1 self-start rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-medium text-ardoise transition-colors hover:border-averse/40 hover:text-heading dark:text-muted-foreground"
                   >
                     <Columns2 className="size-3" aria-hidden="true" />
@@ -217,10 +218,23 @@ export function CreateLauncher() {
           })}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border bg-bruine/45 px-5 py-2.5 font-mono text-[11px] text-ardoise dark:bg-muted/40 dark:text-muted-foreground">
-          <span>Keys 1-9: Launch</span>
-          <span>Shift + 1-9: Open in Split Pane</span>
-          <span>Esc: Close</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bruine/45 px-5 py-2.5 text-[11px] text-ardoise dark:bg-muted/40 dark:text-muted-foreground">
+          <div className="flex items-center gap-3 font-mono">
+            <span>1-9: Launch</span>
+            <span>Shift + 1-9: Split View</span>
+            <span>Esc: Close</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setCreateOpen(false);
+              openLmStudio();
+            }}
+            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-heading transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/45 dark:hover:bg-accent"
+          >
+            <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
+            <span>Configure Local GPU (LM Studio)</span>
+          </button>
         </div>
       </DialogContent>
     </Dialog>

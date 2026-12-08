@@ -18,7 +18,6 @@ import {
   Search,
   Send,
   Settings,
-  Sparkles,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -66,23 +65,23 @@ interface RailIconSpec {
 }
 
 const SHORTCUTS_LIST = [
-  { keys: '⌘K', label: 'Universal Command & AI Input' },
-  { keys: 'C', label: 'Create Anything Launcher' },
-  { keys: '\\', label: 'Toggle Tiling Split Pane' },
-  { keys: ']', label: 'Toggle Inspector & Backlinks' },
-  { keys: '⌘.', label: 'Collapse / Expand Sidebar' },
+  { keys: '⌘K', label: 'Command & Elephant AI' },
+  { keys: 'C', label: 'Quick Create' },
+  { keys: '\\', label: 'Toggle Split View' },
+  { keys: ']', label: 'Toggle Workspace Inspector' },
+  { keys: '⌘.', label: 'Toggle Sidebar' },
   { keys: '⇧Esc', label: 'Zen Focus Mode' },
 ] as const;
 
 const QUICK_SPLIT_DESTINATIONS = [
-  { label: 'Team Chat', route: '/chat', icon: MessageSquare },
-  { label: 'CRM Pipeline', route: '/gtm/crm', icon: Kanban },
-  { label: 'DocuSign Studio', route: '/sign', icon: FilePenLine },
-  { label: 'Landing Studio', route: '/landings', icon: Globe },
-  { label: 'Macro Docs', route: '/docs', icon: FileText },
-  { label: 'Macro Tasks', route: '/tasks', icon: CheckSquare },
+  { label: 'Messages', route: '/chat', icon: MessageSquare },
+  { label: 'Contacts & Deals', route: '/gtm/crm', icon: Kanban },
+  { label: 'E-Signature', route: '/sign', icon: FilePenLine },
+  { label: 'Landing Pages', route: '/landings', icon: Globe },
+  { label: 'Docs', route: '/docs', icon: FileText },
+  { label: 'Tasks', route: '/tasks', icon: CheckSquare },
   { label: 'Calendar', route: '/calendar', icon: Calendar },
-  { label: 'Selix AI', route: '/gtm/agent', icon: Bot },
+  { label: 'Elephant AI', route: '/gtm/agent', icon: Bot },
 ] as const;
 
 function OuterIconRail() {
@@ -104,25 +103,24 @@ function OuterIconRail() {
   };
 
   const primaryIcons: RailIconSpec[] = [
-    { to: '/', label: 'Command Center', icon: Home, end: true },
-    { to: '/chat', label: 'Team Chat', icon: MessageSquare, section: 'gtm.crm', dot: hasUnreadChat },
-    { to: '/gtm/inbox', label: 'Unified Inbox', icon: Inbox, section: 'gtm.inbox' },
-    { to: '/gtm/crm', label: 'CRM & Pipeline', icon: Kanban, section: 'gtm.crm' },
-    { to: '/gtm/outbound', label: 'LinkedIn & Outbound', icon: Send, section: 'gtm.outreach' },
-    { to: '/landings', label: 'Landing Studio', icon: Globe, section: 'gtm.outreach', altSection: 'shares' },
-    { to: '/sign', label: 'DocuSign Studio', icon: FilePenLine, section: 'shares' },
+    { to: '/', label: 'Home', icon: Home, end: true },
+    { to: '/chat', label: 'Messages', icon: MessageSquare, section: 'gtm.crm', dot: hasUnreadChat },
+    { to: '/gtm/inbox', label: 'Inbox', icon: Inbox, section: 'gtm.inbox' },
+    { to: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, section: 'gtm.crm' },
+    { to: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, section: 'gtm.outreach' },
+    { to: '/landings', label: 'Landing Pages', icon: Globe, section: 'gtm.outreach', altSection: 'shares' },
+    { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' },
     {
       to: hasGtmCrm ? '/library' : '/',
-      label: 'Video Library',
+      label: 'Videos',
       icon: Clapperboard,
       section: 'videos',
       end: !hasGtmCrm,
     },
     { to: '/calendar', label: 'Calendar', icon: Calendar, section: 'gtm.crm', altSection: 'gtm.connections' },
-    { to: '/docs', label: 'Macro Docs', icon: FileText, section: 'gtm.crm' },
+    { to: '/docs', label: 'Docs', icon: FileText, section: 'gtm.crm' },
     { to: '/tasks', label: 'Tasks', icon: CheckSquare, section: 'gtm.crm' },
-    { to: '/gtm/skills', label: 'Rain Skills', icon: Sparkles, section: 'gtm.skills' },
-    { to: '/gtm/agent', label: 'Selix AI', icon: Bot, section: 'gtm.agent' },
+    { to: '/gtm/agent', label: 'Elephant AI', icon: Bot, section: 'gtm.agent' },
   ].filter(canSee);
 
   // Deduplicate if `/` appears twice for non-GTM users
@@ -133,10 +131,10 @@ function OuterIconRail() {
     return true;
   });
 
-  const settingsHref = sections.includes('platform.admin')
-    ? '/admin/settings'
-    : sections.includes('gtm.connections')
-      ? '/gtm/connections'
+  const settingsHref = sections.includes('gtm.connections')
+    ? '/gtm/connections'
+    : sections.includes('platform.admin')
+      ? '/admin/settings'
       : '/search';
 
   return (
@@ -144,11 +142,11 @@ function OuterIconRail() {
       aria-label="Workspace icon rail"
       className="fixed inset-y-0 left-0 z-40 hidden w-12 flex-col items-center border-r border-averse-mid/70 bg-averse py-2.5 text-white lg:flex"
     >
-      {/* Top Rain / Elephant Mark */}
+      {/* Top Elephant Mark */}
       <Link
         to="/"
-        title="Elephant Macro OS"
-        aria-label="Elephant Macro OS Home"
+        title="Elephant OS"
+        aria-label="Elephant OS Home"
         className="inline-flex size-8 items-center justify-center rounded-xl transition-colors hover:bg-white/10"
       >
         <Logo tone="white" decorative className="size-6" />
@@ -159,8 +157,8 @@ function OuterIconRail() {
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          title="Create anything (C)"
-          aria-label="Create anything"
+          title="Quick Create (C)"
+          aria-label="Quick Create"
           className="inline-flex size-8 items-center justify-center rounded-lg bg-pousse text-averse transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
         >
           <Plus className="size-4" aria-hidden="true" />
@@ -168,8 +166,8 @@ function OuterIconRail() {
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
-          title="Universal Search & AI (Cmd+K)"
-          aria-label="Open universal search"
+          title="Search & Elephant AI (Cmd+K)"
+          aria-label="Open command search"
           className="inline-flex size-8 items-center justify-center rounded-lg bg-white/8 text-white/80 transition-colors hover:bg-white/16 hover:text-white"
         >
           <Search className="size-3.5" aria-hidden="true" />
@@ -217,21 +215,21 @@ function OuterIconRail() {
         ))}
       </nav>
 
-      {/* Bottom Controls: LM Studio GPU + Settings */}
+      {/* Bottom Controls: Local AI (LM Studio) + Integrations / Settings */}
       <div className="mt-2 grid gap-1.5 border-t border-white/15 pt-2.5">
         <button
           type="button"
           onClick={openLmStudio}
-          title="LM Studio Local GPU & Edge AI"
-          aria-label="LM Studio Local GPU"
+          title="Local AI (LM Studio)"
+          aria-label="Rail: Local AI (LM Studio)"
           className="inline-flex size-8 items-center justify-center rounded-lg bg-eclaircie/18 text-eclaircie transition-colors hover:bg-eclaircie hover:text-averse"
         >
           <Cpu className="size-4" aria-hidden="true" />
         </button>
         <Link
           to={settingsHref}
-          title="Workspace Settings"
-          aria-label="Workspace Settings"
+          title="Integrations / Settings"
+          aria-label="Rail: Integrations / Settings"
           className="inline-flex size-8 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white"
         >
           <Settings className="size-4" aria-hidden="true" />
@@ -264,13 +262,13 @@ function FloatingInspectorPanel() {
 
   return (
     <aside
-      aria-label="Workspace inspector and backlinks"
+      aria-label="Elephant Workspace Inspector"
       className="fixed bottom-3 right-3 top-14 z-30 flex w-80 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-pop"
     >
       <div className="flex items-center justify-between border-b border-border bg-averse px-4 py-3 text-white">
         <div className="min-w-0">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-pousse">
-            Macro Inspector
+            Elephant Workspace Inspector
           </p>
           <p className="truncate text-xs font-semibold text-white">
             {inspectorTarget ? inspectorTarget.label : `Context: ${pathname}`}
@@ -287,11 +285,11 @@ function FloatingInspectorPanel() {
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        {/* Instant Split Pane Launcher */}
+        {/* Split View Launcher */}
         <section className="space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-              Instant Split Pane (\)
+              Split View (\)
             </h2>
             {splitRoute ? (
               <span className="rounded-full bg-pousse-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-averse">
@@ -344,7 +342,7 @@ function FloatingInspectorPanel() {
             <span className="font-semibold text-heading">
               {inspectorTarget ? inspectorTarget.label : 'Spendesk EMEA RevOps'}
             </span>{' '}
-            across Chat, Docs, and Tasks:
+            across Messages, Docs, and Tasks:
           </p>
           {refsQuery.isLoading ? (
             <div className="grid gap-2">
@@ -353,7 +351,7 @@ function FloatingInspectorPanel() {
             </div>
           ) : (refsQuery.data?.references ?? []).length === 0 ? (
             <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-ardoise dark:text-muted-foreground">
-              Click any @mention chip in Chat or Docs to inspect its cross-workspace references.
+              Click any @mention chip in Messages or Docs to inspect its cross-workspace references.
             </p>
           ) : (
             <ul className="grid gap-1.5">
@@ -379,13 +377,13 @@ function FloatingInspectorPanel() {
           )}
         </section>
 
-        {/* LM Studio Trigger */}
+        {/* Local AI Trigger */}
         <section className="rounded-xl border border-border bg-bruine/50 p-3 dark:bg-muted/45">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold text-heading">Sovereign AI Engine</p>
+              <p className="text-xs font-semibold text-heading">Local AI Engine</p>
               <p className="text-[11px] text-ardoise dark:text-muted-foreground">
-                Local GPU or Edge AI synthesis
+                Local GPU (LM Studio) or Edge AI
               </p>
             </div>
             <button
@@ -403,7 +401,7 @@ function FloatingInspectorPanel() {
         <section className="space-y-2">
           <h2 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
             <Keyboard className="size-3" aria-hidden="true" />
-            <span>Macro Shortcuts</span>
+            <span>Keyboard Shortcuts</span>
           </h2>
           <ul className="grid gap-1">
             {SHORTCUTS_LIST.map((item) => (
@@ -637,7 +635,7 @@ function AppShellInner() {
   );
 }
 
-/** Elephant Macro OS staff layout: 48px icon rail, collapsible 256px sidebar, tiling split-pane stage, floating inspector, and universal keyboard controls. */
+/** Elephant OS staff layout: 48px icon rail, collapsible 256px sidebar, split-view stage, floating inspector, and universal keyboard controls. */
 export function AppShell() {
   return (
     <WorkspaceProvider>

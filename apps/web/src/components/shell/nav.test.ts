@@ -3,7 +3,7 @@ import { SECTIONS } from '@vision/core';
 import { navFor } from './nav';
 
 describe('navFor', () => {
-  it('shows Vision library, screenings, documents, and DocuSign to a manager without GTM or admin', () => {
+  it('shows Vision library, screenings, documents, and E-Signature to a manager without GTM or admin', () => {
     const nav = navFor(['videos', 'shares']);
     expect(nav.primary.map((item) => item.label)).toEqual([
       'Library',
@@ -13,23 +13,25 @@ describe('navFor', () => {
       'My screenings',
       'Documents',
       'Deal rooms',
-      'DocuSign Studio',
+      'E-Signature',
     ]);
     expect(nav.admin).toEqual([]);
   });
 
-  it('never exposes legacy PreSales or Bid Pipeline navigation items for any role', () => {
+  it('never exposes legacy PreSales, Bid Pipeline, or third-party reference names for any role', () => {
     const all = navFor([...SECTIONS]);
     const labels = [...all.primary, ...all.admin].map((item) => item.label);
     const paths = [...all.primary, ...all.admin].map((item) => item.to);
     expect(labels).not.toContain('Bid Pipeline');
     expect(labels).not.toContain('Company facts');
     expect(labels).not.toContain('Content factory');
+    expect(labels.some((l) => /Aria|Macro|Selix|DocuSign|Cal\.diy/i.test(l))).toBe(false);
     expect(paths.some((to) => to.startsWith('/bids'))).toBe(false);
-    expect(labels).toContain('Team Chat');
-    expect(labels).toContain('Landing Studio');
-    expect(labels).toContain('DocuSign Studio');
-    expect(labels).toContain('Calendar & Booking');
+    expect(labels).toContain('Messages');
+    expect(labels).toContain('Landing Pages');
+    expect(labels).toContain('E-Signature');
+    expect(labels).toContain('Calendar');
+    expect(labels).toContain('Integrations');
   });
 
   it("puts today's admin screens under platform.admin and Access under access.admin", () => {

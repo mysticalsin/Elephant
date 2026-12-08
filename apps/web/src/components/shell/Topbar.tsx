@@ -6,6 +6,7 @@ import {
   Menu,
   PanelLeft,
   PanelRight,
+  Plug,
   Search,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -34,20 +35,20 @@ import { ThemeToggle } from './ThemeToggle';
 import { useWorkspace } from './WorkspaceContext';
 
 function breadcrumbForPath(pathname: string): string {
-  if (pathname === '/') return 'Command Center';
-  if (pathname.startsWith('/chat')) return 'Team Chat';
-  if (pathname.startsWith('/docs')) return 'Docs & Notes';
+  if (pathname === '/') return 'Home';
+  if (pathname.startsWith('/chat')) return 'Messages';
+  if (pathname.startsWith('/docs')) return 'Docs';
   if (pathname.startsWith('/tasks')) return 'Tasks';
-  if (pathname.startsWith('/calendar')) return 'Calendar & Booking';
-  if (pathname.startsWith('/sign')) return 'DocuSign Studio';
-  if (pathname.startsWith('/landings')) return 'Landing Studio';
-  if (pathname.startsWith('/library')) return 'Video Library';
-  if (pathname.startsWith('/gtm/crm')) return 'CRM & Pipeline';
-  if (pathname.startsWith('/gtm/outbound')) return 'LinkedIn & Outbound';
-  if (pathname.startsWith('/gtm/inbox')) return 'Unified Inbox';
-  if (pathname.startsWith('/gtm/connections')) return 'Connections & Aria';
-  if (pathname.startsWith('/gtm/skills')) return 'Rain Skills';
-  if (pathname.startsWith('/gtm/agent')) return 'Selix AI';
+  if (pathname.startsWith('/calendar')) return 'Calendar';
+  if (pathname.startsWith('/sign')) return 'E-Signature';
+  if (pathname.startsWith('/landings')) return 'Landing Pages';
+  if (pathname.startsWith('/library')) return 'Videos';
+  if (pathname.startsWith('/gtm/crm')) return 'Contacts & Deals';
+  if (pathname.startsWith('/gtm/outbound')) return 'LinkedIn & Outreach';
+  if (pathname.startsWith('/gtm/inbox')) return 'Inbox';
+  if (pathname.startsWith('/gtm/connections')) return 'Integrations';
+  if (pathname.startsWith('/gtm/skills')) return 'Rain Playbooks';
+  if (pathname.startsWith('/gtm/agent')) return 'Elephant AI';
   if (pathname.startsWith('/screenings')) return 'Screenings';
   if (pathname.startsWith('/documents')) return 'Documents';
   if (pathname.startsWith('/knowledge')) return 'Knowledge';
@@ -147,6 +148,7 @@ export function Topbar() {
 
   const meta = useViewerMeta(canLoadShellGtmMeta(pathname, user?.sections));
   const gtmRuntime = meta.data?.gtmRuntime;
+  const canConnections = Boolean(gtmRuntime && user?.sections?.includes('gtm.connections'));
 
   const paletteOpen = workspace.paletteOpen || localPaletteOpen;
   const setPaletteOpen = (next: boolean) => {
@@ -191,6 +193,7 @@ export function Topbar() {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
+            title="Search, jump, or ask Elephant AI (Cmd+K)"
             aria-haspopup="dialog"
             aria-expanded={paletteOpen}
             className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-bruine/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
@@ -203,13 +206,13 @@ export function Topbar() {
           </button>
         </div>
 
-        {/* Right: Split Pane, LM Studio, Inspector, Notifications, Theme, Account */}
+        {/* Right: Split View, Local AI, Integrations, Inspector, Notifications, Theme, Account */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => workspace.toggleSplit()}
-            title="Toggle split pane (\)"
-            aria-label="Toggle split pane"
+            title="Toggle split view (\)"
+            aria-label="Toggle split view"
             aria-pressed={Boolean(workspace.splitRoute)}
             className={cn(
               'hidden h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors sm:inline-flex',
@@ -235,19 +238,35 @@ export function Topbar() {
           <button
             type="button"
             onClick={workspace.openLmStudio}
-            title="Open LM Studio Local GPU & Edge AI"
-            aria-label="Open LM Studio"
+            title="Local AI (LM Studio)"
+            aria-label="Local AI (LM Studio)"
             className="hidden h-8 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/45 sm:inline-flex dark:hover:bg-accent"
           >
             <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
-            <span className="hidden xl:inline">LM Studio</span>
+            <span className="hidden xl:inline">Local AI</span>
           </button>
+
+          {canConnections ? (
+            <Link
+              to="/gtm/connections"
+              title="Integrations"
+              aria-label="Integrations"
+              className={cn(
+                'hidden size-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex',
+                pathname.startsWith('/gtm/connections')
+                  ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
+                  : 'border-transparent text-ardoise hover:bg-accent hover:text-heading dark:text-muted-foreground',
+              )}
+            >
+              <Plug className="size-4" aria-hidden="true" />
+            </Link>
+          ) : null}
 
           <button
             type="button"
             onClick={workspace.toggleInfoPanel}
-            title="Toggle inspector panel (])"
-            aria-label="Toggle inspector"
+            title="Toggle workspace inspector (])"
+            aria-label="Toggle workspace inspector"
             aria-pressed={workspace.infoPanelOpen}
             className={cn(
               'hidden size-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex',

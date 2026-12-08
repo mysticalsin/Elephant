@@ -506,4 +506,113 @@ describe('Aria LinkedIn Bridge Engine & Public Extension Routes', () => {
     expect(promoted.contact.full_name).toBe('Astrid Holm');
     expect(promoted.company?.name).toBe('Aurora Cloud');
   });
+
+  it('serves a pre-configured Chrome MV3 Extension ZIP and dispatches Autopilot sequence steps automatically on poll', async () => {
+    const { app, clockRef } = makeHarness();
+
+    // 1. Download pre-configured Elephant LinkedIn Sync extension ZIP
+    const zipRes = await app.request(
+      'https://elephant.tony-walteur.workers.dev/api/v2/gtm/linkedin/extension/download',
+      { method: 'GET' },
+    );
+    expect(zipRes.status).toBe(200);
+    expect(zipRes.headers.get('Content-Type')).toBe('application/zip');
+    expect(zipRes.headers.get('Content-Disposition')).toContain('elephant-linkedin-sync-extension.zip');
+    const bytes = new Uint8Array(await zipRes.arrayBuffer());
+    // PKZIP local file header signature 0x50 0x4b 0x03 0x04
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    expect(bytes[2]).toBe(0x03);
+    expect(bytes[3]).toBe(0x04);
+    const decoded = new TextDecoder('utf-8').decode(bytes);
+    expect(decoded).toContain('manifest.json');
+    expect(decoded).toContain('Elephant LinkedIn Sync');
+    expect(decoded).toContain('https://elephant.tony-walteur.workers.dev');
+    expect(decoded).not.toMatch(/\b(Aria|Selix|Sellbird|DocuSign|Mantu|Amaris)\b/);
+
+    // 2. Pair extension & confirm identity
+    const pairRes = await app.request('https://elephant.test/api/v2/gtm/linkedin/bridge/pair', {
+      method: 'POST',
+      body: '{}',
+    });
+    const { token } = (await pairRes.json()) as { token: string };
+    const config = await getOrInitBridgeConfig(env.DB, TENANT_ID, clockRef.now);
+    await putRecord(env.DB, TENANT_ID, 'linkedin_bridge', 'default', {
+      ...config,
+      member_id: 'ACoAAElephantOwner01',
+      account_name: 'Tony Walteur',
+      identity_checked_at: new Date(clockRef.now).toISOString(),
+    });
+
+    // 3. Create active Autopilot sequence + enroll a LinkedIn prospect
+    const createCampRes = await app.request(
+      'https://elephant.test/api/v2/gtm/linkedin/autopilot/campaigns',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Rain Founder Direct Reach-Out',
+          status: 'active',
+          mode: 'autopilot',
+          target_persona: 'Founder / CRO',
+          fallback_dm_to_invite: true,
+          stop_on_reply: true,
+          daily_new_prospects_cap: 15,
+          steps: [
+            {
+              step_number: 1,
+              kind: 'connect_or_dm',
+              delay_days: 0,
+              template: 'Hi {{first_name}}, quick Rain intro for your team. Book here: {{booking_link}}',
+              auto_personalize: true,
+            },
+          ],
+        }),
+      },
+    );
+    expect(createCampRes.status).toBe(201);
+    const createdCamp = (await createCampRes.json()) as { campaign: { id: string } };
+
+    const enrollRes = await app.request(
+      `https://elephant.test/api/v2/gtm/linkedin/autopilot/campaigns/${createdCamp.campaign.id}/enroll`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          linkedin_urls: ['https://www.linkedin.com/in/claire-moreau-rain/'],
+        }),
+      },
+    );
+    expect(enrollRes.status).toBe(201);
+    const enrolledJson = (await enrollRes.json()) as {
+      enrolled: Array<{ id: string; full_name: string }>;
+    };
+    expect(enrolledJson.enrolled).toHaveLength(1);
+
+    // 4. Trigger run-now and verify extension poll leases the Autopilot job automatically
+    const runRes = await app.request(
+      `https://elephant.test/api/v2/gtm/linkedin/autopilot/campaigns/${createdCamp.campaign.id}/run-now`,
+      { method: 'POST', body: '{}' },
+    );
+    expect(runRes.status).toBe(200);
+    const runData = (await runRes.json()) as { dispatched: number };
+    expect(runData.dispatched).toBeGreaterThanOrEqual(1);
+
+    const pollRes = await app.request('https://elephant.test/bridge/linkedin/poll', {
+      method: 'POST',
+      headers: {
+        Origin: EXT_ORIGIN,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ extensionVersion: '1.2.0', sessionPresent: true }),
+    });
+    expect(pollRes.status).toBe(200);
+    const pollData = (await pollRes.json()) as {
+      leased_job: LinkedinBridgeJobRecord | null;
+    };
+    expect(pollData.leased_job).not.toBeNull();
+    expect(pollData.leased_job?.recipient_public_id).toBe('claire-moreau-rain');
+    expect(pollData.leased_job?.body_text).toContain('Claire');
+  });
 });

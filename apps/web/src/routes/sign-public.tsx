@@ -104,7 +104,7 @@ export function PublicSignPage() {
     if (payload.signer.consent_accepted) {
       setConsentAccepted(true);
     }
-    document.title = `${payload.title} | Elephant E-Signature`;
+    document.title = `${payload.title} | Elephant Sign · Rain`;
   }, [payload, token]);
 
   const requiredFields = useMemo(
@@ -294,6 +294,9 @@ export function PublicSignPage() {
             <Lockup tone="white" />
             <div className="hidden h-7 w-px bg-white/15 sm:block" aria-hidden="true" />
             <div className="min-w-0">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#C7DF4E]">
+                Elephant Sign · Rain
+              </div>
               <div className="truncate font-display text-sm font-bold text-white sm:text-base">
                 {payload.title}
               </div>
@@ -688,7 +691,7 @@ export function PublicSignPage() {
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#5B6B70]">
-              By executing this agreement electronically through Elephant E-Signature, you confirm that you have reviewed the full text of &ldquo;{payload.title}&rdquo;, have corporate authority to sign on behalf of your organization, and consent to conduct this transaction electronically under the U.S. ESIGN Act (15 U.S.C. 7001) and EU Regulation 910/2014 (eIDAS). Your signature, UTC timestamp, truncated network prefix, and SHA-256 cryptographic hashes will be permanently sealed in the Certificate of Completion.
+              By executing this agreement electronically through Elephant Sign · Rain, you confirm that you have reviewed the full text of &ldquo;{payload.title}&rdquo;, have corporate authority to sign on behalf of your organization, and consent to conduct this transaction electronically under the U.S. ESIGN Act (15 U.S.C. 7001) and EU Regulation 910/2014 (eIDAS). Your signature, UTC timestamp, truncated network prefix, and SHA-256 cryptographic hashes will be permanently sealed in the Certificate of Completion.
             </p>
 
             <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-4 text-sm text-[#16232A] transition-colors hover:border-[#16232A]">
@@ -760,7 +763,7 @@ export function PublicSignPage() {
         ) : null}
 
         <footer className="pb-6 text-center font-mono text-[11px] text-[#5B6B70]">
-          Secured by Rain SAS / Elephant E-Signature Studio | Cryptographic SHA-256 Document Integrity
+          Secured by Elephant Sign · Rain | Cryptographic SHA-256 Document Integrity
         </footer>
       </main>
 

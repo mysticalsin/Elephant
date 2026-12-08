@@ -4,40 +4,60 @@ import {
   ArrowRightLeft,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Copy,
+  Download,
   ExternalLink,
+  FileText,
   KeyRound,
-  ListChecks,
   Loader2,
   MessageSquare,
-  PauseCircle,
-  PlayCircle,
-  Plug,
+  Play,
+  Plus,
   Puzzle,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
   XCircle,
+  Zap,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input, Label } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
+  downloadExtensionZipUrl,
+  useAutopilotCampaigns,
+  useAutopilotEnrollments,
   useBridgeExtension,
   useBridgeJobs,
   useBridgeStatus,
   useConversationMessages,
+  useCreateAutopilotCampaign,
+  useDeleteAutopilotCampaign,
+  useDeleteAutopilotEnrollment,
+  useEnrollAutopilot,
   useLinkedinCandidates,
   useLinkedinConversations,
   useLookupProfile,
@@ -45,18 +65,24 @@ import {
   usePromoteCandidateToCrm,
   useRetryBridgeJob,
   useRevokeBridge,
+  useRunAutopilotNow,
   useSendConversationMessage,
   useStartConversation,
+  useTestBridgeSync,
+  useUpdateAutopilotCampaign,
   useUpdateBridgePolicy,
   useWithdrawBridgeJob,
+  type LinkedinAutopilotCampaign,
+  type LinkedinAutopilotEnrollment,
+  type LinkedinAutopilotStep,
+  type LinkedinAutopilotStepKind,
   type LinkedinBridgeJob,
-  type LinkedinCandidate,
   type LinkedinConversation,
   type LinkedinMessage,
   type LinkedinRelationship,
 } from '@/lib/linkedin-bridge';
 
-function LinkedInIcon({ className }: { className?: string }) {
+function LinkedInMark({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -75,45 +101,82 @@ function LinkedInIcon({ className }: { className?: string }) {
   );
 }
 
+export type LinkedInPanelSection = 'autopilot' | 'messages' | 'setup';
+
+export interface LinkedInLandingOption {
+  slug: string;
+  title: string;
+}
+
+export interface LinkedInBookingOption {
+  slug: string;
+  name: string;
+}
+
 export interface LinkedInOutreachPanelProps {
   contacts: readonly ContactRecord[];
   bookingUrl: string;
   initialContactId?: string | null;
+  section?: LinkedInPanelSection | undefined;
+  onNavigateSection?: ((next: LinkedInPanelSection) => void) | undefined;
+  landingPages?: readonly LinkedInLandingOption[] | undefined;
+  bookingPools?: readonly LinkedInBookingOption[] | undefined;
 }
 
-type WorkspaceTab = 'threads' | 'lookup' | 'jobs';
 type OutreachMode = 'dm' | 'invite';
 
 const INVITE_MAX_CHARS = 300;
 const DM_MAX_CHARS = 8000;
-const DEFAULT_ENDPOINT_BASE = 'https://elephant.tony-walteur.workers.dev';
 
-const HUMANIZER_CLICHE_PATTERNS: readonly { pattern: RegExp; reason: string }[] = [
-  { pattern: /\u2014|\u2013/, reason: 'Remove long dashes' },
+const STEP_KIND_OPTIONS: ReadonlyArray<{
+  value: LinkedinAutopilotStepKind;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'connect_or_dm', label: 'Connect or Message', shortLabel: 'Connect / Message' },
+  { value: 'dm_followup', label: 'Follow-up Message', shortLabel: 'Follow-up' },
+  {
+    value: 'video_or_landing_touch',
+    label: 'Send Video / Landing Page',
+    shortLabel: 'Video / Landing Page',
+  },
+  { value: 'booking_nudge', label: 'Booking Follow-up', shortLabel: 'Booking Link' },
+];
+
+const TEMPLATE_VARIABLES: ReadonlyArray<{ token: string; label: string }> = [
+  { token: '{{first_name}}', label: 'First name' },
+  { token: '{{company}}', label: 'Company' },
+  { token: '{{headline}}', label: 'Role' },
+  { token: '{{landing_link}}', label: 'Landing page' },
+  { token: '{{booking_link}}', label: 'Booking link' },
+];
+
+const TONE_CHECK_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+  { pattern: /\u2014|\u2013/, reason: 'Replace long dashes with commas or periods' },
   {
     pattern: /\bhope this (?:email |message |note )?finds you well\b/i,
-    reason: 'Avoid generic opener',
+    reason: 'Use a more natural opening',
   },
   {
     pattern: /\bjust touching base\b|\bcircle back\b|\bsynergy\b/i,
-    reason: 'Avoid corporate filler',
+    reason: 'Keep language direct and human',
   },
   {
     pattern: /\bdelve into\b|\bgame[- ]changer\b|\brevolutionize\b/i,
-    reason: 'Avoid AI hype wording',
+    reason: 'Avoid hype phrasing',
   },
 ];
 
-function evaluateLocalHumanizer(
+function checkMessageTone(
   text: string,
   mode: OutreachMode,
 ): { passed: boolean; issues: string[] } {
   const issues: string[] = [];
   const trimmed = text.trim();
   if (mode === 'invite' && trimmed.length > INVITE_MAX_CHARS) {
-    issues.push(`Invite note exceeds ${INVITE_MAX_CHARS} characters`);
+    issues.push(`Connect request must be ${INVITE_MAX_CHARS} characters or fewer`);
   }
-  for (const rule of HUMANIZER_CLICHE_PATTERNS) {
+  for (const rule of TONE_CHECK_RULES) {
     if (rule.pattern.test(trimmed)) issues.push(rule.reason);
   }
   return { passed: issues.length === 0, issues };
@@ -122,9 +185,16 @@ function evaluateLocalHumanizer(
 function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso) return 'Never';
   const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return 'Unknown';
-  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 10) return 'just now';
+  if (!Number.isFinite(ts)) return 'Recently';
+  const diffSec = Math.round((Date.now() - ts) / 1000);
+  if (diffSec < 0) {
+    const aheadMin = Math.round(Math.abs(diffSec) / 60);
+    if (aheadMin < 60) return `in ${Math.max(1, aheadMin)}m`;
+    const aheadHours = Math.round(aheadMin / 60);
+    if (aheadHours < 48) return `in ${aheadHours}h`;
+    return `in ${Math.round(aheadHours / 24)}d`;
+  }
+  if (diffSec < 15) return 'just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   if (diffSec < 3600) return `${Math.round(diffSec / 60)}m ago`;
   if (diffSec < 86_400) return `${Math.round(diffSec / 3600)}h ago`;
@@ -137,7 +207,7 @@ function safeProfileUrl(rawUrl: string | null | undefined, slug?: string | null)
       const parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
     } catch {
-      // fall through to slug
+      // fall through
     }
   }
   if (slug && /^[A-Za-z0-9%._-]{2,120}$/.test(slug.trim())) {
@@ -146,19 +216,74 @@ function safeProfileUrl(rawUrl: string | null | undefined, slug?: string | null)
   return null;
 }
 
-function RelationshipBadge({ relationship }: { relationship: LinkedinRelationship }) {
-  const styles: Record<LinkedinRelationship, { label: string; className: string }> = {
-    connected: { label: '1st Connected', className: 'bg-pousse-soft text-averse' },
-    pending: { label: 'Invite Pending', className: 'bg-eclaircie-soft text-averse' },
-    none: { label: 'Not Connected', className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground' },
-    not_found: { label: 'Not Found', className: 'bg-danger-soft text-danger' },
-    unknown: { label: 'Unverified', className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground' },
+function friendlyJobLabel(job: LinkedinBridgeJob): string {
+  const target = job.recipient_name || job.recipient_public_id || 'LinkedIn';
+  switch (job.op) {
+    case 'send_dm':
+      return `Send message to ${target}`;
+    case 'send_invite':
+      return job.is_fallback ? `Send connect request to ${target}` : `Connect request to ${target}`;
+    case 'read_profile':
+      return `Check profile for ${target}`;
+    case 'sync_me':
+    case 'resolve_identity':
+      return 'Verify LinkedIn account';
+    case 'sync_conversations':
+      return 'Sync LinkedIn inbox';
+    case 'sync_messages':
+      return `Refresh chat with ${target}`;
+    case 'withdraw_invite':
+      return `Withdraw invite for ${target}`;
+    default:
+      return target;
+  }
+}
+
+function EnrollmentStatusPill({
+  status,
+  step,
+}: {
+  status: LinkedinAutopilotEnrollment['status'];
+  step: number;
+}) {
+  const styles: Record<
+    LinkedinAutopilotEnrollment['status'],
+    { label: string; className: string }
+  > = {
+    queued: {
+      label: `Ready for Step ${step}`,
+      className: 'bg-eclaircie-soft text-averse',
+    },
+    in_progress: {
+      label: `Sending Step ${step}`,
+      className: 'bg-eclaircie text-averse',
+    },
+    waiting_delay: {
+      label: `Waiting Step ${step}`,
+      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+    },
+    replied: {
+      label: 'Replied',
+      className: 'bg-pousse text-averse',
+    },
+    completed: {
+      label: 'Completed',
+      className: 'bg-pousse-soft text-averse',
+    },
+    paused: {
+      label: 'Paused',
+      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+    },
+    failed: {
+      label: 'Needs Attention',
+      className: 'bg-danger-soft text-danger',
+    },
   };
-  const cfg = styles[relationship] ?? styles.unknown;
+  const cfg = styles[status] ?? styles.queued;
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em]',
+        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
         cfg.className,
       )}
     >
@@ -167,7 +292,34 @@ function RelationshipBadge({ relationship }: { relationship: LinkedinRelationshi
   );
 }
 
-function DeliveryStatusPill({
+function RelationshipPill({ relationship }: { relationship: LinkedinRelationship }) {
+  const styles: Record<LinkedinRelationship, { label: string; className: string }> = {
+    connected: { label: '1st Connection', className: 'bg-pousse-soft text-averse' },
+    pending: { label: 'Invite Pending', className: 'bg-eclaircie-soft text-averse' },
+    none: {
+      label: 'Not Connected',
+      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+    },
+    not_found: { label: 'Not Found', className: 'bg-danger-soft text-danger' },
+    unknown: {
+      label: 'New Prospect',
+      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+    },
+  };
+  const cfg = styles[relationship] ?? styles.unknown;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
+        cfg.className,
+      )}
+    >
+      {cfg.label}
+    </span>
+  );
+}
+
+function DeliveryPill({
   status,
   isFallback,
 }: {
@@ -177,30 +329,42 @@ function DeliveryStatusPill({
   const map: Record<string, { label: string; className: string }> = {
     delivered: { label: 'Delivered', className: 'bg-pousse-soft text-averse' },
     sent: { label: 'Sent', className: 'bg-pousse-soft text-averse' },
-    completed: { label: 'Completed', className: 'bg-pousse-soft text-averse' },
-    queued: { label: 'Queued', className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground' },
-    leased: { label: 'Leased (90s)', className: 'bg-eclaircie-soft text-averse' },
-    fallback_queued: { label: 'DM -> Invite Fallback', className: 'bg-eclaircie text-averse' },
-    fallback_superseded: { label: 'DM -> Invite Fallback', className: 'bg-eclaircie text-averse' },
-    failed: { label: 'Failed', className: 'bg-danger-soft text-danger' },
-    withdrawn: { label: 'Withdrawn', className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground' },
-    cancelled: { label: 'Cancelled', className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground' },
+    completed: { label: 'Done', className: 'bg-pousse-soft text-averse' },
+    queued: {
+      label: 'Queued',
+      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+    },
+    leased: { label: 'Sending now', className: 'bg-eclaircie-soft text-averse' },
+    fallback_queued: { label: 'Auto-converted to Invite', className: 'bg-eclaircie text-averse' },
+    fallback_superseded: {
+      label: 'Auto-converted to Invite',
+      className: 'bg-eclaircie text-averse',
+    },
+    failed: { label: 'Needs Retry', className: 'bg-danger-soft text-danger' },
+    withdrawn: {
+      label: 'Cancelled',
+      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+    },
+    cancelled: {
+      label: 'Cancelled',
+      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+    },
   };
   const cfg = map[status] ?? { label: status, className: 'bg-bruine text-averse' };
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span
         className={cn(
-          'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.05em]',
+          'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
           cfg.className,
         )}
       >
         {cfg.label}
       </span>
       {isFallback ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.05em] text-averse">
+        <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie px-2 py-0.5 text-[10px] font-semibold text-averse">
           <ArrowRightLeft className="size-2.5" aria-hidden="true" />
-          DM -&gt; Invite Fallback
+          Connect Request
         </span>
       ) : null}
     </span>
@@ -215,21 +379,54 @@ export function LinkedInOutreachPanel({
   contacts,
   bookingUrl,
   initialContactId,
+  section,
+  onNavigateSection,
+  landingPages,
+  bookingPools,
 }: LinkedInOutreachPanelProps) {
+  const controlled = section !== undefined;
+  const [localSection, setLocalSection] = useState<LinkedInPanelSection>('autopilot');
+  const activeSection = controlled ? section : localSection;
+
+  function goToSection(next: LinkedInPanelSection) {
+    if (onNavigateSection) onNavigateSection(next);
+    if (!controlled) setLocalSection(next);
+  }
+
   const bridge = useBridgeExtension(true);
 
   const statusQuery = useBridgeStatus();
+  const autopilotQuery = useAutopilotCampaigns();
+
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
+  const campaigns = autopilotQuery.data?.campaigns ?? [];
+  const activeCampaign: LinkedinAutopilotCampaign | null = useMemo(() => {
+    if (selectedCampaignId) {
+      const found = campaigns.find((c) => c.id === selectedCampaignId);
+      if (found) return found;
+    }
+    return campaigns[0] ?? null;
+  }, [campaigns, selectedCampaignId]);
+
+  const enrollmentsQuery = useAutopilotEnrollments(activeCampaign?.id ?? null);
+  const enrollments = enrollmentsQuery.data?.enrollments ?? [];
+
   const [threadSearch, setThreadSearch] = useState('');
-  const [candidateSearch, setCandidateSearch] = useState('');
-  const [jobStatusFilter, setJobStatusFilter] = useState<string>('all');
-
   const conversationsQuery = useLinkedinConversations(threadSearch);
-  const candidatesQuery = useLinkedinCandidates(candidateSearch);
-  const jobsQuery = useBridgeJobs(jobStatusFilter);
+  const candidatesQuery = useLinkedinCandidates('');
+  const jobsQuery = useBridgeJobs('all');
 
+  // Mutations
   const pairMutation = usePairBridge();
   const revokeMutation = useRevokeBridge();
   const policyMutation = useUpdateBridgePolicy();
+  const testSyncMutation = useTestBridgeSync();
+  const createCampaignMutation = useCreateAutopilotCampaign();
+  const updateCampaignMutation = useUpdateAutopilotCampaign();
+  const deleteCampaignMutation = useDeleteAutopilotCampaign();
+  const enrollMutation = useEnrollAutopilot();
+  const deleteEnrollmentMutation = useDeleteAutopilotEnrollment();
+  const runNowMutation = useRunAutopilotNow();
   const startConvMutation = useStartConversation();
   const sendMsgMutation = useSendConversationMessage();
   const lookupMutation = useLookupProfile();
@@ -237,1771 +434,2487 @@ export function LinkedInOutreachPanel({
   const retryJobMutation = useRetryBridgeJob();
   const withdrawJobMutation = useWithdrawBridgeJob();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('threads');
+  // Normalized landing & booking options
+  const availableLandings: LinkedInLandingOption[] = useMemo(() => {
+    if (landingPages && landingPages.length > 0) return [...landingPages];
+    return [{ slug: 'rain-northwind-cloud', title: 'Rain Personalized Brief' }];
+  }, [landingPages]);
+
+  const availableBookings: LinkedInBookingOption[] = useMemo(() => {
+    if (bookingPools && bookingPools.length > 0) return [...bookingPools];
+    return [{ slug: 'founders-discovery', name: 'Founders Discovery (15 min)' }];
+  }, [bookingPools]);
+
+  const originBase = useMemo(() => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin;
+    }
+    return 'https://elephant.tony-walteur.workers.dev';
+  }, []);
+
+  // =========================================================================
+  // Section 1 State: Automatic Reach-Out
+  // =========================================================================
+  const [stepsDraft, setStepsDraft] = useState<LinkedinAutopilotStep[]>([]);
+  const [stepsDirty, setStepsDirty] = useState(false);
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newSeqName, setNewSeqName] = useState('');
+  const [newSeqPersona, setNewSeqPersona] = useState('Founders & VPs at European B2B SaaS');
+  const [newSeqMode, setNewSeqMode] = useState<'autopilot' | 'review_first'>('autopilot');
+  const [newSeqDailyCap, setNewSeqDailyCap] = useState('15');
+
+  const [addProspectMode, setAddProspectMode] = useState<'crm' | 'urls'>('crm');
+  const [crmPickerSearch, setCrmPickerSearch] = useState('');
+  const [pastedUrls, setPastedUrls] = useState('');
+  const [expandedEnrollmentId, setExpandedEnrollmentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeCampaign) {
+      setStepsDraft(activeCampaign.steps);
+      setStepsDirty(false);
+    }
+  }, [activeCampaign?.id, activeCampaign?.updated_at]);
+
+  // =========================================================================
+  // Section 2 State: LinkedIn Messages
+  // =========================================================================
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [composerMode, setComposerMode] = useState<OutreachMode>('dm');
   const [composerText, setComposerText] = useState('');
-  const [optimisticBubble, setOptimisticBubble] = useState<{
-    conversationId: string;
-    body: string;
-    mode: OutreachMode;
-  } | null>(null);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatUrl, setNewChatUrl] = useState('');
+  const [savedProfilesOpen, setSavedProfilesOpen] = useState(false);
+  const [profileLookupUrl, setProfileLookupUrl] = useState('');
 
-  // Pairing onboarding state
-  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(true);
-  const [onboardingToggledByUser, setOnboardingToggledByUser] = useState(false);
-  const [freshToken, setFreshToken] = useState<{
-    token: string;
-    prefix: string;
-    endpointBase: string;
-    createdAt: string;
-  } | null>(null);
-
-  // Profile lookup input
-  const [lookupInput, setLookupInput] = useState('');
-  const [lastLookupBanner, setLastLookupBanner] = useState<{
-    name: string;
-    instantMatch: boolean;
-    profileUrl: string;
-  } | null>(null);
-
-  // CRM contact quick-open picker
-  const [showContactPicker, setShowContactPicker] = useState(false);
-
-  // Editable Policy draft state
-  const [policyDraft, setPolicyDraft] = useState<{
-    daily_invite_limit: number;
-    daily_dm_limit: number;
-    weekly_invite_limit: number;
-    min_gap_seconds: number;
-    quiet_hours_enabled: boolean;
-  }>({
-    daily_invite_limit: 20,
-    daily_dm_limit: 40,
-    weekly_invite_limit: 80,
-    min_gap_seconds: 60,
-    quiet_hours_enabled: false,
-  });
-
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const initialContactHandledRef = useRef<string | null>(null);
-
-  const serverStatus = statusQuery.data ?? null;
-  const serverPolicy = serverStatus?.policy ?? null;
-
-  // Keep policy sliders synced with server
-  useEffect(() => {
-    if (!serverPolicy) return;
-    setPolicyDraft({
-      daily_invite_limit: serverPolicy.daily_invite_limit,
-      daily_dm_limit: serverPolicy.daily_dm_limit,
-      weekly_invite_limit: serverPolicy.weekly_invite_limit,
-      min_gap_seconds: serverPolicy.min_gap_seconds,
-      quiet_hours_enabled: serverPolicy.quiet_hours_enabled,
-    });
-  }, [serverPolicy]);
-
-  // Auto-collapse pairing card once paired (unless user opened it or a fresh token is displayed)
-  const isPaired = Boolean(serverStatus?.paired || (bridge.detected && bridge.status?.paired));
-  useEffect(() => {
-    if (!onboardingToggledByUser && !freshToken && serverStatus) {
-      setOnboardingOpen(!serverStatus.paired);
+  const conversations = conversationsQuery.data?.conversations ?? [];
+  const activeConversation: LinkedinConversation | null = useMemo(() => {
+    if (selectedConversationId) {
+      const found = conversations.find((c) => c.id === selectedConversationId);
+      if (found) return found;
     }
-  }, [onboardingToggledByUser, freshToken, serverStatus]);
-
-  const conversations = useMemo(
-    () => conversationsQuery.data?.conversations ?? [],
-    [conversationsQuery.data],
-  );
-
-  // Auto-select first conversation when loaded
-  useEffect(() => {
-    if (!selectedConversationId && conversations.length > 0) {
-      setSelectedConversationId(conversations[0]!.id);
-    }
+    return conversations[0] ?? null;
   }, [conversations, selectedConversationId]);
 
-  // If `initialContactId` is passed from Outbound Studio, open/start its LinkedIn thread
+  const messagesQuery = useConversationMessages(activeConversation?.id ?? null);
+  const messages = messagesQuery.data?.messages ?? [];
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
-    if (!initialContactId || initialContactHandledRef.current === initialContactId) return;
-    const match = contacts.find((c) => c.id === initialContactId);
-    if (!match) return;
-    initialContactHandledRef.current = initialContactId;
-    const existing = conversations.find((conv) => conv.contact_id === match.id);
-    if (existing) {
-      setSelectedConversationId(existing.id);
+    if (activeSection === 'messages') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [messages.length, activeConversation?.id, activeSection]);
+
+  // Open conversation for initialContactId if passed from CRM
+  const handledInitialRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialContactId || handledInitialRef.current === initialContactId) return;
+    handledInitialRef.current = initialContactId;
+    const match = conversations.find((c) => c.contact_id === initialContactId);
+    if (match) {
+      setSelectedConversationId(match.id);
+    }
+  }, [initialContactId, conversations]);
+
+  // =========================================================================
+  // Section 3 State: Setup & Connect Token
+  // =========================================================================
+  const [mintedToken, setMintedToken] = useState<string | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
+  const [autoPairing, setAutoPairing] = useState(false);
+  const [autoPairSuccess, setAutoPairSuccess] = useState(false);
+  const [activityLogOpen, setActivityLogOpen] = useState(false);
+
+  // Daily pacing state
+  const status = statusQuery.data;
+  const [dailyInviteCap, setDailyInviteCap] = useState(20);
+  const [dailyDmCap, setDailyDmCap] = useState(40);
+  const [minGapSec, setMinGapSec] = useState(90);
+  const [quietHoursEnabled, setQuietHoursEnabled] = useState(false);
+  const [quietStartUtc, setQuietStartUtc] = useState(21);
+  const [quietEndUtc, setQuietEndUtc] = useState(7);
+
+  useEffect(() => {
+    if (!status?.policy) return;
+    setDailyInviteCap(status.policy.daily_invite_limit);
+    setDailyDmCap(status.policy.daily_dm_limit);
+    setMinGapSec(status.policy.min_gap_seconds);
+    setQuietHoursEnabled(status.policy.quiet_hours_enabled);
+    setQuietStartUtc(status.policy.quiet_hours_start_utc);
+    setQuietEndUtc(status.policy.quiet_hours_end_utc);
+  }, [status?.policy?.updated_at]);
+
+  const isConnected = status?.connection_health === 'connected';
+  const isPaused = status?.policy?.paused === true;
+  const isPaired = status?.paired === true;
+
+  // =========================================================================
+  // Handlers: Automatic Reach-Out
+  // =========================================================================
+
+  async function handleCreateSequence() {
+    const cleanName = newSeqName.trim();
+    if (!cleanName) {
+      toast.error({ title: 'Give your sequence a name first' });
       return;
     }
-    startConvMutation.mutate(
-      {
-        contact_id: match.id,
-        participant_name: match.full_name,
-        headline: match.title || undefined,
-        profile_url: match.linkedin_url || match.linkedin_slug || undefined,
-      },
-      {
-        onSuccess: (res) => {
-          setSelectedConversationId(res.conversation.id);
-        },
-      },
-    );
-  }, [initialContactId, contacts, conversations, startConvMutation]);
-
-  const messagesQuery = useConversationMessages(selectedConversationId);
-  const activeConversation: LinkedinConversation | null =
-    messagesQuery.data?.conversation ??
-    conversations.find((c) => c.id === selectedConversationId) ??
-    null;
-  const activeMessages = messagesQuery.data?.messages ?? [];
-  const activeThreadJobs = messagesQuery.data?.jobs ?? [];
-
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [composerText]);
-
-  // Derived connection health
-  const connectionHealth: 'connected' | 'waiting' | 'disconnected' = useMemo(() => {
-    if (serverStatus?.connection_health === 'connected') return 'connected';
-    if (bridge.detected && bridge.status?.paired && bridge.status?.sessionPresent) {
-      return 'connected';
+    try {
+      const res = await createCampaignMutation.mutateAsync({
+        name: cleanName,
+        target_persona: newSeqPersona.trim() || 'Founders & GTM Leaders',
+        mode: newSeqMode,
+        status: 'active',
+        daily_new_prospects_cap: Math.max(1, Math.min(100, Number(newSeqDailyCap) || 15)),
+        fallback_dm_to_invite: true,
+        stop_on_reply: true,
+      });
+      setSelectedCampaignId(res.campaign.id);
+      setNewSeqName('');
+      setNewModalOpen(false);
+      toast.success({
+        title: 'Sequence created',
+        description: 'Add prospects below and click Run Due Steps Now to launch.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not create sequence',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
     }
-    if (serverStatus?.connection_health === 'waiting' || isPaired) return 'waiting';
-    return 'disconnected';
-  }, [serverStatus, bridge.detected, bridge.status, isPaired]);
+  }
 
-  const invitesToday = serverStatus?.usage.invites_today ?? 0;
-  const dailyInviteLimit = serverStatus?.usage.daily_invite_limit ?? 20;
-  const dmsToday = serverStatus?.usage.dms_today ?? 0;
-  const dailyDmLimit = serverStatus?.usage.daily_dm_limit ?? 40;
-  const inviteRatio = dailyInviteLimit > 0 ? Math.min(1, invitesToday / dailyInviteLimit) : 0;
-  const dmRatio = dailyDmLimit > 0 ? Math.min(1, dmsToday / dailyDmLimit) : 0;
-  const isPaused = serverPolicy?.paused === true;
-  const endpointBase = serverStatus?.endpoint_base ?? DEFAULT_ENDPOINT_BASE;
+  async function handleToggleCampaignStatus(camp: LinkedinAutopilotCampaign, active: boolean) {
+    try {
+      await updateCampaignMutation.mutateAsync({
+        campaignId: camp.id,
+        patch: { status: active ? 'active' : 'paused' },
+      });
+      toast.success({
+        title: active ? 'Autopilot turned ON' : 'Sequence paused',
+        description: active
+          ? `${camp.name} will automatically advance due steps when Chrome syncs.`
+          : `${camp.name} is paused. No new messages will go out.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update sequence',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
 
-  const maxChars = composerMode === 'invite' ? INVITE_MAX_CHARS : DM_MAX_CHARS;
-  const charCount = composerText.length;
-  const overLimit = charCount > maxChars;
-  const localHumanizer = useMemo(
-    () => evaluateLocalHumanizer(composerText, composerMode),
+  async function handlePatchActiveCampaign(patch: Partial<LinkedinAutopilotCampaign>) {
+    if (!activeCampaign) return;
+    try {
+      await updateCampaignMutation.mutateAsync({
+        campaignId: activeCampaign.id,
+        patch,
+      });
+      toast.success({ title: 'Sequence settings saved' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save settings',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleSaveSteps() {
+    if (!activeCampaign) return;
+    try {
+      await updateCampaignMutation.mutateAsync({
+        campaignId: activeCampaign.id,
+        patch: { steps: stepsDraft },
+      });
+      setStepsDirty(false);
+      toast.success({
+        title: 'Sequence steps saved',
+        description: `${stepsDraft.length} step(s) updated.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save steps',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleDeleteCampaign(camp: LinkedinAutopilotCampaign) {
+    try {
+      await deleteCampaignMutation.mutateAsync(camp.id);
+      if (selectedCampaignId === camp.id) setSelectedCampaignId(null);
+      toast.success({ title: `Deleted "${camp.name}"` });
+    } catch (err) {
+      toast.error({
+        title: 'Could not delete sequence',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  function updateStep(index: number, patch: Partial<LinkedinAutopilotStep>) {
+    setStepsDraft((prev) =>
+      prev.map((step, i) => (i === index ? { ...step, ...patch } : step)),
+    );
+    setStepsDirty(true);
+  }
+
+  function appendVariableToStep(index: number, token: string) {
+    setStepsDraft((prev) =>
+      prev.map((step, i) => {
+        if (i !== index) return step;
+        const spacer = step.template.endsWith(' ') || step.template.length === 0 ? '' : ' ';
+        return { ...step, template: `${step.template}${spacer}${token}` };
+      }),
+    );
+    setStepsDirty(true);
+  }
+
+  function addStep() {
+    setStepsDraft((prev) => [
+      ...prev,
+      {
+        step_number: prev.length + 1,
+        kind: 'dm_followup',
+        delay_days: 3,
+        template:
+          'Hi {{first_name}}, quick follow-up in case my earlier note got buried. Happy to share how {{company}} can streamline outreach and bookings: {{booking_link}}',
+        attach_booking_slug: 'founders-discovery',
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+    ]);
+    setStepsDirty(true);
+  }
+
+  function removeStep(index: number) {
+    setStepsDraft((prev) =>
+      prev
+        .filter((_, i) => i !== index)
+        .map((step, i) => ({ ...step, step_number: i + 1 })),
+    );
+    setStepsDirty(true);
+  }
+
+  async function handleEnrollContact(contactId: string, name: string) {
+    if (!activeCampaign) return;
+    try {
+      const res = await enrollMutation.mutateAsync({
+        campaignId: activeCampaign.id,
+        input: { contact_ids: [contactId] },
+      });
+      if (res.enrolled.length > 0) {
+        toast.success({
+          title: `Added ${name} to sequence`,
+          description: 'Ready for Step 1. Click Run Due Steps Now or let Autopilot pick it up.',
+        });
+      } else {
+        toast({ title: `${name} is already in this sequence` });
+      }
+    } catch (err) {
+      toast.error({
+        title: 'Could not add prospect',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleEnrollPastedUrls() {
+    if (!activeCampaign || !pastedUrls.trim()) return;
+    try {
+      const res = await enrollMutation.mutateAsync({
+        campaignId: activeCampaign.id,
+        input: { linkedin_urls: pastedUrls },
+      });
+      if (res.enrolled.length === 0) {
+        toast({
+          title:
+            res.skipped_duplicates > 0
+              ? 'Those LinkedIn profiles are already enrolled'
+              : 'Paste valid linkedin.com/in/... profile links',
+        });
+        return;
+      }
+      setPastedUrls('');
+      toast.success({
+        title: `Added ${res.enrolled.length} prospect(s)`,
+        description:
+          res.skipped_duplicates > 0
+            ? `${res.skipped_duplicates} duplicate(s) skipped.`
+            : 'Ready for Step 1.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not enroll LinkedIn URLs',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleRunDueStepsNow() {
+    if (!activeCampaign) return;
+    try {
+      const res = await runNowMutation.mutateAsync(activeCampaign.id);
+      bridge.nudge();
+      if (res.dispatched > 0) {
+        toast.success({
+          title:
+            activeCampaign.mode === 'autopilot'
+              ? `Queued ${res.dispatched} live LinkedIn step(s)`
+              : `Prepared ${res.dispatched} draft(s) in Review Queue`,
+          description:
+            activeCampaign.mode === 'autopilot'
+              ? 'Your Chrome extension will send them automatically at safe human pacing.'
+              : 'Open Review Queue & Email to approve before sending.',
+        });
+      } else if (res.replied_stopped > 0) {
+        toast({
+          title: `Stopped ${res.replied_stopped} prospect(s) who replied`,
+          description: 'Replies automatically pause follow-ups.',
+        });
+      } else if (res.paused_or_blocked > 0) {
+        toast.error({
+          title: 'Paused by your daily pacing limits',
+          description: 'Resume LinkedIn sending or adjust daily limits in Setup & Connect Token.',
+        });
+      } else {
+        toast({
+          title: 'All prospects are up to date',
+          description: 'Add a new prospect above to queue Step 1 right away.',
+        });
+      }
+    } catch (err) {
+      toast.error({
+        title: 'Could not run sequence steps',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleOpenProspectChat(enr: LinkedinAutopilotEnrollment) {
+    try {
+      const res = await startConvMutation.mutateAsync({
+        contact_id: enr.contact_id ?? undefined,
+        candidate_id: enr.candidate_id ?? undefined,
+        participant_name: enr.full_name,
+        profile_url: enr.linkedin_url,
+        headline: enr.headline || undefined,
+        company: enr.company || undefined,
+      });
+      setSelectedConversationId(res.conversation.id);
+      goToSection('messages');
+    } catch (err) {
+      toast.error({
+        title: 'Could not open LinkedIn chat',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  // =========================================================================
+  // Handlers: LinkedIn Messages
+  // =========================================================================
+
+  const toneCheck = useMemo(
+    () => checkMessageTone(composerText, composerMode),
     [composerText, composerMode],
   );
-  const canSend = Boolean(
-    activeConversation &&
-      composerText.trim().length > 0 &&
-      !overLimit &&
-      !isPaused &&
-      !sendMsgMutation.isPending,
-  );
 
-  // Handlers
-  async function copyText(text: string, label: string) {
+  async function handleSendMessage() {
+    if (!activeConversation) return;
+    const trimmed = composerText.trim();
+    if (!trimmed) return;
+    if (!toneCheck.passed) {
+      toast.error({ title: 'Quick polish needed', description: toneCheck.issues.join('. ') });
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(text);
-      toast.success({ title: `${label} copied`, description: 'Ready to paste.' });
-    } catch {
+      await sendMsgMutation.mutateAsync({
+        conversationId: activeConversation.id,
+        body_text: trimmed,
+        mode: composerMode,
+      });
+      setComposerText('');
+      bridge.nudge();
+      toast.success({
+        title: composerMode === 'invite' ? 'Connect request queued' : 'LinkedIn message queued',
+        description: 'Elephant LinkedIn Sync will deliver it through your Chrome session.',
+      });
+    } catch (err) {
       toast.error({
-        title: 'Clipboard unavailable',
-        description: `Select and copy the ${label.toLowerCase()} manually.`,
+        title: 'Could not queue message',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  function handleGenerateToken() {
-    pairMutation.mutate(
-      { rotate: true },
-      {
-        onSuccess: async (res) => {
-          setFreshToken({
-            token: res.token,
-            prefix: res.token_prefix,
-            endpointBase: res.endpoint_base,
-            createdAt: res.created_at,
-          });
-          setOnboardingOpen(true);
-
-          if (bridge.detected) {
-            const auto = await bridge.pair(res.token);
-            if (auto.ok) {
-              toast.success({
-                title: 'Aria elbr_ token paired automatically',
-                description: 'Extension received the token and started heartbeat sync.',
-              });
-              void statusQuery.refetch();
-              return;
-            }
-          }
-          toast.success({
-            title: 'Aria elbr_ token generated',
-            description: 'Copy this token once and paste it into the Chrome extension popup.',
-          });
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not generate bridge token',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleRevokeTokens() {
-    revokeMutation.mutate(
-      {},
-      {
-        onSuccess: (res) => {
-          setFreshToken(null);
-          setOnboardingOpen(true);
-          toast.success({
-            title: 'Bridge tokens revoked',
-            description: `${res.revoked_count} active token(s) invalidated immediately.`,
-          });
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not revoke bridge token',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleTogglePause() {
-    const nextPaused = !isPaused;
-    policyMutation.mutate(
-      {
-        paused: nextPaused,
-        paused_reason: nextPaused ? 'Paused manually via emergency kill-switch.' : null,
-      },
-      {
-        onSuccess: () => {
-          toast.success({
-            title: nextPaused ? 'Emergency pause engaged' : 'LinkedIn bridge resumed',
-            description: nextPaused
-              ? 'All extension deliveries are halted until you resume.'
-              : 'Extension polling and outbound pacing resumed.',
-          });
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not update kill-switch',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleSavePolicy(event: SyntheticEvent) {
-    event.preventDefault();
-    policyMutation.mutate(policyDraft, {
-      onSuccess: () => {
-        toast.success({
-          title: 'Safety guardrails saved',
-          description: `Caps set to ${policyDraft.daily_invite_limit} invites/day and ${policyDraft.daily_dm_limit} DMs/day.`,
-        });
-      },
-      onError: (err) => {
-        toast.error({
-          title: 'Could not save policy',
-          description: err instanceof Error ? err.message : 'Please try again.',
-        });
-      },
-    });
-  }
-
-  function handleSendMessage(event?: SyntheticEvent) {
-    event?.preventDefault();
-    if (!canSend || !activeConversation) return;
-    const text = composerText.trim();
-    const convId = activeConversation.id;
-    setOptimisticBubble({ conversationId: convId, body: text, mode: composerMode });
-    setComposerText('');
-
-    sendMsgMutation.mutate(
-      { conversationId: convId, body_text: text, mode: composerMode },
-      {
-        onSuccess: () => {
-          setOptimisticBubble(null);
-          if (bridge.detected) bridge.nudge();
-          toast.success({
-            title:
-              composerMode === 'invite'
-                ? 'Connection invite queued for extension'
-                : 'Direct message queued for extension',
-            description: `Queued for ${activeConversation.participant_name} with automatic DM-to-Invite fallback.`,
-          });
-          textareaRef.current?.focus();
-        },
-        onError: (err) => {
-          setOptimisticBubble(null);
-          setComposerText(text);
-          toast.error({
-            title: 'Message blocked or failed to queue',
-            description: err instanceof Error ? err.message : 'Check policy limits and tone.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleInsertBookingLink() {
-    const cleanUrl = bookingUrl.trim();
-    if (!cleanUrl) return;
-    setComposerText((prev) => {
-      if (prev.includes(cleanUrl)) return prev;
-      const trimmed = prev.trimEnd();
-      if (!trimmed) return `Happy to share a direct booking link if useful: ${cleanUrl}`;
-      return `${trimmed}\n\nBook a quick slot here: ${cleanUrl}`;
-    });
-    textareaRef.current?.focus();
-  }
-
-  async function handleCopyAndOpenProfile() {
-    const text = composerText.trim();
-    if (text && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        // clipboard unavailable
-      }
-    }
-    const url = safeProfileUrl(
-      activeConversation?.participant_profile_url,
-      activeConversation?.participant_public_id,
-    );
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-      toast.success({
-        title: text ? 'Copied and opened LinkedIn profile' : 'Opened LinkedIn profile',
-        description: activeConversation
-          ? `Paste directly in ${activeConversation.participant_name}'s window.`
-          : 'Profile opened in a new tab.',
-      });
-    } else {
-      toast.success({
-        title: 'Message copied to clipboard',
-        description: 'Open LinkedIn to send manually.',
-      });
-    }
-  }
-
-  function handleLookupSubmit(event: SyntheticEvent) {
-    event.preventDefault();
-    const cleaned = lookupInput.trim();
-    if (!cleaned) return;
-    lookupMutation.mutate(
-      { profile_url: cleaned },
-      {
-        onSuccess: (res) => {
-          setLookupInput('');
-          setLastLookupBanner({
-            name: res.candidate.full_name,
-            instantMatch: res.instant_match,
-            profileUrl: res.candidate.profile_url,
-          });
-          if (bridge.detected) bridge.nudge();
-          toast.success({
-            title: res.instant_match ? 'Instant profile match found' : 'Voyager profile lookup queued',
-            description: `${res.candidate.full_name} added to Candidates and queued for live refresh.`,
-          });
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Profile lookup failed',
-            description:
-              err instanceof Error
-                ? err.message
-                : 'Enter a valid LinkedIn URL like linkedin.com/in/username.',
-          });
-        },
-      },
-    );
-  }
-
-  function handlePromoteCandidate(candidate: LinkedinCandidate) {
-    promoteMutation.mutate(
-      { candidateId: candidate.id },
-      {
-        onSuccess: (res) => {
-          toast.success({
-            title: res.already_existed ? 'Already linked in Elephant CRM' : 'Added to Elephant CRM',
-            description: `${res.contact.full_name}${res.company ? ` (${res.company.name})` : ''} is ready for sequences.`,
-          });
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not promote candidate',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleOpenThreadForCandidate(candidate: LinkedinCandidate) {
-    startConvMutation.mutate(
-      { candidate_id: candidate.id },
-      {
-        onSuccess: (res) => {
-          setSelectedConversationId(res.conversation.id);
-          setActiveTab('threads');
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not open thread',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
-  }
-
-  function handleOpenThreadForContact(contact: ContactRecord) {
-    startConvMutation.mutate(
-      {
+  async function handleStartChatWithContact(contact: ContactRecord) {
+    try {
+      const res = await startConvMutation.mutateAsync({
         contact_id: contact.id,
         participant_name: contact.full_name,
-        headline: contact.title || undefined,
-        profile_url: contact.linkedin_url || contact.linkedin_slug || undefined,
-      },
-      {
-        onSuccess: (res) => {
-          setSelectedConversationId(res.conversation.id);
-          setShowContactPicker(false);
-          setActiveTab('threads');
-        },
-        onError: (err) => {
-          toast.error({
-            title: 'Could not start thread',
-            description: err instanceof Error ? err.message : 'Please try again.',
-          });
-        },
-      },
-    );
+        profile_url: contact.linkedin_url ?? contact.linkedin_slug ?? undefined,
+        headline: contact.title ?? undefined,
+      });
+      setSelectedConversationId(res.conversation.id);
+      setNewChatOpen(false);
+      toast.success({ title: `Opened chat with ${contact.full_name}` });
+    } catch (err) {
+      toast.error({
+        title: 'Could not start conversation',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
   }
 
-  function handleRetryJob(jobId: string) {
-    retryJobMutation.mutate(jobId, {
-      onSuccess: () => {
-        if (bridge.detected) bridge.nudge();
-        toast.success({ title: 'Job requeued', description: 'Extension will claim it on next poll.' });
-      },
-      onError: (err) => {
-        toast.error({
-          title: 'Retry failed',
-          description: err instanceof Error ? err.message : 'Please try again.',
-        });
-      },
+  async function handleStartChatWithUrl() {
+    const clean = newChatUrl.trim();
+    if (!clean) return;
+    try {
+      const res = await startConvMutation.mutateAsync({ profile_url: clean });
+      setSelectedConversationId(res.conversation.id);
+      setNewChatUrl('');
+      setNewChatOpen(false);
+      toast.success({ title: `Opened chat with ${res.conversation.participant_name}` });
+    } catch (err) {
+      toast.error({
+        title: 'Enter a valid LinkedIn profile URL',
+        description: err instanceof Error ? err.message : 'Example: https://linkedin.com/in/name',
+      });
+    }
+  }
+
+  function insertTextIntoComposer(snippet: string) {
+    setComposerText((prev) => {
+      const sep = prev.trim().length > 0 ? '\n\n' : '';
+      return `${prev.trimEnd()}${sep}${snippet}`;
     });
   }
 
-  function handleWithdrawJob(jobId: string) {
-    withdrawJobMutation.mutate(jobId, {
-      onSuccess: (res) => {
-        if (bridge.detected) bridge.nudge();
+  async function handleLookupProfile() {
+    const clean = profileLookupUrl.trim();
+    if (!clean) return;
+    try {
+      const res = await lookupMutation.mutateAsync({ profile_url: clean });
+      setProfileLookupUrl('');
+      bridge.nudge();
+      toast.success({
+        title: `Saved ${res.candidate.full_name}`,
+        description: 'Queued a live check via your Chrome extension.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not look up LinkedIn profile',
+        description: err instanceof Error ? err.message : 'Please paste a linkedin.com/in/... URL.',
+      });
+    }
+  }
+
+  // =========================================================================
+  // Handlers: Setup & Connect Token
+  // =========================================================================
+
+  async function handleGenerateToken() {
+    try {
+      const res = await pairMutation.mutateAsync({ rotate: true });
+      setMintedToken(res.token);
+      setTokenCopied(false);
+      setAutoPairSuccess(false);
+      toast.success({
+        title: 'Connect Token created',
+        description: bridge.detected
+          ? 'Click Auto-Pair Now to connect Chrome in one click.'
+          : 'Copy this token into the Elephant LinkedIn Sync extension popup.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not generate Connect Token',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleCopyToken() {
+    if (!mintedToken) return;
+    try {
+      await navigator.clipboard?.writeText(mintedToken);
+      setTokenCopied(true);
+      toast.success({ title: 'Connect Token copied to clipboard' });
+    } catch {
+      toast.error({ title: 'Could not access clipboard. Select and copy manually.' });
+    }
+  }
+
+  async function handleAutoPair() {
+    if (!mintedToken) return;
+    setAutoPairing(true);
+    try {
+      const result = await bridge.pair(mintedToken);
+      if (result.ok) {
+        setAutoPairSuccess(true);
+        bridge.nudge();
         toast.success({
-          title: res.withdraw_job ? 'Invite withdrawal queued' : 'Job withdrawn',
-          description: res.withdraw_job
-            ? 'The extension will withdraw this invitation on its next cycle.'
-            : 'Removed from the outbound delivery queue.',
+          title: 'Chrome extension connected',
+          description: 'Elephant LinkedIn Sync is now paired and syncing.',
         });
-      },
-      onError: (err) => {
+      } else {
         toast.error({
-          title: 'Withdraw failed',
-          description: err instanceof Error ? err.message : 'Please try again.',
+          title: 'Auto-pair did not complete',
+          description: result.error || 'Copy the token and paste it in the extension popup.',
         });
-      },
-    });
+      }
+    } finally {
+      setAutoPairing(false);
+    }
   }
+
+  async function handleRevokeToken() {
+    try {
+      await revokeMutation.mutateAsync({});
+      setMintedToken(null);
+      setAutoPairSuccess(false);
+      toast.success({
+        title: 'Connect Token revoked',
+        description: 'Chrome can no longer access this workspace until you generate a new token.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not revoke token',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleSyncLinkedInNow() {
+    try {
+      await testSyncMutation.mutateAsync();
+      bridge.nudge();
+      toast.success({
+        title: 'LinkedIn sync started',
+        description: bridge.detected
+          ? 'Your Chrome extension is syncing your profile and inbox now.'
+          : 'Sync queued. Make sure the Chrome extension is installed and paired.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not start sync',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  async function handleSavePacing() {
+    try {
+      await policyMutation.mutateAsync({
+        daily_invite_limit: dailyInviteCap,
+        daily_dm_limit: dailyDmCap,
+        min_gap_seconds: minGapSec,
+        quiet_hours_enabled: quietHoursEnabled,
+        quiet_hours_start_utc: quietStartUtc,
+        quiet_hours_end_utc: quietEndUtc,
+      });
+      toast.success({
+        title: 'Daily pacing saved',
+        description: `Up to ${dailyInviteCap} invites and ${dailyDmCap} messages per day.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save pacing',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
+
+  // Filter CRM contacts for Quick Add bar
+  const enrolledContactIds = useMemo(
+    () => new Set(enrollments.map((e) => e.contact_id).filter(Boolean)),
+    [enrollments],
+  );
+  const filteredContacts = useMemo(() => {
+    const q = crmPickerSearch.trim().toLowerCase();
+    return contacts
+      .filter((ct) => !ct.hidden)
+      .filter(
+        (ct) =>
+          !q ||
+          ct.full_name.toLowerCase().includes(q) ||
+          (ct.title ?? '').toLowerCase().includes(q),
+      )
+      .slice(0, 12);
+  }, [contacts, crmPickerSearch]);
 
   const candidates = candidatesQuery.data?.candidates ?? [];
   const jobs = jobsQuery.data?.jobs ?? [];
-  const jobSummary = jobsQuery.data?.summary ?? null;
-  const unreadTotal = conversationsQuery.data?.unread_count ?? serverStatus?.unread_conversations ?? 0;
 
   return (
-    <section
-      aria-label="Aria LinkedIn Outreach Bridge"
-      className="overflow-hidden rounded-2xl border border-border bg-card shadow-card"
-    >
-      {/* 1. Connection Bar (Averse Dark Strip) */}
-      <div className="border-b border-averse-mid/60 bg-averse px-5 py-4 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-pousse/35 bg-averse-mid text-pousse">
-              <LinkedInIcon className="size-5" />
+    <div className="space-y-6">
+      {/* Standalone section switcher when not hosted inside outbound.tsx tabs */}
+      {!controlled ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-(--shadow-card)">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['autopilot', 'Automatic Reach-Out'],
+                ['messages', 'LinkedIn Messages'],
+                ['setup', 'Setup & Connect Token'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => goToSection(key)}
+                className={cn(
+                  'rounded-full px-4 py-2 text-xs font-semibold transition-colors',
+                  activeSection === key
+                    ? 'bg-averse text-white'
+                    : 'bg-bruine/70 text-averse hover:bg-bruine dark:bg-muted dark:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold',
+                isConnected
+                  ? 'bg-pousse-soft text-averse'
+                  : 'bg-eclaircie-soft text-averse',
+              )}
+            >
+              <span
+                className={cn(
+                  'size-2 rounded-full',
+                  isConnected ? 'bg-averse' : 'bg-eclaircie',
+                )}
+              />
+              {isConnected ? 'Connected' : '2-Min Setup Needed'}
             </span>
-            <div className="min-w-0">
+            <span className="font-mono text-muted-foreground">
+              {status?.usage?.invites_today ?? 0}/{status?.usage?.daily_invite_limit ?? 20} invites
+              {' · '}
+              {status?.usage?.dms_today ?? 0}/{status?.usage?.daily_dm_limit ?? 40} messages
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* =================================================================== */}
+      {/* SECTION 1: AUTOMATIC REACH-OUT (AUTOPILOT SEQUENCES)                */}
+      {/* =================================================================== */}
+      {activeSection === 'autopilot' ? (
+        <div className="space-y-6">
+          {/* Gentle Setup Nudge when not yet connected */}
+          {!isConnected && !statusQuery.isLoading ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/60 px-4 py-3 text-xs text-averse">
+              <div className="flex items-center gap-2.5">
+                <Puzzle className="size-4 shrink-0 text-averse" aria-hidden="true" />
+                <span>
+                  <strong>Connect your Chrome extension to send live on LinkedIn.</strong> You can
+                  build sequences and enroll prospects right now, then connect in 2 minutes.
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-base font-bold tracking-tight text-white">
-                  Aria LinkedIn Bridge
-                </h3>
-                <span
-                  aria-live="polite"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em]',
-                    connectionHealth === 'connected'
-                      ? 'bg-pousse text-averse'
-                      : connectionHealth === 'waiting'
-                        ? 'bg-eclaircie-soft text-averse'
-                        : 'bg-white/15 text-white',
-                  )}
+                <a
+                  href={downloadExtensionZipUrl()}
+                  download="elephant-linkedin-sync-extension.zip"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-averse px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
                 >
-                  <span
-                    className={cn(
-                      'size-1.5 rounded-full',
-                      connectionHealth === 'connected'
-                        ? 'animate-pulse bg-averse'
-                        : connectionHealth === 'waiting'
-                          ? 'bg-averse'
-                          : 'bg-white/70',
-                    )}
+                  <Download className="size-3.5" aria-hidden="true" />
+                  Download Extension (.zip)
+                </a>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => goToSection('setup')}
+                >
+                  Open 3-Step Setup
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+            {/* Left Column: Sequence Cards */}
+            <aside className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-heading">Your Sequences</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Toggle Autopilot ON to reach out automatically
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setNewModalOpen(true)}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  New Sequence
+                </Button>
+              </div>
+
+              {autopilotQuery.isLoading ? (
+                <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
+                  Loading sequences...
+                </div>
+              ) : campaigns.length === 0 ? (
+                <div className="space-y-3 rounded-2xl border border-dashed border-border bg-card p-6 text-center">
+                  <p className="text-sm font-semibold text-heading">No sequences yet</p>
+                  <p className="text-xs text-muted-foreground">
+                    Create your first Automatic Reach-Out sequence in seconds.
+                  </p>
+                  <Button size="sm" variant="primary" onClick={() => setNewModalOpen(true)}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    New Sequence
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {campaigns.map((camp) => {
+                    const selected = activeCampaign?.id === camp.id;
+                    const isActive = camp.status === 'active';
+                    return (
+                      <div
+                        key={camp.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedCampaignId(camp.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedCampaignId(camp.id);
+                          }
+                        }}
+                        className={cn(
+                          'cursor-pointer space-y-3 rounded-2xl border p-4 transition-all',
+                          selected
+                            ? 'border-averse bg-card shadow-(--shadow-card) ring-1 ring-averse/15'
+                            : 'border-border bg-card/70 hover:border-averse/40 hover:bg-card',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 text-sm font-semibold leading-snug text-heading">
+                              {camp.name}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                  camp.mode === 'autopilot'
+                                    ? 'bg-pousse-soft text-averse'
+                                    : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+                                )}
+                              >
+                                {camp.mode === 'autopilot' ? 'Autopilot' : 'Review First'}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {camp.steps.length} steps
+                              </span>
+                            </div>
+                          </div>
+                          <div
+                            className="flex shrink-0 flex-col items-end gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Switch
+                              aria-label={`Toggle ${camp.name} autopilot`}
+                              checked={isActive}
+                              onCheckedChange={(checked) =>
+                                void handleToggleCampaignStatus(camp, checked)
+                              }
+                            />
+                            <span className="text-[10px] font-semibold text-muted-foreground">
+                              {isActive ? 'ON' : 'Paused'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-bruine/55 px-2.5 py-2 text-center dark:bg-muted/40">
+                          <div>
+                            <div className="font-mono text-sm font-bold text-heading">
+                              {camp.stats.enrolled}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">Enrolled</div>
+                          </div>
+                          <div>
+                            <div className="font-mono text-sm font-bold text-heading">
+                              {camp.stats.sent}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">Sent</div>
+                          </div>
+                          <div>
+                            <div className="font-mono text-sm font-bold text-heading">
+                              {camp.stats.replied}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">Replied</div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+
+            {/* Right Column: Selected Sequence Workspace */}
+            {activeCampaign ? (
+              <div className="space-y-5">
+                {/* Campaign Header + Primary Actions */}
+                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                            activeCampaign.status === 'active'
+                              ? 'bg-pousse text-averse'
+                              : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+                          )}
+                        >
+                          <Zap className="size-3" aria-hidden="true" />
+                          {activeCampaign.status === 'active' ? 'Autopilot Active' : 'Paused'}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {activeCampaign.stats.enrolled} prospects · {activeCampaign.stats.sent}{' '}
+                          sent · {activeCampaign.stats.replied} replied
+                        </span>
+                      </div>
+                      <h3 className="text-lg font-bold text-heading">{activeCampaign.name}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Audience: {activeCampaign.target_persona}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => void handlePatchActiveCampaign({ mode: 'autopilot' })}
+                          className={cn(
+                            'rounded-full px-3 py-1.5 font-semibold transition-colors',
+                            activeCampaign.mode === 'autopilot'
+                              ? 'bg-averse text-white'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          Autopilot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePatchActiveCampaign({ mode: 'review_first' })}
+                          className={cn(
+                            'rounded-full px-3 py-1.5 font-semibold transition-colors',
+                            activeCampaign.mode === 'review_first'
+                              ? 'bg-averse text-white'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          Review First
+                        </button>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={runNowMutation.isPending}
+                        onClick={() => void handleRunDueStepsNow()}
+                      >
+                        <Play className="size-3.5" aria-hidden="true" />
+                        Run Due Steps Now
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="Delete sequence"
+                        onClick={() => void handleDeleteCampaign(activeCampaign)}
+                        className="text-muted-foreground hover:text-danger"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Sequence Safeguard Toggles */}
+                  <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+                    <label className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-heading">Auto-fallback to Connect</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Send invite if not 1st-degree
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Auto-fallback to Connect Request"
+                        checked={activeCampaign.fallback_dm_to_invite}
+                        onCheckedChange={(checked) =>
+                          void handlePatchActiveCampaign({ fallback_dm_to_invite: checked })
+                        }
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-heading">Stop automatically on reply</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Pause follow-ups when they answer
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Stop automatically on reply"
+                        checked={activeCampaign.stop_on_reply}
+                        onCheckedChange={(checked) =>
+                          void handlePatchActiveCampaign({ stop_on_reply: checked })
+                        }
+                      />
+                    </label>
+
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-heading">Daily new prospects</p>
+                        <p className="text-[11px] text-muted-foreground">Safe daily ramp</p>
+                      </div>
+                      <Input
+                        aria-label="Daily new prospects cap"
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={activeCampaign.daily_new_prospects_cap}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
+                          void handlePatchActiveCampaign({ daily_new_prospects_cap: val });
+                        }}
+                        className="h-8 w-16 text-center font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Visual Timeline of Steps */}
+                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-heading">Sequence Steps</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Customize each message, delay, and attached landing page or booking link.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={addStep}>
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Add Step
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={stepsDirty ? 'primary' : 'secondary'}
+                        loading={updateCampaignMutation.isPending}
+                        disabled={!stepsDirty}
+                        onClick={() => void handleSaveSteps()}
+                      >
+                        <Check className="size-3.5" aria-hidden="true" />
+                        {stepsDirty ? 'Save Steps' : 'Saved'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {stepsDraft.map((step, idx) => (
+                      <div key={`step-${idx}`} className="relative space-y-3">
+                        {idx > 0 ? (
+                          <div className="flex items-center gap-2 pl-4">
+                            <div className="h-4 w-0.5 bg-border" aria-hidden="true" />
+                            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bruine/60 px-3 py-1 text-[11px] font-medium text-averse dark:bg-muted dark:text-foreground">
+                              <Clock className="size-3" aria-hidden="true" />
+                              <span>Wait</span>
+                              <input
+                                aria-label={`Wait days before step ${idx + 1}`}
+                                type="number"
+                                min={0}
+                                max={30}
+                                value={step.delay_days}
+                                onChange={(e) =>
+                                  updateStep(idx, {
+                                    delay_days: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                                  })
+                                }
+                                className="w-10 rounded border border-input bg-card px-1 py-0.5 text-center font-mono text-[11px]"
+                              />
+                              <span>day(s) with no reply</span>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs font-bold text-pousse">
+                                {idx + 1}
+                              </span>
+                              <select
+                                aria-label={`Step ${idx + 1} action`}
+                                value={step.kind}
+                                onChange={(e) =>
+                                  updateStep(idx, {
+                                    kind: e.target.value as LinkedinAutopilotStepKind,
+                                  })
+                                }
+                                className="h-8 rounded-full border border-input bg-card px-3 text-xs font-semibold text-foreground"
+                              >
+                                {STEP_KIND_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                              <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                                <Sparkles className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                                <span>Auto-personalize with Elephant AI</span>
+                                <Switch
+                                  aria-label={`Auto-personalize step ${idx + 1}`}
+                                  checked={step.auto_personalize}
+                                  onCheckedChange={(checked) =>
+                                    updateStep(idx, { auto_personalize: checked })
+                                  }
+                                />
+                              </label>
+                              {stepsDraft.length > 1 ? (
+                                <button
+                                  type="button"
+                                  aria-label={`Remove step ${idx + 1}`}
+                                  onClick={() => removeStep(idx)}
+                                  className="rounded-full p-1 text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <textarea
+                            aria-label={`Step ${idx + 1} message template`}
+                            rows={3}
+                            value={step.template}
+                            onChange={(e) => updateStep(idx, { template: e.target.value })}
+                            className="w-full rounded-xl border border-input bg-card p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                          />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-muted-foreground">Insert:</span>
+                              {TEMPLATE_VARIABLES.map((v) => (
+                                <button
+                                  key={v.token}
+                                  type="button"
+                                  onClick={() => appendVariableToStep(idx, v.token)}
+                                  className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[10px] font-medium text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                                >
+                                  {v.token}
+                                </button>
+                              ))}
+                            </div>
+                            <span
+                              className={cn(
+                                'font-mono text-[10px]',
+                                step.kind === 'connect_or_dm' && step.template.length > 300
+                                  ? 'font-semibold text-warning-text'
+                                  : 'text-muted-foreground',
+                              )}
+                            >
+                              {step.template.length} chars
+                              {step.kind === 'connect_or_dm' ? ' (auto-trimmed to 300 if invite)' : ''}
+                            </span>
+                          </div>
+
+                          <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs">
+                              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <select
+                                aria-label={`Attach landing page for step ${idx + 1}`}
+                                value={step.attach_landing_slug ?? ''}
+                                onChange={(e) =>
+                                  updateStep(idx, {
+                                    attach_landing_slug: e.target.value || null,
+                                  })
+                                }
+                                className="w-full bg-transparent text-xs text-foreground focus:outline-none"
+                              >
+                                <option value="">No landing page attached</option>
+                                {availableLandings.map((lp) => (
+                                  <option key={lp.slug} value={lp.slug}>
+                                    Landing: {lp.title} (/p/{lp.slug})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs">
+                              <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <select
+                                aria-label={`Attach booking link for step ${idx + 1}`}
+                                value={step.attach_booking_slug ?? ''}
+                                onChange={(e) =>
+                                  updateStep(idx, {
+                                    attach_booking_slug: e.target.value || null,
+                                  })
+                                }
+                                className="w-full bg-transparent text-xs text-foreground focus:outline-none"
+                              >
+                                <option value="">No booking link attached</option>
+                                {availableBookings.map((pool) => (
+                                  <option key={pool.slug} value={pool.slug}>
+                                    Booking: {pool.name} (/book/{pool.slug})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Add Prospects Quick Bar */}
+                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-heading">Add Prospects to Sequence</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Pick contacts from Elephant CRM in 1 click or paste LinkedIn profile links.
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setAddProspectMode('crm')}
+                        className={cn(
+                          'rounded-full px-3 py-1 font-semibold transition-colors',
+                          addProspectMode === 'crm'
+                            ? 'bg-averse text-white'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        Pick from CRM
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddProspectMode('urls')}
+                        className={cn(
+                          'rounded-full px-3 py-1 font-semibold transition-colors',
+                          addProspectMode === 'urls'
+                            ? 'bg-averse text-white'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        Paste LinkedIn URLs
+                      </button>
+                    </div>
+                  </div>
+
+                  {addProspectMode === 'crm' ? (
+                    <div className="space-y-3">
+                      <div className="relative">
+                        <Search
+                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <Input
+                          aria-label="Search CRM contacts to add"
+                          placeholder="Search CRM contacts by name or role..."
+                          value={crmPickerSearch}
+                          onChange={(e) => setCrmPickerSearch(e.target.value)}
+                          className="h-9 pl-9 text-xs"
+                        />
+                      </div>
+
+                      {filteredContacts.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          No matching CRM contacts. Switch to Paste LinkedIn URLs to add anyone directly.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {filteredContacts.map((ct) => {
+                            const already = enrolledContactIds.has(ct.id);
+                            return (
+                              <button
+                                key={ct.id}
+                                type="button"
+                                disabled={already || enrollMutation.isPending}
+                                onClick={() => void handleEnrollContact(ct.id, ct.full_name)}
+                                className={cn(
+                                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                                  already
+                                    ? 'border-pousse/50 bg-pousse-soft/60 text-averse opacity-80'
+                                    : 'border-border bg-background hover:border-averse hover:bg-pousse-soft hover:text-averse',
+                                )}
+                              >
+                                {already ? (
+                                  <Check className="size-3" aria-hidden="true" />
+                                ) : (
+                                  <UserPlus className="size-3" aria-hidden="true" />
+                                )}
+                                <span>{ct.full_name}</span>
+                                {ct.title ? (
+                                  <span className="max-w-[140px] truncate text-[10px] text-muted-foreground">
+                                    · {ct.title}
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <textarea
+                        aria-label="Paste LinkedIn profile URLs"
+                        rows={3}
+                        placeholder={
+                          'https://www.linkedin.com/in/jane-doe\nhttps://www.linkedin.com/in/alex-martin-cto'
+                        }
+                        value={pastedUrls}
+                        onChange={(e) => setPastedUrls(e.target.value)}
+                        className="w-full rounded-xl border border-input bg-background p-3 font-mono text-xs text-foreground focus:border-averse focus:outline-none"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-muted-foreground">
+                          Paste one LinkedIn URL per line. Elephant parses names automatically.
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={enrollMutation.isPending}
+                          disabled={!pastedUrls.trim()}
+                          onClick={() => void handleEnrollPastedUrls()}
+                        >
+                          <UserPlus className="size-3.5" aria-hidden="true" />
+                          Add Prospects
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Prospect Progress Table */}
+                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-heading">
+                        Prospect Progress ({enrollments.length})
+                      </h4>
+                      <p className="text-xs text-muted-foreground">
+                        Live step-by-step progress. Replies automatically stop follow-ups.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={runNowMutation.isPending}
+                      onClick={() => void handleRunDueStepsNow()}
+                    >
+                      <Play className="size-3.5" aria-hidden="true" />
+                      Run Due Steps Now
+                    </Button>
+                  </div>
+
+                  {enrollments.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                      No prospects enrolled yet. Pick contacts from CRM or paste LinkedIn URLs above.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-border rounded-2xl border border-border">
+                      {enrollments.map((enr) => {
+                        const expanded = expandedEnrollmentId === enr.id;
+                        const profileHref = safeProfileUrl(enr.linkedin_url);
+                        return (
+                          <div key={enr.id} className="space-y-2 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-heading">
+                                    {enr.full_name}
+                                  </span>
+                                  <EnrollmentStatusPill
+                                    status={enr.status}
+                                    step={enr.current_step}
+                                  />
+                                  {profileHref ? (
+                                    <a
+                                      href={profileHref}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                                    >
+                                      LinkedIn
+                                      <ExternalLink className="size-3" aria-hidden="true" />
+                                    </a>
+                                  ) : null}
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                  {[enr.headline, enr.company].filter(Boolean).join(' · ') ||
+                                    enr.linkedin_url}
+                                </p>
+                                {enr.last_message_preview ? (
+                                  <p className="mt-1 line-clamp-1 text-xs text-foreground/85">
+                                    &ldquo;{enr.last_message_preview}&rdquo;
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                {enr.next_run_at && enr.status !== 'replied' && enr.status !== 'completed' ? (
+                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                    Next {formatRelativeTime(enr.next_run_at)}
+                                  </span>
+                                ) : null}
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => void handleOpenProspectChat(enr)}
+                                >
+                                  <MessageSquare className="size-3.5" aria-hidden="true" />
+                                  Chat
+                                </Button>
+                                {enr.history.length > 0 ? (
+                                  <button
+                                    type="button"
+                                    aria-label="Toggle history"
+                                    onClick={() =>
+                                      setExpandedEnrollmentId(expanded ? null : enr.id)
+                                    }
+                                    className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                                  >
+                                    {expanded ? (
+                                      <ChevronUp className="size-4" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronDown className="size-4" aria-hidden="true" />
+                                    )}
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${enr.full_name}`}
+                                  onClick={() =>
+                                    void deleteEnrollmentMutation
+                                      .mutateAsync({
+                                        campaignId: activeCampaign.id,
+                                        enrollmentId: enr.id,
+                                      })
+                                      .then(() => toast.success({ title: `Removed ${enr.full_name}` }))
+                                  }
+                                  className="rounded-full p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {expanded && enr.history.length > 0 ? (
+                              <div className="ml-2 space-y-1.5 border-l-2 border-pousse pl-3 pt-1">
+                                {enr.history.map((item, hIdx) => (
+                                  <div
+                                    key={`${enr.id}-hist-${hIdx}`}
+                                    className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                                  >
+                                    <span className="text-foreground">
+                                      <strong>Step {item.step}</strong> ({item.action.replace(/_/g, ' ')}
+                                      ): {item.preview}
+                                    </span>
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                      {formatRelativeTime(item.at)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* =================================================================== */}
+      {/* SECTION 2: LINKEDIN MESSAGES (CLEAN 2-PANE INBOX)                   */}
+      {/* =================================================================== */}
+      {activeSection === 'messages' ? (
+        <div className="space-y-5">
+          <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+            {/* Left Pane: Thread List */}
+            <aside className="flex flex-col rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+              <div className="space-y-3 border-b border-border p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="inline-flex items-center gap-2 text-sm font-bold text-heading">
+                    <LinkedInMark className="size-4 text-averse dark:text-pousse" />
+                    LinkedIn Inbox
+                  </h2>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setNewChatOpen((prev) => !prev)}
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    New Chat
+                  </Button>
+                </div>
+
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  {connectionHealth === 'connected'
-                    ? 'Connected'
-                    : connectionHealth === 'waiting'
-                      ? 'Waiting for extension'
-                      : 'Not paired'}
-                </span>
-                {isPaused ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em] text-averse">
-                    <ShieldAlert className="size-3" aria-hidden="true" />
-                    Kill-Switch Active
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-0.5 text-xs text-white/75">
-                {connectionHealth === 'connected'
-                  ? `${serverStatus?.account.account_name ?? bridge.status?.accountName ?? 'Personal LinkedIn session'} · Heartbeat ${formatRelativeTime(serverStatus?.active_token?.last_seen_at)} · Token ${serverStatus?.active_token?.token_prefix ?? 'elbr_...'}`
-                  : connectionHealth === 'waiting'
-                    ? `Token ${serverStatus?.active_token?.token_prefix ?? 'elbr_...'} active · Waiting for Chrome extension poll`
-                    : 'Generate a long-lived elbr_ Bearer token to connect your Chrome extension without sharing LinkedIn cookies.'}
-              </p>
-            </div>
-          </div>
-
-          {/* Safety Meter & Controls */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="min-w-[210px] rounded-xl border border-white/10 bg-averse-deep/70 px-3 py-2">
-              <div className="flex items-center justify-between gap-3 font-mono text-[10.5px] text-white/80">
-                <span>
-                  Invites{' '}
-                  <strong className="text-white tabular-nums">
-                    {invitesToday}/{dailyInviteLimit}
-                  </strong>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  DMs{' '}
-                  <strong className="text-white tabular-nums">
-                    {dmsToday}/{dailyDmLimit}
-                  </strong>
-                </span>
-              </div>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <div
-                  className="h-1.5 overflow-hidden rounded-full bg-white/15"
-                  role="progressbar"
-                  aria-label="Daily LinkedIn invites usage"
-                  aria-valuenow={Math.round(inviteRatio * 100)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="h-full origin-left rounded-full bg-eclaircie transition-transform duration-300"
-                    style={{ transform: `scaleX(${inviteRatio})` }}
+                  <Input
+                    aria-label="Search LinkedIn conversations"
+                    placeholder="Search people or messages..."
+                    value={threadSearch}
+                    onChange={(e) => setThreadSearch(e.target.value)}
+                    className="h-9 pl-9 text-xs"
                   />
                 </div>
-                <div
-                  className="h-1.5 overflow-hidden rounded-full bg-white/15"
-                  role="progressbar"
-                  aria-label="Daily LinkedIn DMs usage"
-                  aria-valuenow={Math.round(dmRatio * 100)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="h-full origin-left rounded-full bg-pousse transition-transform duration-300"
-                    style={{ transform: `scaleX(${dmRatio})` }}
-                  />
-                </div>
-              </div>
-            </div>
 
-            <button
-              type="button"
-              disabled={policyMutation.isPending}
-              onClick={handleTogglePause}
-              className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse disabled:opacity-55',
-                isPaused
-                  ? 'bg-pousse text-averse hover:bg-pousse/90'
-                  : 'bg-eclaircie text-averse hover:bg-eclaircie/90',
-              )}
-            >
-              {isPaused ? (
-                <>
-                  <PlayCircle className="size-3.5" aria-hidden="true" />
-                  <span>Resume Bridge</span>
-                </>
-              ) : (
-                <>
-                  <PauseCircle className="size-3.5" aria-hidden="true" />
-                  <span>Emergency Pause</span>
-                </>
-              )}
-            </button>
-
-            {isPaired ? (
-              <button
-                type="button"
-                onClick={() => {
-                  bridge.nudge();
-                  void statusQuery.refetch();
-                  void conversationsQuery.refetch();
-                  void jobsQuery.refetch();
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-xs font-medium text-white transition-colors hover:bg-white/15"
-              >
-                <RefreshCw
-                  className={cn('size-3.5', statusQuery.isFetching && 'animate-spin')}
-                  aria-hidden="true"
-                />
-                <span>Sync</span>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => {
-                setOnboardingToggledByUser(true);
-                setOnboardingOpen((v) => !v);
-              }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-xs font-medium text-white transition-colors hover:bg-white/15"
-            >
-              <KeyRound className="size-3.5 text-pousse" aria-hidden="true" />
-              <span>{onboardingOpen ? 'Hide Setup' : 'Token & Setup'}</span>
-              {onboardingOpen ? (
-                <ChevronUp className="size-3.5" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="size-3.5" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* 2. Collapsible 3-Step Pairing Onboarding Card */}
-        {onboardingOpen ? (
-          <div className="mt-4 rounded-xl border border-white/15 bg-averse-deep/90 p-4 text-xs text-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-              <div>
-                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-pousse">
-                  3-Step Chrome Extension Pairing
-                </p>
-                <p className="mt-0.5 text-xs text-white/75">
-                  Long-lived <code className="font-mono text-white">elbr_</code> Bearer tokens are
-                  hashed with SHA-256 on the server and revocable in one click.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={pairMutation.isPending}
-                  onClick={handleGenerateToken}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-3.5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:opacity-55"
-                >
-                  {pairMutation.isPending ? (
-                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Plug className="size-3.5" aria-hidden="true" />
-                  )}
-                  <span>Generate Aria elbr_ Token</span>
-                </button>
-                {isPaired ? (
-                  <button
-                    type="button"
-                    disabled={revokeMutation.isPending}
-                    onClick={handleRevokeTokens}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-eclaircie/50 bg-eclaircie/15 px-3 text-xs font-semibold text-eclaircie transition-colors hover:bg-eclaircie/25 disabled:opacity-55"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                    <span>Revoke Active Token</span>
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            {freshToken ? (
-              <div className="mt-3 grid gap-3 rounded-xl border border-pousse/40 bg-averse p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-pousse">
-                    <KeyRound className="size-3.5" aria-hidden="true" />
-                    Shown once: Copy your Aria elbr_ Bearer token now
-                  </span>
-                  <span className="font-mono text-[10.5px] text-white/65">
-                    Prefix: {freshToken.prefix}
-                  </span>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="grid gap-1">
-                    <label
-                      htmlFor="aria-elbr-token"
-                      className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/65"
-                    >
-                      Aria Bearer Token
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        id="aria-elbr-token"
-                        readOnly
-                        value={freshToken.token}
-                        onFocus={(e) => e.currentTarget.select()}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-averse-deep px-2.5 font-mono text-xs text-white focus-visible:outline-2 focus-visible:outline-pousse"
+                {newChatOpen ? (
+                  <div className="space-y-2.5 rounded-2xl border border-border bg-background p-3 text-xs">
+                    <p className="font-semibold text-heading">Start a LinkedIn chat</p>
+                    <div className="flex gap-1.5">
+                      <Input
+                        aria-label="LinkedIn profile URL"
+                        placeholder="https://linkedin.com/in/..."
+                        value={newChatUrl}
+                        onChange={(e) => setNewChatUrl(e.target.value)}
+                        className="h-8 text-xs"
                       />
-                      <button
-                        type="button"
-                        onClick={() => void copyText(freshToken.token, 'elbr_ token')}
-                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-pousse px-3 text-xs font-semibold text-averse hover:bg-pousse/90"
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={startConvMutation.isPending}
+                        onClick={() => void handleStartChatWithUrl()}
                       >
-                        <Copy className="size-3.5" aria-hidden="true" />
-                        <span>Copy</span>
-                      </button>
+                        Open
+                      </Button>
                     </div>
+                    {contacts.length > 0 ? (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {contacts.slice(0, 5).map((ct) => (
+                          <button
+                            key={ct.id}
+                            type="button"
+                            onClick={() => void handleStartChatWithContact(ct)}
+                            className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                          >
+                            {ct.full_name}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="grid gap-1">
-                    <label
-                      htmlFor="aria-endpoint-url"
-                      className="font-mono text-[10px] uppercase tracking-[0.1em] text-white/65"
-                    >
-                      Endpoint URL
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        id="aria-endpoint-url"
-                        readOnly
-                        value={freshToken.endpointBase || endpointBase}
-                        onFocus={(e) => e.currentTarget.select()}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-averse-deep px-2.5 font-mono text-xs text-white focus-visible:outline-2 focus-visible:outline-pousse"
-                      />
+                ) : null}
+              </div>
+
+              <div className="max-h-[560px] divide-y divide-border overflow-y-auto">
+                {conversations.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-muted-foreground">
+                    No LinkedIn conversations yet. Start a chat above or sync your inbox.
+                  </div>
+                ) : (
+                  conversations.map((conv) => {
+                    const selected = activeConversation?.id === conv.id;
+                    return (
                       <button
+                        key={conv.id}
                         type="button"
-                        onClick={() =>
-                          void copyText(freshToken.endpointBase || endpointBase, 'Endpoint URL')
+                        onClick={() => setSelectedConversationId(conv.id)}
+                        className={cn(
+                          'w-full space-y-1.5 p-4 text-left transition-colors',
+                          selected ? 'bg-bruine/70 dark:bg-muted/60' : 'hover:bg-accent/50',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {conv.unread ? (
+                              <span
+                                className="size-2 shrink-0 rounded-full bg-pousse ring-2 ring-averse/20"
+                                aria-label="Unread"
+                              />
+                            ) : null}
+                            <span className="truncate text-sm font-semibold text-heading">
+                              {conv.participant_name}
+                            </span>
+                          </div>
+                          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                            {formatRelativeTime(conv.last_activity_at)}
+                          </span>
+                        </div>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {[conv.participant_headline, conv.participant_company]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <RelationshipPill relationship={conv.relationship} />
+                          {conv.fallback_triggered ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie-soft px-2 py-0.5 text-[10px] font-semibold text-averse">
+                              <ArrowRightLeft className="size-2.5" aria-hidden="true" />
+                              Connect Fallback
+                            </span>
+                          ) : null}
+                        </div>
+                        {conv.last_message_preview ? (
+                          <p className="line-clamp-2 text-xs text-foreground/80">
+                            {conv.last_message_preview}
+                          </p>
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+
+            {/* Right Pane: Conversation Thread & Composer */}
+            <section className="flex min-h-[560px] flex-col rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+              {activeConversation ? (
+                <>
+                  <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-heading">
+                          {activeConversation.participant_name}
+                        </h3>
+                        <RelationshipPill relationship={activeConversation.relationship} />
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {[
+                          activeConversation.participant_headline,
+                          activeConversation.participant_company,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    {safeProfileUrl(
+                      activeConversation.participant_profile_url,
+                      activeConversation.participant_public_id,
+                    ) ? (
+                      <a
+                        href={
+                          safeProfileUrl(
+                            activeConversation.participant_profile_url,
+                            activeConversation.participant_public_id,
+                          )!
                         }
-                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/15"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-averse"
                       >
-                        <Copy className="size-3.5" aria-hidden="true" />
-                        <span>Copy</span>
-                      </button>
+                        View on LinkedIn
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </header>
+
+                  {activeConversation.fallback_triggered ? (
+                    <div className="mx-4 mt-3 flex items-start gap-2 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/70 px-3.5 py-2.5 text-xs text-averse">
+                      <ArrowRightLeft className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        <strong>Automatic Connect Request Fallback:</strong> Because this person was
+                        not yet a 1st-degree connection, Elephant automatically converted your
+                        message into a concise personalized connection request.
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                    {messages.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                        No messages yet. Write a warm note below or insert your Elephant Booking link.
+                      </div>
+                    ) : (
+                      messages.map((msg) => {
+                        const outbound = msg.direction === 'outbound';
+                        return (
+                          <div
+                            key={msg.id}
+                            className={cn(
+                              'flex flex-col gap-1',
+                              outbound ? 'items-end' : 'items-start',
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                'max-w-[82%] rounded-2xl px-4 py-3 text-xs leading-relaxed',
+                                outbound
+                                  ? 'bg-averse text-white'
+                                  : 'border border-border bg-bruine/60 text-foreground dark:bg-muted/60',
+                              )}
+                            >
+                              <p className="whitespace-pre-wrap">{msg.body}</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
+                              <span>{outbound ? 'You' : msg.sender_name}</span>
+                              <span>·</span>
+                              <span>{formatRelativeTime(msg.sent_at)}</span>
+                              {outbound ? (
+                                <DeliveryPill
+                                  status={msg.delivery_status}
+                                  isFallback={msg.kind === 'invite_fallback'}
+                                />
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={messagesEndRef} />
+                  </div>
+
+                  {/* Composer */}
+                  <div className="space-y-3 border-t border-border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setComposerMode('dm')}
+                          className={cn(
+                            'rounded-full px-3 py-1 font-semibold transition-colors',
+                            composerMode === 'dm'
+                              ? 'bg-averse text-white'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          Direct Message
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setComposerMode('invite')}
+                          className={cn(
+                            'rounded-full px-3 py-1 font-semibold transition-colors',
+                            composerMode === 'invite'
+                              ? 'bg-averse text-white'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          Connect Request (300 chars)
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            insertTextIntoComposer(`Feel free to grab a quick slot here: ${bookingUrl}`)
+                          }
+                        >
+                          <Calendar className="size-3.5" aria-hidden="true" />
+                          Insert Booking Link
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            const lp = availableLandings[0];
+                            if (!lp) return;
+                            insertTextIntoComposer(
+                              `Put together a quick tailored brief here: ${originBase}/p/${lp.slug}`,
+                            );
+                          }}
+                        >
+                          <FileText className="size-3.5" aria-hidden="true" />
+                          Insert Landing Page
+                        </Button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      aria-label="LinkedIn message composer"
+                      rows={3}
+                      placeholder={
+                        composerMode === 'invite'
+                          ? 'Write a short, friendly connection note (max 300 characters)...'
+                          : `Write a message to ${activeConversation.participant_name}...`
+                      }
+                      value={composerText}
+                      onChange={(e) => setComposerText(e.target.value)}
+                      maxLength={composerMode === 'invite' ? INVITE_MAX_CHARS + 50 : DM_MAX_CHARS}
+                      className="w-full rounded-2xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px]">
+                        {!toneCheck.passed ? (
+                          <span className="inline-flex items-center gap-1 font-medium text-warning-text">
+                            <AlertTriangle className="size-3.5" aria-hidden="true" />
+                            {toneCheck.issues[0]}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {composerText.length}
+                            {composerMode === 'invite' ? ` / ${INVITE_MAX_CHARS}` : ''} characters ·
+                            Auto-converts to Connect Request if not connected
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={sendMsgMutation.isPending}
+                        disabled={!composerText.trim() || !toneCheck.passed}
+                        onClick={() => void handleSendMessage()}
+                      >
+                        <Send className="size-3.5" aria-hidden="true" />
+                        {composerMode === 'invite' ? 'Send Connect Request' : 'Send Message'}
+                      </Button>
                     </div>
                   </div>
-                </div>
-              </div>
-            ) : null}
-
-            <ol className="mt-3 grid gap-3 sm:grid-cols-3">
-              <li className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5">
-                <Puzzle className="mt-0.5 size-4 shrink-0 text-pousse" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-white">1. Load Chrome Extension</p>
-                  <p className="mt-0.5 text-white/75">
-                    Open <code className="font-mono text-white">chrome://extensions</code>, enable
-                    Developer mode, click <strong>Load unpacked</strong>, and select{' '}
-                    <code className="font-mono text-white">extensions/elephant-linkedin-bridge</code>.
+                </>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+                  <MessageSquare className="size-8 text-muted-foreground" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-heading">
+                    Select a LinkedIn conversation
+                  </p>
+                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                    Choose a thread on the left or start a new chat with any CRM contact or LinkedIn URL.
                   </p>
                 </div>
-              </li>
-              <li className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5">
-                <KeyRound className="mt-0.5 size-4 shrink-0 text-pousse" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-white">2. Generate Aria elbr_ Token</p>
-                  <p className="mt-0.5 text-white/75">
-                    Click <strong>Generate Aria elbr_ Token</strong> above and copy both the token
-                    and Endpoint URL (<code className="font-mono text-white">{endpointBase}</code>).
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5">
-                <UserCheck className="mt-0.5 size-4 shrink-0 text-pousse" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold text-white">3. Paste &amp; Watch Heartbeat</p>
-                  <p className="mt-0.5 text-white/75">
-                    Paste into the extension popup under <strong>Bridge Settings</strong> while
-                    signed in on <code className="font-mono text-white">linkedin.com</code>. Status
-                    lights up green automatically.
-                  </p>
-                </div>
-              </li>
-            </ol>
+              )}
+            </section>
           </div>
-        ) : null}
-      </div>
 
-      {/* 3. Tab Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-bruine/45 px-5 py-2.5 dark:bg-muted/35">
-        <div role="tablist" aria-label="LinkedIn bridge workspace tabs" className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'threads'}
-            onClick={() => setActiveTab('threads')}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors',
-              activeTab === 'threads'
-                ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                : 'text-ardoise hover:bg-card hover:text-foreground dark:text-muted-foreground',
-            )}
-          >
-            <MessageSquare className="size-3.5" aria-hidden="true" />
-            <span>Threads</span>
-            {unreadTotal > 0 ? (
-              <span className="rounded-full bg-pousse px-1.5 py-0.2 font-mono text-[10px] font-bold text-averse">
-                {unreadTotal}
-              </span>
-            ) : null}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'lookup'}
-            onClick={() => setActiveTab('lookup')}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors',
-              activeTab === 'lookup'
-                ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                : 'text-ardoise hover:bg-card hover:text-foreground dark:text-muted-foreground',
-            )}
-          >
-            <UserPlus className="size-3.5" aria-hidden="true" />
-            <span>Profile Lookup &amp; Clipper</span>
-            <span className="rounded-full bg-bruine px-1.5 font-mono text-[10px] text-averse dark:bg-muted dark:text-foreground">
-              {candidates.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'jobs'}
-            onClick={() => setActiveTab('jobs')}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors',
-              activeTab === 'jobs'
-                ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                : 'text-ardoise hover:bg-card hover:text-foreground dark:text-muted-foreground',
-            )}
-          >
-            <ListChecks className="size-3.5" aria-hidden="true" />
-            <span>Job Queue &amp; Policy</span>
-            {(jobSummary?.queued ?? 0) + (jobSummary?.leased ?? 0) > 0 ? (
-              <span className="rounded-full bg-eclaircie px-1.5 font-mono text-[10px] font-bold text-averse">
-                {(jobSummary?.queued ?? 0) + (jobSummary?.leased ?? 0)}
-              </span>
-            ) : null}
-          </button>
-        </div>
-
-        <span className="font-mono text-[11px] text-ardoise dark:text-muted-foreground">
-          Bridge API: <code className="text-foreground">/bridge/linkedin/*</code>
-        </span>
-      </div>
-
-      {/* =================================================================== */}
-      {/* TAB 1: THREADS (ThreadView)                                         */}
-      {/* =================================================================== */}
-      {activeTab === 'threads' ? (
-        <div className="grid lg:grid-cols-[310px_1fr]">
-          {/* Left: Synced Conversation List */}
-          <div className="border-b border-border p-4 lg:border-r lg:border-b-0">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search
-                  className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-ardoise"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={threadSearch}
-                  onChange={(e) => setThreadSearch(e.target.value)}
-                  placeholder="Search LinkedIn threads..."
-                  aria-label="Search LinkedIn threads"
-                  className="h-8 w-full rounded-lg border border-border bg-bruine/40 pr-2.5 pl-8 text-xs text-foreground placeholder:text-ardoise focus-visible:outline-2 focus-visible:outline-ring dark:bg-muted/40"
-                />
-              </div>
-              {contacts.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setShowContactPicker((v) => !v)}
-                  title="Start thread with CRM contact"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-accent"
-                >
-                  <Users className="size-3.5" aria-hidden="true" />
-                  <span>CRM</span>
-                </button>
-              ) : null}
-            </div>
-
-            {showContactPicker ? (
-              <div className="mt-2.5 rounded-xl border border-border bg-bruine/45 p-2.5 dark:bg-muted/45">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ardoise">
-                    Open CRM Contact Thread
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowContactPicker(false)}
-                    className="text-xs text-ardoise hover:text-foreground"
-                  >
-                    Close
-                  </button>
+          {/* Collapsible Saved LinkedIn Profiles & Quick Lookup */}
+          <section className="rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+            <button
+              type="button"
+              onClick={() => setSavedProfilesOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <Users className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold text-heading">
+                    Saved LinkedIn Profiles ({candidates.length})
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Profiles saved from Chrome or looked up by URL, ready to add to CRM or Sequences
+                  </p>
                 </div>
-                <div className="grid max-h-40 gap-1 overflow-y-auto">
-                  {contacts.map((ct) => (
-                    <button
-                      key={ct.id}
-                      type="button"
-                      onClick={() => handleOpenThreadForContact(ct)}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-card px-2.5 py-1.5 text-left text-xs hover:border-averse"
+              </div>
+              {savedProfilesOpen ? (
+                <ChevronUp className="size-4 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+              )}
+            </button>
+
+            {savedProfilesOpen ? (
+              <div className="space-y-4 border-t border-border p-5">
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    aria-label="Look up a LinkedIn profile URL"
+                    placeholder="Paste a LinkedIn URL (https://linkedin.com/in/...) to look up and save"
+                    value={profileLookupUrl}
+                    onChange={(e) => setProfileLookupUrl(e.target.value)}
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={lookupMutation.isPending}
+                    disabled={!profileLookupUrl.trim()}
+                    onClick={() => void handleLookupProfile()}
+                  >
+                    <Search className="size-3.5" aria-hidden="true" />
+                    Look Up Profile
+                  </Button>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  {candidates.map((cand) => (
+                    <div
+                      key={cand.id}
+                      className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
                     >
-                      <span className="truncate font-medium text-heading">{ct.full_name}</span>
-                      <span className="shrink-0 font-mono text-[10px] text-ardoise">
-                        {ct.linkedin_slug || 'Open'}
-                      </span>
-                    </button>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-heading">{cand.full_name}</p>
+                        <p className="mt-0.5 text-muted-foreground">
+                          {[cand.headline, cand.company_name].filter(Boolean).join(' · ')}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <RelationshipPill relationship={cand.relationship} />
+                          {cand.crm_contact_id ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2 py-0.5 text-[10px] font-semibold text-averse">
+                              <UserCheck className="size-3" aria-hidden="true" />
+                              In Elephant CRM
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-col gap-1.5">
+                        {!cand.crm_contact_id ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={promoteMutation.isPending}
+                            onClick={() =>
+                              void promoteMutation
+                                .mutateAsync({ candidateId: cand.id })
+                                .then(() =>
+                                  toast.success({ title: `Added ${cand.full_name} to Elephant CRM` }),
+                                )
+                            }
+                          >
+                            Add to CRM
+                          </Button>
+                        ) : null}
+                        {activeCampaign ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              void enrollMutation
+                                .mutateAsync({
+                                  campaignId: activeCampaign.id,
+                                  input: { candidate_ids: [cand.id] },
+                                })
+                                .then(() =>
+                                  toast.success({
+                                    title: `Enrolled ${cand.full_name} in ${activeCampaign.name}`,
+                                  }),
+                                )
+                            }
+                          >
+                            Add to Sequence
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>
             ) : null}
+          </section>
+        </div>
+      ) : null}
 
-            <div
-              role="listbox"
-              aria-label="Synced LinkedIn conversations"
-              className="mt-3 grid max-h-[520px] gap-2 overflow-y-auto pr-0.5"
-            >
-              {conversationsQuery.isLoading ? (
-                <div className="flex items-center justify-center py-10 text-xs text-ardoise">
-                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                  Loading synced threads...
+      {/* =================================================================== */}
+      {/* SECTION 3: SETUP & CONNECT TOKEN (3-STEP VISUAL WIZARD)             */}
+      {/* =================================================================== */}
+      {activeSection === 'setup' ? (
+        <div className="space-y-6">
+          {/* 3-Step Visual Wizard */}
+          <div className="grid gap-5 lg:grid-cols-3">
+            {/* STEP 1: Download & Install Chrome Extension */}
+            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
+                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                      1
+                    </span>
+                    Install Extension
+                  </span>
+                  {bridge.detected ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-pousse px-2.5 py-0.5 text-[11px] font-semibold text-averse">
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                      Detected (v{bridge.status?.version || '1.2.0'})
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-bruine px-2.5 py-0.5 text-[11px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
+                      30-sec setup
+                    </span>
+                  )}
                 </div>
-              ) : conversations.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-bruine/35 p-4 text-xs text-ardoise">
-                  No LinkedIn conversations synced yet. Pair the extension or open a CRM contact
-                  thread above.
-                </div>
-              ) : (
-                conversations.map((conv) => {
-                  const selected = conv.id === activeConversation?.id;
-                  return (
-                    <button
-                      key={conv.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onClick={() => setSelectedConversationId(conv.id)}
-                      className={cn(
-                        'grid gap-1.5 rounded-xl border p-3 text-left transition-colors',
-                        selected
-                          ? 'border-averse bg-averse text-white dark:border-pousse'
-                          : 'border-border bg-bruine/35 text-foreground hover:border-averse/45 hover:bg-bruine/70 dark:bg-muted/30',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
-                          {conv.unread ? (
-                            <span
-                              className="size-2 shrink-0 rounded-full bg-pousse"
-                              aria-label="Unread reply"
-                            />
-                          ) : null}
-                          <span className="truncate">{conv.participant_name}</span>
-                        </span>
-                        <span
-                          className={cn(
-                            'shrink-0 font-mono text-[10px]',
-                            selected ? 'text-white/70' : 'text-ardoise dark:text-muted-foreground',
-                          )}
-                        >
-                          {formatRelativeTime(conv.last_activity_at)}
-                        </span>
-                      </div>
 
-                      {conv.participant_headline ? (
-                        <span
-                          className={cn(
-                            'truncate text-xs',
-                            selected ? 'text-white/80' : 'text-ardoise dark:text-muted-foreground',
-                          )}
-                        >
-                          {conv.participant_headline}
-                        </span>
-                      ) : null}
+                <h3 className="text-base font-bold text-heading">
+                  Download Elephant LinkedIn Sync
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Runs directly inside your own Chrome browser so your LinkedIn cookies stay 100%
+                  private on your device.
+                </p>
 
-                      {conv.last_message_preview ? (
-                        <p
-                          className={cn(
-                            'line-clamp-2 text-xs leading-snug',
-                            selected ? 'text-white/85' : 'text-foreground/80',
-                          )}
-                        >
-                          {conv.last_message_direction === 'outbound' ? 'You: ' : ''}
-                          {conv.last_message_preview}
-                        </p>
-                      ) : null}
-
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        <RelationshipBadge relationship={conv.relationship} />
-                        {conv.fallback_triggered ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-averse">
-                            <ArrowRightLeft className="size-2.5" aria-hidden="true" />
-                            DM -&gt; Invite Fallback
-                          </span>
-                        ) : null}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* Right: Live ThreadView & Optimistic Composer */}
-          <div className="flex min-h-[540px] flex-col justify-between p-4">
-            {!activeConversation ? (
-              <div className="grid flex-1 place-items-center text-center text-xs text-ardoise">
-                Select a LinkedIn thread on the left to read messages and reply.
+                <ol className="space-y-2 rounded-2xl bg-bruine/55 p-3.5 text-xs text-foreground dark:bg-muted/40">
+                  <li className="flex gap-2">
+                    <span className="font-mono font-bold text-averse dark:text-pousse">1.</span>
+                    <span>Click Download below and unzip the downloaded file.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-mono font-bold text-averse dark:text-pousse">2.</span>
+                    <span>
+                      Open <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px]">chrome://extensions</code> and turn{' '}
+                      <strong>Developer mode</strong> ON.
+                    </span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-mono font-bold text-averse dark:text-pousse">3.</span>
+                    <span>
+                      Click <strong>Load unpacked</strong> and select the{' '}
+                      <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px]">elephant-linkedin-sync</code> folder.
+                    </span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="font-mono font-bold text-averse dark:text-pousse">4.</span>
+                    <span>Stay signed in on linkedin.com in Chrome.</span>
+                  </li>
+                </ol>
               </div>
-            ) : (
-              <>
-                {/* Thread Header */}
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-display text-base font-bold text-heading">
-                        {activeConversation.participant_name}
-                      </h4>
-                      <RelationshipBadge relationship={activeConversation.relationship} />
-                    </div>
-                    <p className="mt-0.5 text-xs text-ardoise dark:text-muted-foreground">
-                      {[
-                        activeConversation.participant_headline,
-                        activeConversation.participant_company &&
-                        !activeConversation.participant_headline?.includes(
-                          activeConversation.participant_company,
-                        )
-                          ? activeConversation.participant_company
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Synced LinkedIn thread'}
-                    </p>
-                  </div>
-                  {safeProfileUrl(
-                    activeConversation.participant_profile_url,
-                    activeConversation.participant_public_id,
-                  ) ? (
-                    <a
-                      href={
-                        safeProfileUrl(
-                          activeConversation.participant_profile_url,
-                          activeConversation.participant_public_id,
-                        )!
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
-                    >
-                      <span>View on LinkedIn</span>
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </a>
-                  ) : null}
+
+              <a
+                href={downloadExtensionZipUrl()}
+                download="elephant-linkedin-sync-extension.zip"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-pousse px-4 py-2.5 text-xs font-bold text-averse transition-opacity hover:opacity-90"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                Download Chrome Extension (.zip)
+              </a>
+            </section>
+
+            {/* STEP 2: Generate & Connect Your Private Token */}
+            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
+                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                      2
+                    </span>
+                    Connect Token
+                  </span>
+                  {isPaired ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2.5 py-0.5 text-[11px] font-semibold text-averse">
+                      <KeyRound className="size-3" aria-hidden="true" />
+                      Token Active
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-eclaircie-soft px-2.5 py-0.5 text-[11px] font-semibold text-averse">
+                      Not connected
+                    </span>
+                  )}
                 </div>
 
-                {/* Automatic DM -> Invite Fallback Banner */}
-                {activeConversation.fallback_triggered && activeConversation.fallback_note ? (
-                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-eclaircie bg-eclaircie-soft px-3.5 py-2.5 text-xs text-averse">
-                    <ArrowRightLeft className="mt-0.5 size-4 shrink-0 text-averse" aria-hidden="true" />
-                    <div>
-                      <span className="font-semibold">Automatic DM -&gt; Invite Fallback: </span>
-                      <span>{activeConversation.fallback_note}</span>
+                <h3 className="text-base font-bold text-heading">
+                  Generate Your Private Connect Token
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Links your browser extension securely to Elephant. Shown once and stored only as a
+                  one-way hash. You can revoke it anytime.
+                </p>
+
+                {mintedToken ? (
+                  <div className="space-y-2.5 rounded-2xl border border-averse/30 bg-averse p-3.5 text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-pousse">
+                        Your new Connect Token (shown once)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyToken()}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
+                      >
+                        {tokenCopied ? (
+                          <Check className="size-3 text-pousse" aria-hidden="true" />
+                        ) : (
+                          <Copy className="size-3" aria-hidden="true" />
+                        )}
+                        {tokenCopied ? 'Copied' : 'Copy Token'}
+                      </button>
                     </div>
+                    <input
+                      aria-label="Generated Connect Token"
+                      readOnly
+                      value={mintedToken}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full rounded-xl bg-black/35 px-3 py-2 font-mono text-xs text-white focus:outline-none"
+                    />
+                    {bridge.detected ? (
+                      <button
+                        type="button"
+                        disabled={autoPairing}
+                        onClick={() => void handleAutoPair()}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-pousse px-3.5 py-2 text-xs font-bold text-averse hover:opacity-90 disabled:opacity-60"
+                      >
+                        {autoPairing ? (
+                          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Zap className="size-3.5" aria-hidden="true" />
+                        )}
+                        {autoPairSuccess ? 'Paired with Chrome Extension' : 'Auto-Pair Now'}
+                      </button>
+                    ) : (
+                      <p className="text-[11px] text-white/80">
+                        Open the Elephant icon in Chrome, expand Connection Settings, paste this
+                        token, and click Save &amp; Connect.
+                      </p>
+                    )}
+                  </div>
+                ) : status?.active_token ? (
+                  <div className="space-y-1.5 rounded-2xl border border-border bg-background/60 p-3.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-heading">Active Connect Token</span>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {status.active_token.token_prefix}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Created {formatRelativeTime(status.active_token.created_at)} · Last seen{' '}
+                      {formatRelativeTime(status.active_token.last_seen_at)}
+                    </p>
                   </div>
                 ) : null}
-
-                {/* Messages Feed */}
-                <div className="my-3 grid max-h-[300px] content-start gap-3 overflow-y-auto pr-1">
-                  {activeMessages.length === 0 && !optimisticBubble ? (
-                    <p className="py-8 text-center text-xs text-ardoise">
-                      No messages in this thread yet. Write your first message or invite note below.
-                    </p>
-                  ) : (
-                    activeMessages.map((msg) => {
-                      const outbound = msg.direction === 'outbound';
-                      const linkedJob = msg.job_id
-                        ? activeThreadJobs.find((j) => j.id === msg.job_id) ?? null
-                        : null;
-                      const isFallbackBubble = msg.kind === 'invite_fallback';
-                      return (
-                        <div
-                          key={msg.id}
-                          className={cn('flex flex-col gap-1', outbound ? 'items-end' : 'items-start')}
-                        >
-                          <div
-                            className={cn(
-                              'max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
-                              isFallbackBubble
-                                ? 'border-2 border-eclaircie bg-averse text-white'
-                                : outbound
-                                  ? 'bg-averse text-white'
-                                  : 'border border-border bg-bruine/65 text-foreground dark:bg-muted/60',
-                            )}
-                          >
-                            {isFallbackBubble ? (
-                              <div className="mb-1 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-eclaircie">
-                                <ArrowRightLeft className="size-3" aria-hidden="true" />
-                                <span>Automatic DM -&gt; Invite Fallback ({msg.body.length}/300)</span>
-                              </div>
-                            ) : null}
-                            <p className="whitespace-pre-wrap">{msg.body}</p>
-                            {msg.error_detail ? (
-                              <p className="mt-1.5 rounded-lg bg-white/10 px-2 py-1 text-[11px] text-eclaircie-soft">
-                                {msg.error_detail}
-                              </p>
-                            ) : null}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 px-1 text-[11px] text-ardoise dark:text-muted-foreground">
-                            <span>
-                              {msg.sender_name} · {formatRelativeTime(msg.sent_at)}
-                            </span>
-                            {outbound ? (
-                              <DeliveryStatusPill
-                                status={msg.delivery_status}
-                                isFallback={isFallbackBubble}
-                              />
-                            ) : null}
-                            {linkedJob &&
-                            (linkedJob.status === 'failed' || linkedJob.status === 'cancelled') ? (
-                              <button
-                                type="button"
-                                onClick={() => handleRetryJob(linkedJob.id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[10.5px] font-semibold text-foreground hover:bg-accent"
-                              >
-                                <RotateCcw className="size-2.5" aria-hidden="true" />
-                                Retry
-                              </button>
-                            ) : null}
-                            {linkedJob &&
-                            (linkedJob.status === 'queued' ||
-                              linkedJob.status === 'leased' ||
-                              (linkedJob.op === 'send_invite' &&
-                                linkedJob.status === 'completed')) ? (
-                              <button
-                                type="button"
-                                onClick={() => handleWithdrawJob(linkedJob.id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[10.5px] font-semibold text-foreground hover:bg-accent"
-                              >
-                                <XCircle className="size-2.5" aria-hidden="true" />
-                                Withdraw
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-
-                  {optimisticBubble && optimisticBubble.conversationId === activeConversation.id ? (
-                    <div className="flex flex-col items-end gap-1 opacity-80">
-                      <div className="max-w-[85%] rounded-2xl bg-averse px-3.5 py-2.5 text-sm text-white">
-                        <p className="whitespace-pre-wrap">{optimisticBubble.body}</p>
-                      </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-ardoise">
-                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                        Queueing {optimisticBubble.mode === 'invite' ? 'invite' : 'message'}...
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* Composer */}
-                <form onSubmit={handleSendMessage} className="grid gap-2.5 border-t border-border pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div
-                      role="group"
-                      aria-label="Send mode"
-                      className="inline-flex rounded-full border border-border bg-bruine/60 p-0.5 dark:bg-muted/50"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={composerMode === 'dm'}
-                        onClick={() => setComposerMode('dm')}
-                        className={cn(
-                          'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                          composerMode === 'dm'
-                            ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                            : 'text-ardoise hover:text-foreground',
-                        )}
-                      >
-                        Direct Message
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={composerMode === 'invite'}
-                        onClick={() => setComposerMode('invite')}
-                        className={cn(
-                          'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                          composerMode === 'invite'
-                            ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                            : 'text-ardoise hover:text-foreground',
-                        )}
-                      >
-                        Connection Invite (300 chars)
-                      </button>
-                    </div>
-
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10.5px] font-semibold',
-                        localHumanizer.passed
-                          ? 'bg-pousse-soft text-averse'
-                          : 'bg-eclaircie-soft text-averse',
-                      )}
-                    >
-                      {localHumanizer.passed ? (
-                        <ShieldCheck className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle className="size-3.5" aria-hidden="true" />
-                      )}
-                      {localHumanizer.passed
-                        ? 'Humanizer pass'
-                        : localHumanizer.issues[0] ?? 'Review wording'}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-border bg-bruine/35 p-2.5 focus-within:border-averse dark:bg-muted/30 dark:focus-within:border-pousse">
-                    <textarea
-                      ref={textareaRef}
-                      rows={3}
-                      value={composerText}
-                      onChange={(e) => setComposerText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          handleSendMessage(e);
-                        }
-                      }}
-                      placeholder={
-                        composerMode === 'invite'
-                          ? `Write a concise invite note for ${activeConversation.participant_name} (max 300 chars)...`
-                          : `Reply to ${activeConversation.participant_name} (auto-falls back to a 300-char invite if not connected)...`
-                      }
-                      aria-label="LinkedIn message composer"
-                      className="max-h-[200px] min-h-[76px] w-full resize-none bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-ardoise/75"
-                    />
-                    <div className="mt-1.5 flex items-center justify-between border-t border-border/70 pt-1.5 text-[11px]">
-                      <span className="text-ardoise dark:text-muted-foreground">
-                        Enter to queue · Shift+Enter for new line
-                      </span>
-                      <span
-                        className={cn(
-                          'font-mono font-medium tabular-nums',
-                          overLimit
-                            ? 'rounded-full bg-eclaircie-soft px-2 py-0.5 text-averse'
-                            : 'text-ardoise dark:text-muted-foreground',
-                        )}
-                      >
-                        {charCount} / {maxChars}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!bookingUrl.trim()}
-                      onClick={handleInsertBookingLink}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
-                    >
-                      <Calendar className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
-                      <span>Insert Booking Link</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyAndOpenProfile()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
-                    >
-                      <Copy className="size-3.5" aria-hidden="true" />
-                      <span>Copy &amp; Open Profile</span>
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={!canSend}
-                      className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:opacity-50"
-                    >
-                      {sendMsgMutation.isPending ? (
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Send className="size-3.5" aria-hidden="true" />
-                      )}
-                      <span>
-                        {composerMode === 'invite' ? 'Queue Invite' : 'Send via Bridge'}
-                      </span>
-                    </button>
-                  </div>
-                </form>
-              </>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {/* =================================================================== */}
-      {/* TAB 2: PROFILE LOOKUP & CLIPPER (ProfileLookup)                     */}
-      {/* =================================================================== */}
-      {activeTab === 'lookup' ? (
-        <div className="grid gap-5 p-5">
-          {/* Lookup Bar */}
-          <form
-            onSubmit={handleLookupSubmit}
-            className="grid gap-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-display text-sm font-bold text-heading">
-                  Live LinkedIn Profile Lookup
-                </h4>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Paste any LinkedIn profile URL or <code className="font-mono">/in/username</code>{' '}
-                  handle to check CRM instantly and queue a live Voyager profile refresh.
-                </p>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder="https://www.linkedin.com/in/clara-lindqvist-platform or /in/username"
-                aria-label="LinkedIn profile URL or handle"
-                className="h-9 min-w-[240px] flex-1 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-ardoise focus-visible:outline-2 focus-visible:outline-ring"
-              />
-              <button
-                type="submit"
-                disabled={!lookupInput.trim() || lookupMutation.isPending}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
-              >
-                {lookupMutation.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Search className="size-3.5" aria-hidden="true" />
-                )}
-                <span>Resolve &amp; Queue Voyager Refresh</span>
-              </button>
-            </div>
 
-            {lastLookupBanner ? (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pousse/60 bg-pousse-soft px-3 py-2 text-xs text-averse"
-              >
-                <span>
-                  <strong>{lastLookupBanner.name}</strong>{' '}
-                  {lastLookupBanner.instantMatch
-                    ? 'matched existing workspace records and queued a live Voyager refresh.'
-                    : 'queued for live Voyager profile read via Chrome extension.'}
-                </span>
-                <a
-                  href={lastLookupBanner.profileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold underline"
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={pairMutation.isPending}
+                  onClick={() => void handleGenerateToken()}
+                  className="flex-1"
                 >
-                  Open LinkedIn
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
+                  <KeyRound className="size-3.5" aria-hidden="true" />
+                  {isPaired ? 'Generate New Token' : 'Generate Connect Token'}
+                </Button>
+                {isPaired ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={revokeMutation.isPending}
+                    onClick={() => void handleRevokeToken()}
+                  >
+                    Revoke
+                  </Button>
+                ) : null}
               </div>
-            ) : null}
-          </form>
+            </section>
 
-          {/* Clipped Candidates Pool */}
-          <div className="grid gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-display text-sm font-bold text-heading">
-                  Clipped LinkedIn Candidates ({candidates.length})
-                </h4>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Profiles clipped from Chrome or looked up via Voyager. Promote to CRM in one click.
-                </p>
-              </div>
-              <div className="relative w-60">
-                <Search
-                  className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-ardoise"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={candidateSearch}
-                  onChange={(e) => setCandidateSearch(e.target.value)}
-                  placeholder="Filter candidates..."
-                  aria-label="Filter clipped candidates"
-                  className="h-8 w-full rounded-lg border border-border bg-bruine/40 pr-2.5 pl-8 text-xs text-foreground placeholder:text-ardoise"
-                />
-              </div>
-            </div>
-
-            {candidates.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-bruine/35 p-6 text-center text-xs text-ardoise">
-                No clipped candidates yet. Look up a LinkedIn URL above or click Clip Current
-                LinkedIn Profile in the Chrome extension popup.
-              </div>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {candidates.map((cand) => {
-                  const inCrm = Boolean(cand.crm_contact_id || cand.crm_linked);
-                  return (
-                    <article
-                      key={cand.id}
-                      className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-bruine/25 p-4 dark:bg-muted/25"
-                    >
-                      <div className="grid gap-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h5 className="truncate font-display text-sm font-bold text-heading">
-                              {cand.full_name}
-                            </h5>
-                            <p className="truncate text-xs text-ardoise dark:text-muted-foreground">
-                              {cand.headline || 'LinkedIn Member'}
-                            </p>
-                          </div>
-                          <RelationshipBadge relationship={cand.relationship} />
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ardoise dark:text-muted-foreground">
-                          {cand.company_name ? (
-                            <span className="rounded-md border border-border bg-card px-2 py-0.5 font-medium text-foreground">
-                              {cand.company_name}
-                            </span>
-                          ) : null}
-                          <span className="rounded-md bg-bruine px-2 py-0.5 font-mono text-[10px] text-averse dark:bg-muted dark:text-foreground">
-                            {cand.source === 'extension_clip' ? 'Extension Clip' : 'Voyager Lookup'}
-                          </span>
-                        </div>
-
-                        {cand.summary_lines.length > 0 ? (
-                          <ul className="mt-1 grid gap-1 text-xs text-foreground/80">
-                            {cand.summary_lines.slice(0, 2).map((line, idx) => (
-                              <li key={idx} className="line-clamp-2">
-                                · {line}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-                        {inCrm ? (
-                          <span className="inline-flex h-8 items-center gap-1 rounded-full bg-pousse-soft px-3 text-xs font-semibold text-averse">
-                            <Check className="size-3.5" aria-hidden="true" />
-                            In Elephant CRM
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={promoteMutation.isPending}
-                            onClick={() => handlePromoteCandidate(cand)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-3 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
-                          >
-                            <UserPlus className="size-3.5" aria-hidden="true" />
-                            <span>Add to CRM &amp; Sequence</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleOpenThreadForCandidate(cand)}
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
-                        >
-                          <MessageSquare className="size-3" aria-hidden="true" />
-                          <span>Message</span>
-                        </button>
-                        <a
-                          href={cand.profile_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${cand.full_name} on LinkedIn`}
-                          className="ml-auto inline-flex size-8 items-center justify-center rounded-full border border-border bg-card text-ardoise hover:text-foreground"
-                        >
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
-                        </a>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {/* =================================================================== */}
-      {/* TAB 3: JOB QUEUE & POLICY                                           */}
-      {/* =================================================================== */}
-      {activeTab === 'jobs' ? (
-        <div className="grid gap-5 p-5 lg:grid-cols-[340px_1fr]">
-          {/* Left: Policy Guardrails & Safety Sliders */}
-          <form
-            onSubmit={handleSavePolicy}
-            className="grid content-start gap-4 rounded-2xl border border-border bg-bruine/35 p-4 dark:bg-muted/30"
-          >
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-              <Sliders className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
-              <div>
-                <h4 className="font-display text-sm font-bold text-heading">
-                  Daily Safety Caps &amp; Guardrails
-                </h4>
-                <p className="text-[11px] text-ardoise dark:text-muted-foreground">
-                  Enforced server-side before any extension job is leased.
-                </p>
-              </div>
-            </div>
-
-            <label className="grid gap-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-heading">Daily Invite Limit</span>
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {policyDraft.daily_invite_limit} / day
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={60}
-                value={policyDraft.daily_invite_limit}
-                onChange={(e) =>
-                  setPolicyDraft((prev) => ({
-                    ...prev,
-                    daily_invite_limit: Number(e.target.value),
-                  }))
-                }
-                className="accent-averse dark:accent-pousse"
-              />
-            </label>
-
-            <label className="grid gap-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-heading">Daily Direct Message Limit</span>
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {policyDraft.daily_dm_limit} / day
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={120}
-                value={policyDraft.daily_dm_limit}
-                onChange={(e) =>
-                  setPolicyDraft((prev) => ({
-                    ...prev,
-                    daily_dm_limit: Number(e.target.value),
-                  }))
-                }
-                className="accent-averse dark:accent-pousse"
-              />
-            </label>
-
-            <label className="grid gap-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-heading">Weekly Invite Limit</span>
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {policyDraft.weekly_invite_limit} / 7d
-                </span>
-              </div>
-              <input
-                type="range"
-                min={5}
-                max={150}
-                value={policyDraft.weekly_invite_limit}
-                onChange={(e) =>
-                  setPolicyDraft((prev) => ({
-                    ...prev,
-                    weekly_invite_limit: Number(e.target.value),
-                  }))
-                }
-                className="accent-averse dark:accent-pousse"
-              />
-            </label>
-
-            <label className="grid gap-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-heading">Minimum Pacing Gap</span>
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {policyDraft.min_gap_seconds}s
-                </span>
-              </div>
-              <input
-                type="range"
-                min={15}
-                max={300}
-                step={15}
-                value={policyDraft.min_gap_seconds}
-                onChange={(e) =>
-                  setPolicyDraft((prev) => ({
-                    ...prev,
-                    min_gap_seconds: Number(e.target.value),
-                  }))
-                }
-                className="accent-averse dark:accent-pousse"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs">
-              <div>
-                <p className="font-semibold text-heading">Quiet Hours (20:00 to 08:00 UTC)</p>
-                <p className="text-[11px] text-ardoise dark:text-muted-foreground">
-                  Holds outbound jobs until daytime window opens.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={policyDraft.quiet_hours_enabled}
-                onChange={(e) =>
-                  setPolicyDraft((prev) => ({
-                    ...prev,
-                    quiet_hours_enabled: e.target.checked,
-                  }))
-                }
-                className="size-4 accent-averse dark:accent-pousse"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={policyMutation.isPending}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-55"
-            >
-              {policyMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <ShieldCheck className="size-3.5" aria-hidden="true" />
-              )}
-              <span>Save Policy Guardrails</span>
-            </button>
-          </form>
-
-          {/* Right: Live Extension Job Queue */}
-          <div className="grid content-start gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="font-display text-sm font-bold text-heading">
-                  Live Extension Job Queue (CAS 90s Leases)
-                </h4>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  At-most-once delivery with automatic lease recovery after 90 seconds.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(['all', 'queued', 'leased', 'completed', 'failed'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setJobStatusFilter(st)}
+            {/* STEP 3: Sync LinkedIn Now */}
+            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
+                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                      3
+                    </span>
+                    Verify &amp; Sync
+                  </span>
+                  <span
                     className={cn(
-                      'rounded-full px-2.5 py-1 font-mono text-[10.5px] font-semibold uppercase transition-colors',
-                      jobStatusFilter === st
-                        ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                        : 'bg-bruine/60 text-ardoise hover:text-foreground dark:bg-muted/50',
+                      'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                      isConnected
+                        ? 'bg-pousse text-averse'
+                        : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
                     )}
                   >
-                    {st}
-                  </button>
-                ))}
+                    {isConnected ? 'Live' : 'Waiting for Sync'}
+                  </span>
+                </div>
+
+                <h3 className="text-base font-bold text-heading">Sync Your LinkedIn Account</h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Pulls your connected LinkedIn identity and recent inbox threads so Automatic
+                  Reach-Out can detect replies and run safely.
+                </p>
+
+                <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">LinkedIn Profile</span>
+                    <span className="font-semibold text-heading">
+                      {status?.account?.account_name || 'Not synced yet'}
+                    </span>
+                  </div>
+                  {status?.account?.headline ? (
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {status.account.headline}
+                    </p>
+                  ) : null}
+                  <div className="flex items-center justify-between border-t border-border pt-2">
+                    <span className="text-muted-foreground">Last Inbox Sync</span>
+                    <span className="font-mono text-[11px] text-foreground">
+                      {formatRelativeTime(status?.account?.last_inbox_sync_at)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Today&apos;s Activity</span>
+                    <span className="font-mono text-[11px] text-foreground">
+                      {status?.usage?.invites_today ?? 0}/{status?.usage?.daily_invite_limit ?? 20}{' '}
+                      invites · {status?.usage?.dms_today ?? 0}/{status?.usage?.daily_dm_limit ?? 40}{' '}
+                      messages
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <Button
+                size="sm"
+                variant="primary"
+                loading={testSyncMutation.isPending}
+                onClick={() => void handleSyncLinkedInNow()}
+                className="w-full"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Sync LinkedIn Now
+              </Button>
+            </section>
+          </div>
+
+          {/* Daily Pacing & Safety Controls */}
+          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Sliders className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <div>
+                  <h3 className="text-sm font-bold text-heading">Daily Pacing &amp; Account Safety</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Keep your LinkedIn account healthy with natural daily limits and quiet hours.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs">
+                <span className="font-semibold text-heading">
+                  {isPaused ? 'Sending Paused' : 'Sending Active'}
+                </span>
+                <Switch
+                  aria-label="Pause or resume all LinkedIn sending"
+                  checked={!isPaused}
+                  onCheckedChange={(active) =>
+                    void policyMutation
+                      .mutateAsync({ paused: !active })
+                      .then(() =>
+                        toast.success({
+                          title: active ? 'LinkedIn sending resumed' : 'LinkedIn sending paused',
+                        }),
+                      )
+                  }
+                />
               </div>
             </div>
 
-            {jobs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-bruine/35 p-6 text-center text-xs text-ardoise">
-                No jobs match this filter. Queue a message or profile lookup to inspect live CAS
-                leasing.
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="pacing-invites" className="font-semibold text-heading">
+                    Daily Connect Requests
+                  </Label>
+                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                    {dailyInviteCap} / day
+                  </span>
+                </div>
+                <input
+                  id="pacing-invites"
+                  type="range"
+                  min={5}
+                  max={50}
+                  value={dailyInviteCap}
+                  onChange={(e) => setDailyInviteCap(Number(e.target.value))}
+                  className="w-full accent-averse"
+                />
+                <p className="text-[11px] text-muted-foreground">Recommended: 15 to 25 per day</p>
               </div>
-            ) : (
-              <div className="grid max-h-[460px] gap-2 overflow-y-auto pr-0.5">
-                {jobs.map((job) => (
-                  <div
-                    key={job.id}
-                    className="grid gap-2 rounded-xl border border-border bg-card p-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-averse px-2 py-0.5 font-mono text-[10.5px] font-semibold text-pousse">
-                          {job.op}
-                        </span>
-                        <span className="font-semibold text-heading">
-                          {job.recipient_name || job.recipient_public_id || job.id}
-                        </span>
-                        <DeliveryStatusPill status={job.status} isFallback={job.is_fallback} />
+
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="pacing-dms" className="font-semibold text-heading">
+                    Daily Direct Messages
+                  </Label>
+                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                    {dailyDmCap} / day
+                  </span>
+                </div>
+                <input
+                  id="pacing-dms"
+                  type="range"
+                  min={5}
+                  max={100}
+                  value={dailyDmCap}
+                  onChange={(e) => setDailyDmCap(Number(e.target.value))}
+                  className="w-full accent-averse"
+                />
+                <p className="text-[11px] text-muted-foreground">Recommended: 30 to 50 per day</p>
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="pacing-gap" className="font-semibold text-heading">
+                    Pause Between Actions
+                  </Label>
+                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                    {minGapSec}s
+                  </span>
+                </div>
+                <input
+                  id="pacing-gap"
+                  type="range"
+                  min={30}
+                  max={300}
+                  step={15}
+                  value={minGapSec}
+                  onChange={(e) => setMinGapSec(Number(e.target.value))}
+                  className="w-full accent-averse"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Spaces out sends naturally in Chrome
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <Switch
+                  aria-label="Enable quiet hours"
+                  checked={quietHoursEnabled}
+                  onCheckedChange={setQuietHoursEnabled}
+                />
+                <span className="font-semibold text-heading">Quiet hours (UTC)</span>
+                {quietHoursEnabled ? (
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label="Quiet hours start UTC"
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={quietStartUtc}
+                      onChange={(e) =>
+                        setQuietStartUtc(Math.max(0, Math.min(23, Number(e.target.value) || 0)))
+                      }
+                      className="h-8 w-16 text-center font-mono text-xs"
+                    />
+                    <span className="text-muted-foreground">to</span>
+                    <Input
+                      aria-label="Quiet hours end UTC"
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={quietEndUtc}
+                      onChange={(e) =>
+                        setQuietEndUtc(Math.max(0, Math.min(23, Number(e.target.value) || 0)))
+                      }
+                      className="h-8 w-16 text-center font-mono text-xs"
+                    />
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">Send anytime during your day</span>
+                )}
+              </div>
+
+              <Button
+                size="sm"
+                variant="primary"
+                loading={policyMutation.isPending}
+                onClick={() => void handleSavePacing()}
+              >
+                <ShieldCheck className="size-3.5" aria-hidden="true" />
+                Save Pacing
+              </Button>
+            </div>
+          </section>
+
+          {/* Collapsible Recent Sync Activity */}
+          <section className="rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+            <button
+              type="button"
+              onClick={() => setActivityLogOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold text-heading">
+                    Recent LinkedIn Activity ({jobs.length})
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Live delivery queue and history handled by Elephant LinkedIn Sync
+                  </p>
+                </div>
+              </div>
+              {activityLogOpen ? (
+                <ChevronUp className="size-4 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+              )}
+            </button>
+
+            {activityLogOpen ? (
+              <div className="divide-y divide-border border-t border-border">
+                {jobs.length === 0 ? (
+                  <p className="p-5 text-center text-xs text-muted-foreground">
+                    No LinkedIn actions queued yet.
+                  </p>
+                ) : (
+                  jobs.slice(0, 20).map((job) => (
+                    <div
+                      key={job.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-heading">
+                            {friendlyJobLabel(job)}
+                          </span>
+                          <DeliveryPill status={job.status} isFallback={job.is_fallback} />
+                        </div>
+                        {job.error_detail ? (
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {job.error_detail}
+                          </p>
+                        ) : null}
                       </div>
-                      <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-ardoise dark:text-muted-foreground">
-                        <Clock className="size-3" aria-hidden="true" />
-                        {formatRelativeTime(job.updated_at)}
-                      </span>
-                    </div>
-
-                    {job.body_text ? (
-                      <p className="line-clamp-2 text-xs text-foreground/85">{job.body_text}</p>
-                    ) : null}
-
-                    {job.error_detail ? (
-                      <p className="rounded-lg bg-eclaircie-soft px-2.5 py-1.5 text-[11px] text-averse">
-                        {job.error_detail}
-                      </p>
-                    ) : null}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
-                      <span className="font-mono text-[10.5px] text-ardoise dark:text-muted-foreground">
-                        Attempts {job.attempts}/{job.max_attempts}
-                        {job.leased_until ? ` · Lease until ${formatRelativeTime(job.leased_until)}` : ''}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {job.status === 'failed' || job.status === 'cancelled' ? (
-                          <button
-                            type="button"
-                            disabled={retryJobMutation.isPending}
-                            onClick={() => handleRetryJob(job.id)}
-                            className="inline-flex h-7 items-center gap-1 rounded-full bg-pousse px-2.5 text-[11px] font-semibold text-averse hover:bg-pousse/90"
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {formatRelativeTime(job.updated_at)}
+                        </span>
+                        {job.status === 'failed' ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={retryJobMutation.isPending}
+                            onClick={() =>
+                              void retryJobMutation
+                                .mutateAsync(job.id)
+                                .then(() => toast.success({ title: 'Re-queued action' }))
+                            }
                           >
                             <RotateCcw className="size-3" aria-hidden="true" />
-                            <span>Retry</span>
-                          </button>
+                            Retry
+                          </Button>
                         ) : null}
-                        {job.status === 'queued' ||
-                        job.status === 'leased' ||
-                        (job.op === 'send_invite' && job.status === 'completed') ? (
-                          <button
-                            type="button"
-                            disabled={withdrawJobMutation.isPending}
-                            onClick={() => handleWithdrawJob(job.id)}
-                            className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-accent"
+                        {job.status === 'queued' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={withdrawJobMutation.isPending}
+                            onClick={() =>
+                              void withdrawJobMutation
+                                .mutateAsync(job.id)
+                                .then(() => toast.success({ title: 'Cancelled queued action' }))
+                            }
                           >
-                            <XCircle className="size-3" aria-hidden="true" />
-                            <span>Withdraw</span>
-                          </button>
+                            <XCircle className="size-3.5" aria-hidden="true" />
+                            Cancel
+                          </Button>
                         ) : null}
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
-            )}
-          </div>
+            ) : null}
+          </section>
         </div>
       ) : null}
-    </section>
+
+      {/* =================================================================== */}
+      {/* MODAL: + NEW SEQUENCE                                               */}
+      {/* =================================================================== */}
+      <Dialog open={newModalOpen} onOpenChange={setNewModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Automatic Reach-Out Sequence</DialogTitle>
+            <DialogDescription>
+              Starts with a ready-to-edit 3-step sequence (Connect or Message, Video / Landing Page,
+              and Booking Follow-up).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="new-seq-name" className="text-xs">
+                Sequence Name
+              </Label>
+              <Input
+                id="new-seq-name"
+                placeholder="e.g. Series A SaaS Founders: Connect -> Walkthrough -> Call"
+                value={newSeqName}
+                onChange={(e) => setNewSeqName(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-seq-persona" className="text-xs">
+                Target Audience
+              </Label>
+              <Input
+                id="new-seq-persona"
+                placeholder="Founders, CTOs & VPs Sales"
+                value={newSeqPersona}
+                onChange={(e) => setNewSeqPersona(e.target.value)}
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Sending Mode</Label>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-background p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setNewSeqMode('autopilot')}
+                    className={cn(
+                      'rounded-lg py-2 font-semibold transition-colors',
+                      newSeqMode === 'autopilot'
+                        ? 'bg-pousse text-averse'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    Autopilot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewSeqMode('review_first')}
+                    className={cn(
+                      'rounded-lg py-2 font-semibold transition-colors',
+                      newSeqMode === 'review_first'
+                        ? 'bg-averse text-white'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    Review First
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-seq-cap" className="text-xs">
+                  Daily New Prospects
+                </Label>
+                <Input
+                  id="new-seq-cap"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={newSeqDailyCap}
+                  onChange={(e) => setNewSeqDailyCap(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setNewModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={createCampaignMutation.isPending}
+              onClick={() => void handleCreateSequence()}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Create Sequence
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

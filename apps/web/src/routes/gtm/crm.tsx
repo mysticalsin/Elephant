@@ -173,7 +173,7 @@ export default function GtmCrmPage() {
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
-  // Macro Natural-Language CRM Query state
+  // Ask Elephant CRM query state
   const [crmQueryText, setCrmQueryText] = useState('');
   const [crmQueryResult, setCrmQueryResult] = useState<GtmCrmQueryResponse | null>(null);
 
@@ -570,13 +570,16 @@ export default function GtmCrmPage() {
         },
       });
       toast.success({
-        title: `Moved "${deal.title}" to ${targetStage}`,
-        description: `CAS revision ${deal.revision} -> ${deal.revision + 1}`,
+        title: `Moved "${deal.title}" to ${targetStage.replace(/_/g, ' ')}`,
+        description: 'Pipeline stage updated and synced.',
       });
     } catch (err) {
       toast.error({
         title: 'Could not move deal',
-        description: err instanceof Error ? err.message : 'Revision conflict. Refresh board.',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'This deal was updated elsewhere. Refresh to see the latest stage.',
       });
     }
   }
@@ -657,10 +660,10 @@ export default function GtmCrmPage() {
         target_id: targetId.trim(),
       });
       setTargetId('');
-      toast.success({ title: 'Bidirectional @link created' });
+      toast.success({ title: 'Records linked' });
     } catch (err) {
       toast.error({
-        title: 'Could not create @link',
+        title: 'Could not link records',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -676,10 +679,10 @@ export default function GtmCrmPage() {
         target_id: drawerMentionTargetId.trim(),
       });
       setDrawerMentionTargetId('');
-      toast.success({ title: '@mention backlink added' });
+      toast.success({ title: 'Related record linked' });
     } catch (err) {
       toast.error({
-        title: 'Could not add @mention',
+        title: 'Could not link record',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -740,16 +743,16 @@ export default function GtmCrmPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="CRM & Pipeline"
-        description="Multi-currency drag-and-drop Kanban pipeline with optimistic CAS revisions, deduplication merge, entity intelligence drawers, bidirectional @links, and custom properties."
+        title="Contacts & Deals"
+        description="Manage your pipeline, companies, and buyer contacts in one workspace. Ask questions in plain English."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setMergeOpen(true)}>
               <GitMerge aria-hidden="true" />
-              Dedupe &amp; Merge
+              Merge Duplicates
             </Button>
             <Button size="sm" variant="secondary" asChild>
-              <a href={gtmCrmExportCsvUrl('contacts')} download="gtm-contacts.csv">
+              <a href={gtmCrmExportCsvUrl('contacts')} download="elephant-contacts.csv">
                 <Download aria-hidden="true" />
                 Export CSV
               </a>
@@ -762,19 +765,19 @@ export default function GtmCrmPage() {
         errors={[companies.error, contacts.error, pipelines.error, properties.error]}
       />
 
-      {/* Macro Natural-Language CRM Query Bar */}
+      {/* Ask Elephant CRM Query Bar */}
       <section
-        aria-label="Macro Natural-Language CRM Query"
+        aria-label="Ask Elephant CRM"
         className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
               <Sparkles className="size-3.5" aria-hidden="true" />
-              Macro Natural-Language CRM Query
+              ASK ELEPHANT CRM
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Ask across companies, contacts, and live deals with server-computed pipeline totals.
+              Search across companies, buyer contacts, and active deals with live pipeline totals.
             </p>
           </div>
           {crmQueryResult ? (
@@ -943,7 +946,7 @@ export default function GtmCrmPage() {
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="kanban">
             <Kanban className="mr-1.5 size-4" aria-hidden="true" />
-            Kanban Pipeline
+            Deal Pipeline
           </TabsTrigger>
           <TabsTrigger value="table">
             <Table2 className="mr-1.5 size-4" aria-hidden="true" />
@@ -951,15 +954,15 @@ export default function GtmCrmPage() {
           </TabsTrigger>
           <TabsTrigger value="links">
             <Link2 className="mr-1.5 size-4" aria-hidden="true" />
-            Bidirectional @Links
+            Linked Records
           </TabsTrigger>
           <TabsTrigger value="properties">
             <SlidersHorizontal className="mr-1.5 size-4" aria-hidden="true" />
-            Custom Properties ({properties.data?.length ?? 0})
+            Custom Fields ({properties.data?.length ?? 0})
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Kanban Pipeline */}
+        {/* Tab 1: Deal Pipeline */}
         <TabsContent value="kanban" className="space-y-6">
           <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div className="min-w-0 space-y-3">
@@ -1044,14 +1047,14 @@ export default function GtmCrmPage() {
                 >
                   {stages.map((s) => (
                     <option key={s} value={s}>
-                      {s}
+                      {s.replace(/_/g, ' ')}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[0.7rem] text-muted-foreground">
-                  Drag deal cards across stages or use arrow buttons for CAS-verified stage moves.
+                <span className="text-xs text-muted-foreground">
+                  Drag deal cards between stages or use the arrows to update your pipeline.
                 </span>
                 <Button
                   size="sm"
@@ -1162,9 +1165,6 @@ export default function GtmCrmPage() {
                                 />
                                 <p className="text-sm font-semibold text-heading">{deal.title}</p>
                               </div>
-                              <span className="shrink-0 font-mono text-[0.65rem] text-muted-foreground">
-                                rev {deal.revision}
-                              </span>
                             </div>
                             <p className="font-mono text-xs font-medium text-primary">
                               {formatMinorMoney(deal.amount_minor, deal.currency)}
@@ -1250,13 +1250,13 @@ export default function GtmCrmPage() {
               className="max-w-sm"
             />
             <Button size="sm" variant="secondary" asChild>
-              <a href={gtmCrmExportCsvUrl('companies')} download="gtm-companies.csv">
+              <a href={gtmCrmExportCsvUrl('companies')} download="elephant-companies.csv">
                 <Download aria-hidden="true" />
                 Companies CSV
               </a>
             </Button>
-            <span className="font-mono text-xs text-muted-foreground">
-              Click any company or contact row to open intelligence drawer
+            <span className="text-xs text-muted-foreground">
+              Click any company or contact to view full details, emails, and notes.
             </span>
           </div>
 
@@ -1503,10 +1503,15 @@ export default function GtmCrmPage() {
           </div>
         </TabsContent>
 
-        {/* Tab 3: Bidirectional @Links */}
+        {/* Tab 3: Linked Records */}
         <TabsContent value="links" className="space-y-5">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">Bidirectional @Links &amp; Backlinks</h2>
+            <div>
+              <h2 className="text-lg font-semibold text-heading">Linked Records</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Connect related companies, contacts, and deals so context travels with every record.
+              </p>
+            </div>
             <div className="grid gap-3 md:grid-cols-5">
               <select
                 aria-label="Source entity type"
@@ -1520,7 +1525,7 @@ export default function GtmCrmPage() {
               </select>
               <Input
                 aria-label="Source entity ID"
-                placeholder="Source entity ID"
+                placeholder="Source record ID"
                 value={mentionEntityId}
                 onChange={(e) => setMentionEntityId(e.target.value)}
                 className="h-10 text-sm"
@@ -1537,7 +1542,7 @@ export default function GtmCrmPage() {
               </select>
               <Input
                 aria-label="Target entity ID"
-                placeholder="Target entity ID"
+                placeholder="Target record ID"
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
                 className="h-10 text-sm"
@@ -1548,14 +1553,14 @@ export default function GtmCrmPage() {
                 onClick={() => void handleCreateMention()}
               >
                 <Link2 aria-hidden="true" />
-                Link Entities
+                Link Records
               </Button>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-2xl border border-border bg-background/60 p-4">
                 <h3 className="text-sm font-semibold text-heading">
-                  Outbound @Links ({mentions.data?.outbound.length ?? 0})
+                  Linked To ({mentions.data?.outbound.length ?? 0})
                 </h3>
                 <ul className="mt-2 space-y-1.5 text-xs">
                   {(mentions.data?.outbound ?? []).map((m) => (
@@ -1564,13 +1569,13 @@ export default function GtmCrmPage() {
                     </li>
                   ))}
                   {(mentions.data?.outbound ?? []).length === 0 ? (
-                    <li className="text-muted-foreground">Select a source ID to view links.</li>
+                    <li className="text-muted-foreground">Enter a source ID to view linked records.</li>
                   ) : null}
                 </ul>
               </div>
               <div className="rounded-2xl border border-border bg-background/60 p-4">
                 <h3 className="text-sm font-semibold text-heading">
-                  Inbound Backlinks ({mentions.data?.inbound.length ?? 0})
+                  Referenced By ({mentions.data?.inbound.length ?? 0})
                 </h3>
                 <ul className="mt-2 space-y-1.5 text-xs">
                   {(mentions.data?.inbound ?? []).map((m) => (
@@ -1579,7 +1584,7 @@ export default function GtmCrmPage() {
                     </li>
                   ))}
                   {(mentions.data?.inbound ?? []).length === 0 ? (
-                    <li className="text-muted-foreground">No inbound backlinks yet.</li>
+                    <li className="text-muted-foreground">No incoming references yet.</li>
                   ) : null}
                 </ul>
               </div>
@@ -1587,10 +1592,16 @@ export default function GtmCrmPage() {
           </section>
         </TabsContent>
 
-        {/* Tab 4: Custom Properties */}
+        {/* Tab 4: Custom Fields */}
         <TabsContent value="properties" className="space-y-5">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">Custom Schema Properties</h2>
+            <div>
+              <h2 className="text-lg font-semibold text-heading">Custom Fields</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Define custom fields for companies, contacts, or deals to track industry-specific
+                details.
+              </p>
+            </div>
             <div className="grid gap-3 md:grid-cols-5">
               <select
                 aria-label="Property entity type"
@@ -1850,7 +1861,7 @@ export default function GtmCrmPage() {
               {inspectedFitBreakdown.length > 0 ? (
                 <div className="rounded-2xl border border-border bg-background/60 p-4">
                   <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Tri-State Fit Breakdown
+                    Fit Score Breakdown
                   </p>
                   <FitRadar
                     breakdown={inspectedFitBreakdown}
@@ -1865,12 +1876,12 @@ export default function GtmCrmPage() {
 
           {inspectedCompany || inspectedContact ? (
             <div className="mt-6 space-y-6 pr-2">
-              {/* Domain & Contact Emails */}
+              {/* Emails & Messages */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <Inbox className="size-3.5 text-primary" aria-hidden="true" />
-                    Domain &amp; Contact Emails ({drawerDomainEmails.data?.total_touches ?? 0})
+                    Emails &amp; Messages ({drawerDomainEmails.data?.total_touches ?? 0})
                   </h3>
                   {drawerDomainEmails.data?.domain ? (
                     <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
@@ -1881,7 +1892,7 @@ export default function GtmCrmPage() {
                 {(drawerDomainEmails.data?.threads.length ?? 0) === 0 &&
                 (drawerDomainEmails.data?.outbox_messages.length ?? 0) === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-                    No aggregated Email or LinkedIn touches found for this record yet.
+                    No Email or LinkedIn conversations found for this record yet.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
@@ -1934,7 +1945,8 @@ export default function GtmCrmPage() {
                     {(drawerDomainEmails.data?.outbox_messages ?? []).length > 0 ? (
                       <div className="space-y-1.5">
                         <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
-                          Outbox Touches ({drawerDomainEmails.data?.outbox_messages.length ?? 0})
+                          Outreach Drafts &amp; Sends (
+                          {drawerDomainEmails.data?.outbox_messages.length ?? 0})
                         </p>
                         <ul className="space-y-2">
                           {(drawerDomainEmails.data?.outbox_messages ?? []).map((msg) => (
@@ -1977,15 +1989,15 @@ export default function GtmCrmPage() {
                 )}
               </div>
 
-              {/* Researched Observations */}
+              {/* Research Notes */}
               <div className="space-y-2.5">
                 <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-                  Researched Observations ({drawerObservations.data?.length ?? 0})
+                  Research Notes ({drawerObservations.data?.length ?? 0})
                 </h3>
                 {(drawerObservations.data ?? []).length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-                    No verbatim observations recorded for this record yet.
+                    No research insights recorded for this record yet.
                   </p>
                 ) : (
                   <ul className="space-y-2">
@@ -2022,18 +2034,18 @@ export default function GtmCrmPage() {
                 )}
               </div>
 
-              {/* Bidirectional @mentions */}
+              {/* Linked Records */}
               <div className="space-y-2.5">
                 <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   <Link2 className="size-3.5 text-primary" aria-hidden="true" />
-                  Bidirectional @Mentions (
+                  Linked Records (
                   {(drawerMentions.data?.outbound.length ?? 0) +
                     (drawerMentions.data?.inbound.length ?? 0)}
                   )
                 </h3>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
-                    <p className="font-semibold text-heading">Outbound</p>
+                    <p className="font-semibold text-heading">Linked To</p>
                     <ul className="mt-1 space-y-1 font-mono text-[0.7rem] text-muted-foreground">
                       {(drawerMentions.data?.outbound ?? []).map((m) => (
                         <li key={m.id}>
@@ -2046,7 +2058,7 @@ export default function GtmCrmPage() {
                     </ul>
                   </div>
                   <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
-                    <p className="font-semibold text-heading">Inbound Backlinks</p>
+                    <p className="font-semibold text-heading">Referenced By</p>
                     <ul className="mt-1 space-y-1 font-mono text-[0.7rem] text-muted-foreground">
                       {(drawerMentions.data?.inbound ?? []).map((m) => (
                         <li key={m.id}>
@@ -2072,7 +2084,7 @@ export default function GtmCrmPage() {
                   </select>
                   <Input
                     aria-label="Mention target ID"
-                    placeholder="Target entity ID..."
+                    placeholder="Target record ID..."
                     value={drawerMentionTargetId}
                     onChange={(e) => setDrawerMentionTargetId(e.target.value)}
                     className="h-9 flex-1 text-xs"
@@ -2084,7 +2096,7 @@ export default function GtmCrmPage() {
                     disabled={!drawerMentionTargetId.trim()}
                     onClick={() => void handleDrawerAddMention()}
                   >
-                    Add @mention
+                    Link Record
                   </Button>
                 </div>
               </div>
@@ -2149,12 +2161,12 @@ export default function GtmCrmPage() {
                 )}
               </div>
 
-              {/* Inline Custom Properties Editor */}
+              {/* Inline Custom Fields Editor */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <SlidersHorizontal className="size-3.5 text-primary" aria-hidden="true" />
-                    Custom Properties
+                    Custom Fields
                   </h3>
                   <Button
                     size="sm"
@@ -2163,14 +2175,14 @@ export default function GtmCrmPage() {
                     onClick={() => void handleSaveCustomProps()}
                   >
                     <Save className="size-3.5" aria-hidden="true" />
-                    Save Properties
+                    Save Fields
                   </Button>
                 </div>
 
                 {customPropKeysToRender.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-                    No custom properties set yet. Add a key and value below to store structured
-                    attributes.
+                    No custom fields set yet. Add a field name and value below to store extra
+                    details.
                   </p>
                 ) : (
                   <div className="grid gap-2.5 sm:grid-cols-2">
@@ -2204,7 +2216,7 @@ export default function GtmCrmPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     aria-label="New custom property key"
-                    placeholder="Property key (e.g. arr_band)"
+                    placeholder="Field key (e.g. arr_band)"
                     value={newPropKey}
                     onChange={(e) => setNewPropKey(e.target.value)}
                     className="h-9 min-w-0 flex-1 font-mono text-xs"
@@ -2232,20 +2244,20 @@ export default function GtmCrmPage() {
         </SheetContent>
       </Sheet>
 
-      {/* Two-phase Company Dedupe & Merge Dialog */}
+      {/* Safe Company Merge Dialog */}
       <Dialog open={mergeOpen} onOpenChange={setMergeOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Company Dedupe &amp; Merge</DialogTitle>
+            <DialogTitle>Merge Duplicate Companies</DialogTitle>
             <DialogDescription>
-              Two-phase safe merge: preview affected contacts, deals, activities, and observations
-              before committing.
+              Preview every contact, deal, note, and research insight that will transfer before
+              confirming.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
             <div>
-              <Label htmlFor="merge-survivor">Survivor Company (kept)</Label>
+              <Label htmlFor="merge-survivor">Primary Company (keep)</Label>
               <select
                 id="merge-survivor"
                 value={survivorId}
@@ -2255,7 +2267,7 @@ export default function GtmCrmPage() {
                 }}
                 className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm"
               >
-                <option value="">Select survivor company...</option>
+                <option value="">Select primary company...</option>
                 {companyList.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.primary_domain ?? c.id})
@@ -2264,7 +2276,7 @@ export default function GtmCrmPage() {
               </select>
             </div>
             <div>
-              <Label htmlFor="merge-retired">Duplicate Company (retired)</Label>
+              <Label htmlFor="merge-retired">Duplicate Company (merge &amp; retire)</Label>
               <select
                 id="merge-retired"
                 value={retiredId}
@@ -2292,8 +2304,8 @@ export default function GtmCrmPage() {
                   <li>Contacts moved: {mergePreview.contacts_to_move}</li>
                   <li>Deals moved: {mergePreview.deals_to_move}</li>
                   <li>Activities moved: {mergePreview.activities_to_move}</li>
-                  <li>Observations moved: {mergePreview.observations_to_move}</li>
-                  <li>Mentions moved: {mergePreview.mentions_to_move}</li>
+                  <li>Research notes moved: {mergePreview.observations_to_move}</li>
+                  <li>Linked records moved: {mergePreview.mentions_to_move}</li>
                   <li>Domains merged: {mergePreview.domains_to_move}</li>
                 </ul>
               </div>

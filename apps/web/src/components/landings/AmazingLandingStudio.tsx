@@ -207,10 +207,20 @@ function tryParseJsonFromText(raw: string): Record<string, unknown> | null {
   }
 }
 
+const SECTION_KIND_LABELS: Record<StudioLandingSection['kind'], string> = {
+  narrative: 'Narrative',
+  proof_grid: 'Proof Grid',
+  video_reel: 'Video Library',
+  booking_embed: 'Booking Page',
+  docusign_cta: 'Elephant Sign',
+  lead_form: 'Lead Capture',
+  faq: 'FAQ',
+};
+
 /**
  * Standalone Rain Editorial Landing Page Studio.
- * Split-pane visual builder with sovereign LM Studio streaming generation, 4 Rain Soul themes,
- * inline stage editing, Vision video embeds, live scheduling pools, DocuSign CTA rooms, and CRM lead capture.
+ * Split-pane visual builder with local LM Studio streaming generation, 4 Rain Soul themes,
+ * inline stage editing, Video Library embeds, Booking Pages, Elephant Sign rooms, and CRM lead capture.
  */
 export function AmazingLandingStudio() {
   const [landings, setLandings] = useState<StudioLandingRecord[]>([]);
@@ -256,7 +266,7 @@ export function AmazingLandingStudio() {
     }, 3200);
   }, []);
 
-  // Load saved studio landings + connected Vision/Scheduling/Sign catalogs
+  // Load saved studio landings + connected Video Library, Booking Pages, and Elephant Sign catalogs
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -1341,7 +1351,7 @@ export function AmazingLandingStudio() {
                               className="w-full truncate bg-transparent text-xs font-semibold text-[#16232A] outline-none dark:text-[#FFFFFF]"
                             />
                             <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B6B70]">
-                              {sec.kind.replace('_', ' ')}
+                              {SECTION_KIND_LABELS[sec.kind] ?? sec.kind.replace('_', ' ')}
                             </span>
                           </div>
                           <div className="flex items-center gap-0.5">
@@ -1376,20 +1386,20 @@ export function AmazingLandingStudio() {
               {/* --------------------------------------------------------- */}
               {tab === 'embeds' && draft ? (
                 <div className="grid gap-5">
-                  {/* Vision Video Reel Embed */}
+                  {/* Video Library Embed */}
                   <div className="grid gap-2 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/50 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
                     <div className="flex items-center gap-2">
                       <Film className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
                       <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
-                        Vision Video Reel
+                        Video Library Reel
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Attach a published Vision Library film or Rain briefing reel right inside the
+                      Attach a published Video Library film or Rain briefing reel right inside the
                       landing page.
                     </p>
                     <select
-                      aria-label="Choose Vision Library video"
+                      aria-label="Choose Video Library video"
                       value={draft.embeds.video_id ?? ''}
                       onChange={(e) => {
                         const val = e.target.value || null;
@@ -1416,7 +1426,7 @@ export function AmazingLandingStudio() {
                       ))}
                     </select>
                     <Input
-                      aria-label="Video theater title"
+                      aria-label="Video showcase title"
                       value={draft.embeds.video_title ?? ''}
                       onChange={(e) =>
                         patchDraft((prev) => ({
@@ -1424,24 +1434,24 @@ export function AmazingLandingStudio() {
                           embeds: { ...prev.embeds, video_title: e.target.value || null },
                         }))
                       }
-                      placeholder="Video theater headline"
+                      placeholder="Video showcase headline"
                       className="h-9 rounded-lg text-xs"
                     />
                   </div>
 
-                  {/* Live Scheduling Widget */}
+                  {/* Booking Page Embed */}
                   <div className="grid gap-2 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/50 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
                     <div className="flex items-center gap-2">
                       <Calendar className="size-4 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
                       <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
-                        Live Scheduling Widget
+                        Booking Page
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Connect any Elephant round-robin pool so prospects book directly at `/book/:slug`.
+                      Connect any Elephant booking pool so prospects schedule directly at `/book/:slug`.
                     </p>
                     <select
-                      aria-label="Choose booking scheduling pool"
+                      aria-label="Choose booking page pool"
                       value={draft.embeds.booking_slug ?? ''}
                       onChange={(e) => {
                         const slug = e.target.value || null;
@@ -1465,19 +1475,19 @@ export function AmazingLandingStudio() {
                     </select>
                   </div>
 
-                  {/* DocuSign Self-Serve CTA */}
+                  {/* Elephant Sign CTA */}
                   <div className="grid gap-2 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/50 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
                     <div className="flex items-center gap-2">
                       <FileSignature className="size-4 text-[#16232A] dark:text-[#FF9A62]" aria-hidden="true" />
                       <span className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
-                        DocuSign Self-Serve Room
+                        Elephant Sign Room
                       </span>
                     </div>
                     <p className="text-[11px] text-[#5B6B70]">
-                      Attach a sent agreement envelope so buyers review and sign at `/esign/:token`.
+                      Attach a sent agreement so buyers review and sign directly at `/esign/:token`.
                     </p>
                     <select
-                      aria-label="Choose DocuSign envelope"
+                      aria-label="Choose Elephant Sign agreement"
                       value={draft.embeds.envelope_token ?? ''}
                       onChange={(e) => {
                         const token = e.target.value || null;

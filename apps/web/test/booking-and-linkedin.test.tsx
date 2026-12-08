@@ -231,7 +231,14 @@ describe('LinkedInOutreachPanel', () => {
             quiet_hours_enabled: false,
             paused: false,
           },
-          usage: { invites_today: 2, dms_today: 5, invites_7d: 14 },
+          usage: {
+            invites_today: 2,
+            dms_today: 5,
+            invites_7d: 14,
+            daily_invite_limit: 20,
+            daily_dm_limit: 40,
+            weekly_invite_limit: 80,
+          },
           jobs: { queued: 0, leased: 0, completed: 4, failed: 0 },
         });
       }
@@ -269,6 +276,40 @@ describe('LinkedInOutreachPanel', () => {
       if (path === '/api/v2/gtm/linkedin/jobs' && method === 'GET') {
         return json({ jobs: [] });
       }
+      if (path === '/api/v2/gtm/linkedin/autopilot/campaigns' && method === 'GET') {
+        return json({
+          campaigns: [
+            {
+              id: 'ap_fintech',
+              name: 'European FinTech Founders: Connect -> Video -> Booking',
+              status: 'active',
+              mode: 'autopilot',
+              target_persona: 'CRO / Founder',
+              fallback_dm_to_invite: true,
+              stop_on_reply: true,
+              daily_new_prospects_cap: 15,
+              steps: [
+                {
+                  step_number: 1,
+                  kind: 'connect_or_dm',
+                  delay_days: 0,
+                  template: 'Hi {{first_name}}, quick note from Rain.',
+                  auto_personalize: true,
+                },
+              ],
+              stats: { enrolled: 1, active: 1, sent: 0, replied: 0, booked: 0 },
+              created_at: '2026-12-08T10:00:00Z',
+              updated_at: '2026-12-08T10:00:00Z',
+            },
+          ],
+        });
+      }
+      if (path === '/api/v2/gtm/linkedin/autopilot/campaigns/ap_fintech/enrollments' && method === 'GET') {
+        return json({ enrollments: [] });
+      }
+      if (path === '/api/v2/gtm/landings' && method === 'GET') {
+        return json({ landings: [] });
+      }
       if (path === '/api/v2/gtm/linkedin/conversations/conv_camille/send' && method === 'POST') {
         return json({ ok: true, message: { id: 'lmsg_1' }, job: { id: 'ljob_1', status: 'queued' } });
       }
@@ -285,11 +326,12 @@ describe('LinkedInOutreachPanel', () => {
       />,
     );
 
-    expect(await screen.findByText(/Not paired/i)).toBeInTheDocument();
-    expect(screen.getByText(/2\/20/)).toBeInTheDocument();
+    expect(await screen.findByText(/2-Min Setup Needed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/2\/20/)).toBeInTheDocument();
 
-    // Generate Aria elbr_ Bearer token
-    await user.click(screen.getByRole('button', { name: /Generate Aria/i }));
+    // Open Setup & Connect Token section and generate Connect Token
+    await user.click(screen.getByRole('button', { name: /Setup & Connect Token/i }));
+    await user.click(await screen.findByRole('button', { name: /Generate Connect Token/i }));
     await waitFor(() =>
       expect(
         calls.some((c) => c.path === '/api/v2/gtm/linkedin/bridge/pair' && c.method === 'POST'),

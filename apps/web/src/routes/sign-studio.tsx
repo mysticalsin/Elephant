@@ -887,13 +887,13 @@ export function SignStudioPage() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#CCD5D0] bg-white px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#16232A]">
             <ShieldCheck className="size-3.5 text-[#16232A]" aria-hidden="true" />
-            Rain Native E-Signature Studio
+            E-Signature Studio · Rain
           </div>
           <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#16232A] sm:text-4xl">
-            Signature Studio
+            Elephant Sign
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-[#5B6B70]">
-            Prepare Rain legal agreements, drag signature fields onto clauses or PDFs, dispatch live signing rooms, and seal completed deals with SHA-256 certificates.
+            Upload a PDF or start from a template, place signature fields visually, and send a verified signing link.
           </p>
         </div>
 
@@ -1747,7 +1747,7 @@ export function SignStudioPage() {
                   <div className="flex flex-wrap items-center justify-between gap-4 bg-[#16232A] px-6 py-5 text-white">
                     <div>
                       <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C7DF4E]">
-                        RAIN / ELEPHANT E-SIGNATURE AUTHORITY
+                        ELEPHANT SIGN · RAIN
                       </div>
                       <h2 className="mt-1 font-display text-xl font-bold text-white">
                         Certificate of Completion
@@ -2522,7 +2522,7 @@ export function SignStudioPage() {
             {envelopesQuery.isError ? (
               <div className="flex items-center gap-2 rounded-xl bg-[#FDECEA] p-3 text-xs text-[#B42318]">
                 <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-                Could not reach Signature Studio backend.
+                Could not reach Elephant Sign backend.
               </div>
             ) : null}
           </div>

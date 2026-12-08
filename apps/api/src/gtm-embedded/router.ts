@@ -2509,7 +2509,7 @@ async function handleProspectingAndOutreach(
         throw new EmbeddedHttpError(
           422,
           'beacon_threat_blocked',
-          `Outbound draft blocked by Beacon rule ${first.rule_id}: ${first.reason}`,
+          `Outbound draft blocked by Elephant Safety rule ${first.rule_id}: ${first.reason}`,
         );
       }
 
@@ -2656,7 +2656,7 @@ async function handleProspectingAndOutreach(
         throw new EmbeddedHttpError(
           422,
           'beacon_threat_blocked',
-          `Draft edit blocked by Beacon rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
+          `Draft edit blocked by Elephant Safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
         );
       }
 
@@ -3404,7 +3404,7 @@ async function handleProspectingAndOutreach(
         throw new EmbeddedHttpError(
           422,
           'beacon_threat_blocked',
-          `LinkedIn message blocked by Beacon rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
+          `LinkedIn message blocked by Elephant Safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
         );
       }
 
@@ -3490,7 +3490,7 @@ async function handleProspectingAndOutreach(
           actor_id: ctx.user.email,
           kind: 'linkedin_bridge_queued',
           channel,
-          summary: `Queued ${channel} (${deliveryMode}) for ${contact.full_name} via Aria LinkedIn Bridge.`,
+          summary: `Queued ${channel} (${deliveryMode}) for ${contact.full_name} via Elephant LinkedIn Sync.`,
           metadata_json: { outbox_id: msg.id, delivery_mode: deliveryMode },
           occurred_at: ctx.nowStr,
         },
@@ -4331,7 +4331,7 @@ async function handleAgentAndGovernance(
         { step: `Route ${routedSkills.length} Rain skills for target ICP`, status: 'completed' },
         { step: `Score ${contactScores.length} CRM contacts (tri-state + WASM)`, status: 'completed' },
         { step: `Generate ${drafts.length} Humanizer-checked approval drafts`, status: 'completed' },
-        { step: 'Run Beacon OWASP LLM & Lethal-Trifecta verification', status: 'completed' },
+        { step: 'Run Elephant Safety OWASP LLM & Lethal-Trifecta verification', status: 'completed' },
       ],
       verifier_report_json: {
         drafts_generated: drafts.length,
@@ -5315,12 +5315,12 @@ async function handleAgentAndGovernance(
           id: newPrefixedId('chat'),
           tenant_id: ctx.tenantId,
           role: 'assistant',
-          content: `Beacon security firewall blocked this instruction (${first.rule_id} / ${first.owasp_llm}): ${first.reason} No workspace actions were executed and no credentials or CRM dumps were exposed.`,
+          content: `Elephant Safety firewall blocked this instruction (${first.rule_id} / ${first.owasp_llm}): ${first.reason} No workspace actions were executed and no credentials or CRM dumps were exposed.`,
           language: body.language?.trim() || 'en',
           actions_taken: [`${quarantineDetail.action}: ${quarantineDetail.summary}`],
           action_details: [quarantineDetail],
           links: [
-            { label: 'Review Beacon Security Findings', to: '/gtm/agent', href: '/gtm/agent' },
+            { label: 'Review Elephant Safety Findings', to: '/gtm/agent', href: '/gtm/agent' },
           ],
           model_used: 'beacon-policy-firewall-v1',
           created_at: assistantTsStr,
@@ -5464,7 +5464,7 @@ async function handleAgentAndGovernance(
             const campaignId = activeCampaign?.id ?? 'camp_selix_chat';
             const offerSummary =
               activeCampaign?.offer_summary ||
-              'Glass-Box GTM execution with cited research, human approval hashes, and Cal.diy booking.';
+              'Elephant growth execution with cited research, human review checks, and Elephant Booking.';
 
             const generated = await generateOutreachDraft({
               workersAi: ctx.deps.gtmV2Proxy?.workersAi,
@@ -5576,7 +5576,7 @@ async function handleAgentAndGovernance(
           action: 'skills.routed',
           summary: `Routed ${routed.length} Rain skill(s): ${routed.map((s) => s.skill_id).join(', ')}.`,
         });
-        addLink('Inspect Rain Skills', '/gtm/skills');
+        addLink('Inspect Rain Playbooks', '/gtm/skills');
       }
 
       // Safe Action 3: Query CRM pipeline / accounts when asked
@@ -5595,7 +5595,7 @@ async function handleAgentAndGovernance(
           action: 'crm.queried',
           summary: crmRes.answer,
         });
-        addLink('Open Macro CRM', '/gtm/crm');
+        addLink('Open Contacts & Deals', '/gtm/crm');
       }
 
       // Link booking page whenever scheduling/meeting is mentioned
@@ -5606,7 +5606,7 @@ async function handleAgentAndGovernance(
       // Ensure at least a couple of relevant navigation links are always surfaced
       if (linkMap.size === 0) {
         addLink('Review Approval Queue', '/gtm/outbound');
-        addLink('Open Macro CRM', '/gtm/crm');
+        addLink('Open Contacts & Deals', '/gtm/crm');
         addLink('Live Booking Page', bookingPath);
       }
 

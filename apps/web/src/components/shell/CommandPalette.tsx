@@ -57,8 +57,8 @@ type PaletteGroup =
   | 'Contacts'
   | 'Channels & Deals'
   | 'Docs & Tasks'
-  | 'Envelopes & Landings'
-  | 'Rain Skills';
+  | 'Agreements & Pages'
+  | 'Rain Playbooks';
 
 interface PaletteItem {
   id: string;
@@ -79,8 +79,8 @@ const GROUP_ORDER: readonly PaletteGroup[] = [
   'Contacts',
   'Channels & Deals',
   'Docs & Tasks',
-  'Envelopes & Landings',
-  'Rain Skills',
+  'Agreements & Pages',
+  'Rain Playbooks',
 ];
 
 function isNaturalLanguagePrompt(raw: string): boolean {
@@ -143,11 +143,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     const trimmed = query.trim();
     if (trimmed && isNaturalLanguagePrompt(trimmed)) {
       aiActions.push({
-        id: 'ai-ask-selix',
+        id: 'ai-ask-elephant',
         group: 'AI Assistant',
-        label: `Ask Selix: "${trimmed.slice(0, 68)}${trimmed.length > 68 ? '...' : ''}"`,
-        subtitle: 'Open Selix AI Agent with your prompt prefilled and live CRM context',
-        badge: 'Selix AI',
+        label: `Ask Elephant AI: "${trimmed.slice(0, 68)}${trimmed.length > 68 ? '...' : ''}"`,
+        subtitle: 'Open Elephant AI with your prompt prefilled and live workspace context',
+        badge: 'Elephant AI',
         keywords: trimmed,
         to: `/gtm/agent?prompt=${encodeURIComponent(trimmed)}`,
         icon: Sparkles,
@@ -155,9 +155,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       aiActions.push({
         id: 'ai-open-lm-studio',
         group: 'AI Assistant',
-        label: 'Run in LM Studio Local GPU / Edge AI',
-        subtitle: 'Open Elephant sovereign model generator directly over this workspace',
-        badge: 'LM Studio',
+        label: 'Configure Local GPU (LM Studio)',
+        subtitle: 'Run local GPU or Edge AI directly inside Elephant',
+        badge: 'Local AI',
         keywords: trimmed,
         action: () => workspace.openLmStudio(),
         icon: Cpu,
@@ -168,99 +168,13 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
     if (gtmRuntime && (hasSection(sections, 'gtm.crm') || hasSection(sections, 'gtm.agent'))) {
       quickActions.push({
-        id: 'action-command-center',
+        id: 'action-home',
         group: 'Quick Actions',
-        label: 'Elephant Command Center',
-        subtitle: 'Morning briefing, Selix studio, pipeline metrics, and approvals',
-        keywords: 'home overview dashboard command center briefing',
+        label: 'Home Cockpit',
+        subtitle: 'Founder overview, Elephant AI bar, pipeline metrics, and quick actions',
+        keywords: 'home overview dashboard command center cockpit',
         to: '/',
         icon: Command,
-      });
-    }
-
-    if (hasSection(sections, 'gtm.crm')) {
-      quickActions.push(
-        {
-          id: 'action-chat',
-          group: 'Quick Actions',
-          label: 'Team Chat & Channels',
-          subtitle: 'Threaded founder channels with inline spines and @Selix',
-          keywords: 'chat channels deals general wins dm slack macro',
-          to: '/chat',
-          icon: MessageSquare,
-        },
-        {
-          id: 'action-docs',
-          group: 'Quick Actions',
-          label: 'Macro Docs & Notes',
-          subtitle: 'Markdown playbooks with runnable /prompt AI blocks and backlinks',
-          keywords: 'docs notes playbooks markdown prompt',
-          to: '/docs',
-          icon: FileText,
-        },
-        {
-          id: 'action-tasks',
-          group: 'Quick Actions',
-          label: 'Macro Tasks',
-          subtitle: 'List, Kanban board, timeline, and calendar time-blocking',
-          keywords: 'tasks kanban board todo timeline',
-          to: '/tasks',
-          icon: CheckSquare,
-        },
-        {
-          id: 'action-calendar',
-          group: 'Quick Actions',
-          label: 'Calendar & Live Scheduling',
-          subtitle: 'Weekly schedule, time-blocked tasks, and /book/:slug pools',
-          keywords: 'calendar schedule bookings meetings cal',
-          to: '/calendar',
-          icon: Calendar,
-        },
-        {
-          id: 'action-crm',
-          group: 'Quick Actions',
-          label: 'Open CRM Pipeline',
-          subtitle: 'Manage companies, contacts, and active deal stages',
-          keywords: 'crm pipeline deals companies contacts',
-          to: '/gtm/crm',
-          icon: Kanban,
-        },
-      );
-    }
-
-    if (hasSection(sections, 'shares')) {
-      quickActions.push({
-        id: 'action-sign',
-        group: 'Quick Actions',
-        label: 'DocuSign E-Signature Studio',
-        subtitle: 'Author NDA/MSA envelopes, place signature fields, and track completions',
-        keywords: 'sign docusign contract nda msa envelope agreement esign',
-        to: '/sign',
-        icon: FilePenLine,
-      });
-    }
-
-    if (hasSection(sections, 'gtm.outreach') || hasSection(sections, 'shares')) {
-      quickActions.push({
-        id: 'action-landings',
-        group: 'Quick Actions',
-        label: 'Landing Page Studio',
-        subtitle: 'Publish bespoke Rain Soul buyer pages with proof reels and booking',
-        keywords: 'landings page studio bespoke microsite rain',
-        to: '/landings',
-        icon: Globe,
-      });
-    }
-
-    if (hasSection(sections, 'gtm.agent')) {
-      quickActions.push({
-        id: 'action-brief',
-        group: 'Quick Actions',
-        label: 'Launch Selix GTM Brief',
-        subtitle: 'Route Rain skills, score contacts, and queue outreach drafts',
-        keywords: 'agent brief selix campaign run',
-        to: '/gtm/agent',
-        icon: Bot,
       });
     }
 
@@ -268,11 +182,108 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-outbound',
         group: 'Quick Actions',
-        label: 'Open Approval Queue & LinkedIn Outbound',
-        subtitle: 'Inspect Email & Aria LinkedIn drafts and Humanizer checks',
-        keywords: 'outbound approvals drafts email linkedin aria outbox',
+        label: 'Start LinkedIn Autopilot',
+        subtitle: 'Review pending drafts, LinkedIn outreach sequences, and tone checks',
+        keywords: 'outbound approvals drafts email linkedin outreach autopilot outbox',
         to: '/gtm/outbound',
         icon: Send,
+      });
+    }
+
+    if (hasSection(sections, 'shares')) {
+      quickActions.push(
+        {
+          id: 'action-sign',
+          group: 'Quick Actions',
+          label: 'New E-Signature Agreement',
+          subtitle: 'Send NDAs, MSAs, and agreements with native Elephant Sign',
+          keywords: 'sign contract nda msa envelope agreement esign signature',
+          to: '/sign',
+          icon: FilePenLine,
+        },
+        {
+          id: 'action-screening',
+          group: 'Quick Actions',
+          label: 'Send Video Screening',
+          subtitle: 'Share tracked customer proof videos with a buyer',
+          keywords: 'screening video proof share reel',
+          to: '/screenings/new',
+          icon: Clapperboard,
+        },
+      );
+    }
+
+    if (hasSection(sections, 'gtm.outreach') || hasSection(sections, 'shares')) {
+      quickActions.push({
+        id: 'action-landings',
+        group: 'Quick Actions',
+        label: 'Build AI Landing Page',
+        subtitle: 'Publish custom buyer landing pages with videos and booking links',
+        keywords: 'landings page microsite buyer room rain',
+        to: '/landings',
+        icon: Globe,
+      });
+    }
+
+    if (hasSection(sections, 'gtm.crm')) {
+      quickActions.push(
+        {
+          id: 'action-crm',
+          group: 'Quick Actions',
+          label: 'Contacts & Deals',
+          subtitle: 'Manage accounts, contacts, and active pipeline deals',
+          keywords: 'crm pipeline deals companies contacts new deal',
+          to: '/gtm/crm',
+          icon: Kanban,
+        },
+        {
+          id: 'action-chat',
+          group: 'Quick Actions',
+          label: 'Messages',
+          subtitle: 'Team channels, inline threads, and @Elephant AI',
+          keywords: 'chat messages channels deals wins dm new message channel',
+          to: '/chat',
+          icon: MessageSquare,
+        },
+        {
+          id: 'action-docs',
+          group: 'Quick Actions',
+          label: 'Docs',
+          subtitle: 'Playbooks and briefs with runnable /prompt AI blocks and backlinks',
+          keywords: 'docs notes playbooks markdown prompt new doc',
+          to: '/docs',
+          icon: FileText,
+        },
+        {
+          id: 'action-tasks',
+          group: 'Quick Actions',
+          label: 'Tasks',
+          subtitle: 'List, Kanban board, timeline, and calendar time-blocking',
+          keywords: 'tasks kanban board todo timeline new task',
+          to: '/tasks',
+          icon: CheckSquare,
+        },
+        {
+          id: 'action-calendar',
+          group: 'Quick Actions',
+          label: 'Calendar & Booking Links',
+          subtitle: 'Weekly schedule, time-blocked tasks, and live booking links',
+          keywords: 'calendar schedule bookings meetings booking links',
+          to: '/calendar',
+          icon: Calendar,
+        },
+      );
+    }
+
+    if (hasSection(sections, 'gtm.agent')) {
+      quickActions.push({
+        id: 'action-agent',
+        group: 'Quick Actions',
+        label: 'Ask Elephant AI',
+        subtitle: 'Route Rain playbooks, score accounts, and queue outreach drafts',
+        keywords: 'agent brief ai campaign run assistant',
+        to: '/gtm/agent',
+        icon: Bot,
       });
     }
 
@@ -280,8 +291,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-inbox',
         group: 'Quick Actions',
-        label: 'Open Unified Inbox',
-        subtitle: 'Review classified replies, objections, and booking intents',
+        label: 'Inbox',
+        subtitle: 'Review prospect replies, objections, and meeting requests',
         keywords: 'inbox replies threads interested objections',
         to: '/gtm/inbox',
         icon: Inbox,
@@ -292,9 +303,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-connections',
         group: 'Quick Actions',
-        label: 'Connect Calendar, Aria & LinkedIn',
-        subtitle: 'Configure mailboxes, scheduling pools, and Aria Chrome Bridge',
-        keywords: 'connections calendar teams linkedin booking cal aria',
+        label: 'Integrations',
+        subtitle: 'Connect mailboxes, booking links, and Elephant LinkedIn sync',
+        keywords: 'integrations connections calendar teams linkedin booking sync',
         to: '/gtm/connections',
         icon: Plug,
       });
@@ -304,9 +315,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-skills',
         group: 'Quick Actions',
-        label: 'Browse Rain Skills',
-        subtitle: 'Explore signed GTM expertise skills and creator royalties',
-        keywords: 'rain skills marketplace reservoir royalties wasm',
+        label: 'Rain Playbooks',
+        subtitle: 'Explore signed GTM playbooks and creator royalties',
+        keywords: 'rain playbooks skills marketplace royalties',
         to: '/gtm/skills',
         icon: Sparkles,
       });
@@ -316,9 +327,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-library',
         group: 'Quick Actions',
-        label: 'Proof & Video Library',
+        label: 'Videos & Proof Library',
         subtitle: 'Open customer proof videos, screenings, and deal rooms',
-        keywords: 'proof videos library screenings recordings',
+        keywords: 'proof videos library screenings recordings reels',
         to: gtmRuntime ? '/library' : '/',
         icon: Clapperboard,
       });
@@ -328,7 +339,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       {
         id: 'action-lm-studio',
         group: 'Quick Actions',
-        label: 'Open LM Studio Generator',
+        label: 'Configure Local GPU (LM Studio)',
         subtitle: 'Local GPU inference with automatic Edge AI fallback',
         keywords: 'lm studio local gpu ai model generator',
         action: () => workspace.openLmStudio(),
@@ -337,9 +348,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       {
         id: 'action-toggle-split',
         group: 'Quick Actions',
-        label: workspace.splitRoute ? 'Close Split Pane' : 'Toggle Tiling Split Pane',
+        label: workspace.splitRoute ? 'Close Split View' : 'Toggle Split View',
         subtitle: 'View two Elephant workspaces side by side (Shortcut: \\)',
-        keywords: 'split pane tile window side by side',
+        keywords: 'split pane view tile window side by side',
         badge: '\\',
         action: () => workspace.toggleSplit(),
         icon: Columns2,
@@ -404,7 +415,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           label: mention.label,
           subtitle: mention.subtitle,
           badge: 'Channel',
-          keywords: `${mention.label} ${mention.subtitle ?? ''} channel chat`,
+          keywords: `${mention.label} ${mention.subtitle ?? ''} channel messages`,
           to: mention.href,
           icon: Hash,
         });
@@ -444,21 +455,21 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       } else if (mention.kind === 'envelope') {
         envelopeLandingItems.push({
           id: `mention-env-${mention.id}`,
-          group: 'Envelopes & Landings',
+          group: 'Agreements & Pages',
           label: mention.label,
           subtitle: mention.subtitle,
-          badge: 'DocuSign',
-          keywords: `${mention.label} ${mention.subtitle ?? ''} envelope docusign`,
+          badge: 'E-Sign',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} envelope agreement signature`,
           to: mention.href,
           icon: FilePenLine,
         });
       } else if (mention.kind === 'landing') {
         envelopeLandingItems.push({
           id: `mention-land-${mention.id}`,
-          group: 'Envelopes & Landings',
+          group: 'Agreements & Pages',
           label: mention.label,
           subtitle: mention.subtitle,
-          badge: 'Landing',
+          badge: 'Page',
           keywords: `${mention.label} ${mention.subtitle ?? ''} landing page`,
           to: mention.href,
           icon: Globe,
@@ -473,11 +484,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       seenSkills.add(skill.skill_id);
       skillItems.push({
         id: `skill-${skill.skill_id}`,
-        group: 'Rain Skills',
+        group: 'Rain Playbooks',
         label: skill.skill_id,
         subtitle: `${skill.category} · ${skill.author_name}`,
         badge: `${(skill.royalty_bps / 100).toFixed(1)}%`,
-        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain skill`,
+        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook`,
         to: '/gtm/skills',
         icon: Sparkles,
       });
@@ -487,11 +498,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       seenSkills.add(skill.skill_id);
       skillItems.push({
         id: `rain-${skill.skill_id}`,
-        group: 'Rain Skills',
+        group: 'Rain Playbooks',
         label: skill.skill_id,
         subtitle: `${skill.category} · ${skill.author_name}`,
         badge: `${(skill.royalty_bps / 100).toFixed(1)}%`,
-        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain skill`,
+        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook`,
         to: '/gtm/skills',
         icon: Sparkles,
       });
@@ -585,7 +596,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, or ask Selix AI.
+          Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, or ask Elephant AI.
         </DialogDescription>
 
         <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
@@ -604,7 +615,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
               setActiveIndex(0);
             }}
             onKeyDown={onInputKeyDown}
-            placeholder="Jump anywhere, search @entities, or type a prompt for Selix..."
+            placeholder="Jump anywhere, search @entities, or ask Elephant AI..."
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-ardoise focus:outline-none dark:placeholder:text-muted-foreground"
           />
           <kbd className="rounded-md border border-border bg-bruine/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
@@ -620,7 +631,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         >
           {grouped.length === 0 ? (
             <div className="px-4 py-10 text-center text-sm text-ardoise dark:text-muted-foreground">
-              No matching workspaces or records. Type a longer prompt to ask Selix AI.
+              No matching workspaces or records. Type a longer prompt to ask Elephant AI.
             </div>
           ) : (
             <div className="grid gap-3">

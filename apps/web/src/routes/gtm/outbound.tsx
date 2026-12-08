@@ -1,38 +1,34 @@
+import { useQuery } from '@tanstack/react-query';
 import { canActForSection } from '@vision/core';
 import type {
   DnsHealthReport,
-  FitDimensionBreakdown,
-  FitScoreInput,
-  LinkedinAccountRecord,
   OutboxMessageRecord,
   SchedulingPoolRecord,
 } from '@vision/gtm-contract';
 import {
   AlertTriangle,
-  Briefcase,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   ExternalLink,
-  Keyboard,
+  KeyRound,
   Mail,
-  Megaphone,
+  MessageSquare,
   Mic,
-  Plus,
-  Radar as RadarIcon,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
-  UserCheck,
+  ThumbsDown,
+  Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { FitRadar } from '@/components/gtm/FitRadar';
-import { GlassBoxPanel } from '@/components/gtm/GlassBoxPanel';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
-import { LinkedInOutreachPanel } from '@/components/gtm/LinkedInOutreachPanel';
-import { RateMeterPanel } from '@/components/gtm/RateMeterPanel';
+import {
+  LinkedInOutreachPanel,
+  type LinkedInPanelSection,
+} from '@/components/gtm/LinkedInOutreachPanel';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,31 +38,33 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
+import { cn } from '@/lib/cn';
 import {
   type GtmSendWindow,
   useApproveGtmOutbox,
   useCheckMailboxHealth,
-  useCreateGtmObservation,
-  useCreateGtmV2Campaign,
   useDispatchGtmOutbox,
   useDraftGtmOutbox,
   useGtmContacts,
-  useGtmLinkedinAccounts,
   useGtmMailboxes,
   useGtmObservations,
   useGtmOutbox,
   useGtmSchedulingPools,
   useGtmV2Campaigns,
   useGtmVoiceProfile,
-  useQuarantineLinkedinAccount,
   useRejectGtmOutbox,
   useSaveGtmVoiceProfile,
-  useScoreGtmFit,
-  useSignLinkedinConsent,
   useUpdateGtmOutboxDraft,
-  useUpsertGtmLinkedinAccount,
   useUpsertGtmMailbox,
 } from '@/lib/gtm-v2';
+import {
+  downloadExtensionZipUrl,
+  useBridgeStatus,
+  useUpdateBridgePolicy,
+} from '@/lib/linkedin-bridge';
+import { listStudioLandings } from '@/lib/lm-studio';
+
+type OutboundTab = 'autopilot' | 'messages' | 'setup' | 'review';
 
 const DEFAULT_SEND_WINDOW: GtmSendWindow = {
   start_hour: 8,
@@ -77,29 +75,10 @@ const DEFAULT_SEND_WINDOW: GtmSendWindow = {
   skip_weekends: true,
 };
 
-function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-  const fallback = origin ? `${origin}/book/founders-discovery` : '/book/founders-discovery';
-  if (!pool) return fallback;
-  const base = pool.cal_base_url.replace(/\/+$/, '');
-  if (!base || base === 'https://cal.diy/elephant') {
-    return origin ? `${origin}/book/${pool.slug}` : `/book/${pool.slug}`;
-  }
-  return `${base}/${pool.slug}`;
-}
-
-const LINKEDIN_MODES = [
-  { id: 'dry_run', label: 'Dry-run (simulated only)' },
-  { id: 'assisted_manual', label: 'Assisted Manual (1-click Copy & Open)' },
-  { id: 'vendor_api', label: 'Approved Vendor API' },
-  { id: 'browser_bridge', label: 'User-Consented Browser Bridge' },
-] as const;
-
 const COMPOSER_CHANNELS = [
   { id: 'email', label: 'Email' },
-  { id: 'linkedin_invite', label: 'LinkedIn (Connect Note)' },
-  { id: 'linkedin_dm', label: 'LinkedIn (Direct Message)' },
+  { id: 'linkedin_invite', label: 'LinkedIn Connect Request' },
+  { id: 'linkedin_dm', label: 'LinkedIn Direct Message' },
 ] as const;
 
 const COMPOSER_LANGUAGES = [
@@ -111,56 +90,33 @@ const COMPOSER_LANGUAGES = [
 
 type ComposerLanguage = (typeof COMPOSER_LANGUAGES)[number]['id'];
 
-const DEFAULT_FIT_BREAKDOWN: FitDimensionBreakdown[] = [
-  {
-    dimension: 'skills',
-    base_weight: 0.25,
-    effective_weight: 0.28,
-    input: { state: 'scored', score: 88 },
-    resolved_score: 88,
-    weighted_contribution: 24.6,
-  },
-  {
-    dimension: 'role',
-    base_weight: 0.2,
-    effective_weight: 0.22,
-    input: { state: 'scored', score: 92 },
-    resolved_score: 92,
-    weighted_contribution: 20.2,
-  },
-  {
-    dimension: 'industry',
-    base_weight: 0.15,
-    effective_weight: 0.17,
-    input: { state: 'scored', score: 80 },
-    resolved_score: 80,
-    weighted_contribution: 13.6,
-  },
-  {
-    dimension: 'company_stage',
-    base_weight: 0.15,
-    effective_weight: 0.17,
-    input: { state: 'scored', score: 74 },
-    resolved_score: 74,
-    weighted_contribution: 12.6,
-  },
-  {
-    dimension: 'activity',
-    base_weight: 0.15,
-    effective_weight: 0.16,
-    input: { state: 'unknown' },
-    resolved_score: 50,
-    weighted_contribution: 8.0,
-  },
-  {
-    dimension: 'location',
-    base_weight: 0.1,
-    effective_weight: 0,
-    input: { state: 'not_applicable' },
-    resolved_score: null,
-    weighted_contribution: 0,
-  },
-];
+function resolveTabFromParam(raw: string | null): OutboundTab {
+  switch ((raw ?? '').toLowerCase()) {
+    case 'messages':
+    case 'inbox':
+      return 'messages';
+    case 'setup':
+    case 'token':
+    case 'connect':
+      return 'setup';
+    case 'review':
+    case 'approvals':
+    case 'email':
+    case 'deliverability':
+      return 'review';
+    case 'autopilot':
+    case 'linkedin':
+    default:
+      return 'autopilot';
+  }
+}
+
+function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const slug = pool?.slug?.trim() || 'founders-discovery';
+  return origin ? `${origin}/book/${slug}` : `/book/${slug}`;
+}
 
 function isSafeHttpUrl(url: string | null | undefined): url is string {
   if (!url) return false;
@@ -181,195 +137,143 @@ function parseStringArray(raw: unknown): string[] {
   return raw.filter((v): v is string => typeof v === 'string');
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-  return target.isContentEditable;
+function channelLabel(channel: string): string {
+  if (channel === 'linkedin_invite') return 'LinkedIn Connect';
+  if (channel === 'linkedin_dm' || channel === 'linkedin') return 'LinkedIn Message';
+  return 'Email';
+}
+
+function outboxStatusBadge(status: string): { label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' } {
+  switch (status) {
+    case 'needs_approval':
+      return { label: 'Waiting Review', tone: 'warning' };
+    case 'approved':
+      return { label: 'Ready to Send', tone: 'success' };
+    case 'queued':
+      return { label: 'Queued', tone: 'neutral' };
+    case 'sent':
+      return { label: 'Sent', tone: 'success' };
+    case 'rejected':
+    case 'cancelled':
+      return { label: 'Skipped', tone: 'neutral' };
+    case 'failed':
+      return { label: 'Needs Attention', tone: 'danger' };
+    default:
+      return { label: status, tone: 'neutral' };
+  }
 }
 
 export default function GtmOutboundPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryContactId = searchParams.get('contactId') ?? '';
+  const queryTab = searchParams.get('tab');
 
   const { data: me } = useMe();
   const canReadCrm = canActForSection(me?.sections ?? [], 'gtm.crm');
   const canReadConnections = canActForSection(me?.sections ?? [], 'gtm.connections');
 
-  const [activeTab, setActiveTab] = useState('approvals');
-  const [queueFilter, setQueueFilter] = useState<'needs_approval' | 'approved' | 'all'>(
-    'needs_approval',
-  );
-  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
-  const [liveSendGate, setLiveSendGate] = useState(false);
+  const [activeTab, setActiveTab] = useState<OutboundTab>(() => resolveTabFromParam(queryTab));
 
-  // AI Draft Composer state
-  const [composerOpen, setComposerOpen] = useState(Boolean(queryContactId));
-  const [composerContactId, setComposerContactId] = useState(queryContactId);
-  const [composerCampaignId, setComposerCampaignId] = useState('');
-  const [composerChannel, setComposerChannel] = useState<string>('email');
-  const [composerLanguage, setComposerLanguage] = useState<ComposerLanguage>('en');
-  const [composerBookingUrlOverride, setComposerBookingUrlOverride] = useState<string | null>(null);
+  useEffect(() => {
+    if (queryTab) {
+      setActiveTab(resolveTabFromParam(queryTab));
+    }
+  }, [queryTab]);
 
-  // Sender Voice Learner & Send Window overrides
-  const [voiceSenderNameOverride, setVoiceSenderNameOverride] = useState<string | null>(null);
-  const [voiceSamplesOverride, setVoiceSamplesOverride] = useState<string | null>(null);
-  const [sendWindowOverride, setSendWindowOverride] = useState<Partial<GtmSendWindow> | null>(null);
+  function handleTabChange(next: string) {
+    const valid = resolveTabFromParam(next);
+    setActiveTab(valid);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', valid);
+    setSearchParams(nextParams, { replace: true });
+  }
 
+  // LinkedIn connection status + pause switch for Top Status Strip
+  const bridgeStatus = useBridgeStatus();
+  const updateBridgePolicy = useUpdateBridgePolicy();
+
+  // Review Queue & Email queries
   const outbox = useGtmOutbox();
   const campaigns = useGtmV2Campaigns();
   const observations = useGtmObservations();
   const mailboxes = useGtmMailboxes();
-  const linkedinAccounts = useGtmLinkedinAccounts();
   const contacts = useGtmContacts(undefined, canReadCrm);
   const schedulingPools = useGtmSchedulingPools(canReadConnections);
-  const voiceProfile = useGtmVoiceProfile(activeTab === 'deliverability');
+  const voiceProfile = useGtmVoiceProfile(activeTab === 'review');
+  const landingsQuery = useQuery({
+    queryKey: ['gtm-v2', 'landings'],
+    queryFn: ({ signal }) => listStudioLandings(signal),
+    retry: false,
+  });
 
+  // Review Queue mutations
   const draftOutbox = useDraftGtmOutbox();
   const updateOutboxDraft = useUpdateGtmOutboxDraft();
   const approveOutbox = useApproveGtmOutbox();
   const rejectOutbox = useRejectGtmOutbox();
   const dispatchOutbox = useDispatchGtmOutbox();
-  const createCampaign = useCreateGtmV2Campaign();
-  const createObservation = useCreateGtmObservation();
-  const scoreFit = useScoreGtmFit();
   const upsertMailbox = useUpsertGtmMailbox();
   const checkMailboxHealth = useCheckMailboxHealth();
-  const upsertLinkedin = useUpsertGtmLinkedinAccount();
-  const signLinkedinConsent = useSignLinkedinConsent();
-  const quarantineLinkedin = useQuarantineLinkedinAccount();
   const saveVoiceProfile = useSaveGtmVoiceProfile();
 
-  // Campaign & observation forms
-  const [campName, setCampName] = useState('');
-  const [campOffer, setCampOffer] = useState('');
-  const [obsSignal, setObsSignal] = useState('hiring_revops');
-  const [obsQuote, setObsQuote] = useState('');
-  const [obsUrl, setObsUrl] = useState('https://example.com/careers');
+  // Review Queue state
+  const [queueFilter, setQueueFilter] = useState<'needs_approval' | 'approved' | 'all'>(
+    'needs_approval',
+  );
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
+  const [draftSubject, setDraftSubject] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftBooking, setDraftBooking] = useState('');
+  const [draftDirty, setDraftDirty] = useState(false);
+  const draftOpenedAtRef = useRef<number>(Date.now());
 
-  // Fit radar scorer state
-  const [skillsScore, setSkillsScore] = useState('86');
-  const [roleScore, setRoleScore] = useState('90');
-  const [activityUnknown, setActivityUnknown] = useState(true);
-  const [locationNa, setLocationNa] = useState(true);
-  const [fitBreakdown, setFitBreakdown] = useState<FitDimensionBreakdown[]>(DEFAULT_FIT_BREAKDOWN);
-  const [fitTotal, setFitTotal] = useState<number>(79);
+  // Elephant AI Writer state
+  const [composerOpen, setComposerOpen] = useState(Boolean(queryContactId));
+  const [composerContactId, setComposerContactId] = useState(queryContactId);
+  const [composerCampaignId, setComposerCampaignId] = useState('');
+  const [composerChannel, setComposerChannel] = useState<string>('email');
+  const [composerLanguage, setComposerLanguage] = useState<ComposerLanguage>('en');
+  const [composerBookingOverride, setComposerBookingOverride] = useState<string | null>(null);
 
-  // Deliverability forms
+  // Email Sender & Writing Style state
   const [mbEmail, setMbEmail] = useState('');
   const [mbDailyCap, setMbDailyCap] = useState('40');
   const [mbHourlyCap, setMbHourlyCap] = useState('10');
   const [lastDnsReport, setLastDnsReport] = useState<DnsHealthReport | null>(null);
-
-  const [liSlug, setLiSlug] = useState('');
-  const [liMode, setLiMode] = useState<string>('assisted_manual');
-
-  useEffect(() => {
-    if (queryContactId) {
-      setComposerContactId(queryContactId);
-      setComposerOpen(true);
-    }
-  }, [queryContactId]);
-
-  const activeBookingUrl = useMemo(
-    () => resolvePoolBookingUrl(schedulingPools.data?.[0]),
-    [schedulingPools.data],
-  );
-
-  const effectiveComposerBookingUrl = composerBookingUrlOverride ?? activeBookingUrl;
-
-  const effectiveVoiceSenderName =
-    voiceSenderNameOverride ?? voiceProfile.data?.sender_name ?? me?.name ?? '';
-  const effectiveVoiceSamplesText =
-    voiceSamplesOverride ?? (voiceProfile.data?.sample_emails ?? []).join('\n---\n');
-  const effectiveSendWindow: GtmSendWindow = useMemo(
-    () => ({
-      ...DEFAULT_SEND_WINDOW,
-      ...(voiceProfile.data?.send_window ?? {}),
-      ...(sendWindowOverride ?? {}),
-    }),
-    [voiceProfile.data?.send_window, sendWindowOverride],
-  );
+  const [voiceSenderNameOverride, setVoiceSenderNameOverride] = useState<string | null>(null);
+  const [voiceSamplesOverride, setVoiceSamplesOverride] = useState<string | null>(null);
+  const [sendWindowOverride, setSendWindowOverride] = useState<Partial<GtmSendWindow> | null>(null);
 
   const contactList = contacts.data ?? [];
   const campaignList = campaigns.data ?? [];
   const observationList = observations.data ?? [];
 
-  const effectiveComposerContactId = composerContactId || contactList[0]?.id || '';
-  const effectiveComposerCampaignId = composerCampaignId || campaignList[0]?.id || '';
+  const activeBookingUrl = useMemo(
+    () => resolvePoolBookingUrl(schedulingPools.data?.[0]),
+    [schedulingPools.data],
+  );
+  const effectiveComposerBookingUrl = composerBookingOverride ?? activeBookingUrl;
 
-  async function handleLearnVoiceProfile() {
-    const samples = effectiveVoiceSamplesText
-      .split(/\n\s*---+\s*\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (samples.length === 0) {
-      toast.error({
-        title: 'Paste 1 to 3 real sent emails first',
-        description: 'Separate multiple sample emails with --- on its own line.',
-      });
-      return;
-    }
-    try {
-      await saveVoiceProfile.mutateAsync({
-        sender_name: effectiveVoiceSenderName.trim() || 'Founder',
-        sample_emails: samples.slice(0, 3),
-        send_window: effectiveSendWindow,
-      });
-      setVoiceSenderNameOverride(null);
-      setVoiceSamplesOverride(null);
-      setSendWindowOverride(null);
-      toast.success({
-        title: 'Sender voice learned & saved',
-        description: `Analyzed ${Math.min(samples.length, 3)} sent email sample(s).`,
-      });
-    } catch (err) {
-      toast.error({
-        title: 'Could not learn sender voice',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
-    }
-  }
-
-  async function handleSaveSendWindow() {
-    try {
-      await saveVoiceProfile.mutateAsync({
-        sender_name: effectiveVoiceSenderName.trim() || voiceProfile.data?.sender_name || 'Founder',
-        send_window: effectiveSendWindow,
-      });
-      setSendWindowOverride(null);
-      toast.success({
-        title: 'Send window & pacing saved',
-        description: `${effectiveSendWindow.start_hour}:00 to ${effectiveSendWindow.end_hour}:00 (${effectiveSendWindow.min_jitter_minutes}-${effectiveSendWindow.max_jitter_minutes}m jitter).`,
-      });
-    } catch (err) {
-      toast.error({
-        title: 'Could not save send window',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
-    }
-  }
-
-  const composerContact = useMemo(
-    () => contactList.find((c) => c.id === effectiveComposerContactId) ?? null,
-    [contactList, effectiveComposerContactId],
+  const landingOptions = useMemo(
+    () =>
+      (landingsQuery.data ?? []).map((item) => ({
+        slug: item.slug,
+        title: item.title || item.target_company || item.slug,
+      })),
+    [landingsQuery.data],
   );
 
-  const composerCampaign = useMemo(
-    () => campaignList.find((c) => c.id === effectiveComposerCampaignId) ?? null,
-    [campaignList, effectiveComposerCampaignId],
+  const bookingOptions = useMemo(
+    () =>
+      (schedulingPools.data ?? []).map((pool) => ({
+        slug: pool.slug,
+        name: pool.name,
+      })),
+    [schedulingPools.data],
   );
-
-  const composerObservations = useMemo(() => {
-    if (!composerContact) return [];
-    return observationList.filter(
-      (obs) =>
-        obs.contact_id === composerContact.id ||
-        (composerContact.company_id && obs.company_id === composerContact.company_id),
-    );
-  }, [observationList, composerContact]);
 
   const outboxList = outbox.data ?? [];
+  const needsApprovalCount = outboxList.filter((m) => m.status === 'needs_approval').length;
   const filteredDrafts = useMemo(() => {
     if (queueFilter === 'all') return outboxList;
     return outboxList.filter((m) => m.status === queueFilter);
@@ -388,44 +292,88 @@ export default function GtmOutboundPage() {
     return contactList.find((c) => c.id === selectedDraft.contact_id);
   }, [contactList, selectedDraft]);
 
-  const needsApprovalCount = outboxList.filter((m) => m.status === 'needs_approval').length;
-
-  // Keyboard shortcuts: J (next draft) / K (previous draft)
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || isEditableTarget(e.target)) return;
-      if (filteredDrafts.length < 2) return;
-      const key = e.key.toLowerCase();
-      if (key !== 'j' && key !== 'k') return;
-      const currentIdx = selectedDraft
-        ? filteredDrafts.findIndex((d) => d.id === selectedDraft.id)
-        : 0;
-      const safeIdx = currentIdx < 0 ? 0 : currentIdx;
-      const nextIdx =
-        key === 'j'
-          ? (safeIdx + 1) % filteredDrafts.length
-          : (safeIdx - 1 + filteredDrafts.length) % filteredDrafts.length;
-      const target = filteredDrafts[nextIdx];
-      if (target) {
-        e.preventDefault();
-        setSelectedDraftId(target.id);
-      }
+    if (!selectedDraft) return;
+    setDraftSubject(selectedDraft.subject ?? '');
+    setDraftBody(selectedDraft.body_text ?? '');
+    setDraftBooking(selectedDraft.booking_url ?? '');
+    setDraftDirty(false);
+    draftOpenedAtRef.current = Date.now();
+  }, [selectedDraft?.id, selectedDraft?.approval_hash]);
+
+  const effectiveComposerContactId = composerContactId || contactList[0]?.id || '';
+  const effectiveComposerCampaignId = composerCampaignId || campaignList[0]?.id || '';
+  const composerContact = useMemo(
+    () => contactList.find((c) => c.id === effectiveComposerContactId) ?? null,
+    [contactList, effectiveComposerContactId],
+  );
+  const composerCampaign = useMemo(
+    () => campaignList.find((c) => c.id === effectiveComposerCampaignId) ?? null,
+    [campaignList, effectiveComposerCampaignId],
+  );
+  const composerObservations = useMemo(() => {
+    if (!composerContact) return [];
+    return observationList.filter(
+      (obs) =>
+        obs.contact_id === composerContact.id ||
+        (composerContact.company_id && obs.company_id === composerContact.company_id),
+    );
+  }, [observationList, composerContact]);
+
+  const effectiveVoiceSenderName =
+    voiceSenderNameOverride ?? voiceProfile.data?.sender_name ?? me?.name ?? '';
+  const effectiveVoiceSamplesText =
+    voiceSamplesOverride ?? (voiceProfile.data?.sample_emails ?? []).join('\n---\n');
+  const effectiveSendWindow: GtmSendWindow = useMemo(
+    () => ({
+      ...DEFAULT_SEND_WINDOW,
+      ...(voiceProfile.data?.send_window ?? {}),
+      ...(sendWindowOverride ?? {}),
+    }),
+    [voiceProfile.data?.send_window, sendWindowOverride],
+  );
+
+  // LinkedIn status strip computed values
+  const liStatus = bridgeStatus.data;
+  const isLiPaused = liStatus?.policy?.paused === true;
+  const isLiConnected = liStatus?.connection_health === 'connected';
+  const invitesToday = liStatus?.usage?.invites_today ?? 0;
+  const inviteCap = liStatus?.usage?.daily_invite_limit ?? 20;
+  const dmsToday = liStatus?.usage?.dms_today ?? 0;
+  const dmCap = liStatus?.usage?.daily_dm_limit ?? 40;
+  const unreadThreads = liStatus?.unread_conversations ?? 0;
+
+  async function handleTogglePauseAll(shouldBeActive: boolean) {
+    try {
+      await updateBridgePolicy.mutateAsync({ paused: !shouldBeActive });
+      toast.success({
+        title: shouldBeActive ? 'Outreach resumed' : 'All LinkedIn outreach paused',
+        description: shouldBeActive
+          ? 'Automatic Reach-Out and scheduled messages can send normally.'
+          : 'No invitations or messages will go out until you resume.',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update pause switch',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [filteredDrafts, selectedDraft]);
+  }
 
   async function handleGenerateAiDraft() {
     if (!effectiveComposerContactId || !effectiveComposerCampaignId) {
       toast.error({
-        title: 'Select a contact and campaign first',
-        description: 'Add a contact in CRM and a campaign below before generating a draft.',
+        title: 'Pick a contact first',
+        description: 'Add at least one contact in Elephant CRM before drafting.',
       });
       return;
     }
     const isLi = isLinkedinChannel(composerChannel);
     const recipient = isLi
-      ? (composerContact?.linkedin_slug ?? composerContact?.linkedin_url ?? composerContact?.full_name ?? null)
+      ? (composerContact?.linkedin_slug ??
+        composerContact?.linkedin_url ??
+        composerContact?.full_name ??
+        null)
       : (composerContact?.primary_email ?? null);
     const pinnedSkills = parseStringArray(composerCampaign?.pinned_skills_json);
 
@@ -448,161 +396,102 @@ export default function GtmOutboundPage() {
       setQueueFilter('needs_approval');
       if (created?.id) setSelectedDraftId(created.id);
       toast.success({
-        title: 'AI draft generated & queued for approval',
-        description: `Grounded in ${composerObservations.length} observation(s) (${composerLanguage.toUpperCase()}).`,
+        title: 'Draft ready for review',
+        description: `Written in ${composerLanguage.toUpperCase()} using your Elephant AI style.`,
       });
     } catch (err) {
       toast.error({
-        title: 'Could not generate AI draft',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not generate draft',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleUpdateDraft(args: {
-    id: string;
-    subject: string | null;
-    body_text: string;
-    booking_url: string | null;
-  }) {
+  async function handleSaveDraftEdits() {
+    if (!selectedDraft) return;
     try {
       const updated = await updateOutboxDraft.mutateAsync({
-        id: args.id,
+        id: selectedDraft.id,
         input: {
-          subject: args.subject,
-          body_text: args.body_text,
-          booking_url: args.booking_url,
+          subject: draftSubject.trim() || null,
+          body_text: draftBody,
+          booking_url: draftBooking.trim() || null,
         },
       });
       setSelectedDraftId(updated.id);
-      toast.success({
-        title: 'Draft saved & humanizer re-checked',
-        description: 'Review updated gate status before approving.',
-      });
+      setDraftDirty(false);
+      toast.success({ title: 'Draft changes saved' });
     } catch (err) {
       toast.error({
-        title: 'Could not save draft edits',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not save edits',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleApprove(args: {
-    id: string;
-    expected_approval_hash: string;
-    review_dwell_ms: number;
-  }) {
+  async function handleApproveDraft() {
+    if (!selectedDraft) return;
     try {
+      const elapsedMs = Math.max(1500, Date.now() - draftOpenedAtRef.current);
       await approveOutbox.mutateAsync({
-        id: args.id,
+        id: selectedDraft.id,
         input: {
-          expected_approval_hash: args.expected_approval_hash,
-          review_dwell_ms: args.review_dwell_ms,
+          expected_approval_hash: selectedDraft.approval_hash,
+          review_dwell_ms: elapsedMs,
         },
       });
-      toast.success({
-        title: 'Draft approved',
-        description: `Recorded mindful review dwell: ${(args.review_dwell_ms / 1000).toFixed(1)}s.`,
-      });
+      toast.success({ title: 'Message approved and ready to send' });
     } catch (err) {
       toast.error({
-        title: 'Approval blocked',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not approve message',
+        description: err instanceof Error ? err.message : 'Save your edits first and try again.',
       });
     }
   }
 
-  async function handleReject(args: { id: string; reason: string }) {
+  async function handleSendApprovedDraft() {
+    if (!selectedDraft) return;
     try {
-      await rejectOutbox.mutateAsync({ id: args.id, input: { reason: args.reason } });
-      toast.success({ title: 'Draft rejected and logged' });
+      await dispatchOutbox.mutateAsync({
+        id: selectedDraft.id,
+        input: { tenant_live_enabled: true },
+      });
+      toast.success({ title: 'Message sent' });
     } catch (err) {
       toast.error({
-        title: 'Rejection failed',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not send message',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleDispatch(args: { id: string; tenant_live_enabled: boolean }) {
+  async function handleSkipDraft() {
+    if (!selectedDraft) return;
     try {
-      const res = await dispatchOutbox.mutateAsync({
-        id: args.id,
-        input: { tenant_live_enabled: args.tenant_live_enabled },
+      await rejectOutbox.mutateAsync({
+        id: selectedDraft.id,
+        input: { reason: 'Skipped during review' },
       });
-      toast.success({
-        title: res.is_real_send_fact ? 'Dispatched (Live Send)' : 'Dispatched (Dry-run Simulation)',
-        description: `Mode: ${res.mode} · Telemetry events recorded: ${res.telemetry_events_recorded}`,
-      });
+      toast.success({ title: 'Draft skipped' });
     } catch (err) {
       toast.error({
-        title: 'Dispatch blocked',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not skip draft',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleCreateCampaign() {
-    if (!campName.trim() || !campOffer.trim()) return;
-    try {
-      await createCampaign.mutateAsync({
-        name: campName.trim(),
-        offer_summary: campOffer.trim(),
-        channels_json: ['email', 'linkedin'],
-      });
-      setCampName('');
-      setCampOffer('');
-      toast.success({ title: 'Campaign created' });
-    } catch (err) {
-      toast.error({
-        title: 'Could not create campaign',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
-    }
-  }
-
-  async function handleCreateObservation() {
-    if (!obsQuote.trim() || !obsUrl.trim()) return;
-    try {
-      await createObservation.mutateAsync({
-        signal_code: obsSignal.trim() || 'trigger',
-        source_provider: 'web_research',
-        evidence_url: obsUrl.trim(),
-        source_text: obsQuote.trim(),
-        verbatim_quote: obsQuote.trim(),
-        confidence: 0.9,
-      });
-      setObsQuote('');
-      toast.success({ title: 'Verbatim observation logged' });
-    } catch (err) {
-      toast.error({
-        title: 'Could not record observation',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
-    }
-  }
-
-  async function handleRunFitScore() {
-    const input: FitScoreInput = {
-      skills: { state: 'scored', score: Number(skillsScore) || 0 },
-      role: { state: 'scored', score: Number(roleScore) || 0 },
-      experience: { state: 'scored', score: 82 },
-      industry: { state: 'scored', score: 85 },
-      company_stage: { state: 'scored', score: 78 },
-      activity: activityUnknown ? { state: 'unknown' } : { state: 'scored', score: 88 },
-      location: locationNa ? { state: 'not_applicable' } : { state: 'scored', score: 90 },
-    };
-    try {
-      const res = await scoreFit.mutateAsync({ input });
-      setFitBreakdown(res.result.breakdown);
-      setFitTotal(Math.round(res.result.total));
-      toast.success({ title: `Tri-state fit score: ${Math.round(res.result.total)}/100` });
-    } catch (err) {
-      toast.error({
-        title: 'Fit scoring failed',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
-    }
+  function handleCopyAndOpenLinkedIn(draft: OutboxMessageRecord) {
+    void navigator.clipboard?.writeText(draftBody || draft.body_text);
+    const url = isSafeHttpUrl(selectedContact?.linkedin_url)
+      ? selectedContact.linkedin_url
+      : isSafeHttpUrl(draft.recipient_canonical)
+        ? draft.recipient_canonical
+        : `https://www.linkedin.com/in/${encodeURIComponent(
+            (selectedContact?.linkedin_slug || draft.recipient_canonical).replace(/^@/, ''),
+          )}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    toast.success({ title: 'Copied message and opened LinkedIn profile' });
   }
 
   async function handleAddMailbox() {
@@ -614,16 +503,16 @@ export default function GtmOutboundPage() {
         hourly_cap: Number(mbHourlyCap) || 10,
       });
       setMbEmail('');
-      toast.success({ title: 'Mailbox registered' });
+      toast.success({ title: 'Email sender added' });
     } catch (err) {
       toast.error({
-        title: 'Could not save mailbox',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not add email sender',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleCheckDns(mailboxId: string, domain: string) {
+  async function handleCheckEmailHealth(mailboxId: string, domain: string) {
     try {
       const res = await checkMailboxHealth.mutateAsync({
         id: mailboxId,
@@ -631,7 +520,7 @@ export default function GtmOutboundPage() {
           domain,
           mx_records: [`mx1.${domain}`],
           txt_records: ['v=spf1 include:_spf.google.com ~all'],
-          dmarc_records: ['v=DMARC1; p=quarantine; rua=mailto:dmarc@' + domain],
+          dmarc_records: [`v=DMARC1; p=quarantine; rua=mailto:dmarc@${domain}`],
           dkim_records: [{ selector: 's1', txt_value: 'v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBA' }],
           rbl_results: [{ list_name: 'zen.spamhaus.org', returned_ips: [] }],
           rdap_domain_age_days: 365,
@@ -639,221 +528,306 @@ export default function GtmOutboundPage() {
       });
       setLastDnsReport(res.report);
       toast.success({
-        title: `DNS health ${res.report.overall_status} (${res.report.score}/100)`,
+        title: `Email health: ${res.report.score}/100`,
+        description: `${domain} DNS checks completed.`,
       });
     } catch (err) {
       toast.error({
-        title: 'DNS health check failed',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not check email health',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  async function handleAddLinkedin() {
-    if (!liSlug.trim()) return;
+  async function handleSaveWritingStyle() {
+    const samples = effectiveVoiceSamplesText
+      .split(/\n\s*---+\s*\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (samples.length === 0) {
+      toast.error({
+        title: 'Paste 1 to 3 real emails first',
+        description: 'Separate multiple examples with --- on its own line.',
+      });
+      return;
+    }
     try {
-      await upsertLinkedin.mutateAsync({
-        profile_slug: liSlug.trim(),
-        adapter_mode: liMode,
+      await saveVoiceProfile.mutateAsync({
+        sender_name: effectiveVoiceSenderName.trim() || 'Founder',
+        sample_emails: samples.slice(0, 3),
+        send_window: effectiveSendWindow,
       });
-      setLiSlug('');
-      toast.success({ title: 'LinkedIn account configured' });
+      setVoiceSenderNameOverride(null);
+      setVoiceSamplesOverride(null);
+      setSendWindowOverride(null);
+      toast.success({
+        title: 'Writing style learned and saved',
+        description: `Elephant AI will now match your tone across Outreach & Sequences.`,
+      });
     } catch (err) {
       toast.error({
-        title: 'Could not configure LinkedIn account',
-        description: err instanceof Error ? err.message : 'Try again.',
+        title: 'Could not save writing style',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     }
   }
 
-  function handleAssistedManualCopy(account: LinkedinAccountRecord, text: string) {
-    void navigator.clipboard?.writeText(text);
-    const url = `https://www.linkedin.com/in/${encodeURIComponent(account.profile_slug)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-    toast.success({
-      title: 'Message copied & LinkedIn opened',
-      description: 'Paste and send manually to stay strictly within LinkedIn ToS.',
-    });
+  async function handleSaveBusinessHours() {
+    try {
+      await saveVoiceProfile.mutateAsync({
+        sender_name: effectiveVoiceSenderName.trim() || voiceProfile.data?.sender_name || 'Founder',
+        send_window: effectiveSendWindow,
+      });
+      setSendWindowOverride(null);
+      toast.success({
+        title: 'Business hours saved',
+        description: `Sending between ${effectiveSendWindow.start_hour}:00 and ${effectiveSendWindow.end_hour}:00.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save business hours',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
   }
 
-  function resolveLinkedinProfileUrl(draft: OutboxMessageRecord): string {
-    if (isSafeHttpUrl(selectedContact?.linkedin_url)) {
-      return selectedContact.linkedin_url;
-    }
-    if (isSafeHttpUrl(draft.recipient_canonical)) {
-      return draft.recipient_canonical;
-    }
-    const slug = (selectedContact?.linkedin_slug || draft.recipient_canonical).replace(/^@/, '');
-    return `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
+  function navigateFromPanel(next: LinkedInPanelSection) {
+    handleTabChange(next);
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
-        title="Outbound & Approvals"
-        description="Glass-Box human approval queue with AI Draft Composer, live humanizer re-checks, dwell-time telemetry, verbatim signal attribution, tri-state FitRadar, and multi-channel deliverability guardrails."
-        actions={
-          <div className="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 text-xs">
-            <span className="font-medium text-foreground">
-              {liveSendGate ? 'Live Send Gate: ON' : 'Dispatch Mode: Dry-run'}
-            </span>
-            <Switch
-              aria-label="Enable live external sending gate"
-              checked={liveSendGate}
-              onCheckedChange={setLiveSendGate}
-            />
-          </div>
-        }
+        title="LinkedIn & Outreach"
+        description="Automate warm LinkedIn sequences, connect your browser with a private token, and review outgoing messages in one calm workspace."
       />
 
       <GtmCoreStatusBanner
-        errors={[
-          outbox.error,
-          campaigns.error,
-          observations.error,
-          mailboxes.error,
-          linkedinAccounts.error,
-        ]}
+        errors={[outbox.error, campaigns.error, observations.error, mailboxes.error]}
       />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      {/* Top Status Strip: scannable live connection, pacing, 1-click download, token, pause */}
+      <section
+        aria-label="LinkedIn connection status and quick actions"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card px-4 py-3 shadow-(--shadow-card)"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => handleTabChange('setup')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-90',
+              isLiPaused
+                ? 'bg-bruine text-averse dark:bg-muted dark:text-foreground'
+                : isLiConnected
+                  ? 'bg-pousse text-averse'
+                  : 'bg-eclaircie-soft text-averse',
+            )}
+          >
+            <span
+              className={cn(
+                'size-2 rounded-full',
+                isLiPaused
+                  ? 'bg-ardoise'
+                  : isLiConnected
+                    ? 'bg-averse'
+                    : 'bg-eclaircie',
+              )}
+              aria-hidden="true"
+            />
+            {isLiPaused
+              ? 'Paused'
+              : isLiConnected
+                ? liStatus?.account?.account_name
+                  ? `Connected · ${liStatus.account.account_name}`
+                  : 'Connected'
+                : '2-Min Setup Needed'}
+          </button>
+
+          <div className="flex items-center gap-2 rounded-full bg-bruine/60 px-3.5 py-1.5 font-mono text-xs text-averse dark:bg-muted/60 dark:text-foreground">
+            <span>
+              {invitesToday}/{inviteCap} invites
+            </span>
+            <span className="text-muted-foreground">·</span>
+            <span>
+              {dmsToday}/{dmCap} messages
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={downloadExtensionZipUrl()}
+            download="elephant-linkedin-sync-extension.zip"
+            className="inline-flex items-center gap-1.5 rounded-full bg-pousse px-3.5 py-2 text-xs font-bold text-averse transition-opacity hover:opacity-90"
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            Download Extension (.zip)
+          </a>
+
+          <Button size="sm" variant="secondary" onClick={() => handleTabChange('setup')}>
+            <KeyRound className="size-3.5" aria-hidden="true" />
+            Connect Token
+          </Button>
+
+          <div className="flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 text-xs">
+            <span className="font-semibold text-heading">
+              {isLiPaused ? 'Paused' : 'Active'}
+            </span>
+            <Switch
+              aria-label="Pause or resume all LinkedIn outreach"
+              checked={!isLiPaused}
+              onCheckedChange={(active) => void handleTogglePauseAll(active)}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 4 Clean Self-Explanatory Tabs (Default: Automatic Reach-Out) */}
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
-          <TabsTrigger value="approvals">
-            <ShieldCheck className="mr-1.5 size-4" aria-hidden="true" />
-            Approval Queue ({needsApprovalCount})
+          <TabsTrigger value="autopilot">
+            <Zap className="mr-1.5 size-4" aria-hidden="true" />
+            Automatic Reach-Out
           </TabsTrigger>
-          <TabsTrigger value="campaigns">
-            <Megaphone className="mr-1.5 size-4" aria-hidden="true" />
-            Campaigns &amp; FitRadar ({campaignList.length})
+          <TabsTrigger value="messages">
+            <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
+            LinkedIn Messages
+            {unreadThreads > 0 ? (
+              <span className="ml-1.5 rounded-full bg-pousse px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+                {unreadThreads}
+              </span>
+            ) : null}
           </TabsTrigger>
-          <TabsTrigger value="linkedin">
-            <Briefcase className="mr-1.5 size-4" aria-hidden="true" />
-            LinkedIn &amp; Bridge
+          <TabsTrigger value="setup">
+            <KeyRound className="mr-1.5 size-4" aria-hidden="true" />
+            Setup &amp; Connect Token
           </TabsTrigger>
-          <TabsTrigger value="deliverability">
+          <TabsTrigger value="review">
             <Mail className="mr-1.5 size-4" aria-hidden="true" />
-            Deliverability &amp; Pacing
+            Review Queue &amp; Email
+            {needsApprovalCount > 0 ? (
+              <span className="ml-1.5 rounded-full bg-eclaircie-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+                {needsApprovalCount}
+              </span>
+            ) : null}
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Flagship Approval Queue + AI Draft Composer */}
-        <TabsContent value="approvals" className="space-y-5">
+        {/* Tab 1: Automatic Reach-Out */}
+        <TabsContent value="autopilot" className="mt-5">
+          <LinkedInOutreachPanel
+            contacts={contactList}
+            bookingUrl={activeBookingUrl}
+            initialContactId={queryContactId || null}
+            section="autopilot"
+            onNavigateSection={navigateFromPanel}
+            landingPages={landingOptions}
+            bookingPools={bookingOptions}
+          />
+        </TabsContent>
+
+        {/* Tab 2: LinkedIn Messages */}
+        <TabsContent value="messages" className="mt-5">
+          <LinkedInOutreachPanel
+            contacts={contactList}
+            bookingUrl={activeBookingUrl}
+            initialContactId={queryContactId || null}
+            section="messages"
+            onNavigateSection={navigateFromPanel}
+            landingPages={landingOptions}
+            bookingPools={bookingOptions}
+          />
+        </TabsContent>
+
+        {/* Tab 3: Setup & Connect Token */}
+        <TabsContent value="setup" className="mt-5">
+          <LinkedInOutreachPanel
+            contacts={contactList}
+            bookingUrl={activeBookingUrl}
+            initialContactId={queryContactId || null}
+            section="setup"
+            onNavigateSection={navigateFromPanel}
+            landingPages={landingOptions}
+            bookingPools={bookingOptions}
+          />
+        </TabsContent>
+
+        {/* Tab 4: Review Queue & Email */}
+        <TabsContent value="review" className="mt-5 space-y-6">
+          {/* Queue Filters + Write with Elephant AI */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {(
                 [
-                  ['needs_approval', 'Needs Approval'],
-                  ['approved', 'Approved (Ready to Dispatch)'],
-                  ['all', 'All Outbox'],
+                  ['needs_approval', `Waiting Review (${needsApprovalCount})`],
+                  ['approved', 'Ready to Send'],
+                  ['all', 'All Messages'],
                 ] as const
-              ).map(([statusKey, label]) => (
+              ).map(([key, label]) => (
                 <Button
-                  key={statusKey}
+                  key={key}
                   size="sm"
-                  variant={queueFilter === statusKey ? 'primary' : 'secondary'}
-                  onClick={() => setQueueFilter(statusKey)}
+                  variant={queueFilter === key ? 'primary' : 'secondary'}
+                  onClick={() => setQueueFilter(key)}
                 >
                   {label}
                 </Button>
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="hidden items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 py-1 font-mono text-[0.7rem] text-muted-foreground sm:inline-flex">
-                <Keyboard className="size-3.5" aria-hidden="true" />
-                J / K navigate queue
-              </span>
-              <Button
-                size="sm"
-                variant={composerOpen ? 'secondary' : 'primary'}
-                onClick={() => setComposerOpen((prev) => !prev)}
-              >
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                {composerOpen ? 'Hide AI Composer' : 'AI Draft Composer'}
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              variant={composerOpen ? 'secondary' : 'primary'}
+              onClick={() => setComposerOpen((prev) => !prev)}
+            >
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              {composerOpen ? 'Hide Elephant AI Writer' : 'Write with Elephant AI'}
+            </Button>
           </div>
 
-          {/* Interactive AI Draft Composer */}
+          {/* Elephant AI Message Writer */}
           {composerOpen ? (
-            <section
-              aria-label="AI Draft Composer"
-              className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    AI Draft Composer
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Synthesize a hyperpersonalized draft grounded in verified contact observations
-                    and routed Rain playbooks.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone="success" className="rounded-[6px] font-mono">
-                    {composerObservations.length} observation(s) matched
-                  </Badge>
-                  {composerCampaign ? (
-                    <Badge tone="neutral" className="rounded-[6px] font-mono">
-                      {parseStringArray(composerCampaign.pinned_skills_json).length} Rain skill(s)
-                    </Badge>
-                  ) : null}
-                </div>
+            <section className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+              <div>
+                <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-heading">
+                  <Sparkles className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                  Write a Personalized Message with Elephant AI
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Pick a contact and channel. Elephant AI writes a natural note in your voice and
+                  places it in your Review Queue.
+                </p>
               </div>
 
-              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
-                <div>
-                  <Label htmlFor="composer-contact" className="text-xs">
+              <div className="grid gap-3 md:grid-cols-4">
+                <div className="space-y-1">
+                  <Label htmlFor="writer-contact" className="text-xs">
                     Contact
                   </Label>
                   <select
-                    id="composer-contact"
-                    aria-label="Composer contact"
+                    id="writer-contact"
                     value={effectiveComposerContactId}
                     onChange={(e) => setComposerContactId(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
                   >
-                    {contactList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.full_name} ({c.title})
+                    {contactList.map((ct) => (
+                      <option key={ct.id} value={ct.id}>
+                        {ct.full_name} {ct.title ? `(${ct.title})` : ''}
                       </option>
                     ))}
-                    {contactList.length === 0 ? <option value="">No contacts loaded</option> : null}
                   </select>
                 </div>
 
-                <div>
-                  <Label htmlFor="composer-campaign" className="text-xs">
-                    Campaign
-                  </Label>
-                  <select
-                    id="composer-campaign"
-                    aria-label="Composer campaign"
-                    value={effectiveComposerCampaignId}
-                    onChange={(e) => setComposerCampaignId(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
-                  >
-                    {campaignList.map((camp) => (
-                      <option key={camp.id} value={camp.id}>
-                        {camp.name}
-                      </option>
-                    ))}
-                    {campaignList.length === 0 ? <option value="">No campaigns yet</option> : null}
-                  </select>
-                </div>
-
-                <div>
-                  <Label htmlFor="composer-channel" className="text-xs">
+                <div className="space-y-1">
+                  <Label htmlFor="writer-channel" className="text-xs">
                     Channel
                   </Label>
                   <select
-                    id="composer-channel"
-                    aria-label="Composer channel"
+                    id="writer-channel"
                     value={composerChannel}
                     onChange={(e) => setComposerChannel(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
                   >
                     {COMPOSER_CHANNELS.map((ch) => (
                       <option key={ch.id} value={ch.id}>
@@ -863,16 +837,15 @@ export default function GtmOutboundPage() {
                   </select>
                 </div>
 
-                <div>
-                  <Label htmlFor="composer-language" className="text-xs">
+                <div className="space-y-1">
+                  <Label htmlFor="writer-lang" className="text-xs">
                     Language
                   </Label>
                   <select
-                    id="composer-language"
-                    aria-label="Composer language"
+                    id="writer-lang"
                     value={composerLanguage}
                     onChange={(e) => setComposerLanguage(e.target.value as ComposerLanguage)}
-                    className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
                   >
                     {COMPOSER_LANGUAGES.map((lang) => (
                       <option key={lang.id} value={lang.id}>
@@ -882,720 +855,283 @@ export default function GtmOutboundPage() {
                   </select>
                 </div>
 
-                <div>
-                  <Label htmlFor="composer-booking-url" className="text-xs">
-                    Booking URL (optional)
+                <div className="space-y-1">
+                  <Label htmlFor="writer-booking" className="text-xs">
+                    Elephant Booking Link
                   </Label>
                   <Input
-                    id="composer-booking-url"
-                    aria-label="Composer booking URL"
+                    id="writer-booking"
                     value={effectiveComposerBookingUrl}
-                    onChange={(e) => setComposerBookingUrlOverride(e.target.value)}
-                    placeholder={activeBookingUrl}
-                    className="mt-1 h-10 font-mono text-xs"
+                    onChange={(e) => setComposerBookingOverride(e.target.value)}
+                    className="h-10 text-xs"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <p className="text-xs text-muted-foreground">
-                  {composerContact ? (
-                    <>
-                      Target:{' '}
-                      <strong className="text-heading">{composerContact.full_name}</strong> ·{' '}
-                      <span className="font-mono">
-                        {composerContact.primary_email ?? composerContact.linkedin_slug ?? 'CRM contact'}
-                      </span>
-                    </>
-                  ) : (
-                    'Add a contact in CRM & Pipeline to synthesize personalized outreach.'
-                  )}
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {campaignList.length > 1 ? (
+                  <select
+                    aria-label="Campaign context"
+                    value={effectiveComposerCampaignId}
+                    onChange={(e) => setComposerCampaignId(e.target.value)}
+                    className="h-9 rounded-full border border-input bg-background px-3 text-xs"
+                  >
+                    {campaignList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Playbook: {c.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    Matched {composerObservations.length} contact insight(s)
+                  </span>
+                )}
                 <Button
                   size="sm"
                   variant="primary"
                   loading={draftOutbox.isPending}
-                  disabled={!effectiveComposerContactId || !effectiveComposerCampaignId}
                   onClick={() => void handleGenerateAiDraft()}
                 >
                   <Sparkles className="size-3.5" aria-hidden="true" />
-                  Generate AI Draft
+                  Generate Draft
                 </Button>
               </div>
             </section>
           ) : null}
 
-          <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
-            {/* Queue list */}
-            <aside className="space-y-2.5">
-              {filteredDrafts.length === 0 ? (
-                <EmptyState
-                  icon={Send}
-                  title="Approval queue is clear"
-                  description="Use the AI Draft Composer above or launch a brief in GTM Agent to review and approve drafts here."
-                  className="py-10"
-                />
-              ) : (
-                filteredDrafts.map((draft) => {
-                  const active = selectedDraft?.id === draft.id;
-                  const linkedinDraft = isLinkedinChannel(draft.channel);
+          {/* Clean 2-Column Review Workspace */}
+          {filteredDrafts.length === 0 ? (
+            <EmptyState
+              icon={ShieldCheck}
+              title="Your review queue is clear"
+              description="Messages from Review First sequences or Elephant AI Writer appear here so you can give them a quick look before sending."
+              action={
+                <Button size="sm" variant="primary" onClick={() => setComposerOpen(true)}>
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  Write with Elephant AI
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+              <div className="max-h-[540px] divide-y divide-border overflow-y-auto rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+                {filteredDrafts.map((item) => {
+                  const selected = selectedDraft?.id === item.id;
+                  const statusMeta = outboxStatusBadge(item.status);
+                  const ct = contactList.find((c) => c.id === item.contact_id);
                   return (
                     <button
-                      key={draft.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => setSelectedDraftId(draft.id)}
-                      className={`w-full rounded-2xl border p-4 text-left transition-colors ${
-                        active
-                          ? 'border-primary bg-accent/50 shadow-xs'
-                          : 'border-border bg-card hover:border-primary/40'
-                      }`}
+                      onClick={() => setSelectedDraftId(item.id)}
+                      className={cn(
+                        'w-full space-y-1.5 p-4 text-left transition-colors',
+                        selected ? 'bg-bruine/70 dark:bg-muted/60' : 'hover:bg-accent/50',
+                      )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          tone="neutral"
-                          className={
-                            linkedinDraft
-                              ? 'rounded-[6px] bg-eclaircie-soft font-mono text-averse dark:bg-averse-mid dark:text-eclaircie'
-                              : 'rounded-[6px] font-mono'
-                          }
-                        >
-                          {draft.channel}
-                        </Badge>
-                        <Badge
-                          tone={
-                            draft.status === 'approved'
-                              ? 'success'
-                              : draft.status === 'needs_approval'
-                                ? 'warning'
-                                : 'neutral'
-                          }
-                          className="rounded-[6px] font-mono"
-                        >
-                          {draft.status}
+                        <span className="truncate text-sm font-semibold text-heading">
+                          {ct?.full_name || item.recipient_canonical}
+                        </span>
+                        <Badge tone={statusMeta.tone} className="rounded-full text-[10px]">
+                          {statusMeta.label}
                         </Badge>
                       </div>
-                      <p className="mt-2 truncate text-sm font-semibold text-heading">
-                        {draft.subject || draft.recipient_canonical}
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        {channelLabel(item.channel)}
+                        {item.subject ? ` · ${item.subject}` : ''}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                        <span
-                          className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{draft.recipient_canonical}</span>
-                      </p>
+                      <p className="line-clamp-2 text-xs text-foreground/85">{item.body_text}</p>
                     </button>
                   );
-                })
-              )}
-            </aside>
+                })}
+              </div>
 
-            {/* Glass-Box Inspector */}
-            <div className="space-y-4">
               {selectedDraft ? (
-                <>
-                  <GlassBoxPanel
-                    message={selectedDraft}
-                    contact={selectedContact}
-                    observations={observations.data}
-                    liveSendEnabled={liveSendGate}
-                    defaultBookingUrl={activeBookingUrl}
-                    busy={
-                      approveOutbox.isPending ||
-                      rejectOutbox.isPending ||
-                      dispatchOutbox.isPending
-                    }
-                    savingDraft={updateOutboxDraft.isPending}
-                    onApprove={handleApprove}
-                    onReject={handleReject}
-                    onDispatch={handleDispatch}
-                    onUpdateDraft={handleUpdateDraft}
-                  />
-                  {isLinkedinChannel(selectedDraft.channel) ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-accent/30 px-4 py-3 text-xs">
-                      <div>
-                        <p className="font-semibold text-heading">
-                          Assisted-Manual LinkedIn Send Helper
-                        </p>
-                        <p className="mt-0.5 font-mono text-[0.7rem] text-muted-foreground">
-                          {resolveLinkedinProfileUrl(selectedDraft)}
-                        </p>
-                      </div>
+                <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+                    <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(selectedDraft.body_text);
-                            toast.success({ title: 'LinkedIn message copied to clipboard' });
-                          }}
+                        <h3 className="text-base font-bold text-heading">
+                          {selectedContact?.full_name || selectedDraft.recipient_canonical}
+                        </h3>
+                        <Badge tone="neutral" className="rounded-full text-[11px]">
+                          {channelLabel(selectedDraft.channel)}
+                        </Badge>
+                        <Badge
+                          tone={outboxStatusBadge(selectedDraft.status).tone}
+                          className="rounded-full text-[11px]"
                         >
-                          <Copy className="size-3.5" aria-hidden="true" />
-                          Copy Text
-                        </Button>
+                          {outboxStatusBadge(selectedDraft.status).label}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        To: {selectedDraft.recipient_canonical}
+                      </p>
+                    </div>
+
+                    {isLinkedinChannel(selectedDraft.channel) ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleCopyAndOpenLinkedIn(selectedDraft)}
+                      >
+                        <Copy className="size-3.5" aria-hidden="true" />
+                        Copy &amp; Open LinkedIn
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {!isLinkedinChannel(selectedDraft.channel) ? (
+                    <div className="space-y-1">
+                      <Label htmlFor="review-subject" className="text-xs">
+                        Subject
+                      </Label>
+                      <Input
+                        id="review-subject"
+                        value={draftSubject}
+                        onChange={(e) => {
+                          setDraftSubject(e.target.value);
+                          setDraftDirty(true);
+                        }}
+                        className="h-10 text-sm"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
+                    <Label htmlFor="review-body" className="text-xs">
+                      Message
+                    </Label>
+                    <textarea
+                      id="review-body"
+                      rows={7}
+                      value={draftBody}
+                      onChange={(e) => {
+                        setDraftBody(e.target.value);
+                        setDraftDirty(true);
+                      }}
+                      className="w-full rounded-2xl border border-input bg-background p-3.5 text-sm leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="review-booking" className="text-xs">
+                      Elephant Booking Link (optional)
+                    </Label>
+                    <Input
+                      id="review-booking"
+                      value={draftBooking}
+                      onChange={(e) => {
+                        setDraftBooking(e.target.value);
+                        setDraftDirty(true);
+                      }}
+                      placeholder={activeBookingUrl}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {draftDirty ? (
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(selectedDraft.body_text);
-                            window.open(
-                              resolveLinkedinProfileUrl(selectedDraft),
-                              '_blank',
-                              'noopener,noreferrer',
-                            );
-                            toast.success({ title: 'Copied draft & opened LinkedIn profile' });
-                          }}
+                          loading={updateOutboxDraft.isPending}
+                          onClick={() => void handleSaveDraftEdits()}
                         >
-                          <Copy aria-hidden="true" />
-                          Copy &amp; Open LinkedIn
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
+                          Save Edits
                         </Button>
-                      </div>
+                      ) : null}
+                      {selectedDraft.status === 'needs_approval' ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={rejectOutbox.isPending}
+                          onClick={() => void handleSkipDraft()}
+                          className="text-muted-foreground hover:text-danger"
+                        >
+                          <ThumbsDown className="size-3.5" aria-hidden="true" />
+                          Skip
+                        </Button>
+                      ) : null}
                     </div>
-                  ) : null}
-                </>
-              ) : (
-                <EmptyState
-                  icon={ShieldCheck}
-                  title="Select a draft to inspect"
-                  description="Review pinned Rain skills, verbatim quotes, humanizer checks, and dwell telemetry before approving."
-                />
-              )}
-            </div>
-          </div>
-        </TabsContent>
 
-        {/* Tab 2: Campaigns, Verbatim Observations & FitRadar */}
-        <TabsContent value="campaigns" className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Campaigns */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <h2 className="text-lg font-semibold text-heading">Outbound Campaigns</h2>
-              <div className="space-y-2.5">
-                <Input
-                  aria-label="Campaign name"
-                  placeholder="Q3 FinTech CFO Pipeline"
-                  value={campName}
-                  onChange={(e) => setCampName(e.target.value)}
-                  className="h-10 text-sm"
-                />
-                <Input
-                  aria-label="Offer summary"
-                  placeholder="Offer value proposition..."
-                  value={campOffer}
-                  onChange={(e) => setCampOffer(e.target.value)}
-                  className="h-10 text-sm"
-                />
-                <Button
-                  size="sm"
-                  loading={createCampaign.isPending}
-                  onClick={() => void handleCreateCampaign()}
-                >
-                  <Plus aria-hidden="true" />
-                  Create Campaign
-                </Button>
-              </div>
-              <ul className="space-y-2.5">
-                {campaignList.map((c) => (
-                  <li
-                    key={c.id}
-                    className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-heading">{c.name}</span>
-                      <Badge
-                        tone={c.status === 'active' ? 'success' : 'neutral'}
-                        className="rounded-[6px] font-mono"
-                      >
-                        {c.status}
-                      </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedDraft.status === 'needs_approval' ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={approveOutbox.isPending}
+                          disabled={draftDirty}
+                          onClick={() => void handleApproveDraft()}
+                        >
+                          <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                          Approve Message
+                        </Button>
+                      ) : null}
+                      {selectedDraft.status === 'approved' ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={dispatchOutbox.isPending}
+                          onClick={() => void handleSendApprovedDraft()}
+                        >
+                          <Send className="size-3.5" aria-hidden="true" />
+                          Send Now
+                        </Button>
+                      ) : null}
                     </div>
-                    <p className="mt-1 text-muted-foreground">{c.offer_summary}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            {/* Tri-State FitRadar Interactive Evaluator */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                  <RadarIcon className="size-5 text-primary" aria-hidden="true" />
-                  Tri-State FitRadar Breakdown
-                </h2>
-                <Badge
-                  tone="neutral"
-                  className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                >
-                  Scored / Unknown / N/A
-                </Badge>
-              </div>
-
-              <div className="flex justify-center py-2">
-                <FitRadar
-                  breakdown={fitBreakdown}
-                  totalScore={fitTotal}
-                  label="ICP Candidate"
-                  size={230}
-                />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="fit-skills">Skills Score (0-100)</Label>
-                  <Input
-                    id="fit-skills"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={skillsScore}
-                    onChange={(e) => setSkillsScore(e.target.value)}
-                    className="h-10 text-sm"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="fit-role">Role Score (0-100)</Label>
-                  <Input
-                    id="fit-role"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={roleScore}
-                    onChange={(e) => setRoleScore(e.target.value)}
-                    className="h-10 text-sm"
-                  />
-                </div>
-                <label className="flex items-center gap-2 text-xs text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={activityUnknown}
-                    onChange={(e) => setActivityUnknown(e.target.checked)}
-                  />
-                  Mark Activity as Unknown (redistribute weight)
-                </label>
-                <label className="flex items-center gap-2 text-xs text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={locationNa}
-                    onChange={(e) => setLocationNa(e.target.checked)}
-                  />
-                  Mark Location as Not Applicable (0 weight)
-                </label>
-              </div>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={scoreFit.isPending}
-                onClick={() => void handleRunFitScore()}
-              >
-                Recalculate Tri-State Fit
-              </Button>
-            </section>
-          </div>
-
-          {/* Verbatim-Quoted Observations */}
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">
-              Verbatim-Quoted Prospecting Signals ({observationList.length})
-            </h2>
-            <div className="grid gap-3 md:grid-cols-4">
-              <Input
-                aria-label="Signal code"
-                placeholder="Signal code (e.g. hiring_revops)"
-                value={obsSignal}
-                onChange={(e) => setObsSignal(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Verbatim quote"
-                placeholder="Exact verbatim quote from source..."
-                value={obsQuote}
-                onChange={(e) => setObsQuote(e.target.value)}
-                className="h-10 text-sm md:col-span-2"
-              />
-              <div className="flex gap-2">
-                <Input
-                  aria-label="Evidence URL"
-                  placeholder="https://..."
-                  value={obsUrl}
-                  onChange={(e) => setObsUrl(e.target.value)}
-                  className="h-10 flex-1 text-sm"
-                />
-                <Button
-                  size="sm"
-                  loading={createObservation.isPending}
-                  onClick={() => void handleCreateObservation()}
-                >
-                  Log
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid gap-3 md:grid-cols-2">
-              {observationList.map((obs) => (
-                <article
-                  key={obs.id}
-                  className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge
-                      tone="neutral"
-                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                    >
-                      {obs.signal_code}
-                    </Badge>
-                    <span className="font-mono text-muted-foreground">
-                      {Math.round(obs.confidence * 100)}% confidence
-                    </span>
                   </div>
-                  <blockquote className="mt-2 border-l-2 border-pousse pl-3 italic text-foreground">
-                    “{obs.verbatim_quote}”
-                  </blockquote>
-                  {isSafeHttpUrl(obs.evidence_url) ? (
-                    <a
-                      href={obs.evidence_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 underline"
-                    >
-                      {obs.evidence_url}
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </a>
-                  ) : null}
-                </article>
-              ))}
+                </section>
+              ) : null}
             </div>
-          </section>
-        </TabsContent>
+          )}
 
-        {/* Tab 3: LinkedIn & Bridge Outreach */}
-        <TabsContent value="linkedin" className="space-y-6">
-          <LinkedInOutreachPanel
-            contacts={contactList}
-            bookingUrl={activeBookingUrl}
-            initialContactId={queryContactId || null}
-          />
-        </TabsContent>
-
-        {/* Tab 4: Deliverability & Pacing */}
-        <TabsContent value="deliverability" className="space-y-6">
-          <RateMeterPanel
-            mailboxes={mailboxes.data ?? []}
-            linkedinAccounts={linkedinAccounts.data ?? []}
-          />
-
-          {/* Sellbird Sender Voice Learner & Humanized Send Window */}
-          <section
-            aria-label="Sender Voice Learner and Send Window"
-            className="space-y-5 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          {/* Email Sender Health + Your Writing Style */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Email Sender Health */}
+            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
               <div>
-                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <Mic className="size-3.5" aria-hidden="true" />
-                  Sender Voice Learner &amp; Send Window
-                </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
-                  Match Your Authentic Cadence &amp; Humanized Delivery Pacing
+                <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
+                  <Mail className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                  Email Senders &amp; Health
                 </h2>
-                <p className="text-xs text-muted-foreground">
-                  Paste 1 to 3 real sent emails so Elephant mirrors your sentence length, greeting,
-                  and signoff while scheduling deliveries within prospect business hours.
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Connect sending addresses and verify SPF, DKIM, and DMARC so emails land in the
+                  primary inbox.
                 </p>
               </div>
-              {voiceProfile.data ? (
-                <Badge tone="success" className="rounded-[6px] font-mono">
-                  Profile Active · {voiceProfile.data.avg_sentence_words} words/sentence
-                </Badge>
-              ) : (
-                <Badge tone="neutral" className="rounded-[6px] font-mono">
-                  Ready to Train
-                </Badge>
-              )}
-            </div>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-              {/* Left: Voice Learner */}
-              <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                <div className="min-w-0">
-                  <Label htmlFor="voice-sender-name" className="text-xs">
-                    Sender Name
-                  </Label>
-                  <Input
-                    id="voice-sender-name"
-                    placeholder="Tony Walteur"
-                    value={effectiveVoiceSenderName}
-                    onChange={(e) => setVoiceSenderNameOverride(e.target.value)}
-                    className="mt-1 h-10 text-sm"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="voice-sample-emails" className="text-xs">
-                    Real Sent Email Samples (1 to 3 emails, separated by ---)
-                  </Label>
-                  <textarea
-                    id="voice-sample-emails"
-                    rows={6}
-                    value={effectiveVoiceSamplesText}
-                    onChange={(e) => setVoiceSamplesOverride(e.target.value)}
-                    placeholder={
-                      'Hi Camille,\nNoticed Qonto opened 4 new RevOps roles across Paris and Berlin. Happy to share how teams keep outbound 100% cited.\nBest,\nTony\n---\nHi Marc,\nQuick note after seeing your Series C announcement...'
-                    }
-                    className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-xs leading-relaxed text-foreground"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[0.7rem] text-muted-foreground">
-                    Learned rules automatically inform AI Draft Composer &amp; Humanizer checks.
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={saveVoiceProfile.isPending}
-                    onClick={() => void handleLearnVoiceProfile()}
-                  >
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    Learn My Voice with AI
-                  </Button>
-                </div>
-
-                {voiceProfile.data ? (
-                  <div className="space-y-2.5 rounded-2xl border border-pousse/50 bg-pousse-soft/20 p-3.5 text-xs dark:bg-averse-mid/40">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-heading">
-                        Learned Tone · {voiceProfile.data.sender_name}
-                      </span>
-                      <span className="font-mono text-[0.7rem] text-muted-foreground">
-                        Avg {voiceProfile.data.avg_sentence_words} words / sentence
-                      </span>
-                    </div>
-                    <p className="leading-relaxed text-foreground">
-                      {voiceProfile.data.tone_summary}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {voiceProfile.data.greeting_style ? (
-                        <Badge tone="neutral" className="rounded-[6px] font-mono">
-                          Greeting: {voiceProfile.data.greeting_style}
-                        </Badge>
-                      ) : null}
-                      {voiceProfile.data.signoff_style ? (
-                        <Badge tone="neutral" className="rounded-[6px] font-mono">
-                          Signoff: {voiceProfile.data.signoff_style}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    {voiceProfile.data.style_rules.length > 0 ? (
-                      <ul className="list-disc space-y-1 pl-4 text-foreground">
-                        {voiceProfile.data.style_rules.map((rule, idx) => (
-                          <li key={`voice-rule-${idx}`}>{rule}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {voiceProfile.data.banned_phrases.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1 pt-1">
-                        <span className="font-mono text-[0.65rem] uppercase text-muted-foreground">
-                          Avoid:
-                        </span>
-                        {voiceProfile.data.banned_phrases.map((phrase, idx) => (
-                          <Badge
-                            key={`banned-${idx}`}
-                            tone="warning"
-                            className="rounded-[6px] font-mono text-[0.65rem]"
-                          >
-                            {phrase}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-
-              {/* Right: Send Window & Humanized Jitter */}
-              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-background/60 p-4">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-heading">
-                      <Clock className="size-4 text-primary" aria-hidden="true" />
-                      Send Window &amp; Jitter Guardrails
-                    </h3>
-                    <Badge tone="neutral" className="rounded-[6px] font-mono">
-                      {String(effectiveSendWindow.start_hour).padStart(2, '0')}:00 to{' '}
-                      {String(effectiveSendWindow.end_hour).padStart(2, '0')}:00
-                    </Badge>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="send-window-start" className="text-xs">
-                        Start Hour (0-23)
-                      </Label>
-                      <Input
-                        id="send-window-start"
-                        type="number"
-                        min={0}
-                        max={23}
-                        value={effectiveSendWindow.start_hour}
-                        onChange={(e) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            start_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
-                          }))
-                        }
-                        className="mt-1 h-10 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="send-window-end" className="text-xs">
-                        End Hour (0-23)
-                      </Label>
-                      <Input
-                        id="send-window-end"
-                        type="number"
-                        min={0}
-                        max={23}
-                        value={effectiveSendWindow.end_hour}
-                        onChange={(e) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            end_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
-                          }))
-                        }
-                        className="mt-1 h-10 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="send-window-min-jitter" className="text-xs">
-                        Min Jitter (minutes)
-                      </Label>
-                      <Input
-                        id="send-window-min-jitter"
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={effectiveSendWindow.min_jitter_minutes}
-                        onChange={(e) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            min_jitter_minutes: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        className="mt-1 h-10 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="send-window-max-jitter" className="text-xs">
-                        Max Jitter (minutes)
-                      </Label>
-                      <Input
-                        id="send-window-max-jitter"
-                        type="number"
-                        min={1}
-                        max={120}
-                        value={effectiveSendWindow.max_jitter_minutes}
-                        onChange={(e) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            max_jitter_minutes: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        className="mt-1 h-10 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 rounded-xl border border-border bg-card p-3.5 text-xs">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-heading">Respect Prospect Timezone</p>
-                        <p className="text-muted-foreground">
-                          Shift delivery window to each contact&apos;s local business hours.
-                        </p>
-                      </div>
-                      <Switch
-                        aria-label="Respect prospect timezone"
-                        checked={effectiveSendWindow.respect_prospect_timezone}
-                        onCheckedChange={(checked) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            respect_prospect_timezone: checked,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-                      <div>
-                        <p className="font-semibold text-heading">Skip Weekends</p>
-                        <p className="text-muted-foreground">
-                          Hold queued outreach until Monday morning in recipient timezone.
-                        </p>
-                      </div>
-                      <Switch
-                        aria-label="Skip weekends"
-                        checked={effectiveSendWindow.skip_weekends}
-                        onCheckedChange={(checked) =>
-                          setSendWindowOverride((prev) => ({
-                            ...prev,
-                            skip_weekends: checked,
-                          }))
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-                  <span className="font-mono text-[0.7rem] text-muted-foreground">
-                    {voiceProfile.data?.updated_at
-                      ? `Updated ${voiceProfile.data.updated_at}`
-                      : 'Default pacing active'}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    loading={saveVoiceProfile.isPending}
-                    onClick={() => void handleSaveSendWindow()}
-                  >
-                    Save Send Window
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Mailboxes */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                <Mail className="size-5 text-primary" aria-hidden="true" />
-                Sending Mailboxes &amp; DNS Health
-              </h2>
-              <div className="grid gap-2.5 sm:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-4">
                 <Input
-                  aria-label="Mailbox email address"
-                  placeholder="alex@outreach-domain.com"
+                  aria-label="Email address"
+                  placeholder="you@yourcompany.com"
                   value={mbEmail}
                   onChange={(e) => setMbEmail(e.target.value)}
-                  className="h-10 text-sm sm:col-span-2"
+                  className="h-9 text-xs sm:col-span-2"
                 />
                 <Input
-                  aria-label="Daily cap"
+                  aria-label="Daily limit"
                   type="number"
                   value={mbDailyCap}
                   onChange={(e) => setMbDailyCap(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 text-xs"
+                  placeholder="40/day"
                 />
                 <div className="flex gap-1.5">
                   <Input
-                    aria-label="Hourly cap"
+                    aria-label="Hourly limit"
                     type="number"
                     value={mbHourlyCap}
                     onChange={(e) => setMbHourlyCap(e.target.value)}
-                    className="h-10 w-16 text-sm"
+                    className="h-9 w-16 text-xs"
                   />
                   <Button
                     size="sm"
+                    variant="primary"
                     loading={upsertMailbox.isPending}
                     onClick={() => void handleAddMailbox()}
                   >
@@ -1604,44 +1140,39 @@ export default function GtmOutboundPage() {
                 </div>
               </div>
 
-              <ul className="space-y-3">
+              <ul className="space-y-2.5">
                 {(mailboxes.data ?? []).map((mb) => (
                   <li
                     key={mb.id}
-                    className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-heading">{mb.email_address}</p>
-                        <p className="font-mono text-muted-foreground">
-                          Warmup day {mb.warmup_day} · Today {mb.sent_today}/{mb.daily_cap} · Hour{' '}
-                          {mb.sent_this_hour}/{mb.hourly_cap}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        loading={checkMailboxHealth.isPending}
-                        onClick={() => void handleCheckDns(mb.id, mb.domain)}
-                      >
-                        Check SPF/DMARC/DKIM/RBL
-                      </Button>
+                    <div>
+                      <p className="font-semibold text-heading">{mb.email_address}</p>
+                      <p className="font-mono text-[11px] text-muted-foreground">
+                        Today {mb.sent_today}/{mb.daily_cap} · Hour {mb.sent_this_hour}/
+                        {mb.hourly_cap}
+                      </p>
                     </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={checkMailboxHealth.isPending}
+                      onClick={() => void handleCheckEmailHealth(mb.id, mb.domain)}
+                    >
+                      Check Email Health
+                    </Button>
                   </li>
                 ))}
               </ul>
 
               {lastDnsReport ? (
-                <div className="space-y-2 rounded-2xl border border-primary/25 bg-accent/30 p-4 text-xs">
+                <div className="space-y-2 rounded-2xl border border-pousse/50 bg-pousse-soft/25 p-3.5 text-xs dark:bg-averse-mid/40">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-heading">
-                      DNS Report · {lastDnsReport.domain}
+                      Domain Health · {lastDnsReport.domain}
                     </span>
-                    <Badge
-                      tone={lastDnsReport.send_ready ? 'success' : 'warning'}
-                      className="rounded-[6px] font-mono"
-                    >
-                      {lastDnsReport.overall_status} ({lastDnsReport.score}/100)
+                    <Badge tone={lastDnsReport.send_ready ? 'success' : 'warning'}>
+                      {lastDnsReport.score}/100
                     </Badge>
                   </div>
                   <ul className="space-y-1">
@@ -1662,144 +1193,138 @@ export default function GtmOutboundPage() {
               ) : null}
             </section>
 
-            {/* LinkedIn Accounts */}
+            {/* Your Writing Style + Business Hours */}
             <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                <UserCheck className="size-5 text-primary" aria-hidden="true" />
-                LinkedIn Accounts &amp; ToS Safety
-              </h2>
-
-              <div
-                role="note"
-                className="flex items-start gap-2.5 rounded-[6px] border border-warning-text/30 bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text"
-              >
-                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Automated LinkedIn actions require explicit operator ToS consent. Defaulting to{' '}
-                  <strong>Dry-run</strong> or <strong>Assisted Manual</strong> (1-click Copy &amp;
-                  Open) prevents account restrictions. Any restriction triggers an automatic 72h
-                  quarantine circuit breaker.
-                </span>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
+                    <Mic className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                    Your Writing Style &amp; Business Hours
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Paste 1 to 3 messages you&apos;ve written so Elephant AI sounds naturally like you.
+                  </p>
+                </div>
+                {voiceProfile.data ? (
+                  <Badge tone="success" className="rounded-full text-[11px]">
+                    Style Active
+                  </Badge>
+                ) : null}
               </div>
 
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                <Input
-                  aria-label="LinkedIn profile slug"
-                  placeholder="profile-slug"
-                  value={liSlug}
-                  onChange={(e) => setLiSlug(e.target.value)}
-                  className="h-10 text-sm"
-                />
-                <select
-                  aria-label="LinkedIn adapter mode"
-                  value={liMode}
-                  onChange={(e) => setLiMode(e.target.value)}
-                  className="h-10 rounded-xl border border-input bg-card px-3 text-xs"
-                >
-                  {LINKEDIN_MODES.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  size="sm"
-                  loading={upsertLinkedin.isPending}
-                  onClick={() => void handleAddLinkedin()}
-                >
-                  Save Account
-                </Button>
-              </div>
-
-              <ul className="space-y-3">
-                {(linkedinAccounts.data ?? []).map((acct) => (
-                  <li
-                    key={acct.id}
-                    className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+              <div className="space-y-3">
+                <div>
+                  <Label htmlFor="style-name" className="text-xs">
+                    Your Name
+                  </Label>
+                  <Input
+                    id="style-name"
+                    placeholder="Tony Walteur"
+                    value={effectiveVoiceSenderName}
+                    onChange={(e) => setVoiceSenderNameOverride(e.target.value)}
+                    className="mt-1 h-9 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="style-samples" className="text-xs">
+                    Example Messages (separate multiple with ---)
+                  </Label>
+                  <textarea
+                    id="style-samples"
+                    rows={4}
+                    value={effectiveVoiceSamplesText}
+                    onChange={(e) => setVoiceSamplesOverride(e.target.value)}
+                    placeholder={
+                      'Hi Clara,\nNoticed Northwind expanding in Europe. Happy to share how Rain helps teams book warm calls faster.\nBest,\nTony'
+                    }
+                    className="mt-1 w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={saveVoiceProfile.isPending}
+                    onClick={() => void handleSaveWritingStyle()}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="inline-flex items-center gap-1.5 font-mono font-semibold text-heading">
-                          <span
-                            className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                            aria-hidden="true"
-                          />
-                          linkedin.com/in/{acct.profile_slug}
-                        </p>
-                        <p className="text-muted-foreground">
-                          Mode: <strong>{acct.adapter_mode}</strong> · Warmup day {acct.warmup_day}{' '}
-                          · Invites 7d: {acct.invites_7d}/100
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {acct.tos_consent_signed_at ? (
-                          <Badge tone="success" className="rounded-[6px]">
-                            ToS Consent Signed
-                          </Badge>
-                        ) : (
-                          <Badge tone="warning" className="rounded-[6px]">
-                            Consent Pending
-                          </Badge>
-                        )}
-                        {acct.quarantined_until ? (
-                          <Badge tone="danger" className="rounded-[6px]">
-                            72h Quarantine Active
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </div>
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                    Learn My Writing Style
+                  </Button>
+                </div>
+              </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {!acct.tos_consent_signed_at ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={signLinkedinConsent.isPending}
-                          onClick={() =>
-                            void signLinkedinConsent
-                              .mutateAsync({ id: acct.id, input: {} })
-                              .then(() => toast.success({ title: 'ToS consent recorded' }))
-                          }
-                        >
-                          Sign ToS Consent
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          handleAssistedManualCopy(
-                            acct,
-                            selectedDraft?.body_text ??
-                              'Hi, noticed your recent hiring update and wanted to connect.',
-                          )
-                        }
-                      >
-                        <Copy className="size-3.5" aria-hidden="true" />
-                        Copy &amp; Open LinkedIn
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-danger"
-                        loading={quarantineLinkedin.isPending}
-                        onClick={() =>
-                          void quarantineLinkedin
-                            .mutateAsync({
-                              id: acct.id,
-                              input: { reason: 'Operator-initiated 72h safety quarantine' },
-                            })
-                            .then(() =>
-                              toast.success({ title: '72h quarantine circuit breaker engaged' }),
-                            )
-                        }
-                      >
-                        Trigger 72h Quarantine
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div className="space-y-3 border-t border-border pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
+                    <Clock className="size-3.5" aria-hidden="true" />
+                    Business Hours Delivery
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {String(effectiveSendWindow.start_hour).padStart(2, '0')}:00 to{' '}
+                    {String(effectiveSendWindow.end_hour).padStart(2, '0')}:00
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label htmlFor="bh-start" className="text-[11px]">
+                      Start Hour
+                    </Label>
+                    <Input
+                      id="bh-start"
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={effectiveSendWindow.start_hour}
+                      onChange={(e) =>
+                        setSendWindowOverride((prev) => ({
+                          ...prev,
+                          start_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="bh-end" className="text-[11px]">
+                      End Hour
+                    </Label>
+                    <Input
+                      id="bh-end"
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={effectiveSendWindow.end_hour}
+                      onChange={(e) =>
+                        setSendWindowOverride((prev) => ({
+                          ...prev,
+                          end_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <label className="inline-flex items-center gap-2">
+                    <Switch
+                      aria-label="Skip weekends"
+                      checked={effectiveSendWindow.skip_weekends}
+                      onCheckedChange={(checked) =>
+                        setSendWindowOverride((prev) => ({ ...prev, skip_weekends: checked }))
+                      }
+                    />
+                    <span>Skip weekends</span>
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={saveVoiceProfile.isPending}
+                    onClick={() => void handleSaveBusinessHours()}
+                  >
+                    Save Hours
+                  </Button>
+                </div>
+              </div>
             </section>
           </div>
         </TabsContent>

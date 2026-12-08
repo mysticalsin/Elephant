@@ -28,6 +28,7 @@ import {
   randomChars,
   randomHex,
 } from './store.js';
+import { buildElephantExtensionZip } from './linkedin-extension-zip.js';
 
 // ===========================================================================
 // Constants & Token Security (`elbr_` long-lived Bearer tokens)
@@ -308,7 +309,8 @@ export type LinkedinJobOp =
   | 'sync_conversations'
   | 'sync_messages'
   | 'withdraw_invite'
-  | 'resolve_identity';
+  | 'resolve_identity'
+  | 'sync_me';
 
 export type LinkedinJobStatus =
   | 'queued'
@@ -347,10 +349,99 @@ export interface LinkedinBridgeJobRecord {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  autopilot_campaign_id?: string | null | undefined;
+  autopilot_enrollment_id?: string | null | undefined;
+  fallback_dm_to_invite?: boolean | undefined;
+}
+
+export type LinkedinAutopilotStepKind =
+  | 'connect_or_dm'
+  | 'dm_followup'
+  | 'video_or_landing_touch'
+  | 'booking_nudge';
+
+export interface LinkedinAutopilotStep {
+  step_number: number;
+  kind: LinkedinAutopilotStepKind;
+  delay_days: number;
+  template: string;
+  attach_booking_slug?: string | null;
+  attach_landing_slug?: string | null;
+  attach_video_title?: string | null;
+  auto_personalize: boolean;
+}
+
+export interface LinkedinAutopilotCampaignStats {
+  enrolled: number;
+  active: number;
+  sent: number;
+  replied: number;
+  booked: number;
+}
+
+export interface LinkedinAutopilotCampaign {
+  id: string;
+  name: string;
+  status: 'active' | 'paused';
+  mode: 'autopilot' | 'review_first';
+  target_persona: string;
+  fallback_dm_to_invite: boolean;
+  stop_on_reply: boolean;
+  daily_new_prospects_cap: number;
+  steps: LinkedinAutopilotStep[];
+  stats: LinkedinAutopilotCampaignStats;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LinkedinAutopilotEnrollmentStatus =
+  | 'queued'
+  | 'in_progress'
+  | 'waiting_delay'
+  | 'replied'
+  | 'completed'
+  | 'paused'
+  | 'failed';
+
+export interface LinkedinAutopilotHistoryEntry {
+  step: number;
+  action: string;
+  preview: string;
+  at: string;
+  job_id?: string;
+}
+
+export interface LinkedinAutopilotEnrollment {
+  id: string;
+  campaign_id: string;
+  contact_id?: string | null;
+  candidate_id?: string | null;
+  full_name: string;
+  headline: string;
+  company: string;
+  linkedin_url: string;
+  status: LinkedinAutopilotEnrollmentStatus;
+  current_step: number;
+  next_run_at: string | null;
+  last_job_id?: string | null;
+  last_message_preview?: string | null;
+  history: LinkedinAutopilotHistoryEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TickAutopilotResult {
+  ok: true;
+  checked: number;
+  dispatched: number;
+  replied_stopped: number;
+  paused_or_blocked: number;
+  jobs_created: LinkedinBridgeJobRecord[];
+  outbox_created: OutboxMessageRecord[];
 }
 
 // ===========================================================================
-// Voyager Protocol Builders & Parsers (ported cleanly from Aria)
+// Voyager Protocol Builders & Parsers
 // ===========================================================================
 
 export type BridgeHttpMethod = 'GET' | 'POST';
@@ -1626,9 +1717,9 @@ function nextQuietHoursOpenIso(nowMs: number, endHourUtc: number): string {
 }
 
 /**
- * Enforces Aria's LinkedIn safety guardrails: emergency kill-switch (`paused`), backoff,
- * quiet hours, daily/weekly invite caps (default 20/day), daily DM cap (default 40/day),
- * and minimum spacing gap between writes.
+ * Enforces Elephant LinkedIn safety guardrails: pause switch, cooldown backoff,
+ * quiet hours, daily/weekly invite caps (default 20/day), daily message cap (default 40/day),
+ * and minimum spacing gap between outbound actions.
  */
 export function evaluateLinkedinPolicy(input: {
   policy: LinkedinBridgePolicy;
@@ -1644,7 +1735,7 @@ export function evaluateLinkedinPolicy(input: {
     return {
       allowed: false,
       reason: 'paused',
-      detail: policy.paused_reason || 'LinkedIn bridge is paused by emergency kill-switch.',
+      detail: policy.paused_reason || 'Elephant LinkedIn outreach is currently paused.',
       retry_at: null,
       usage,
       policy,
@@ -1657,7 +1748,7 @@ export function evaluateLinkedinPolicy(input: {
       return {
         allowed: false,
         reason: 'backoff',
-        detail: 'Bridge is in safety backoff after a LinkedIn rate or session warning.',
+        detail: 'LinkedIn sync is cooling down briefly after a rate or session notice.',
         retry_at: backoffUntil,
         usage,
         policy,
@@ -1924,6 +2015,8 @@ export async function seedLinkedinBridgeWorkspace(
   tenantId: string,
   nowMs: number,
 ): Promise<void> {
+  await seedLinkedinAutopilot(d1, tenantId, nowMs);
+
   const existingConversations = await listRecords<LinkedinConversationRecord>(
     d1,
     tenantId,
@@ -2371,6 +2464,927 @@ export async function seedLinkedinBridgeWorkspace(
       updatedAt: cand.updated_at,
     });
   }
+}
+
+// ===========================================================================
+// Automatic Reach-Out (LinkedIn Autopilot Sequences Engine)
+// ===========================================================================
+
+const VALID_AUTOPILOT_STEP_KINDS: ReadonlySet<LinkedinAutopilotStepKind> = new Set([
+  'connect_or_dm',
+  'dm_followup',
+  'video_or_landing_touch',
+  'booking_nudge',
+]);
+
+function readableNameFromSlug(slug: string): string {
+  const tokens = slug
+    .replace(/-[0-9a-f]{6,}$/i, '')
+    .split(/[-_.]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && !/^\d+$/.test(t));
+  if (tokens.length === 0) return 'LinkedIn Prospect';
+  return tokens
+    .slice(0, 3)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function defaultAutopilotSteps(targetPersona?: string): LinkedinAutopilotStep[] {
+  const audienceHint = targetPersona?.trim() || 'your team';
+  return [
+    {
+      step_number: 1,
+      kind: 'connect_or_dm',
+      delay_days: 0,
+      template: `Hi {{first_name}}, noticed {{company}} growing fast. We help teams like ${audienceHint} turn warm LinkedIn threads into booked calls with Rain inside Elephant. Open to connecting?`,
+      attach_booking_slug: null,
+      attach_landing_slug: null,
+      attach_video_title: null,
+      auto_personalize: true,
+    },
+    {
+      step_number: 2,
+      kind: 'video_or_landing_touch',
+      delay_days: 2,
+      template:
+        'Thanks for connecting {{first_name}}. Put together a tailored 2-minute walkthrough and brief for {{company}} here: {{landing_link}}. Curious how you handle outreach today.',
+      attach_booking_slug: null,
+      attach_landing_slug: 'rain-northwind-cloud',
+      attach_video_title: '2-Min Rain Walkthrough',
+      auto_personalize: true,
+    },
+    {
+      step_number: 3,
+      kind: 'booking_nudge',
+      delay_days: 3,
+      template:
+        'Hi {{first_name}}, if simplifying warm outbound and bookings is on your list this quarter, you can pick a 15-minute slot directly here: {{booking_link}}',
+      attach_booking_slug: 'founders-discovery',
+      attach_landing_slug: null,
+      attach_video_title: null,
+      auto_personalize: true,
+    },
+  ];
+}
+
+function sanitizeAutopilotSteps(rawSteps: unknown, targetPersona?: string): LinkedinAutopilotStep[] {
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+    return defaultAutopilotSteps(targetPersona);
+  }
+  const cleaned: LinkedinAutopilotStep[] = [];
+  for (let idx = 0; idx < Math.min(rawSteps.length, 8); idx += 1) {
+    const item = rawSteps[idx];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawKind = typeof obj.kind === 'string' ? obj.kind : 'dm_followup';
+    const kind: LinkedinAutopilotStepKind = VALID_AUTOPILOT_STEP_KINDS.has(
+      rawKind as LinkedinAutopilotStepKind,
+    )
+      ? (rawKind as LinkedinAutopilotStepKind)
+      : 'dm_followup';
+    const template =
+      typeof obj.template === 'string' && obj.template.trim()
+        ? obj.template.trim().replace(/\u2014/g, ', ').slice(0, 2000)
+        : 'Hi {{first_name}}, quick follow-up regarding {{company}}.';
+    cleaned.push({
+      step_number: cleaned.length + 1,
+      kind,
+      delay_days: clampInt(obj.delay_days, cleaned.length === 0 ? 0 : 2, 0, 30),
+      template,
+      attach_booking_slug:
+        typeof obj.attach_booking_slug === 'string' && obj.attach_booking_slug.trim()
+          ? obj.attach_booking_slug.trim().replace(/^\/+|\/+$/g, '').slice(0, 120)
+          : null,
+      attach_landing_slug:
+        typeof obj.attach_landing_slug === 'string' && obj.attach_landing_slug.trim()
+          ? obj.attach_landing_slug.trim().replace(/^\/+|\/+$/g, '').slice(0, 120)
+          : null,
+      attach_video_title:
+        typeof obj.attach_video_title === 'string' && obj.attach_video_title.trim()
+          ? obj.attach_video_title.trim().slice(0, 140)
+          : null,
+      auto_personalize: obj.auto_personalize !== false,
+    });
+  }
+  return cleaned.length > 0 ? cleaned : defaultAutopilotSteps(targetPersona);
+}
+
+function recomputeAutopilotStats(
+  enrollments: readonly LinkedinAutopilotEnrollment[],
+  priorBooked = 0,
+): LinkedinAutopilotCampaignStats {
+  let active = 0;
+  let sent = 0;
+  let replied = 0;
+  for (const enr of enrollments) {
+    if (enr.status === 'queued' || enr.status === 'in_progress' || enr.status === 'waiting_delay') {
+      active += 1;
+    }
+    if (enr.status === 'replied') {
+      replied += 1;
+    }
+    const outboundTouches = enr.history.filter(
+      (h) =>
+        h.action === 'dm_queued' ||
+        h.action === 'invite_queued' ||
+        h.action === 'invite_fallback_sent' ||
+        h.action === 'dm_sent' ||
+        h.action === 'queued_for_review',
+    ).length;
+    sent += outboundTouches;
+  }
+  return {
+    enrolled: enrollments.length,
+    active,
+    sent,
+    replied,
+    booked: Math.max(priorBooked, 0),
+  };
+}
+
+function renderAutopilotTemplate(opts: {
+  step: LinkedinAutopilotStep;
+  enrollment: LinkedinAutopilotEnrollment;
+  appOrigin: string;
+  isInvite: boolean;
+  voiceBannedPhrases: readonly string[];
+}): string {
+  const { step, enrollment, appOrigin, isInvite, voiceBannedPhrases } = opts;
+  const origin = appOrigin.replace(/\/+$/, '') || DEFAULT_ELEPHANT_ORIGIN;
+  const firstName = enrollment.full_name.trim().split(/\s+/)[0] || 'there';
+  const company = enrollment.company.trim() || 'your team';
+  const headline = enrollment.headline.trim() || 'your role';
+  const bookingSlug = step.attach_booking_slug?.trim() || 'founders-discovery';
+  const landingSlug = step.attach_landing_slug?.trim() || 'rain-northwind-cloud';
+  const bookingLink = `${origin}/book/${bookingSlug}`;
+  const landingLink = `${origin}/p/${landingSlug}`;
+  const videoTitle = step.attach_video_title?.trim() || '2-minute walkthrough';
+
+  let rendered = step.template
+    .replace(/\{\{\s*first_name\s*\}\}/gi, firstName)
+    .replace(/\{\{\s*full_name\s*\}\}/gi, enrollment.full_name.trim() || firstName)
+    .replace(/\{\{\s*company\s*\}\}/gi, company)
+    .replace(/\{\{\s*headline\s*\}\}/gi, headline)
+    .replace(/\{\{\s*booking_link\s*\}\}/gi, bookingLink)
+    .replace(/\{\{\s*landing_link\s*\}\}/gi, landingLink)
+    .replace(/\{\{\s*video_title\s*\}\}/gi, videoTitle)
+    .replace(/\u2014|\u2013/g, ', ');
+
+  if (step.auto_personalize && voiceBannedPhrases.length > 0) {
+    for (const phrase of voiceBannedPhrases) {
+      const clean = phrase.trim();
+      if (!clean || clean.length < 3) continue;
+      const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      rendered = rendered.replace(new RegExp(escaped, 'gi'), '').replace(/\s{2,}/g, ' ').trim();
+    }
+  }
+
+  if (!isInvite) {
+    if (step.attach_landing_slug && !rendered.includes(landingLink)) {
+      rendered = `${rendered}\n\nTailored brief: ${landingLink}`;
+    }
+    if (step.attach_booking_slug && !rendered.includes(bookingLink)) {
+      rendered = `${rendered}\n\nBook a quick slot: ${bookingLink}`;
+    }
+  }
+
+  rendered = rendered.replace(/\u2014|\u2013/g, ', ').trim();
+  if (isInvite && rendered.length > INVITE_NOTE_MAX_CHARS) {
+    rendered = buildCompactInviteNote(rendered, enrollment.full_name);
+  }
+  return rendered.slice(0, DM_MAX_CHARS);
+}
+
+/**
+ * Idempotently seeds two ready-to-use Rain Automatic Reach-Out sequences
+ * and realistic live prospect progress stages.
+ */
+export async function seedLinkedinAutopilot(
+  d1: D1Database,
+  tenantId: string,
+  nowMs: number,
+): Promise<void> {
+  const existing = await listRecords<LinkedinAutopilotCampaign>(
+    d1,
+    tenantId,
+    'linkedin_autopilot_campaigns',
+  );
+  if (existing.length > 0) return;
+
+  const hour = 60 * 60 * 1000;
+  const min = 60 * 1000;
+  const createdBase = nowIso(nowMs - 48 * hour);
+  const updatedBase = nowIso(nowMs - 45 * min);
+
+  const camp1: LinkedinAutopilotCampaign = {
+    id: 'lap_eu_fintech_founders',
+    name: 'European FinTech Founders: Connect -> Video -> Booking',
+    status: 'active',
+    mode: 'autopilot',
+    target_persona:
+      'Founders, CTOs & VPs Engineering at European FinTech & SaaS teams (50-500 seats)',
+    fallback_dm_to_invite: true,
+    stop_on_reply: true,
+    daily_new_prospects_cap: 15,
+    steps: [
+      {
+        step_number: 1,
+        kind: 'connect_or_dm',
+        delay_days: 0,
+        template:
+          'Hi {{first_name}}, saw {{company}} expanding across European markets. We built Rain inside Elephant so founders run warm LinkedIn sequences and bookings right from Chrome. Open to connecting?',
+        attach_booking_slug: null,
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+      {
+        step_number: 2,
+        kind: 'video_or_landing_touch',
+        delay_days: 2,
+        template:
+          'Thanks for connecting {{first_name}}. Put together a tailored brief and 2-minute walkthrough for {{company}} here: {{landing_link}}. Happy to hear your thoughts.',
+        attach_booking_slug: null,
+        attach_landing_slug: 'rain-northwind-cloud',
+        attach_video_title: '2-Min Rain Architecture Walkthrough',
+        auto_personalize: true,
+      },
+      {
+        step_number: 3,
+        kind: 'booking_nudge',
+        delay_days: 3,
+        template:
+          'Hi {{first_name}}, if cutting enterprise review cycles is a priority this quarter, feel free to grab a quick 15-minute slot here: {{booking_link}}',
+        attach_booking_slug: 'founders-discovery',
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+    ],
+    stats: { enrolled: 3, active: 2, sent: 2, replied: 1, booked: 1 },
+    created_at: createdBase,
+    updated_at: updatedBase,
+  };
+
+  const camp2: LinkedinAutopilotCampaign = {
+    id: 'lap_enterprise_platform',
+    name: 'Enterprise Platform Leaders: Warm DM -> Agreement',
+    status: 'paused',
+    mode: 'review_first',
+    target_persona: 'CTOs, CISOs & Chief Revenue Officers at Enterprise Infrastructure companies',
+    fallback_dm_to_invite: true,
+    stop_on_reply: true,
+    daily_new_prospects_cap: 10,
+    steps: [
+      {
+        step_number: 1,
+        kind: 'connect_or_dm',
+        delay_days: 0,
+        template:
+          'Hi {{first_name}}, noticed {{company}} scaling enterprise deployments across Europe. We help leadership teams unify warm outreach, tailored briefs, and agreements in Elephant. Worth a quick note?',
+        attach_booking_slug: null,
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+      {
+        step_number: 2,
+        kind: 'booking_nudge',
+        delay_days: 3,
+        template:
+          'Hi {{first_name}}, happy to share a concise pilot outline for {{company}} or jump on a 15-minute review: {{booking_link}}',
+        attach_booking_slug: 'founders-discovery',
+        attach_landing_slug: null,
+        attach_video_title: null,
+        auto_personalize: true,
+      },
+    ],
+    stats: { enrolled: 2, active: 2, sent: 1, replied: 0, booked: 0 },
+    created_at: nowIso(nowMs - 36 * hour),
+    updated_at: nowIso(nowMs - 4 * hour),
+  };
+
+  for (const camp of [camp1, camp2]) {
+    await putRecord(d1, tenantId, 'linkedin_autopilot_campaigns', camp.id, camp, {
+      isSample: true,
+      createdAt: camp.created_at,
+      updatedAt: camp.updated_at,
+    });
+  }
+
+  const enrollments: LinkedinAutopilotEnrollment[] = [
+    {
+      id: 'lap_enr_clara',
+      campaign_id: camp1.id,
+      contact_id: null,
+      candidate_id: null,
+      full_name: 'Clara Lindqvist',
+      headline: 'VP Platform at Northwind Cloud',
+      company: 'Northwind Cloud',
+      linkedin_url: 'https://www.linkedin.com/in/clara-lindqvist-platform',
+      status: 'replied',
+      current_step: 2,
+      next_run_at: null,
+      last_job_id: null,
+      last_message_preview:
+        'Happy to walk through our Q3 compliance signoff bottlenecks. Does Thursday at 14:00 CET work for 15 minutes?',
+      history: [
+        {
+          step: 1,
+          action: 'dm_sent',
+          preview:
+            'Hi Clara, saw Northwind Cloud opened two new EU regions this quarter. Worth a quick look?',
+          at: nowIso(nowMs - 18 * hour),
+        },
+        {
+          step: 1,
+          action: 'replied_stopped',
+          preview:
+            'Happy to walk through our Q3 compliance signoff bottlenecks. Does Thursday at 14:00 CET work?',
+          at: nowIso(nowMs - 45 * min),
+        },
+      ],
+      created_at: nowIso(nowMs - 24 * hour),
+      updated_at: nowIso(nowMs - 45 * min),
+    },
+    {
+      id: 'lap_enr_marcus',
+      campaign_id: camp1.id,
+      contact_id: null,
+      candidate_id: null,
+      full_name: 'Marcus Vance',
+      headline: 'Head of Data at Veridian Logistics',
+      company: 'Veridian Logistics',
+      linkedin_url: 'https://www.linkedin.com/in/marcus-vance-data',
+      status: 'waiting_delay',
+      current_step: 2,
+      next_run_at: nowIso(nowMs + 18 * hour),
+      last_job_id: 'ljob_marcus_invite_fb',
+      last_message_preview:
+        'Hi Marcus, noticed Veridian expanding European freight telemetry. Would love to connect.',
+      history: [
+        {
+          step: 1,
+          action: 'invite_fallback_sent',
+          preview:
+            'Auto-converted DM to personalized 146-char connection invite for Marcus Vance.',
+          at: nowIso(nowMs - 6 * hour),
+          job_id: 'ljob_marcus_invite_fb',
+        },
+      ],
+      created_at: nowIso(nowMs - 12 * hour),
+      updated_at: nowIso(nowMs - 6 * hour),
+    },
+    {
+      id: 'lap_enr_soren',
+      campaign_id: camp1.id,
+      contact_id: null,
+      candidate_id: 'lcand_soren_nordic',
+      full_name: 'Soren Lindholm',
+      headline: 'VP Engineering at Nordic Ledger',
+      company: 'Nordic Ledger',
+      linkedin_url: 'https://www.linkedin.com/in/soren-lindholm-eng',
+      status: 'queued',
+      current_step: 1,
+      next_run_at: nowIso(nowMs + 10 * min),
+      last_job_id: null,
+      last_message_preview: null,
+      history: [],
+      created_at: nowIso(nowMs - 4 * hour),
+      updated_at: nowIso(nowMs - 4 * hour),
+    },
+    {
+      id: 'lap_enr_nadia',
+      campaign_id: camp2.id,
+      contact_id: null,
+      candidate_id: 'lcand_nadia_kestrel',
+      full_name: 'Nadia Benali',
+      headline: 'Chief Revenue Officer at Kestrel Payments',
+      company: 'Kestrel Payments',
+      linkedin_url: 'https://www.linkedin.com/in/nadia-benali-cro',
+      status: 'queued',
+      current_step: 1,
+      next_run_at: nowIso(nowMs + 30 * min),
+      last_job_id: null,
+      last_message_preview: null,
+      history: [],
+      created_at: nowIso(nowMs - 9 * hour),
+      updated_at: nowIso(nowMs - 9 * hour),
+    },
+    {
+      id: 'lap_enr_tomasz',
+      campaign_id: camp2.id,
+      contact_id: null,
+      candidate_id: 'lcand_tomasz_baltic',
+      full_name: 'Tomasz Kowalski',
+      headline: 'Director of Platform Security at Baltic Cloud Systems',
+      company: 'Baltic Cloud Systems',
+      linkedin_url: 'https://www.linkedin.com/in/tomasz-kowalski-sec',
+      status: 'waiting_delay',
+      current_step: 2,
+      next_run_at: nowIso(nowMs + 36 * hour),
+      last_job_id: null,
+      last_message_preview:
+        'Hi Tomasz, noticed Baltic Cloud scaling zero-trust onboarding across Europe.',
+      history: [
+        {
+          step: 1,
+          action: 'queued_for_review',
+          preview:
+            'Hi Tomasz, noticed Baltic Cloud scaling zero-trust onboarding across Europe.',
+          at: nowIso(nowMs - 14 * hour),
+        },
+      ],
+      created_at: nowIso(nowMs - 20 * hour),
+      updated_at: nowIso(nowMs - 14 * hour),
+    },
+  ];
+
+  for (const enr of enrollments) {
+    await putRecord(d1, tenantId, 'linkedin_autopilot_enrollments', enr.id, enr, {
+      isSample: true,
+      createdAt: enr.created_at,
+      updatedAt: enr.updated_at,
+    });
+  }
+}
+
+/**
+ * Advances due Automatic Reach-Out sequence steps across active Autopilot campaigns.
+ * Checks for prospect replies, enforces LinkedIn safety caps, personalizes templates,
+ * updates threads, queues live extension jobs (or Review First outbox drafts), and
+ * schedules the next sequence delay cleanly.
+ */
+export async function tickAutopilotSequences(
+  d1: D1Database,
+  tenantId: string,
+  nowMs: number,
+  opts?: {
+    campaignId?: string | undefined;
+    maxDispatch?: number | undefined;
+    forceQueued?: boolean | undefined;
+    actorId?: string | undefined;
+    appOrigin?: string | undefined;
+  },
+): Promise<TickAutopilotResult> {
+  const nowStr = nowIso(nowMs);
+  const maxDispatch = Math.max(1, Math.min(50, opts?.maxDispatch ?? 5));
+  const actorId = opts?.actorId ?? 'autopilot';
+  const appOrigin = opts?.appOrigin ?? DEFAULT_ELEPHANT_ORIGIN;
+
+  const [campaigns, enrollments, conversations, messages, config, usageSnapshot, voiceProfile] =
+    await Promise.all([
+      listRecords<LinkedinAutopilotCampaign>(d1, tenantId, 'linkedin_autopilot_campaigns'),
+      listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
+      listRecords<LinkedinConversationRecord>(d1, tenantId, 'linkedin_conversations'),
+      listRecords<LinkedinMessageRecord>(d1, tenantId, 'linkedin_messages'),
+      getOrInitBridgeConfig(d1, tenantId, nowMs),
+      computeLinkedinUsage(d1, tenantId, nowMs),
+      getRecord<{ banned_phrases?: string[] }>(d1, tenantId, 'voice_profiles', 'default'),
+    ]);
+
+  const voiceBannedPhrases = Array.isArray(voiceProfile?.banned_phrases)
+    ? voiceProfile.banned_phrases
+    : [];
+
+  const liveUsage: LinkedinUsageSnapshot = { ...usageSnapshot };
+  const targetCampaigns = campaigns.filter((camp) => {
+    if (opts?.campaignId && camp.id !== opts.campaignId) return false;
+    if (opts?.forceQueued) return true;
+    return camp.status === 'active';
+  });
+
+  const enrollmentsByCampaign = new Map<string, LinkedinAutopilotEnrollment[]>();
+  for (const enr of enrollments) {
+    const list = enrollmentsByCampaign.get(enr.campaign_id) ?? [];
+    list.push(enr);
+    enrollmentsByCampaign.set(enr.campaign_id, list);
+  }
+
+  let checked = 0;
+  let dispatched = 0;
+  let repliedStopped = 0;
+  let pausedOrBlocked = 0;
+  const jobsCreated: LinkedinBridgeJobRecord[] = [];
+  const outboxCreated: OutboxMessageRecord[] = [];
+
+  for (const camp of targetCampaigns) {
+    const campEnrollments = enrollmentsByCampaign.get(camp.id) ?? [];
+    const sortedSteps = [...camp.steps].sort((a, b) => a.step_number - b.step_number);
+    let campMutated = false;
+
+    for (let i = 0; i < campEnrollments.length; i += 1) {
+      if (dispatched >= maxDispatch) break;
+      const enr = campEnrollments[i]!;
+      if (
+        enr.status !== 'queued' &&
+        enr.status !== 'in_progress' &&
+        enr.status !== 'waiting_delay'
+      ) {
+        continue;
+      }
+
+      const nextRunMs = enr.next_run_at ? Date.parse(enr.next_run_at) : 0;
+      const isDue =
+        opts?.forceQueued === true ||
+        !enr.next_run_at ||
+        (Number.isFinite(nextRunMs) && nextRunMs <= nowMs);
+      if (!isDue) continue;
+
+      checked += 1;
+
+      const publicId = extractPublicIdentifier(enr.linkedin_url);
+      const normPublicId = publicId?.toLowerCase() ?? null;
+      let conv =
+        conversations.find(
+          (c) =>
+            (enr.contact_id && c.contact_id === enr.contact_id) ||
+            (enr.candidate_id && c.candidate_id === enr.candidate_id) ||
+            (normPublicId &&
+              c.participant_public_id &&
+              c.participant_public_id.toLowerCase() === normPublicId),
+        ) ?? null;
+
+      // 1. Check if prospect replied -> stop automatically when stop_on_reply is true
+      if (camp.stop_on_reply && conv) {
+        const enrolledAtMs = Date.parse(enr.created_at) || 0;
+        const inboundReply = messages
+          .filter(
+            (m) =>
+              m.conversation_id === conv!.id &&
+              m.direction === 'inbound' &&
+              Date.parse(m.sent_at) >= enrolledAtMs,
+          )
+          .sort((a, b) => b.sent_at.localeCompare(a.sent_at))[0];
+
+        if (inboundReply) {
+          const updatedEnr: LinkedinAutopilotEnrollment = {
+            ...enr,
+            status: 'replied',
+            next_run_at: null,
+            last_message_preview: previewText(inboundReply.body),
+            history: [
+              ...enr.history,
+              {
+                step: enr.current_step,
+                action: 'replied_stopped',
+                preview: previewText(inboundReply.body),
+                at: nowStr,
+              },
+            ],
+            updated_at: nowStr,
+          };
+          await putRecord(
+            d1,
+            tenantId,
+            'linkedin_autopilot_enrollments',
+            updatedEnr.id,
+            updatedEnr,
+            { isSample: false, createdAt: updatedEnr.created_at, updatedAt: nowStr },
+          );
+          campEnrollments[i] = updatedEnr;
+          repliedStopped += 1;
+          campMutated = true;
+          continue;
+        }
+      }
+
+      // 2. Locate current step
+      const stepIdx = sortedSteps.findIndex((s) => s.step_number === enr.current_step);
+      const step = stepIdx >= 0 ? sortedSteps[stepIdx]! : sortedSteps[enr.current_step - 1];
+      if (!step) {
+        const doneEnr: LinkedinAutopilotEnrollment = {
+          ...enr,
+          status: 'completed',
+          next_run_at: null,
+          updated_at: nowStr,
+        };
+        await putRecord(d1, tenantId, 'linkedin_autopilot_enrollments', doneEnr.id, doneEnr, {
+          isSample: false,
+          createdAt: doneEnr.created_at,
+          updatedAt: nowStr,
+        });
+        campEnrollments[i] = doneEnr;
+        campMutated = true;
+        continue;
+      }
+
+      const preferInvite =
+        step.kind === 'connect_or_dm' && conv?.relationship === 'none';
+      const op: LinkedinJobOp = preferInvite ? 'send_invite' : 'send_dm';
+
+      // 3. Enforce daily limits & pause switch before dispatching live jobs
+      if (camp.mode === 'autopilot') {
+        const policyEval = evaluateLinkedinPolicy({
+          policy: config.policy,
+          usage: liveUsage,
+          op,
+          nowMs,
+          backoffUntil: config.backoff_until,
+          enforceMinGap: false,
+        });
+        if (!policyEval.allowed) {
+          pausedOrBlocked += 1;
+          continue;
+        }
+      }
+
+      // 4. Personalize template
+      const bodyText = renderAutopilotTemplate({
+        step,
+        enrollment: enr,
+        appOrigin,
+        isInvite: op === 'send_invite',
+        voiceBannedPhrases,
+      });
+
+      // 5. Upsert LinkedIn conversation thread
+      if (!conv) {
+        const convId = newPrefixedId('lconv');
+        const slugKey = (publicId ?? convId).replace(/[^A-Za-z0-9_-]/g, '');
+        const profileUrl = canonicalLinkedInProfileUrl(enr.linkedin_url) ?? enr.linkedin_url;
+        conv = {
+          id: convId,
+          tenant_id: tenantId,
+          conversation_urn: `urn:li:msg_conversation:(urn:li:fsd_profile:${config.member_id ?? 'ACoAAElephantOwner01'},2-${slugKey})`,
+          contact_id: enr.contact_id ?? null,
+          candidate_id: enr.candidate_id ?? null,
+          participant_name: enr.full_name,
+          participant_headline: enr.headline || null,
+          participant_company: enr.company || null,
+          participant_member_id: null,
+          participant_public_id: publicId,
+          participant_profile_url: profileUrl,
+          relationship: 'unknown',
+          participants: [
+            {
+              member_id: null,
+              public_identifier: publicId,
+              name: enr.full_name,
+              headline: enr.headline || null,
+              company: enr.company || null,
+              profile_url: profileUrl,
+            },
+          ],
+          unread: false,
+          unread_count: 0,
+          last_message_preview: previewText(bodyText),
+          last_message_direction: 'outbound',
+          last_message_sender: config.account_name ?? 'You',
+          last_activity_at: nowStr,
+          needs_message_sync: false,
+          messages_synced_at: null,
+          fallback_triggered: false,
+          fallback_note: null,
+          created_at: nowStr,
+          updated_at: nowStr,
+        };
+        await putRecord(d1, tenantId, 'linkedin_conversations', conv.id, conv, {
+          isSample: false,
+          createdAt: nowStr,
+          updatedAt: nowStr,
+        });
+        conversations.push(conv);
+      }
+
+      const channel = op === 'send_invite' ? 'linkedin_invite' : 'linkedin_dm';
+      const bookingUrl = step.attach_booking_slug
+        ? `${appOrigin.replace(/\/+$/, '')}/book/${step.attach_booking_slug}`
+        : '';
+      const recipientCanonical =
+        publicId ?? conv.participant_profile_url ?? enr.linkedin_url ?? enr.full_name;
+      const humanizer = evaluateHumanizer({
+        channel,
+        subject: '',
+        body: bodyText,
+        requireBookingUrl: false,
+        requireObservation: false,
+      });
+      const approvalHash = await computeApprovalHash({
+        channel,
+        recipientCanonical,
+        subject: '',
+        bodyText,
+        bookingUrl,
+        observationIds: [],
+      });
+      const scopeHash = await computeApprovalScopeHash({
+        campaignId: camp.id,
+        contactId: enr.contact_id ?? conv.id,
+        channel,
+        stepNumber: step.step_number,
+      });
+
+      const outboxId = newPrefixedId('out');
+      let createdJobId: string | null = null;
+
+      if (camp.mode === 'autopilot') {
+        const msgId = newPrefixedId('lmsg');
+        const jobId = newPrefixedId('ljob');
+        createdJobId = jobId;
+
+        const messageRecord: LinkedinMessageRecord = {
+          id: msgId,
+          tenant_id: tenantId,
+          conversation_id: conv.id,
+          message_urn: null,
+          sender_member_id: config.member_id,
+          sender_name: config.account_name ?? 'You',
+          direction: 'outbound',
+          kind: op === 'send_invite' ? 'invite' : 'dm',
+          body: bodyText,
+          delivery_status: 'queued',
+          job_id: jobId,
+          fallback_from_job_id: null,
+          error_detail: null,
+          sent_at: nowStr,
+          created_at: nowStr,
+        };
+        await putRecord(d1, tenantId, 'linkedin_messages', msgId, messageRecord, {
+          isSample: false,
+          createdAt: nowStr,
+          updatedAt: nowStr,
+        });
+        messages.push(messageRecord);
+
+        const job: LinkedinBridgeJobRecord = {
+          id: jobId,
+          tenant_id: tenantId,
+          op,
+          status: 'queued',
+          conversation_id: conv.id,
+          conversation_urn: conv.conversation_urn,
+          message_id: msgId,
+          outbox_id: outboxId,
+          candidate_id: enr.candidate_id ?? conv.candidate_id,
+          contact_id: enr.contact_id ?? conv.contact_id,
+          recipient_name: enr.full_name,
+          recipient_public_id: publicId ?? conv.participant_public_id,
+          recipient_member_id: conv.participant_member_id,
+          body_text: bodyText,
+          is_fallback: false,
+          fallback_from_job_id: null,
+          fallback_child_job_id: null,
+          lease_id: null,
+          leased_until: null,
+          leased_by_token_id: null,
+          attempts: 0,
+          max_attempts: DEFAULT_MAX_JOB_ATTEMPTS,
+          outcome_kind: null,
+          error_detail: null,
+          created_by: actorId,
+          created_at: nowStr,
+          updated_at: nowStr,
+          completed_at: null,
+          autopilot_campaign_id: camp.id,
+          autopilot_enrollment_id: enr.id,
+          fallback_dm_to_invite: camp.fallback_dm_to_invite,
+        };
+        await putRecord(d1, tenantId, 'linkedin_jobs', jobId, job, {
+          isSample: false,
+          createdAt: nowStr,
+          updatedAt: nowStr,
+        });
+        jobsCreated.push(job);
+
+        const updatedConv: LinkedinConversationRecord = {
+          ...conv,
+          last_message_preview: previewText(bodyText),
+          last_message_direction: 'outbound',
+          last_message_sender: config.account_name ?? 'You',
+          last_activity_at: nowStr,
+          updated_at: nowStr,
+        };
+        await putRecord(d1, tenantId, 'linkedin_conversations', conv.id, updatedConv, {
+          createdAt: conv.created_at,
+          updatedAt: nowStr,
+        });
+
+        if (op === 'send_invite') {
+          liveUsage.invites_today += 1;
+          liveUsage.invites_7d += 1;
+        } else {
+          liveUsage.dms_today += 1;
+        }
+      }
+
+      const outboxRecord: OutboxMessageRecord = {
+        id: outboxId,
+        tenant_id: tenantId,
+        campaign_id: camp.id,
+        contact_id: enr.contact_id ?? conv.id,
+        company_id: null,
+        channel,
+        step_number: step.step_number,
+        sender_account_id: 'default_linkedin',
+        recipient_canonical: recipientCanonical,
+        subject: '',
+        body_text: bodyText,
+        booking_url: bookingUrl,
+        skill_pins_json: ['rain.elephant.linkedin-autopilot@1.0.0'],
+        observation_ids_json: [],
+        gate_report_json: humanizer,
+        approval_hash: approvalHash,
+        approval_scope_hash: scopeHash,
+        status: camp.mode === 'autopilot' ? 'queued' : 'needs_approval',
+        is_real_send_fact: false,
+        approved_by: camp.mode === 'autopilot' ? actorId : null,
+        approved_at: camp.mode === 'autopilot' ? nowStr : null,
+        review_dwell_ms: null,
+        scheduled_for: null,
+        sent_at: null,
+        provider_message_id: null,
+        error_detail: null,
+        created_at: nowStr,
+      };
+      await putRecord(d1, tenantId, 'outbox', outboxId, outboxRecord, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+      outboxCreated.push(outboxRecord);
+
+      // 6. Advance enrollment to next step or completed
+      const nextStep = sortedSteps.find((s) => s.step_number > step.step_number) ?? null;
+      const actionLabel =
+        camp.mode === 'autopilot'
+          ? op === 'send_invite'
+            ? 'invite_queued'
+            : 'dm_queued'
+          : 'queued_for_review';
+
+      const updatedEnr: LinkedinAutopilotEnrollment = {
+        ...enr,
+        status: nextStep ? 'waiting_delay' : 'completed',
+        current_step: nextStep ? nextStep.step_number : step.step_number,
+        next_run_at: nextStep
+          ? nowIso(nowMs + Math.max(1, nextStep.delay_days) * 86_400_000)
+          : null,
+        last_job_id: createdJobId ?? enr.last_job_id ?? null,
+        last_message_preview: previewText(bodyText),
+        history: [
+          ...enr.history,
+          {
+            step: step.step_number,
+            action: actionLabel,
+            preview: previewText(bodyText),
+            at: nowStr,
+            ...(createdJobId ? { job_id: createdJobId } : {}),
+          },
+        ],
+        updated_at: nowStr,
+      };
+      await putRecord(d1, tenantId, 'linkedin_autopilot_enrollments', updatedEnr.id, updatedEnr, {
+        isSample: false,
+        createdAt: updatedEnr.created_at,
+        updatedAt: nowStr,
+      });
+      campEnrollments[i] = updatedEnr;
+      dispatched += 1;
+      campMutated = true;
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'linkedin.autopilot_step_dispatched',
+        actorId,
+        entityType: 'linkedin_autopilot_campaign',
+        entityId: camp.id,
+        payload: {
+          enrollment_id: enr.id,
+          prospect_name: enr.full_name,
+          step_number: step.step_number,
+          mode: camp.mode,
+          op,
+          job_id: createdJobId,
+          outbox_id: outboxId,
+        },
+        createdAt: nowStr,
+      });
+    }
+
+    if (campMutated) {
+      const nextStats = recomputeAutopilotStats(campEnrollments, camp.stats.booked);
+      await putRecord(
+        d1,
+        tenantId,
+        'linkedin_autopilot_campaigns',
+        camp.id,
+        { ...camp, stats: nextStats, updated_at: nowStr },
+        { isSample: false, createdAt: camp.created_at, updatedAt: nowStr },
+      );
+    }
+  }
+
+  return {
+    ok: true,
+    checked,
+    dispatched,
+    replied_stopped: repliedStopped,
+    paused_or_blocked: pausedOrBlocked,
+    jobs_created: jobsCreated,
+    outbox_created: outboxCreated,
+  };
 }
 
 // ===========================================================================
@@ -3231,13 +4245,13 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       );
     }
 
-    // Run Beacon threat scan
+    // Run Elephant safety threat scan
     const threats = scanTextForThreats('linkedin-conversation-send', text);
     if (threats.length > 0) {
       return errorRes(
         422,
-        'beacon_threat_blocked',
-        `Blocked by Beacon safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
+        'safety_threat_blocked',
+        `Blocked by Elephant safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
       );
     }
 
@@ -4019,6 +5033,595 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
     return errorRes(409, 'cannot_withdraw', `Job in status "${job.status}" cannot be withdrawn.`);
   }
 
+  // 14. GET /linkedin/extension/download -> 1-click Chrome MV3 Extension ZIP
+  if (segs.length === 3 && segs[1] === 'extension' && segs[2] === 'download' && method === 'GET') {
+    const endpointBase = resolveEndpointBase(c);
+    const zipBytes = buildElephantExtensionZip(endpointBase);
+    return new Response(zipBytes as BodyInit, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="elephant-linkedin-sync-extension.zip"',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  // 15. POST /linkedin/bridge/test-sync -> queues live sync_me + sync_conversations jobs
+  if (segs.length === 3 && segs[1] === 'bridge' && segs[2] === 'test-sync' && method === 'POST') {
+    const existingJobs = await listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs');
+    const queuedJobs: LinkedinBridgeJobRecord[] = [];
+
+    for (const op of ['sync_me', 'sync_conversations'] as const) {
+      const existing = existingJobs.find(
+        (j) => j.op === op && (j.status === 'queued' || j.status === 'leased'),
+      );
+      if (existing) {
+        queuedJobs.push(existing);
+        continue;
+      }
+      const job: LinkedinBridgeJobRecord = {
+        id: newPrefixedId('ljob'),
+        tenant_id: tenantId,
+        op,
+        status: 'queued',
+        conversation_id: null,
+        conversation_urn: null,
+        message_id: null,
+        outbox_id: null,
+        candidate_id: null,
+        contact_id: null,
+        recipient_name: op === 'sync_me' ? 'LinkedIn Account Profile' : 'LinkedIn Inbox Threads',
+        recipient_public_id: null,
+        recipient_member_id: null,
+        body_text: null,
+        is_fallback: false,
+        fallback_from_job_id: null,
+        fallback_child_job_id: null,
+        lease_id: null,
+        leased_until: null,
+        leased_by_token_id: null,
+        attempts: 0,
+        max_attempts: DEFAULT_MAX_JOB_ATTEMPTS,
+        outcome_kind: null,
+        error_detail: null,
+        created_by: user.email,
+        created_at: nowStr,
+        updated_at: nowStr,
+        completed_at: null,
+      };
+      await putRecord(d1, tenantId, 'linkedin_jobs', job.id, job, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+      queuedJobs.push(job);
+    }
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.bridge_test_sync',
+      actorId: user.email,
+      entityType: 'linkedin_bridge',
+      entityId: 'default',
+      payload: { queued_job_ids: queuedJobs.map((j) => j.id) },
+      createdAt: nowStr,
+    });
+
+    return jsonRes({ ok: true, queued_jobs: queuedJobs }, 201);
+  }
+
+  // 16. GET /linkedin/autopilot/campaigns
+  if (segs.length === 3 && segs[1] === 'autopilot' && segs[2] === 'campaigns' && method === 'GET') {
+    const [campaigns, enrollments] = await Promise.all([
+      listRecords<LinkedinAutopilotCampaign>(d1, tenantId, 'linkedin_autopilot_campaigns'),
+      listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
+    ]);
+    const byCampaign = new Map<string, LinkedinAutopilotEnrollment[]>();
+    for (const enr of enrollments) {
+      const list = byCampaign.get(enr.campaign_id) ?? [];
+      list.push(enr);
+      byCampaign.set(enr.campaign_id, list);
+    }
+    const hydrated = campaigns
+      .map((camp) => ({
+        ...camp,
+        stats: recomputeAutopilotStats(byCampaign.get(camp.id) ?? [], camp.stats.booked),
+      }))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return jsonRes({ ok: true, campaigns: hydrated });
+  }
+
+  // 17. POST /linkedin/autopilot/campaigns
+  if (
+    segs.length === 3 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    method === 'POST'
+  ) {
+    let body: {
+      name?: string;
+      status?: 'active' | 'paused';
+      mode?: 'autopilot' | 'review_first';
+      target_persona?: string;
+      fallback_dm_to_invite?: boolean;
+      stop_on_reply?: boolean;
+      daily_new_prospects_cap?: number;
+      steps?: LinkedinAutopilotStep[];
+    };
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    const name = (body.name ?? '').trim().replace(/\u2014/g, ', ').slice(0, 140);
+    if (!name) {
+      return errorRes(400, 'validation_error', 'Sequence name is required.');
+    }
+    const targetPersona =
+      (body.target_persona ?? '').trim().replace(/\u2014/g, ', ').slice(0, 220) ||
+      'Founders & GTM leaders';
+    const campaign: LinkedinAutopilotCampaign = {
+      id: newPrefixedId('lap'),
+      name,
+      status: body.status === 'paused' ? 'paused' : 'active',
+      mode: body.mode === 'review_first' ? 'review_first' : 'autopilot',
+      target_persona: targetPersona,
+      fallback_dm_to_invite: body.fallback_dm_to_invite !== false,
+      stop_on_reply: body.stop_on_reply !== false,
+      daily_new_prospects_cap: clampInt(body.daily_new_prospects_cap, 15, 1, 100),
+      steps: sanitizeAutopilotSteps(body.steps, targetPersona),
+      stats: { enrolled: 0, active: 0, sent: 0, replied: 0, booked: 0 },
+      created_at: nowStr,
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'linkedin_autopilot_campaigns', campaign.id, campaign, {
+      isSample: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    });
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.autopilot_campaign_created',
+      actorId: user.email,
+      entityType: 'linkedin_autopilot_campaign',
+      entityId: campaign.id,
+      payload: { name: campaign.name, mode: campaign.mode, steps: campaign.steps.length },
+      createdAt: nowStr,
+    });
+
+    return jsonRes({ ok: true, campaign }, 201);
+  }
+
+  // 18. PATCH /linkedin/autopilot/campaigns/:id
+  if (
+    segs.length === 4 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    method === 'PATCH'
+  ) {
+    const campaignId = segs[3]!;
+    const existing = await getRecord<LinkedinAutopilotCampaign>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      campaignId,
+    );
+    if (!existing) return errorRes(404, 'not_found', 'Autopilot sequence not found.');
+
+    let body: Partial<LinkedinAutopilotCampaign>;
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    const nextTarget =
+      typeof body.target_persona === 'string'
+        ? body.target_persona.trim().replace(/\u2014/g, ', ').slice(0, 220) ||
+          existing.target_persona
+        : existing.target_persona;
+
+    const updated: LinkedinAutopilotCampaign = {
+      ...existing,
+      name:
+        typeof body.name === 'string' && body.name.trim()
+          ? body.name.trim().replace(/\u2014/g, ', ').slice(0, 140)
+          : existing.name,
+      status:
+        body.status === 'active' || body.status === 'paused' ? body.status : existing.status,
+      mode:
+        body.mode === 'autopilot' || body.mode === 'review_first' ? body.mode : existing.mode,
+      target_persona: nextTarget,
+      fallback_dm_to_invite:
+        typeof body.fallback_dm_to_invite === 'boolean'
+          ? body.fallback_dm_to_invite
+          : existing.fallback_dm_to_invite,
+      stop_on_reply:
+        typeof body.stop_on_reply === 'boolean' ? body.stop_on_reply : existing.stop_on_reply,
+      daily_new_prospects_cap: clampInt(
+        body.daily_new_prospects_cap,
+        existing.daily_new_prospects_cap,
+        1,
+        100,
+      ),
+      steps: Array.isArray(body.steps)
+        ? sanitizeAutopilotSteps(body.steps, nextTarget)
+        : existing.steps,
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'linkedin_autopilot_campaigns', updated.id, updated, {
+      isSample: false,
+      createdAt: updated.created_at,
+      updatedAt: nowStr,
+    });
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.autopilot_campaign_updated',
+      actorId: user.email,
+      entityType: 'linkedin_autopilot_campaign',
+      entityId: updated.id,
+      payload: { status: updated.status, mode: updated.mode, steps: updated.steps.length },
+      createdAt: nowStr,
+    });
+
+    return jsonRes({ ok: true, campaign: updated });
+  }
+
+  // 19. DELETE /linkedin/autopilot/campaigns/:id
+  if (
+    segs.length === 4 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    method === 'DELETE'
+  ) {
+    const campaignId = segs[3]!;
+    const deleted = await deleteRecord(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      campaignId,
+    );
+    if (!deleted) return errorRes(404, 'not_found', 'Autopilot sequence not found.');
+
+    const enrollments = await listRecords<LinkedinAutopilotEnrollment>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_enrollments',
+    );
+    let deletedEnrollments = 0;
+    for (const enr of enrollments) {
+      if (enr.campaign_id === campaignId) {
+        await deleteRecord(d1, tenantId, 'linkedin_autopilot_enrollments', enr.id);
+        deletedEnrollments += 1;
+      }
+    }
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.autopilot_campaign_deleted',
+      actorId: user.email,
+      entityType: 'linkedin_autopilot_campaign',
+      entityId: campaignId,
+      payload: { deleted_enrollments: deletedEnrollments },
+      createdAt: nowStr,
+    });
+
+    return jsonRes({ ok: true, deleted: true, deleted_enrollments: deletedEnrollments });
+  }
+
+  // 20. GET /linkedin/autopilot/campaigns/:id/enrollments
+  if (
+    segs.length === 5 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    segs[4] === 'enrollments' &&
+    method === 'GET'
+  ) {
+    const campaignId = segs[3]!;
+    const campaign = await getRecord<LinkedinAutopilotCampaign>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      campaignId,
+    );
+    if (!campaign) return errorRes(404, 'not_found', 'Autopilot sequence not found.');
+
+    const allEnrollments = await listRecords<LinkedinAutopilotEnrollment>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_enrollments',
+    );
+    const enrollments = allEnrollments
+      .filter((enr) => enr.campaign_id === campaignId)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const stats = recomputeAutopilotStats(enrollments, campaign.stats.booked);
+
+    return jsonRes({ ok: true, campaign: { ...campaign, stats }, enrollments });
+  }
+
+  // 21. POST /linkedin/autopilot/campaigns/:id/enroll
+  if (
+    segs.length === 5 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    segs[4] === 'enroll' &&
+    method === 'POST'
+  ) {
+    const campaignId = segs[3]!;
+    const campaign = await getRecord<LinkedinAutopilotCampaign>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      campaignId,
+    );
+    if (!campaign) return errorRes(404, 'not_found', 'Autopilot sequence not found.');
+
+    let body: {
+      contact_ids?: string[];
+      candidate_ids?: string[];
+      linkedin_urls?: string[] | string;
+    };
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    const [contacts, companies, candidates, existingEnrollments] = await Promise.all([
+      listRecords<ContactRecord>(d1, tenantId, 'contacts'),
+      listRecords<CompanyRecord>(d1, tenantId, 'companies'),
+      listRecords<LinkedinCandidateRecord>(d1, tenantId, 'linkedin_candidates'),
+      listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
+    ]);
+
+    const companyMap = new Map(companies.map((co) => [co.id, co.name]));
+    const campaignEnrollments = existingEnrollments.filter((e) => e.campaign_id === campaignId);
+    const seenSlugs = new Set(
+      campaignEnrollments
+        .map((e) => extractPublicIdentifier(e.linkedin_url)?.toLowerCase())
+        .filter((s): s is string => Boolean(s)),
+    );
+    const seenContactIds = new Set(
+      campaignEnrollments.map((e) => e.contact_id).filter((id): id is string => Boolean(id)),
+    );
+
+    const enrolled: LinkedinAutopilotEnrollment[] = [];
+    let skippedDuplicates = 0;
+
+    const addProspect = async (input: {
+      contact_id?: string | null;
+      candidate_id?: string | null;
+      full_name: string;
+      headline: string;
+      company: string;
+      linkedin_url: string;
+    }) => {
+      const slug = extractPublicIdentifier(input.linkedin_url);
+      const normSlug = slug?.toLowerCase() ?? null;
+      if ((normSlug && seenSlugs.has(normSlug)) || (input.contact_id && seenContactIds.has(input.contact_id))) {
+        skippedDuplicates += 1;
+        return;
+      }
+      if (normSlug) seenSlugs.add(normSlug);
+      if (input.contact_id) seenContactIds.add(input.contact_id);
+
+      const canonicalUrl =
+        canonicalLinkedInProfileUrl(input.linkedin_url) ?? input.linkedin_url.trim();
+      const record: LinkedinAutopilotEnrollment = {
+        id: newPrefixedId('lap_enr'),
+        campaign_id: campaignId,
+        contact_id: input.contact_id ?? null,
+        candidate_id: input.candidate_id ?? null,
+        full_name: input.full_name.trim() || (slug ? readableNameFromSlug(slug) : 'LinkedIn Prospect'),
+        headline: input.headline.trim(),
+        company: input.company.trim(),
+        linkedin_url: canonicalUrl,
+        status: 'queued',
+        current_step: campaign.steps[0]?.step_number ?? 1,
+        next_run_at: nowStr,
+        last_job_id: null,
+        last_message_preview: null,
+        history: [],
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+      await putRecord(d1, tenantId, 'linkedin_autopilot_enrollments', record.id, record, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+      enrolled.push(record);
+      campaignEnrollments.push(record);
+    };
+
+    // Enroll from CRM contact_ids
+    if (Array.isArray(body.contact_ids)) {
+      for (const ctId of body.contact_ids) {
+        const ct = contacts.find((item) => item.id === ctId);
+        if (!ct) continue;
+        const url =
+          canonicalLinkedInProfileUrl(ct.linkedin_url ?? ct.linkedin_slug) ??
+          `https://www.linkedin.com/in/${ct.full_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+        await addProspect({
+          contact_id: ct.id,
+          candidate_id: null,
+          full_name: ct.full_name,
+          headline: ct.title ?? '',
+          company: (ct.company_id ? companyMap.get(ct.company_id) : null) ?? '',
+          linkedin_url: url,
+        });
+      }
+    }
+
+    // Enroll from clipped LinkedIn candidate_ids
+    if (Array.isArray(body.candidate_ids)) {
+      for (const candId of body.candidate_ids) {
+        const cand = candidates.find((item) => item.id === candId);
+        if (!cand) continue;
+        await addProspect({
+          contact_id: cand.crm_contact_id ?? null,
+          candidate_id: cand.id,
+          full_name: cand.full_name,
+          headline: cand.headline ?? '',
+          company: cand.company_name ?? '',
+          linkedin_url: cand.profile_url,
+        });
+      }
+    }
+
+    // Enroll from raw linkedin_urls (array or newline/comma-separated text)
+    const rawUrls: string[] = Array.isArray(body.linkedin_urls)
+      ? body.linkedin_urls
+      : typeof body.linkedin_urls === 'string'
+        ? body.linkedin_urls.split(/[\n,;]+/)
+        : [];
+    for (const rawUrl of rawUrls) {
+      const slug = extractPublicIdentifier(rawUrl);
+      if (!slug) continue;
+      const existingCand = candidates.find(
+        (cand) => cand.public_identifier.toLowerCase() === slug.toLowerCase(),
+      );
+      await addProspect({
+        contact_id: existingCand?.crm_contact_id ?? null,
+        candidate_id: existingCand?.id ?? null,
+        full_name: existingCand?.full_name ?? readableNameFromSlug(slug),
+        headline: existingCand?.headline ?? '',
+        company: existingCand?.company_name ?? '',
+        linkedin_url: `https://www.linkedin.com/in/${slug}`,
+      });
+    }
+
+    const updatedCampaign: LinkedinAutopilotCampaign = {
+      ...campaign,
+      stats: recomputeAutopilotStats(campaignEnrollments, campaign.stats.booked),
+      updated_at: nowStr,
+    };
+    await putRecord(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      updatedCampaign.id,
+      updatedCampaign,
+      { isSample: false, createdAt: updatedCampaign.created_at, updatedAt: nowStr },
+    );
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.autopilot_prospects_enrolled',
+      actorId: user.email,
+      entityType: 'linkedin_autopilot_campaign',
+      entityId: campaignId,
+      payload: { enrolled_count: enrolled.length, skipped_duplicates: skippedDuplicates },
+      createdAt: nowStr,
+    });
+
+    return jsonRes(
+      {
+        ok: true,
+        enrolled,
+        skipped_duplicates: skippedDuplicates,
+        campaign: updatedCampaign,
+      },
+      201,
+    );
+  }
+
+  // 22. POST /linkedin/autopilot/campaigns/:id/run-now
+  if (
+    segs.length === 5 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    segs[4] === 'run-now' &&
+    method === 'POST'
+  ) {
+    const campaignId = segs[3]!;
+    const campaign = await getRecord<LinkedinAutopilotCampaign>(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      campaignId,
+    );
+    if (!campaign) return errorRes(404, 'not_found', 'Autopilot sequence not found.');
+
+    const tickResult = await tickAutopilotSequences(d1, tenantId, nowMs, {
+      campaignId,
+      maxDispatch: 20,
+      forceQueued: true,
+      actorId: user.email,
+      appOrigin: resolveEndpointBase(c),
+    });
+
+    const [freshCampaign, allEnrollments] = await Promise.all([
+      getRecord<LinkedinAutopilotCampaign>(
+        d1,
+        tenantId,
+        'linkedin_autopilot_campaigns',
+        campaignId,
+      ),
+      listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
+    ]);
+    const enrollments = allEnrollments
+      .filter((e) => e.campaign_id === campaignId)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+    return jsonRes({
+      ...tickResult,
+      campaign: freshCampaign ?? campaign,
+      enrollments,
+    });
+  }
+
+  // 23. DELETE /linkedin/autopilot/campaigns/:id/enrollments/:enrollmentId
+  if (
+    segs.length === 6 &&
+    segs[1] === 'autopilot' &&
+    segs[2] === 'campaigns' &&
+    segs[4] === 'enrollments' &&
+    method === 'DELETE'
+  ) {
+    const campaignId = segs[3]!;
+    const enrollmentId = segs[5]!;
+    const deleted = await deleteRecord(
+      d1,
+      tenantId,
+      'linkedin_autopilot_enrollments',
+      enrollmentId,
+    );
+    if (!deleted) return errorRes(404, 'not_found', 'Enrollment not found.');
+
+    const [campaign, allEnrollments] = await Promise.all([
+      getRecord<LinkedinAutopilotCampaign>(
+        d1,
+        tenantId,
+        'linkedin_autopilot_campaigns',
+        campaignId,
+      ),
+      listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
+    ]);
+    if (campaign) {
+      const remaining = allEnrollments.filter((e) => e.campaign_id === campaignId);
+      await putRecord(
+        d1,
+        tenantId,
+        'linkedin_autopilot_campaigns',
+        campaign.id,
+        {
+          ...campaign,
+          stats: recomputeAutopilotStats(remaining, campaign.stats.booked),
+          updated_at: nowStr,
+        },
+        { isSample: false, createdAt: campaign.created_at, updatedAt: nowStr },
+      );
+    }
+    return jsonRes({ ok: true, deleted: true });
+  }
+
   // Optional cleanup helper for deleting a single clipped candidate if needed
   if (segs.length === 3 && segs[1] === 'candidates' && method === 'DELETE') {
     const deleted = await deleteRecord(d1, tenantId, 'linkedin_candidates', segs[2]!);
@@ -4080,6 +5683,12 @@ export async function handleBridgePoll(
     nextConfig.backoff_until !== null && Date.parse(nextConfig.backoff_until) > nowMs;
 
   if (sessionPresent && !nextConfig.policy.paused && !backoffActive) {
+    // 0. Automatically advance any due Automatic Reach-Out sequence steps
+    await tickAutopilotSequences(d1, tenantId, nowMs, {
+      maxDispatch: 5,
+      actorId: tokenCtx.userEmail,
+    });
+
     // 1. Identity resolution if member_id missing or stale (> 12h)
     const identityAge = nextConfig.identity_checked_at
       ? nowMs - Date.parse(nextConfig.identity_checked_at)
@@ -4107,7 +5716,15 @@ export async function handleBridgePoll(
     }
 
     if (leasedJob) {
-      if (leasedJob.op === 'send_dm') {
+      if (leasedJob.op === 'sync_me' || leasedJob.op === 'resolve_identity') {
+        tasks.push({
+          id: leasedJob.id,
+          op: 'identity',
+          ref: leasedJob.id,
+          leaseId: leasedJob.lease_id,
+          request: buildMeRequest(),
+        });
+      } else if (leasedJob.op === 'send_dm') {
         const hasValidUrn = isConversationUrn(leasedJob.conversation_urn);
         const hasMemberId = isMemberId(leasedJob.recipient_member_id);
         if (nextConfig.member_id && (hasValidUrn || hasMemberId)) {
@@ -4167,14 +5784,23 @@ export async function handleBridgePoll(
           id: leasedJob.id,
           url: `https://www.linkedin.com/in/${leasedJob.recipient_public_id}/`,
         });
-      } else if (leasedJob.op === 'sync_conversations' && nextConfig.member_id) {
-        tasks.push({
-          id: leasedJob.id,
-          op: 'conversations',
-          ref: leasedJob.id,
-          leaseId: leasedJob.lease_id,
-          request: buildConversationsRequest(nextConfig.member_id, mergedQueries),
-        });
+      } else if (leasedJob.op === 'sync_conversations') {
+        if (nextConfig.member_id) {
+          tasks.push({
+            id: leasedJob.id,
+            op: 'conversations',
+            ref: leasedJob.id,
+            leaseId: leasedJob.lease_id,
+            request: buildConversationsRequest(nextConfig.member_id, mergedQueries),
+          });
+        } else if (!tasks.some((t) => t.op === 'identity')) {
+          tasks.push({
+            id: `identity:${nowMs}`,
+            op: 'identity',
+            ref: null,
+            request: buildMeRequest(),
+          });
+        }
       } else if (
         leasedJob.op === 'sync_messages' &&
         isConversationUrn(leasedJob.conversation_urn)
@@ -4309,14 +5935,49 @@ export async function handleBridgeResult(
     );
   };
 
+  const finishSyncJobIfPresent = async (
+    status: 'completed' | 'failed',
+    outcomeKind: string,
+    errorDetail: string | null,
+  ) => {
+    const syncJobId = body.jobId ?? body.ref ?? body.taskId ?? '';
+    if (!syncJobId || !syncJobId.startsWith('ljob_')) return;
+    const syncJob = await getRecord<LinkedinBridgeJobRecord>(
+      d1,
+      tenantId,
+      'linkedin_jobs',
+      syncJobId,
+    );
+    if (!syncJob) return;
+    await putRecord(
+      d1,
+      tenantId,
+      'linkedin_jobs',
+      syncJob.id,
+      {
+        ...syncJob,
+        status,
+        lease_id: null,
+        leased_until: null,
+        outcome_kind: outcomeKind,
+        error_detail: errorDetail,
+        updated_at: nowStr,
+        completed_at: nowStr,
+      },
+      { createdAt: syncJob.created_at, updatedAt: nowStr },
+    );
+  };
+
   // 1. Identity (`/voyager/api/me`)
-  if (body.op === 'identity' || body.op === 'resolve_identity') {
+  if (body.op === 'identity' || body.op === 'resolve_identity' || body.op === 'sync_me') {
     if (outcome.kind !== 'ok') {
       await recordSessionBackoff(outcome.detail, outcome.kind === 'throttled' ? 30 : 10);
+      await finishSyncJobIfPresent('failed', outcome.kind, outcome.detail);
       return { ok: true, outcome: outcome.kind };
     }
     const parsed = parseVoyagerProfile(outcome.json);
     if (!parsed || !parsed.member_id) {
+      await finishSyncJobIfPresent('failed', 'unparseable_identity', 'Could not read LinkedIn profile.');
       return { ok: true, outcome: 'unparseable_identity' };
     }
     await putRecord(
@@ -4338,6 +5999,7 @@ export async function handleBridgeResult(
       },
       { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
     );
+    await finishSyncJobIfPresent('completed', 'ok', null);
     return { ok: true, outcome: 'ok', member_id: parsed.member_id, account_name: parsed.full_name };
   }
 
@@ -4355,6 +6017,7 @@ export async function handleBridgeResult(
       if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
         await recordSessionBackoff(outcome.detail, outcome.kind === 'throttled' ? 30 : 10);
       }
+      await finishSyncJobIfPresent('failed', outcome.kind, outcome.detail);
       return { ok: true, outcome: outcome.kind };
     }
     const gqlErr = extractGraphqlError(outcome.json);
@@ -4468,6 +6131,7 @@ export async function handleBridgeResult(
         );
       }
     }
+    await finishSyncJobIfPresent('completed', 'ok', null);
     return { ok: true, outcome: 'ok', synced_conversations: syncedCount };
   }
 
@@ -4684,7 +6348,7 @@ export async function handleBridgeResult(
     if (outcome.kind !== 'ok') {
       // Check automatic DM -> Invite fallback planner!
       const fallbackPlan = planLinkedinFallback({ failedJob: job, outcome });
-      if (fallbackPlan.shouldFallback) {
+      if (job.fallback_dm_to_invite !== false && fallbackPlan.shouldFallback) {
         const fallbackJob = await createAutomaticFallbackJob({
           d1,
           tenantId,

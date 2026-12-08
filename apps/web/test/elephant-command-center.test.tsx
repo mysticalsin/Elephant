@@ -304,8 +304,8 @@ describe('Elephant Command Center & Global Shell', () => {
 
     // Live metrics from embedded GTM runtime
     expect(await screen.findByText('$240,000')).toBeInTheDocument();
-    expect(screen.getByText('3 active deals')).toBeInTheDocument();
-    expect(screen.getByText('$12.40 est. royalties')).toBeInTheDocument();
+    expect(screen.getByText('3 open deals')).toBeInTheDocument();
+    expect(screen.getByText(/\$12\.40 est\. royalties/)).toBeInTheDocument();
 
     // Approval queue, live replies, and active Rain reservoir
     const queueSection = screen.getByRole('region', { name: 'Approval Queue' });
@@ -318,31 +318,31 @@ describe('Elephant Command Center & Global Shell', () => {
       within(repliesSection).getByText('Re: Enterprise proof room for Payflow Europe'),
     ).toBeInTheDocument();
 
-    const rainSection = screen.getByRole('region', { name: 'Active Rain Reservoir' });
+    const rainSection = screen.getByRole('region', { name: 'Active Rain Playbooks' });
     expect(within(rainSection).getByText('rain.fintech-cro')).toBeInTheDocument();
 
-    // Sidebar uses Macro OS sections (Workspace, Revenue & GTM, Proof & Closing, collapsed Administration) with zero Bids
+    // Sidebar uses pure native Elephant sections (Workspace, Growth & Sales, Closing & Media, collapsed Workspace Settings) with zero third-party names
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getByRole('link', { name: 'Team Chat' })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'DocuSign Studio' })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'Landing Studio' })).toBeInTheDocument();
-    expect(within(nav).queryByText(/Bids & Proof/i)).not.toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /Administration/ })).toHaveAttribute(
+    expect(within(nav).getByRole('link', { name: 'Messages' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'E-Signature' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Landing Pages' })).toBeInTheDocument();
+    expect(within(nav).queryByText(/Bids & Proof|Connections & Aria|DocuSign|Selix/i)).not.toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /Workspace Settings/ })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     expect(within(nav).queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
 
-    // Topbar keeps Vision search box and Macro OS Split / LM Studio / Command triggers
+    // Topbar keeps Vision search box and Elephant Split / Local AI / Command triggers
     const header = screen.getByRole('banner');
     expect(within(header).getByRole('searchbox', { name: 'Search videos and topics' })).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: /Split/i })).toBeInTheDocument();
-    expect(within(header).getByRole('button', { name: /LM Studio/i })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: /Local AI/i })).toBeInTheDocument();
 
-    // Submit a Selix brief from preset chip
-    await user.click(screen.getByRole('button', { name: 'Series B FinTech CROs in Europe' }));
+    // Submit an Elephant AI brief from preset chip
+    await user.click(screen.getByRole('button', { name: 'Launch LinkedIn outreach to FinTech CROs' }));
     await user.click(screen.getByRole('button', { name: 'FR' }));
-    await user.click(screen.getByRole('button', { name: 'Run Brief & Queue Drafts' }));
+    await user.click(screen.getByRole('button', { name: 'Run with Elephant AI' }));
 
     expect(await screen.findByText('Run run_selix_1')).toBeInTheDocument();
     expect(screen.getByText('1 contacts scored')).toBeInTheDocument();
@@ -373,12 +373,12 @@ describe('Elephant Command Center & Global Shell', () => {
     const paletteInput = await screen.findByRole('combobox', { name: 'Command palette search' });
     expect(await screen.findByText('Payflow Europe')).toBeInTheDocument();
     expect(screen.getByText('Chief Revenue Officer at Payflow Europe')).toBeInTheDocument();
-    expect(screen.getByText('Launch Selix GTM Brief')).toBeInTheDocument();
+    expect(screen.getByText('Ask Elephant AI')).toBeInTheDocument();
 
     // Filter inside Command Palette and close via Escape
     await user.type(paletteInput, 'Payflow');
     expect(screen.getByText('Payflow Europe')).toBeInTheDocument();
-    expect(screen.queryByText('Browse Rain Skills')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rain Playbooks')).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
     await waitFor(() =>
       expect(

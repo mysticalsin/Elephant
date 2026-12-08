@@ -14,20 +14,26 @@ import type {
 } from '@vision/gtm-contract';
 import {
   ArrowRight,
+  Bot,
   Calendar,
   Check,
   Clapperboard,
   Columns2,
   Copy,
   Cpu,
+  ExternalLink,
   FilePenLine,
   Globe,
   Hash,
+  Inbox,
+  Kanban,
   Loader2,
   MessageSquare,
+  Plug,
   RotateCcw,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
   type LucideIcon,
@@ -62,89 +68,89 @@ interface BriefPreset {
 interface LaunchCardSpec {
   label: string;
   subtitle: string;
-  to?: string;
-  splitRoute?: string;
-  action?: 'lm-studio';
+  to: string;
+  splitRoute: string;
   icon: LucideIcon;
   tone: 'averse' | 'pousse' | 'eclaircie';
 }
 
 const LAUNCH_CARDS: readonly LaunchCardSpec[] = [
   {
-    label: 'Team Chat',
-    subtitle: 'Curved threads & @Selix',
+    label: 'Team Messages',
+    subtitle: 'Channels, inline threads & @Elephant',
     to: '/chat',
     splitRoute: '/chat',
     icon: MessageSquare,
     tone: 'pousse',
   },
   {
-    label: 'DocuSign Studio',
-    subtitle: 'NDAs, MSAs & signing',
-    to: '/sign',
-    splitRoute: '/sign',
-    icon: FilePenLine,
-    tone: 'eclaircie',
-  },
-  {
-    label: 'Landing Studio',
-    subtitle: 'Rain Soul buyer rooms',
-    to: '/landings',
-    splitRoute: '/landings',
-    icon: Globe,
-    tone: 'pousse',
-  },
-  {
-    label: 'Aria LinkedIn',
-    subtitle: 'Safe sequences & bridge',
+    label: 'LinkedIn Autopilot',
+    subtitle: 'Safe outreach sequences & approvals',
     to: '/gtm/outbound',
     splitRoute: '/gtm/outbound',
     icon: Send,
     tone: 'averse',
   },
   {
-    label: 'Vision Videos',
-    subtitle: 'Proof reels & screenings',
+    label: 'Landing Pages',
+    subtitle: 'Custom buyer rooms with proof reels',
+    to: '/landings',
+    splitRoute: '/landings',
+    icon: Globe,
+    tone: 'pousse',
+  },
+  {
+    label: 'E-Signature',
+    subtitle: 'NDAs, MSAs & native Elephant Sign',
+    to: '/sign',
+    splitRoute: '/sign',
+    icon: FilePenLine,
+    tone: 'eclaircie',
+  },
+  {
+    label: 'Videos & Reels',
+    subtitle: 'Customer proof & tracked screenings',
     to: '/library',
     splitRoute: '/library',
     icon: Clapperboard,
     tone: 'averse',
   },
   {
-    label: 'LM Studio GPU',
-    subtitle: 'Local + Edge AI engine',
-    action: 'lm-studio',
-    icon: Cpu,
+    label: 'Elephant AI',
+    subtitle: 'Campaign briefs & Rain playbooks',
+    to: '/gtm/agent',
+    splitRoute: '/gtm/agent',
+    icon: Bot,
     tone: 'eclaircie',
   },
 ];
 
 const BRIEF_PRESETS: readonly BriefPreset[] = [
   {
-    label: 'Series B FinTech CROs in Europe',
+    label: 'Launch LinkedIn outreach to FinTech CROs',
     brief:
-      'Target Series B FinTech CROs in Europe scaling enterprise outbound with verified proof rooms and human-approved multi-channel outreach.',
+      'Target Series B FinTech CROs in Europe scaling enterprise outbound with verified proof rooms and human-approved Email and LinkedIn outreach.',
     campaignName: 'Europe Series B FinTech CROs',
     industry: 'FinTech',
     persona: 'CRO',
     region: 'Europe',
   },
   {
-    label: 'SaaS VP RevOps scaling outbound',
+    label: 'Draft follow-up for warm replies',
     brief:
-      'Reach SaaS VP RevOps leaders scaling outbound across email and LinkedIn with strict deliverability guardrails and Rain expertise routing.',
-    campaignName: 'SaaS VP RevOps Outbound',
+      'Draft concise, grounded follow-ups for interested enterprise buyers with direct founder booking links and tailored customer proof videos.',
+    campaignName: 'Warm Replies Follow-Up',
     industry: 'SaaS',
     persona: 'VP RevOps',
     region: 'EMEA',
   },
   {
-    label: 'Enterprise AI buyers needing booking',
+    label: 'Prepare Q2 pipeline brief',
     brief:
-      'Engage enterprise AI buyers evaluating sovereign GTM execution, pairing tailored brief summaries with direct round-robin calendar booking.',
-    campaignName: 'Enterprise AI Booking Motion',
+      'Synthesize active Q2 enterprise opportunities, score top target buyers, and queue cited Email and LinkedIn drafts ready for founder approval.',
+    campaignName: 'Q2 Enterprise Pipeline Brief',
     industry: 'Enterprise AI',
-    persona: 'Head of AI & GTM',
+    persona: 'Head of Revenue',
     region: 'Global',
   },
 ];
@@ -260,7 +266,7 @@ export function ElephantCommandCenter() {
   const canShares = hasSection(sections, 'shares');
   const canAdminVideos = hasSection(sections, 'platform.admin');
 
-  // Selix Natural-Language Brief Studio state
+  // Unified Elephant AI prompt state
   const [briefText, setBriefText] = useState('');
   const [activePreset, setActivePreset] = useState<BriefPreset | null>(null);
   const [channelEmail, setChannelEmail] = useState(true);
@@ -269,7 +275,7 @@ export function ElephantCommandCenter() {
   const [lastBriefResult, setLastBriefResult] = useState<AgentBriefResponse | null>(null);
   const [actingDraftId, setActingDraftId] = useState<string | null>(null);
 
-  // Core GTM workspace queries
+  // Core workspace queries
   const pipelinesQuery = useQuery({
     queryKey: gtmV2Keys.pipelines(),
     queryFn: ({ signal }) => gtmV2Fetch<PipelineRecord[]>('/crm/pipelines', { signal }),
@@ -337,12 +343,12 @@ export function ElephantCommandCenter() {
     retry: false,
   });
 
-  // Macro OS collaborative & closing queries (non-blocking)
+  // Collaborative & closing queries (non-blocking)
   const channelsQuery = useMacroChannels(canCrm);
   const tasksQuery = useMacroTasks(canCrm);
 
   const envelopesQuery = useQuery({
-    queryKey: ['macro-briefing', 'envelopes'],
+    queryKey: ['home-cockpit', 'envelopes'],
     queryFn: async ({ signal }) => {
       try {
         return await gtmV2Fetch<unknown>('/sign/envelopes', { signal });
@@ -356,7 +362,7 @@ export function ElephantCommandCenter() {
   });
 
   const landingsQuery = useQuery({
-    queryKey: ['macro-briefing', 'landings'],
+    queryKey: ['home-cockpit', 'landings'],
     queryFn: async ({ signal }) => {
       try {
         return await gtmV2Fetch<unknown>('/landings', { signal });
@@ -399,7 +405,7 @@ export function ElephantCommandCenter() {
       void qc.invalidateQueries({ queryKey: ['macro-workspace'] });
       toast.success({
         title: 'Starter workspace reloaded',
-        description: 'Seeded pipeline, Rain skills, channels, approvals, and inbox threads are ready.',
+        description: 'Pipeline, Rain playbooks, channels, drafts, and inbox threads are ready.',
       });
     },
     onError: (err) => {
@@ -498,7 +504,7 @@ export function ElephantCommandCenter() {
   const recentFeed = useMemo(() => {
     const entries: Array<{
       id: string;
-      kind: 'Chat' | 'Outbox' | 'Inbox';
+      kind: 'Messages' | 'Outreach' | 'Inbox';
       title: string;
       detail: string;
       href: string;
@@ -508,7 +514,7 @@ export function ElephantCommandCenter() {
       if (!ch.latest_message_preview) continue;
       entries.push({
         id: `feed-ch-${ch.id}`,
-        kind: 'Chat',
+        kind: 'Messages',
         title: `${ch.name}${ch.latest_author ? ` · ${ch.latest_author}` : ''}`,
         detail: ch.latest_message_preview,
         href: `/chat?channel=${encodeURIComponent(ch.id)}`,
@@ -518,7 +524,7 @@ export function ElephantCommandCenter() {
     for (const draft of pendingDrafts.slice(0, 2)) {
       entries.push({
         id: `feed-out-${draft.id}`,
-        kind: 'Outbox',
+        kind: 'Outreach',
         title: draft.subject || `${draft.channel} draft for ${draft.recipient_canonical}`,
         detail: draft.body_text.slice(0, 110),
         href: '/gtm/outbound',
@@ -575,13 +581,13 @@ export function ElephantCommandCenter() {
       const result = await runBrief.mutateAsync(payload);
       setLastBriefResult(result);
       toast.success({
-        title: 'Brief completed',
-        description: `Scored ${result.contact_scores.length} contact(s) and queued ${result.drafts.length} draft(s) for approval.`,
+        title: 'Elephant AI brief ready',
+        description: `Scored ${result.contact_scores.length} contact(s) and queued ${result.drafts.length} draft(s) for review.`,
       });
     } catch (err) {
       toast.error({
-        title: 'Brief execution failed',
-        description: err instanceof Error ? err.message : 'Check GTM Core connectivity and try again.',
+        title: 'Could not run Elephant AI brief',
+        description: err instanceof Error ? err.message : 'Check workspace connectivity and try again.',
       });
     }
   }
@@ -600,12 +606,12 @@ export function ElephantCommandCenter() {
       });
       toast.success({
         title: 'Draft approved',
-        description: `Ready for dispatch to ${draft.recipient_canonical}.`,
+        description: `Ready to send to ${draft.recipient_canonical}.`,
       });
     } catch (err) {
       toast.error({
         title: 'Approval blocked',
-        description: err instanceof Error ? err.message : 'Try again in Outbound Studio.',
+        description: err instanceof Error ? err.message : 'Review in LinkedIn & Outreach.',
       });
     } finally {
       setActingDraftId(null);
@@ -619,7 +625,7 @@ export function ElephantCommandCenter() {
         id: draft.id,
         input: { reason: 'Rejected in Elephant Command Center' },
       });
-      toast.success({ title: 'Draft rejected' });
+      toast.success({ title: 'Draft archived' });
     } catch (err) {
       toast.error({
         title: 'Could not reject draft',
@@ -632,6 +638,7 @@ export function ElephantCommandCenter() {
 
   const libraryHref = canAdminVideos ? '/library' : '/screenings';
   const bookingPath = '/book/founders-discovery';
+  const firstName = user?.name?.trim().split(/\s+/)[0] ?? null;
 
   async function handleCopyBookingLink() {
     const fullUrl =
@@ -645,90 +652,150 @@ export function ElephantCommandCenter() {
     } catch {
       toast.error({
         title: 'Could not copy booking link',
-        description: `Open ${bookingPath} directly to test scheduling.`,
+        description: `Open ${bookingPath} directly to share scheduling.`,
       });
     }
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-7">
       <GtmCoreStatusBanner errors={errors} />
 
-      {/* Top Hero: Macro OS Morning Briefing & Selix Brief Bar */}
+      {/* Top Hero Card: Calm Founder Cockpit & Unified Elephant AI Bar */}
       <section
-        aria-label="Selix Natural-Language Brief Studio"
-        className="rounded-3xl border border-averse-mid/60 bg-averse p-6 text-white shadow-card sm:p-7"
+        aria-label="Elephant AI Prompt Studio"
+        className="relative overflow-hidden rounded-3xl border border-averse-mid/60 bg-averse p-6 text-white shadow-card sm:p-8"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl space-y-1">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-pousse/10 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-eclaircie/10 blur-3xl"
+        />
+
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-pousse">
-                Macro OS Morning Briefing
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-pousse">
+                ELEPHANT · RAIN WORKSPACE
               </p>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-white/80">
-                Press \ to split · C to create · ⌘K to search
-              </span>
+              {firstName ? (
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85">
+                  Welcome back, {firstName}
+                </span>
+              ) : null}
             </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
               Elephant Command Center
             </h1>
-            <p className="text-sm leading-relaxed text-white/75">
-              Unite team chat, cited multi-channel outbound, bespoke landing rooms, Vision proof reels,
-              and native DocuSign closing in one sovereign Rain workspace.
+            <p className="text-sm leading-relaxed text-white/75 sm:text-[15px]">
+              Run LinkedIn outreach, manage deals, build landing pages, share videos, and close
+              agreements from one calm workspace.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyBookingLink()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 text-xs font-medium text-white transition-colors hover:bg-white/14"
-            >
-              <Copy className="size-3.5 text-pousse" aria-hidden="true" />
-              <span>Copy Booking Link</span>
-            </button>
-            <Link
-              to={bookingPath}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-pousse/45 bg-pousse/15 px-3 text-xs font-semibold text-pousse transition-colors hover:bg-pousse/25"
-            >
-              <Calendar className="size-3.5" aria-hidden="true" />
-              <span>Open Booking Page</span>
-            </Link>
-            <button
-              type="button"
-              onClick={openLmStudio}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-eclaircie/50 bg-eclaircie/15 px-3 text-xs font-semibold text-eclaircie transition-colors hover:bg-eclaircie/25"
-            >
-              <Cpu className="size-3.5" aria-hidden="true" />
-              <span>LM Studio</span>
-            </button>
-            <Link
-              to="/gtm/agent"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 text-xs font-medium text-white transition-colors hover:bg-white/14"
-            >
-              <span>Open Agent Lenses</span>
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Link>
+
+          <div className="hidden items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3 py-1.5 font-mono text-[11px] text-white/75 lg:inline-flex">
+            <span>⌘K Search</span>
+            <span className="opacity-40">·</span>
+            <span>C Create</span>
+            <span className="opacity-40">·</span>
+            <span>\ Split</span>
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleBriefSubmit(e)} className="mt-5 grid gap-3.5">
-          <textarea
-            rows={2}
-            value={briefText}
-            onChange={(event) => {
-              setBriefText(event.target.value);
-              if (activePreset && event.target.value !== activePreset.brief) {
-                setActivePreset(null);
-              }
-            }}
-            aria-label="Describe your offer and target buyer"
-            placeholder="Ask Selix to brief a campaign, route signed Rain skills, and queue cited Email + LinkedIn drafts..."
-            className="w-full resize-none rounded-2xl border border-averse-mid bg-averse-deep/80 px-4 py-3 text-sm leading-relaxed text-white placeholder:text-white/45 transition-[border-color] focus-visible:border-pousse focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pousse"
-          />
+        {/* Unified Elephant AI Prompt Bar */}
+        <form onSubmit={(e) => void handleBriefSubmit(e)} className="relative mt-6 grid gap-3.5">
+          <div className="rounded-2xl border border-white/15 bg-averse-deep/85 p-3 transition-colors focus-within:border-pousse/80">
+            <textarea
+              rows={2}
+              value={briefText}
+              onChange={(event) => {
+                setBriefText(event.target.value);
+                if (activePreset && event.target.value !== activePreset.brief) {
+                  setActivePreset(null);
+                }
+              }}
+              aria-label="Ask Elephant AI anything"
+              placeholder="Ask Elephant AI to launch LinkedIn outreach, draft warm follow-ups, or prepare a pipeline brief..."
+              className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-white placeholder:text-white/45 focus:outline-none"
+            />
 
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div role="group" aria-label="Outreach channels" className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={channelEmail}
+                    onClick={() => setChannelEmail((prev) => !prev)}
+                    className={cn(
+                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      channelEmail
+                        ? 'border-pousse/80 bg-pousse/15 text-pousse'
+                        : 'border-white/15 text-white/60 hover:text-white/85',
+                    )}
+                  >
+                    Email
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={channelLinkedin}
+                    onClick={() => setChannelLinkedin((prev) => !prev)}
+                    className={cn(
+                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      channelLinkedin
+                        ? 'border-pousse/80 bg-pousse/15 text-pousse'
+                        : 'border-white/15 text-white/60 hover:text-white/85',
+                    )}
+                  >
+                    LinkedIn
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Outreach language"
+                  className="flex items-center rounded-full border border-white/15 bg-averse/80 p-0.5"
+                >
+                  {LANGUAGES.map((lang) => (
+                    <button
+                      key={lang}
+                      type="button"
+                      aria-pressed={language === lang}
+                      onClick={() => setLanguage(lang)}
+                      className={cn(
+                        'rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+                        language === lang
+                          ? 'bg-pousse text-averse'
+                          : 'text-white/70 hover:text-white',
+                      )}
+                    >
+                      {lang}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!canAgent || !briefText.trim() || runBrief.isPending}
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {runBrief.isPending ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                )}
+                <span>Run with Elephant AI</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 1-Click Founder Presets */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-white/55">
-              Presets
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-white/55">
+              Try a preset
             </span>
             {BRIEF_PRESETS.map((preset) => {
               const selected = activePreset?.label === preset.label;
@@ -752,86 +819,60 @@ export function ElephantCommandCenter() {
               );
             })}
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-3.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <div role="group" aria-label="Outreach channels" className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-pressed={channelEmail}
-                  onClick={() => setChannelEmail((prev) => !prev)}
-                  className={cn(
-                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                    channelEmail
-                      ? 'border-pousse/80 bg-pousse/15 text-pousse'
-                      : 'border-white/15 text-white/60 hover:text-white/85',
-                  )}
-                >
-                  Email
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={channelLinkedin}
-                  onClick={() => setChannelLinkedin((prev) => !prev)}
-                  className={cn(
-                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                    channelLinkedin
-                      ? 'border-pousse/80 bg-pousse/15 text-pousse'
-                      : 'border-white/15 text-white/60 hover:text-white/85',
-                  )}
-                >
-                  LinkedIn
-                </button>
-              </div>
-
-              <div
-                role="group"
-                aria-label="Outreach language"
-                className="flex items-center rounded-full border border-white/15 bg-averse-deep/70 p-0.5"
-              >
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    aria-pressed={language === lang}
-                    onClick={() => setLanguage(lang)}
-                    className={cn(
-                      'rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
-                      language === lang
-                        ? 'bg-pousse text-averse'
-                        : 'text-white/70 hover:text-white',
-                    )}
-                  >
-                    {lang}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={!canAgent || !briefText.trim() || runBrief.isPending}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:opacity-50"
-            >
-              {runBrief.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : null}
-              <span>Run Brief &amp; Queue Drafts</span>
-            </button>
-          </div>
         </form>
+
+        {/* Quick Action Bar */}
+        <div className="relative mt-5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
+          <Link
+            to="/gtm/outbound"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-pousse/45 bg-pousse/15 px-3.5 text-xs font-semibold text-pousse transition-colors hover:bg-pousse/25"
+          >
+            <Send className="size-3.5" aria-hidden="true" />
+            <span>Start LinkedIn Autopilot</span>
+          </Link>
+          <Link
+            to="/landings"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+          >
+            <Globe className="size-3.5 text-pousse" aria-hidden="true" />
+            <span>Build Landing Page</span>
+          </Link>
+          <Link
+            to="/sign"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+          >
+            <FilePenLine className="size-3.5 text-eclaircie" aria-hidden="true" />
+            <span>Send Agreement</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => void handleCopyBookingLink()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+          >
+            <Copy className="size-3.5 text-pousse" aria-hidden="true" />
+            <span>Copy Booking Link</span>
+          </button>
+          <button
+            type="button"
+            onClick={openLmStudio}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-eclaircie/45 bg-eclaircie/15 px-3.5 text-xs font-semibold text-eclaircie transition-colors hover:bg-eclaircie/25"
+          >
+            <Cpu className="size-3.5" aria-hidden="true" />
+            <span>Local AI (LM Studio)</span>
+          </button>
+        </div>
 
         {lastBriefResult ? (
           <div
             role="status"
-            className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-pousse/35 bg-averse-mid/65 px-4 py-3 text-sm"
+            className="relative mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-pousse/35 bg-averse-mid/65 px-4 py-3 text-sm"
           >
             <div className="grid gap-1.5">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-white">
                 <span className="text-pousse">Run {lastBriefResult.run.id}</span>
                 <span>{lastBriefResult.contact_scores.length} contacts scored</span>
                 <span>{lastBriefResult.drafts.length} drafts queued</span>
-                <span>{lastBriefResult.routed_skills.length} Rain skills routed</span>
+                <span>{lastBriefResult.routed_skills.length} Rain playbooks routed</span>
               </div>
               {lastBriefResult.routed_skills.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -856,121 +897,219 @@ export function ElephantCommandCenter() {
         ) : null}
       </section>
 
-      {/* Executive KPI Strip */}
-      <section aria-label="Key GTM metrics" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {/* 4 Clean, Spacious Executive Metric Cards */}
+      <section aria-label="Key workspace metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Link
           to="/gtm/crm"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
         >
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Active Pipeline
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
+              Active Pipeline
+            </p>
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
+              <Kanban className="size-4" aria-hidden="true" />
+            </span>
+          </div>
+          <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
             {formatMinorMoney(pipelineStats.totalMinor, pipelineStats.currency)}
           </p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-            {pipelineStats.dealCount} {pipelineStats.dealCount === 1 ? 'active deal' : 'active deals'}
+          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
+            <span>
+              {pipelineStats.dealCount} {pipelineStats.dealCount === 1 ? 'open deal' : 'open deals'}
+            </span>
+            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
           </p>
         </Link>
 
         <Link
           to="/gtm/outbound"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-              Pending Approvals
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
+              LinkedIn &amp; Outreach
             </p>
-            {pendingDrafts.length > 0 ? (
-              <span className="rounded-full bg-eclaircie-soft px-2 py-0.5 font-mono text-[9px] font-semibold text-averse">
-                Review
-              </span>
-            ) : null}
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-pousse-soft text-averse dark:bg-pousse/20 dark:text-pousse">
+              <Send className="size-4" aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
-            {pendingDrafts.length}
-          </p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-            {pendingDrafts.length > 0
-              ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
-              : 'Approval queue is clear'}
+          <div className="mt-3 flex items-baseline gap-2">
+            <p className="font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
+              {pendingDrafts.length}
+            </p>
+            <span className="text-xs font-medium text-ardoise dark:text-muted-foreground">
+              awaiting review
+            </span>
+          </div>
+          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
+            <span>
+              {pendingDrafts.length > 0
+                ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
+                : 'Autopilot ready'}
+            </span>
+            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
           </p>
         </Link>
 
         <Link
           to="/gtm/inbox"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
         >
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Open Replies
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
-            {openThreads.length}
-          </p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-            {interestedRepliesCount > 0
-              ? `${interestedRepliesCount} classified interested`
-              : 'Unified inbox monitored'}
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
+              Unread Replies
+            </p>
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-eclaircie-soft text-averse dark:bg-eclaircie/20 dark:text-eclaircie">
+              <Inbox className="size-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <p className="font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
+              {openThreads.length}
+            </p>
+            <span className="text-xs font-medium text-ardoise dark:text-muted-foreground">
+              {openThreads.length === 1 ? 'open thread' : 'open threads'}
+            </span>
+          </div>
+          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
+            <span>
+              {interestedRepliesCount > 0
+                ? `${interestedRepliesCount} interested`
+                : 'Inbox monitored'}
+            </span>
+            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
           </p>
         </Link>
 
+        <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
+              Closing &amp; Pages
+            </p>
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
+              <FilePenLine className="size-4" aria-hidden="true" />
+            </span>
+          </div>
+          <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
+            {landingCount} <span className="text-sm font-medium text-ardoise dark:text-muted-foreground">pages</span>
+            <span className="mx-1.5 text-border">·</span>
+            {envelopeCount} <span className="text-sm font-medium text-ardoise dark:text-muted-foreground">docs</span>
+          </p>
+          <div className="mt-1.5 flex items-center gap-3 text-xs font-medium">
+            <Link to="/landings" className="text-link hover:underline">
+              Landing Pages
+            </Link>
+            <span className="text-border">·</span>
+            <Link to="/sign" className="text-link hover:underline">
+              E-Signature
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Live Setup & Connections Strip */}
+      <section aria-label="Workspace setup and connections" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Link
-          to="/sign"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+          to="/gtm/outbound?tab=setup"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
         >
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Open Envelopes
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
-            {envelopeCount}
-          </p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-            DocuSign Studio ready
-          </p>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-averse text-pousse">
+              <Send className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-heading">LinkedIn Sync</p>
+              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
+                Pair browser &amp; pacing limits
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
         </Link>
 
-        <Link
-          to="/landings"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-pousse-soft text-averse">
+              <Calendar className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-heading">Booking Link</p>
+              <p className="truncate font-mono text-[10px] text-ardoise dark:text-muted-foreground">
+                {bookingPath}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void handleCopyBookingLink()}
+              title="Copy booking link"
+              aria-label="Copy booking URL"
+              className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-bruine/55 text-averse transition-colors hover:border-averse/40 hover:bg-pousse dark:bg-muted dark:text-foreground dark:hover:text-averse"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+            </button>
+            <Link
+              to={bookingPath}
+              title="Open Booking Page"
+              aria-label="Open Booking Page"
+              className="inline-flex size-7 items-center justify-center rounded-lg bg-averse text-pousse transition-colors hover:bg-averse-mid"
+            >
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={openLmStudio}
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/20 dark:hover:bg-muted/40"
         >
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Published Landings
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
-            {landingCount}
-          </p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-            {activeChannels.length || 5} active channels · {openTaskCount} tasks
-          </p>
-        </Link>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-eclaircie-soft text-averse">
+              <Cpu className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-heading">Local GPU (LM Studio)</p>
+              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
+                Local model or Edge AI
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
+        </button>
 
         <Link
-          to="/gtm/skills"
-          className="group rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+          to="/gtm/connections"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
         >
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Active Rain Skills
-          </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tracking-tight text-heading tabular-nums">
-            {activeSkills.length}
-          </p>
-          <p className="mt-1 font-mono text-xs text-ardoise tabular-nums dark:text-muted-foreground">
-            {formatRoyaltiesUsd(totalRoyaltyMicrocents)} est. royalties
-          </p>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
+              <Plug className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-heading">Integrations</p>
+              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
+                Mailboxes, calendar &amp; sync
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
         </Link>
       </section>
 
-      {/* Quick Split-Pane Workspace Launch Strip */}
-      <section aria-label="Quick workspace launchers" className="grid gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Macro OS Quick Launch &amp; Split-Pane Tiling
-          </p>
-          <span className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
-            Click card to navigate or Split icon to tile beside
+      {/* Quick Launch & Split-View Cards (3x2 spacious grid) */}
+      <section aria-label="Quick workspace launchers" className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+            Quick Launch &amp; Split View
+          </h2>
+          <span className="text-xs text-ardoise dark:text-muted-foreground">
+            Click to open, or use the split icon to work side by side
           </span>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {LAUNCH_CARDS.map((card) => {
             const Icon = card.icon;
             const iconBox =
@@ -983,91 +1122,66 @@ export function ElephantCommandCenter() {
             return (
               <div
                 key={card.label}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3 transition-colors hover:border-averse/40"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
               >
-                {card.action === 'lm-studio' ? (
-                  <button
-                    type="button"
-                    onClick={openLmStudio}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  >
-                    <span className={cn('inline-flex size-8 shrink-0 items-center justify-center rounded-xl', iconBox)}>
-                      <Icon className="size-4" aria-hidden="true" />
+                <Link to={card.to} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <span className={cn('inline-flex size-10 shrink-0 items-center justify-center rounded-xl', iconBox)}>
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-heading">
+                      {card.label}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-heading">
-                        {card.label}
-                      </span>
-                      <span className="block truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                        {card.subtitle}
-                      </span>
+                    <span className="block truncate text-xs text-ardoise dark:text-muted-foreground">
+                      {card.subtitle}
                     </span>
-                  </button>
-                ) : (
-                  <Link
-                    to={card.to ?? '/'}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  >
-                    <span className={cn('inline-flex size-8 shrink-0 items-center justify-center rounded-xl', iconBox)}>
-                      <Icon className="size-4" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-heading">
-                        {card.label}
-                      </span>
-                      <span className="block truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                        {card.subtitle}
-                      </span>
-                    </span>
-                  </Link>
-                )}
+                  </span>
+                </Link>
 
-                {card.splitRoute ? (
-                  <button
-                    type="button"
-                    onClick={() => openSplit(card.splitRoute!)}
-                    title={`Tile ${card.label} in right split pane`}
-                    aria-label={`Open ${card.label} in split pane`}
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-bruine/55 text-ardoise transition-colors hover:border-pousse hover:bg-pousse hover:text-averse dark:bg-muted"
-                  >
-                    <Columns2 className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  onClick={() => openSplit(card.splitRoute)}
+                  title={`Open ${card.label} in split view`}
+                  aria-label={`Open ${card.label} in split view`}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-bruine/55 text-ardoise transition-colors hover:border-pousse hover:bg-pousse hover:text-averse dark:bg-muted"
+                >
+                  <Columns2 className="size-3.5" aria-hidden="true" />
+                </button>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* Two-Column Operational Workspace */}
+      {/* Clean 2-Column Action Feed */}
       <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
-        {/* Left: Approval Queue + Recent Activity Feed */}
+        {/* Left: Ready to Send + Recent Activity */}
         <div className="grid content-start gap-6">
           <section
             aria-label="Approval Queue"
-            className="rounded-2xl border border-border bg-card p-5"
+            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
               <div>
-                <h2 className="font-display text-lg font-semibold text-heading">Approval Queue</h2>
+                <h2 className="font-display text-lg font-semibold text-heading">Ready to Send</h2>
                 <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Ready to review before any live dispatch leaves Elephant.
+                  Review and approve drafts before anything leaves Elephant.
                 </p>
               </div>
               <Link
                 to="/gtm/outbound"
                 className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
               >
-                <span>Inspect all</span>
+                <span>Open Outreach</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             </div>
 
             {pendingDrafts.length === 0 ? (
               <div className="py-10 text-center">
-                <p className="text-sm font-medium text-heading">No drafts waiting for approval</p>
+                <p className="text-sm font-medium text-heading">All caught up</p>
                 <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-                  Submit a natural-language brief above to route Rain skills and generate fresh drafts.
+                  Ask Elephant AI above to generate fresh personalized Email and LinkedIn drafts.
                 </p>
               </div>
             ) : (
@@ -1108,7 +1222,7 @@ export function ElephantCommandCenter() {
                             )}
                           >
                             <ShieldCheck className="size-3" aria-hidden="true" />
-                            {humanizerOk ? 'Humanizer pass' : 'Review tone'}
+                            {humanizerOk ? 'Tone verified' : 'Review tone'}
                           </span>
                         </div>
                       </div>
@@ -1162,7 +1276,7 @@ export function ElephantCommandCenter() {
                           to="/gtm/outbound"
                           className="ml-auto inline-flex h-8 items-center gap-1 text-xs font-medium text-link hover:underline"
                         >
-                          <span>Inspect in Studio</span>
+                          <span>Edit draft</span>
                           <ArrowRight className="size-3.5" aria-hidden="true" />
                         </Link>
                       </div>
@@ -1173,26 +1287,26 @@ export function ElephantCommandCenter() {
             )}
           </section>
 
-          {/* Recent Cross-Workspace Activity Feed */}
+          {/* Recent Activity Pulse */}
           {recentFeed.length > 0 ? (
             <section
               aria-label="Recent Workspace Activity"
-              className="rounded-2xl border border-border bg-card p-5"
+              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
             >
               <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
                 <div>
                   <h2 className="font-display text-lg font-semibold text-heading">
-                    Recent Workspace Activity
+                    Recent Activity
                   </h2>
                   <p className="text-xs text-ardoise dark:text-muted-foreground">
-                    Live pulse across Team Chat, Outbox, and Unified Inbox.
+                    Live updates across Messages, Outreach, and Inbox ({openTaskCount} open tasks).
                   </p>
                 </div>
                 <Link
                   to="/chat"
                   className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
                 >
-                  <span>Open Team Chat</span>
+                  <span>Open Messages</span>
                   <ArrowRight className="size-3.5" aria-hidden="true" />
                 </Link>
               </div>
@@ -1227,31 +1341,31 @@ export function ElephantCommandCenter() {
           ) : null}
         </div>
 
-        {/* Right: Live Replies & Active Rain Reservoir */}
+        {/* Right: Warm Replies & Active Rain Playbooks */}
         <div className="grid content-start gap-6">
           <section
             aria-label="Live Replies"
-            className="rounded-2xl border border-border bg-card p-5"
+            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
           >
             <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
               <div>
-                <h2 className="font-display text-lg font-semibold text-heading">Live Replies</h2>
+                <h2 className="font-display text-lg font-semibold text-heading">Warm Replies</h2>
                 <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Intent-classified threads awaiting response.
+                  Live prospect conversations ready for a response.
                 </p>
               </div>
               <Link
                 to="/gtm/inbox"
                 className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
               >
-                <span>Unified Inbox</span>
+                <span>Open Inbox</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             </div>
 
             {openThreads.length === 0 ? (
               <p className="py-8 text-center text-xs text-ardoise dark:text-muted-foreground">
-                No open reply threads right now.
+                No unread reply threads right now.
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-border">
@@ -1290,30 +1404,30 @@ export function ElephantCommandCenter() {
           </section>
 
           <section
-            aria-label="Active Rain Reservoir"
-            className="rounded-2xl border border-border bg-card p-5"
+            aria-label="Active Rain Playbooks"
+            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
           >
             <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
               <div>
                 <h2 className="font-display text-lg font-semibold text-heading">
-                  Active Rain Reservoir
+                  Active Rain Playbooks
                 </h2>
                 <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Signed expertise skills routed into outbound briefs.
+                  {activeSkills.length} active · {formatRoyaltiesUsd(totalRoyaltyMicrocents)} est. royalties
                 </p>
               </div>
               <Link
                 to="/gtm/skills"
                 className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
               >
-                <span>Browse Skills</span>
+                <span>Browse Playbooks</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             </div>
 
             {activeSkills.length === 0 ? (
               <p className="py-8 text-center text-xs text-ardoise dark:text-muted-foreground">
-                No active Rain skills synced yet.
+                No Rain playbooks synced yet.
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-border">
@@ -1369,7 +1483,7 @@ export function ElephantCommandCenter() {
           to={libraryHref}
           className="inline-flex items-center gap-1 font-medium text-link hover:underline"
         >
-          <span>Proof &amp; Video Library</span>
+          <span>Videos &amp; Proof Library</span>
           <ArrowRight className="size-3.5" aria-hidden="true" />
         </Link>
       </footer>

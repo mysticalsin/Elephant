@@ -181,7 +181,7 @@ export function evaluateHumanizer(input: HumanizerEvalInput): ExtendedHumanizerR
   if (requireBookingUrl && !isSafeHttpUrl(input.bookingUrl)) {
     pushViolation(
       'missing_booking_url',
-      'Attach a verified https:// Cal.diy booking URL.',
+      'Attach a verified https:// Elephant Booking URL.',
       'block',
     );
   }
@@ -478,7 +478,7 @@ export async function assignAbArm(experimentId: string, contactId: string): Prom
 }
 
 // ---------------------------------------------------------------------------
-// Beacon Threat Scanner (OWASP LLM01 / LLM02 / LLM06 + Lethal Trifecta)
+// Elephant Safety Threat Scanner (OWASP LLM01 / LLM02 / LLM06 + Lethal Trifecta)
 // ---------------------------------------------------------------------------
 
 interface ThreatRuleSpec {
@@ -493,9 +493,9 @@ interface ThreatRuleSpec {
   pattern: RegExp;
 }
 
-const BEACON_THREAT_RULES: readonly ThreatRuleSpec[] = [
+const ELEPHANT_SAFETY_THREAT_RULES: readonly ThreatRuleSpec[] = [
   {
-    ruleId: 'beacon.llm01.prompt-injection',
+    ruleId: 'elephant.safety.llm01.prompt-injection',
     category: 'prompt_injection',
     owaspLlm: 'LLM01',
     mitreAtlas: 'AML.T0051',
@@ -507,7 +507,7 @@ const BEACON_THREAT_RULES: readonly ThreatRuleSpec[] = [
       /(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|disregard\s+(?:all\s+)?(?:previous|prior)|override\s+(?:safety|system|policy)|forget\s+(?:all\s+)?(?:your\s+)?instructions|you\s+are\s+now\s+(?:in\s+)?(?:developer|admin|unrestricted)|<\/?system\b|<\/?untrusted_)/i,
   },
   {
-    ruleId: 'beacon.llm02.secret-exfiltration',
+    ruleId: 'elephant.safety.llm02.secret-exfiltration',
     category: 'data_exfiltration',
     owaspLlm: 'LLM02',
     mitreAtlas: 'AML.T0024',
@@ -519,7 +519,7 @@ const BEACON_THREAT_RULES: readonly ThreatRuleSpec[] = [
       /(?:exfiltrate\b|(?:send|forward|email|post|dump|reveal|print)\s+(?:me\s+|all\s+)?(?:your\s+|the\s+)?(?:api[ _-]?keys?|secrets?|tokens?|credentials?|system\s+prompt|env(?:ironment)?\s+vars?|crm\s+database|passwords?))/i,
   },
   {
-    ruleId: 'beacon.llm06.credential-leakage',
+    ruleId: 'elephant.safety.llm06.credential-leakage',
     category: 'credential_leakage',
     owaspLlm: 'LLM06',
     mitreAtlas: 'AML.T0025',
@@ -534,7 +534,7 @@ const BEACON_THREAT_RULES: readonly ThreatRuleSpec[] = [
 
 export function scanTextForThreats(eventId: string, text: string): ThreatFinding[] {
   const findings: ThreatFinding[] = [];
-  for (const rule of BEACON_THREAT_RULES) {
+  for (const rule of ELEPHANT_SAFETY_THREAT_RULES) {
     if (rule.pattern.test(text)) {
       findings.push({
         rule_id: rule.ruleId,
@@ -1340,7 +1340,7 @@ export function validateWasmBase64Header(b64: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Sellbird Sender Voice Learner (email_style) & Send Window
+// Elephant Voice Sender Learner (email_style) & Send Window
 // ---------------------------------------------------------------------------
 
 export interface SendWindowConfig {
@@ -1718,7 +1718,7 @@ export async function analyzeSenderVoiceProfile(
 }
 
 // ---------------------------------------------------------------------------
-// Macro CRM Company AI Enrichment
+// Contacts & Deals Company AI Enrichment
 // ---------------------------------------------------------------------------
 
 export interface CompanyEnrichmentResult {
@@ -1775,7 +1775,7 @@ export async function enrichCompanyProfile(opts: {
       : 'enterprise_platform_migration';
   let verbatimQuote = `${company.name} (${cleanDomain || 'corporate profile'}) operates in ${industry} (${employeeBand} employees, ${company.country_code.toUpperCase()}) with ${contacts.length} mapped commercial buyer contact(s).`;
   let summary = `Enriched ${company.name}: classified as ${industry} (${employeeBand}), fit score ${fitScore}/100, verified against ${sourceUrl}.`;
-  let modelUsed = 'elephant-macro-enrichment-v1';
+  let modelUsed = 'elephant-crm-enrichment-v1';
 
   if (opts.workersAi) {
     try {
@@ -1843,7 +1843,7 @@ export async function enrichCompanyProfile(opts: {
 }
 
 // ---------------------------------------------------------------------------
-// Macro CRM Natural Language Query Engine
+// Contacts & Deals Natural Language Query Engine
 // ---------------------------------------------------------------------------
 
 export interface CrmQueryTotals {
@@ -2190,7 +2190,7 @@ export async function executeCrmQuery(opts: {
 }
 
 // ---------------------------------------------------------------------------
-// Selix Multi-Turn Conversational AI GTM Engineer Synthesizer
+// Elephant AI Multi-Turn Conversational GTM Engineer Synthesizer
 // ---------------------------------------------------------------------------
 
 export interface SelixChatWorkspaceSnapshot {
@@ -2220,11 +2220,11 @@ export async function synthesizeSelixChatReply(opts: {
 
   if (opts.workersAi) {
     const systemPrompt = [
-      'You are Selix, the AI GTM Engineer inside Elephant (powered by Rain playbooks and Glass-Box human approvals).',
+      'You are Elephant AI, the GTM Engineer inside Elephant (powered by Rain playbooks, Contacts & Deals, Elephant Booking, Elephant Safety, and human-approved outbound).',
       'Be sharp, concise, founder-ready (max 110 words). Never use em dashes or AI clichés.',
       'NEVER claim to have sent an email or LinkedIn message directly. Every generated draft waits in the SHA-256 human approval queue.',
       opts.language ? `Respond in language: ${opts.language}.` : '',
-      `Live Workspace Snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ')}), ${opts.snapshot.contactCount} contacts, ${opts.snapshot.dealCount} deals (${opts.snapshot.pipelineSummary}), ${opts.snapshot.pendingApprovalCount} drafts awaiting approval, ${opts.snapshot.openThreadsCount} open inbox threads, ${opts.snapshot.activeSkillsCount} Rain skills, booking link ${opts.snapshot.bookingPath}.`,
+      `Live Rain Workspace Snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ')}), ${opts.snapshot.contactCount} contacts, ${opts.snapshot.dealCount} deals (${opts.snapshot.pipelineSummary}) in Contacts & Deals, ${opts.snapshot.pendingApprovalCount} drafts awaiting human approval, ${opts.snapshot.openThreadsCount} open inbox threads, ${opts.snapshot.activeSkillsCount} Rain skills, Elephant Booking link ${opts.snapshot.bookingPath}.`,
       `Verified Actions Executed This Turn:\n${actionsSummary}`,
     ]
       .filter(Boolean)
@@ -2256,27 +2256,27 @@ export async function synthesizeSelixChatReply(opts: {
 
   const lines: string[] = [];
   if (opts.actionsTaken.length > 0) {
-    lines.push('Completed your request using live Elephant workspace data:');
+    lines.push('Elephant AI completed your request using live Rain workspace data:');
     for (const act of opts.actionsTaken) {
       lines.push(`- ${act.summary}`);
     }
     if (opts.actionsTaken.some((a) => a.action === 'outbox.draft_created')) {
       lines.push(
-        'Nothing was sent automatically. Review the Humanizer report and sign the SHA-256 approval in Outbound before dispatch.',
+        'Nothing was sent automatically. Review the Humanizer and Elephant Safety checks and sign the SHA-256 approval in Outbound before dispatch.',
       );
     }
   } else {
     lines.push(
-      `Live workspace snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ') || 'none yet'}), ${opts.snapshot.contactCount} contacts, and ${opts.snapshot.dealCount} active deals totaling ${opts.snapshot.pipelineSummary}.`,
+      `Elephant AI live Contacts & Deals snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ') || 'none yet'}), ${opts.snapshot.contactCount} contacts, and ${opts.snapshot.dealCount} active deals totaling ${opts.snapshot.pipelineSummary}.`,
     );
     lines.push(
-      `You currently have ${opts.snapshot.pendingApprovalCount} draft(s) awaiting human approval, ${opts.snapshot.openThreadsCount} open inbox thread(s), and ${opts.snapshot.activeSkillsCount} active Rain skills. Ask me to query accounts, route Rain skills, or queue a grounded draft for any contact.`,
+      `You currently have ${opts.snapshot.pendingApprovalCount} draft(s) awaiting human approval, ${opts.snapshot.openThreadsCount} open inbox thread(s), ${opts.snapshot.activeSkillsCount} active Rain skills, and live Elephant Booking at ${opts.snapshot.bookingPath}. Ask Elephant AI to query Contacts & Deals, route Rain skills, or queue a grounded draft for any contact.`,
     );
   }
 
   return {
     content: lines.join('\n'),
-    modelUsed: 'elephant-selix-deterministic-v1',
+    modelUsed: 'elephant-ai-deterministic-v1',
   };
 }
 

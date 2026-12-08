@@ -24,29 +24,37 @@ function formatMicrocentsUsd(microcents: number): string {
   return `$${dollars.toFixed(4)}`;
 }
 
-function severityTone(severity: string): 'danger' | 'warning' | 'purple' | 'neutral' {
+function severityBadgeStyle(severity: string): {
+  tone: 'danger' | 'warning' | 'neutral';
+  className?: string;
+} {
   switch (severity.toLowerCase()) {
     case 'critical':
     case 'high':
-      return 'danger';
+      return { tone: 'danger' };
     case 'medium':
-      return 'warning';
+      return { tone: 'warning' };
     case 'low':
-      return 'purple';
+      return { tone: 'neutral', className: 'bg-accent text-accent-foreground' };
     default:
-      return 'neutral';
+      return { tone: 'neutral' };
   }
 }
 
 function dispositionBadge(disposition: string): {
-  tone: 'warning' | 'purple' | 'danger' | 'neutral';
+  tone: 'warning' | 'danger' | 'neutral';
+  className?: string;
   label: string;
 } {
   switch (disposition) {
     case 'open':
       return { tone: 'warning', label: 'Open' };
     case 'acknowledged':
-      return { tone: 'purple', label: 'Acknowledged' };
+      return {
+        tone: 'neutral',
+        className: 'bg-accent text-accent-foreground',
+        label: 'Acknowledged',
+      };
     case 'enforced':
       return { tone: 'danger', label: 'Enforced' };
     case 'dismissed':
@@ -69,16 +77,16 @@ export interface TraceLensesPanelProps {
 }
 
 /**
- * Beacon-inspired 6 First-Party Glass-Box Trace Lenses rendered purely in React JSX
- * (zero raw HTML iframes, zero unsafe DOM injection).
+ * Elephant Safety & Activity Inspector rendered purely in React JSX
+ * (zero iframes, zero unsafe DOM injection).
  *
- * Lenses:
- * 1. Skills Loaded
- * 2. Approvals & Policy
- * 3. Security Review (3-pillar Lethal-Trifecta + Egress Block indicator)
- * 4. MCP Calls
- * 5. Token & Enrichment Bill
- * 6. Failures & Retries
+ * Views:
+ * 1. Playbooks Used
+ * 2. Approvals & Pacing
+ * 3. Safety Check (3-signal runtime guardrail + External Send Block indicator)
+ * 4. Tool Calls
+ * 5. AI Usage & Cost
+ * 6. Retries & Errors
  */
 export function TraceLensesPanel({
   lenses,
@@ -98,23 +106,23 @@ export function TraceLensesPanel({
   const verdict = security_review.verdict;
   const jsonlUrl = gtmRunTracesExportUrl(lenses.run_id, 'jsonl');
 
-  const trifectaPillars = [
+  const safetyPillars = [
     {
       key: 'untrusted_input',
-      label: 'Pillar 1 · Untrusted Input',
-      detail: 'External prospect replies, scraped web text, or unverified payloads.',
+      label: 'Check 1 · External Input',
+      detail: 'External prospect replies, web research text, or third-party payloads.',
       active: verdict.has_untrusted_input,
     },
     {
       key: 'sensitive_access',
-      label: 'Pillar 2 · Sensitive Access',
-      detail: 'CRM PII, private memory, or scoped connection metadata touched.',
+      label: 'Check 2 · Workspace Data Access',
+      detail: 'Contact details, private notes, or connected account metadata read.',
       active: verdict.has_sensitive_access,
     },
     {
       key: 'consequential_action',
-      label: 'Pillar 3 · Consequential Action',
-      detail: 'Outbound send, external webhook, or state-mutating tool invocation.',
+      label: 'Check 3 · External Action',
+      detail: 'Outbound message send, webhook call, or workspace state change.',
       active: verdict.has_consequential_action,
     },
   ] as const;
@@ -128,7 +136,7 @@ export function TraceLensesPanel({
 
   return (
     <section
-      aria-label="Glass-Box Trace Lenses"
+      aria-label="Elephant Safety and Activity Inspector"
       className={cn(
         'space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)',
         className,
@@ -138,14 +146,14 @@ export function TraceLensesPanel({
         <div>
           <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
             <Activity className="size-3.5" aria-hidden="true" />
-            Glass-Box Trace Lenses
+            Elephant Safety &amp; Activity
           </p>
           <h3 className="mt-1 text-lg font-semibold text-heading">
             Run <span className="font-mono text-base">{lenses.run_id}</span>
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            First-party observability across {traces.length || skills_loaded.length} trace span(s) ·
-            6 structured security &amp; cost lenses · Execution receipt available.
+            Full transparency across {traces.length || skills_loaded.length} recorded step(s),
+            safety guardrails, playbooks applied, and AI usage.
           </p>
         </div>
 
@@ -153,18 +161,18 @@ export function TraceLensesPanel({
           {security_review.lethal_trifecta_triggered ? (
             <Badge tone="danger" className="rounded-[6px]">
               <ShieldAlert aria-hidden="true" />
-              Lethal-Trifecta Triggered
+              Safety Guardrail Triggered
             </Badge>
           ) : (
             <Badge tone="success" className="rounded-[6px]">
               <ShieldCheck aria-hidden="true" />
-              Trifecta Clear
+              Safety Checks Passed
             </Badge>
           )}
           <Button size="sm" variant="secondary" asChild>
-            <a href={jsonlUrl} download={`gtm-run-${lenses.run_id}.jsonl`}>
+            <a href={jsonlUrl} download={`elephant-run-${lenses.run_id}.jsonl`}>
               <Download aria-hidden="true" />
-              Export JSONL (OTLP/SIEM)
+              Export Activity Log (JSONL)
             </a>
           </Button>
         </div>
@@ -174,35 +182,35 @@ export function TraceLensesPanel({
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="skills">
             <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
-            Skills Loaded ({skills_loaded.length})
+            Playbooks Used ({skills_loaded.length})
           </TabsTrigger>
           <TabsTrigger value="approvals">
             <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden="true" />
-            Approvals &amp; Policy
+            Approvals &amp; Pacing
           </TabsTrigger>
           <TabsTrigger value="security">
             <ShieldAlert className="mr-1.5 size-3.5" aria-hidden="true" />
-            Security Review ({security_review.open_findings_count})
+            Safety Check ({security_review.open_findings_count})
           </TabsTrigger>
           <TabsTrigger value="mcp">
             <Plug className="mr-1.5 size-3.5" aria-hidden="true" />
-            MCP Calls ({mcp_calls.length})
+            Tool Calls ({mcp_calls.length})
           </TabsTrigger>
           <TabsTrigger value="tokens">
             <Coins className="mr-1.5 size-3.5" aria-hidden="true" />
-            Token &amp; Enrichment Bill
+            AI Usage &amp; Cost
           </TabsTrigger>
           <TabsTrigger value="failures">
             <AlertOctagon className="mr-1.5 size-3.5" aria-hidden="true" />
-            Failures &amp; Retries ({failures_retries.length})
+            Retries &amp; Errors ({failures_retries.length})
           </TabsTrigger>
         </TabsList>
 
-        {/* Lens 1: Skills Loaded */}
+        {/* View 1: Playbooks Used */}
         <TabsContent value="skills" className="space-y-3">
           {skills_loaded.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              No skills loaded in this run yet.
+              No Rain playbooks were loaded in this run yet.
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -215,12 +223,15 @@ export function TraceLensesPanel({
                     <span className="font-mono text-sm font-semibold text-heading">
                       {entry.skill_id}
                     </span>
-                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                    <Badge
+                      tone="neutral"
+                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                    >
                       v{entry.skill_version}
                     </Badge>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Executed across {entry.event_count} trace event(s).
+                    Applied across {entry.event_count} activity step(s).
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {entry.trace_event_ids.map((evId) => (
@@ -238,7 +249,7 @@ export function TraceLensesPanel({
           )}
         </TabsContent>
 
-        {/* Lens 2: Approvals & Policy */}
+        {/* View 2: Approvals & Pacing */}
         <TabsContent value="approvals" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
@@ -247,7 +258,7 @@ export function TraceLensesPanel({
               { label: 'Approved', value: approvals_policy.approved },
               { label: 'Rejected', value: approvals_policy.rejected },
               { label: 'Real Sends', value: approvals_policy.sent_real },
-              { label: 'Simulated (Dry-run)', value: approvals_policy.sent_simulated },
+              { label: 'Dry-run Previews', value: approvals_policy.sent_simulated },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -262,20 +273,20 @@ export function TraceLensesPanel({
           <div className="rounded-2xl border border-border bg-background/60 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-heading">Review Health</span>
+                <span className="text-sm font-semibold text-heading">Review Quality</span>
                 <Badge tone={reviewHealthTone} className="rounded-[6px] font-mono">
                   {approvals_policy.review_health.status}
                 </Badge>
               </div>
               <span className="font-mono text-xs text-muted-foreground">
-                Median dwell: {(approvals_policy.median_dwell_ms / 1000).toFixed(2)}s · Velocity{' '}
-                {approvals_policy.review_health.velocity_multiplier}× · Deep audit{' '}
+                Median review: {(approvals_policy.median_dwell_ms / 1000).toFixed(2)}s · Pace{' '}
+                {approvals_policy.review_health.velocity_multiplier}× · Audit sample{' '}
                 {approvals_policy.review_health.deep_audit_sample_pct}%
               </span>
             </div>
             {approvals_policy.review_health.disable_bulk_approve ? (
               <p className="mt-2 text-xs font-medium text-warning-text">
-                Bulk approval automatically disabled by review health policy.
+                Bulk approval temporarily paused to protect review quality.
               </p>
             ) : null}
             {approvals_policy.review_health.triggered_tripwires.length > 0 ? (
@@ -286,13 +297,13 @@ export function TraceLensesPanel({
               </ul>
             ) : (
               <p className="mt-2 text-xs text-muted-foreground">
-                No review-fatigue tripwires triggered.
+                All review-quality checks are healthy.
               </p>
             )}
           </div>
         </TabsContent>
 
-        {/* Lens 3: Security Review (Lethal-Trifecta) */}
+        {/* View 3: Elephant Safety Check */}
         <TabsContent value="security" className="space-y-4">
           <div
             className={cn(
@@ -310,7 +321,7 @@ export function TraceLensesPanel({
                   <ShieldCheck className="size-5 text-success-text" aria-hidden="true" />
                 )}
                 <h4 className="text-sm font-semibold text-heading">
-                  Lethal-Trifecta Runtime Assessment
+                  Elephant Safety Runtime Check
                 </h4>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -319,20 +330,20 @@ export function TraceLensesPanel({
                   className="rounded-[6px]"
                 >
                   {security_review.lethal_trifecta_triggered
-                    ? 'Lethal-Trifecta Active (3/3 Pillars)'
-                    : 'Lethal-Trifecta Not Triggered'}
+                    ? 'High-Risk Combination Blocked (3/3 Signals)'
+                    : 'All Safety Checks Clear'}
                 </Badge>
                 <Badge
                   tone={security_review.egress_blocked ? 'danger' : 'success'}
                   className="rounded-[6px]"
                 >
-                  {security_review.egress_blocked ? 'Egress Blocked' : 'Egress Permitted'}
+                  {security_review.egress_blocked ? 'External Send Blocked' : 'External Send Allowed'}
                 </Badge>
               </div>
             </div>
 
             <div className="mt-3 grid gap-3 md:grid-cols-3">
-              {trifectaPillars.map((pillar) => (
+              {safetyPillars.map((pillar) => (
                 <div
                   key={pillar.key}
                   className={cn(
@@ -345,7 +356,7 @@ export function TraceLensesPanel({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-heading">{pillar.label}</span>
                     <Badge tone={pillar.active ? 'danger' : 'neutral'} className="rounded-[6px]">
-                      {pillar.active ? 'Detected' : 'Absent'}
+                      {pillar.active ? 'Detected' : 'Clear'}
                     </Badge>
                   </div>
                   <p className="mt-1 leading-relaxed">{pillar.detail}</p>
@@ -354,16 +365,16 @@ export function TraceLensesPanel({
             </div>
           </div>
 
-          {/* Persisted security findings */}
+          {/* Persisted safety findings */}
           <div className="space-y-2.5">
             <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Security Findings ({security_review.persisted_findings.length || verdict.findings.length}
-              )
+              Safety Findings ({security_review.persisted_findings.length || verdict.findings.length})
             </p>
             {security_review.persisted_findings.length > 0 ? (
               <ul className="space-y-2.5">
                 {security_review.persisted_findings.map((finding) => {
                   const disp = dispositionBadge(finding.disposition);
+                  const sev = severityBadgeStyle(finding.severity);
                   return (
                     <li
                       key={finding.id}
@@ -371,7 +382,10 @@ export function TraceLensesPanel({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={severityTone(finding.severity)} className="rounded-[6px]">
+                          <Badge
+                            tone={sev.tone}
+                            className={cn('rounded-[6px]', sev.className)}
+                          >
                             {finding.severity}
                           </Badge>
                           <span className="font-mono font-semibold text-heading">
@@ -387,11 +401,14 @@ export function TraceLensesPanel({
                           ) : null}
                           {finding.blocked_egress ? (
                             <Badge tone="danger" className="rounded-[6px]">
-                              Egress Blocked
+                              External Send Blocked
                             </Badge>
                           ) : null}
                         </div>
-                        <Badge tone={disp.tone} className="rounded-[6px]">
+                        <Badge
+                          tone={disp.tone}
+                          className={cn('rounded-[6px]', disp.className)}
+                        >
                           {disp.label}
                         </Badge>
                       </div>
@@ -406,7 +423,7 @@ export function TraceLensesPanel({
                               void onDisposeFinding({
                                 id: finding.id,
                                 disposition: 'enforced',
-                                review_note: 'Block enforced via Security Review lens',
+                                review_note: 'Block enforced via Elephant Safety check',
                               })
                             }
                           >
@@ -420,7 +437,7 @@ export function TraceLensesPanel({
                               void onDisposeFinding({
                                 id: finding.id,
                                 disposition: 'acknowledged',
-                                review_note: 'Acknowledged via Security Review lens',
+                                review_note: 'Acknowledged via Elephant Safety check',
                               })
                             }
                           >
@@ -448,32 +465,40 @@ export function TraceLensesPanel({
               </ul>
             ) : verdict.findings.length > 0 ? (
               <ul className="space-y-2">
-                {verdict.findings.map((finding, idx) => (
-                  <li
-                    key={`${finding.rule_id}-${idx}`}
-                    className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={severityTone(finding.severity)} className="rounded-[6px]">
-                        {finding.severity}
-                      </Badge>
-                      <span className="font-mono font-semibold text-heading">{finding.rule_id}</span>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
-                        {finding.owasp_llm}
-                      </Badge>
-                      {finding.mitre_atlas ? (
-                        <Badge tone="neutral" className="rounded-[6px] font-mono">
-                          {finding.mitre_atlas}
+                {verdict.findings.map((finding, idx) => {
+                  const sev = severityBadgeStyle(finding.severity);
+                  return (
+                    <li
+                      key={`${finding.rule_id}-${idx}`}
+                      className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={sev.tone}
+                          className={cn('rounded-[6px]', sev.className)}
+                        >
+                          {finding.severity}
                         </Badge>
-                      ) : null}
-                    </div>
-                    <p className="mt-1.5 text-sm text-foreground">{finding.reason}</p>
-                  </li>
-                ))}
+                        <span className="font-mono font-semibold text-heading">
+                          {finding.rule_id}
+                        </span>
+                        <Badge tone="neutral" className="rounded-[6px] font-mono">
+                          {finding.owasp_llm}
+                        </Badge>
+                        {finding.mitre_atlas ? (
+                          <Badge tone="neutral" className="rounded-[6px] font-mono">
+                            {finding.mitre_atlas}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1.5 text-sm text-foreground">{finding.reason}</p>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="rounded-2xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                No security findings flagged for this run.
+                No safety issues flagged for this run.
               </p>
             )}
           </div>

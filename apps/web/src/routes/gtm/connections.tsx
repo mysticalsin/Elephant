@@ -1,4 +1,8 @@
-import type { RoundRobinAssignment, SchedulingPoolRecord } from '@vision/gtm-contract';
+import type {
+  CreatedMcpApiKey,
+  RoundRobinAssignment,
+  SchedulingPoolRecord,
+} from '@vision/gtm-contract';
 import {
   Bot,
   Briefcase,
@@ -6,6 +10,8 @@ import {
   CalendarCheck2,
   CheckCircle2,
   Copy,
+  Cpu,
+  Download,
   ExternalLink,
   Globe,
   KeyRound,
@@ -20,8 +26,10 @@ import {
   Trash2,
   Users,
   Video,
+  Webhook,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -40,15 +48,21 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
+  isGtmForbidden,
   useClaimNextPoolHost,
   useCreateGtmBooking,
+  useCreateGtmMcpKey,
   useCreateGtmSchedulingPool,
   useGtmBookings,
   useGtmConnections,
+  useGtmMcpKeys,
   useGtmSchedulingPools,
   useRevokeGtmConnection,
+  useRevokeGtmMcpKey,
   useUpsertGtmConnection,
 } from '@/lib/gtm-v2';
+import { useBridgeStatus } from '@/lib/linkedin-bridge';
+import { readStoredLmStudioConfig, type LmStudioConfig } from '@/lib/lm-studio';
 
 const SUPPORTED_PROVIDERS = [
   { id: 'google_workspace', label: 'Google Workspace (Gmail & Calendar)' },
@@ -56,12 +70,20 @@ const SUPPORTED_PROVIDERS = [
   { id: 'zoom', label: 'Zoom Meetings' },
   { id: 'apple_caldav', label: 'Apple iCloud / CalDAV' },
   { id: 'smtp_imap', label: 'SMTP / IMAP Mailbox' },
-  { id: 'linkedin_vendor', label: 'LinkedIn (Vendor API)' },
-  { id: 'linkedin_bridge', label: 'LinkedIn (Browser Bridge)' },
+  { id: 'linkedin_vendor', label: 'LinkedIn (Partner API)' },
+  { id: 'linkedin_bridge', label: 'LinkedIn (Browser Sync)' },
   { id: 'slack', label: 'Slack Approvals & Alerts' },
-  { id: 'rain', label: 'Rain Skills Marketplace' },
+  { id: 'rain', label: 'Rain Playbooks Catalog' },
   { id: 'custom_mcp', label: 'Custom MCP Server' },
-  { id: 'cal_diy', label: 'Cal.diy Self-Hosted Scheduling' },
+  { id: 'cal_diy', label: 'Elephant Scheduling (Self-Hosted)' },
+] as const;
+
+const SCOPED_API_TOOLS = [
+  'crm.query_pipeline',
+  'crm.list_companies',
+  'memory.recall',
+  'agent.create_brief',
+  'memory.propose_candidate',
 ] as const;
 
 interface IntegrationPreset {
@@ -78,7 +100,7 @@ const INTEGRATION_HUB_ITEMS: readonly IntegrationPreset[] = [
   {
     id: 'google_workspace',
     title: 'Google Workspace',
-    subtitle: 'Gmail outbound & Calendar sync',
+    subtitle: 'Gmail outreach & Calendar sync',
     defaultDisplayName: 'Google Workspace Revenue',
     defaultAccountLabel: 'tony.walteur@gmail.com',
     defaultScopes: 'gmail.send,calendar.events',
@@ -113,53 +135,53 @@ const INTEGRATION_HUB_ITEMS: readonly IntegrationPreset[] = [
   },
   {
     id: 'linkedin_vendor',
-    title: 'LinkedIn Vendor API',
+    title: 'LinkedIn Partner API',
     subtitle: 'Approved partner seat messaging',
-    defaultDisplayName: 'LinkedIn Vendor Seat',
+    defaultDisplayName: 'LinkedIn Partner Seat',
     defaultAccountLabel: 'tony-walteur',
     defaultScopes: 'messaging.send,profile.read',
     icon: Briefcase,
   },
   {
     id: 'linkedin_bridge',
-    title: 'LinkedIn Browser Bridge',
-    subtitle: 'Consented assisted outreach',
-    defaultDisplayName: 'LinkedIn Browser Bridge',
+    title: 'LinkedIn Browser Sync',
+    subtitle: 'Consented Chrome extension sync',
+    defaultDisplayName: 'LinkedIn Browser Sync',
     defaultAccountLabel: 'tony-walteur',
     defaultScopes: 'assisted_manual,session.consent',
     icon: Briefcase,
   },
   {
     id: 'cal_diy',
-    title: 'Cal.diy Scheduling',
-    subtitle: 'Self-hosted round-robin pools',
-    defaultDisplayName: 'Cal.diy Founders Pool',
-    defaultAccountLabel: 'https://cal.diy/elephant',
+    title: 'Elephant Scheduling',
+    subtitle: 'Built-in round-robin booking pools',
+    defaultDisplayName: 'Elephant Founders Booking Pool',
+    defaultAccountLabel: '/book/founders-discovery',
     defaultScopes: 'bookings.read,bookings.write,webhooks',
     icon: Calendar,
   },
   {
     id: 'slack',
     title: 'Slack',
-    subtitle: 'Approval queue & security alerts',
-    defaultDisplayName: 'Slack GTM Approvals',
+    subtitle: 'Approval queue & workspace alerts',
+    defaultDisplayName: 'Slack Workspace Alerts',
     defaultAccountLabel: '#gtm-approvals',
     defaultScopes: 'chat:write,approvals:notify',
     icon: MessageSquare,
   },
   {
     id: 'rain',
-    title: 'Rain Skills Marketplace',
-    subtitle: 'Signed Ed25519 GTM playbooks',
+    title: 'Rain Playbooks',
+    subtitle: 'Verified outreach playbooks & scoring',
     defaultDisplayName: 'Rain Verified Catalog',
-    defaultAccountLabel: 'rain-marketplace',
+    defaultAccountLabel: 'rain-catalog',
     defaultScopes: 'skills.sync,royalties.read,ed25519.verify',
     icon: Sparkles,
   },
   {
     id: 'custom_mcp',
-    title: 'Custom MCP',
-    subtitle: 'Propose-only external agent tools',
+    title: 'Custom MCP Server',
+    subtitle: 'External workspace agent tools',
     defaultDisplayName: 'Custom MCP Server',
     defaultAccountLabel: 'https://mcp.internal.local',
     defaultScopes: 'crm.query_pipeline,memory.recall,agent.create_brief',
@@ -199,16 +221,42 @@ function buildNextDaySlot(durationMinutes: number): { startIso: string; endIso: 
   return { startIso: start.toISOString(), endIso: end.toISOString() };
 }
 
+function resolveDefaultBookingBaseUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/book`;
+  }
+  return '/book';
+}
+
 export default function GtmConnectionsPage() {
+  const [activeTab, setActiveTab] = useState('channels');
+  const connectFormRef = useRef<HTMLElement | null>(null);
+
   const connections = useGtmConnections();
   const pools = useGtmSchedulingPools();
   const bookings = useGtmBookings();
+  const bridgeStatus = useBridgeStatus();
+  const mcpKeys = useGtmMcpKeys();
 
   const upsertConn = useUpsertGtmConnection();
   const revokeConn = useRevokeGtmConnection();
   const createPool = useCreateGtmSchedulingPool();
   const claimNextHost = useClaimNextPoolHost();
   const createBooking = useCreateGtmBooking();
+  const createMcpKey = useCreateGtmMcpKey();
+  const revokeMcpKey = useRevokeGtmMcpKey();
+
+  // Live Local AI config synced from localStorage + LM Studio modal events
+  const [lmConfig, setLmConfig] = useState<LmStudioConfig>(() => readStoredLmStudioConfig());
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onConfigUpdate = (ev: Event) => {
+      const custom = ev as CustomEvent<LmStudioConfig>;
+      setLmConfig(custom.detail ?? readStoredLmStudioConfig());
+    };
+    window.addEventListener('elephant:lm-studio-config-updated', onConfigUpdate);
+    return () => window.removeEventListener('elephant:lm-studio-config-updated', onConfigUpdate);
+  }, []);
 
   // Connect form
   const [provider, setProvider] = useState<string>('google_workspace');
@@ -221,13 +269,13 @@ export default function GtmConnectionsPage() {
   const [poolName, setPoolName] = useState('');
   const [poolSlug, setPoolSlug] = useState('');
   const [poolDuration, setPoolDuration] = useState('30');
-  const [poolBaseUrl, setPoolBaseUrl] = useState('https://cal.diy/elephant');
+  const [poolBaseUrl, setPoolBaseUrl] = useState(() => resolveDefaultBookingBaseUrl());
   const [poolMembersCsv, setPoolMembersCsv] = useState(
     'tony.walteur@gmail.com,vincent.maquis@gmail.com,yanezsondagur@gmail.com',
   );
   const [lastAssignment, setLastAssignment] = useState<RoundRobinAssignment | null>(null);
 
-  // Schedule Test Booking modal
+  // Schedule Booking modal
   const [bookingPool, setBookingPool] = useState<SchedulingPoolRecord | null>(null);
   const [bookTitle, setBookTitle] = useState('');
   const [bookAttendeeEmail, setBookAttendeeEmail] = useState('elena@northwind.io');
@@ -237,9 +285,15 @@ export default function GtmConnectionsPage() {
   const [bookEndAt, setBookEndAt] = useState('');
   const [bookVideoProvider, setBookVideoProvider] = useState('google_meet');
 
+  // API keys form
+  const [apiKeyName, setApiKeyName] = useState('');
+  const [createdApiKey, setCreatedApiKey] = useState<CreatedMcpApiKey | null>(null);
+
   const connectionList = connections.data ?? [];
   const poolList = pools.data ?? [];
   const bookingList = bookings.data ?? [];
+  const mcpKeyList = mcpKeys.data ?? [];
+  const apiKeysForbidden = isGtmForbidden(mcpKeys.error);
 
   const connectedProviders = useMemo(() => {
     const map = new Map<string, number>();
@@ -251,11 +305,52 @@ export default function GtmConnectionsPage() {
     return map;
   }, [connectionList]);
 
-  function handleSelectHubPreset(preset: IntegrationPreset) {
+  const emailConnectedCount =
+    (connectedProviders.get('google_workspace') ?? 0) +
+    (connectedProviders.get('microsoft_365') ?? 0) +
+    (connectedProviders.get('smtp_imap') ?? 0);
+
+  const linkedinConnected =
+    Boolean(bridgeStatus.data?.connected) ||
+    connectedProviders.has('linkedin_bridge') ||
+    connectedProviders.has('linkedin_vendor');
+  const linkedinWaiting = Boolean(bridgeStatus.data?.paired && !bridgeStatus.data?.connected);
+  const linkedinAccountName = bridgeStatus.data?.account?.account_name ?? null;
+
+  const quickBookingSlug =
+    poolList.find((p) => p.slug === 'founders-discovery')?.slug ??
+    poolList[0]?.slug ??
+    'founders-discovery';
+  const quickBookingPath = `/book/${quickBookingSlug}`;
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const quickBookingUrl = origin ? `${origin}${quickBookingPath}` : quickBookingPath;
+
+  const localAiBadgeLabel =
+    lmConfig.active_provider === 'lmstudio_local'
+      ? 'LM Studio Local'
+      : lmConfig.active_provider === 'lmstudio_remote'
+        ? 'Remote GPU'
+        : 'Elephant AI';
+
+  function handleSelectHubPreset(preset: IntegrationPreset, scrollToForm = false) {
+    setActiveTab('channels');
     setProvider(preset.id);
     setScopesCsv(preset.defaultScopes);
     setDisplayName(preset.defaultDisplayName);
     setAccountLabel(preset.defaultAccountLabel);
+    if (scrollToForm) {
+      window.setTimeout(() => {
+        connectFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 50);
+    }
+  }
+
+  function handleQuickSelectProvider(providerId: IntegrationPreset['id']) {
+    const preset = INTEGRATION_HUB_ITEMS.find((item) => item.id === providerId);
+    if (preset) {
+      handleSelectHubPreset(preset, true);
+    }
   }
 
   function handleProviderDropdownChange(nextProvider: string) {
@@ -264,6 +359,10 @@ export default function GtmConnectionsPage() {
     if (preset) {
       setScopesCsv(preset.defaultScopes);
     }
+  }
+
+  function handleOpenLocalAiModal() {
+    window.dispatchEvent(new CustomEvent('elephant:open-lm-studio'));
   }
 
   async function handleConnect() {
@@ -286,8 +385,8 @@ export default function GtmConnectionsPage() {
       setAccountLabel('');
       setWriteOnlySecret('');
       toast.success({
-        title: 'Connection encrypted and saved',
-        description: 'Credentials are envelope-encrypted via KMS and never displayed back.',
+        title: 'Channel connected & encrypted',
+        description: 'Credentials are envelope-encrypted via KMS and never shown again.',
       });
     } catch (err) {
       toast.error({
@@ -301,14 +400,14 @@ export default function GtmConnectionsPage() {
     try {
       const res = await revokeConn.mutateAsync(id);
       toast.success({
-        title: 'Connection revoked',
+        title: 'Channel disconnected',
         description: res.ciphertext_wiped
-          ? 'Encrypted secret ciphertext wiped.'
+          ? 'Encrypted credentials wiped permanently.'
           : 'Connection deactivated.',
       });
     } catch (err) {
       toast.error({
-        title: 'Revoke failed',
+        title: 'Disconnect failed',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -325,15 +424,15 @@ export default function GtmConnectionsPage() {
         name: poolName.trim(),
         slug: poolSlug.trim(),
         duration_minutes: Number(poolDuration) || 30,
-        cal_base_url: poolBaseUrl.trim() || 'https://cal.diy/elephant',
+        cal_base_url: poolBaseUrl.trim() || resolveDefaultBookingBaseUrl(),
         member_user_ids: members.length > 0 ? members : ['tony.walteur@gmail.com'],
       });
       setPoolName('');
       setPoolSlug('');
-      toast.success({ title: 'Cal.diy round-robin pool created' });
+      toast.success({ title: 'Booking pool created' });
     } catch (err) {
       toast.error({
-        title: 'Could not create scheduling pool',
+        title: 'Could not create booking pool',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -345,11 +444,11 @@ export default function GtmConnectionsPage() {
       setLastAssignment(assignment);
       toast.success({
         title: `Assigned host: ${assignment.host_user_id}`,
-        description: `Cursor advanced to ${assignment.next_cursor}.`,
+        description: `Rotation advanced to position ${assignment.next_cursor}.`,
       });
     } catch (err) {
       toast.error({
-        title: 'Could not claim next host',
+        title: 'Could not assign next host',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -373,7 +472,13 @@ export default function GtmConnectionsPage() {
     if (!bookingPool || !bookAttendeeEmail.trim() || !bookStartAt.trim() || !bookEndAt.trim()) {
       return;
     }
-    const meetingUrl = `${bookingPool.cal_base_url.replace(/\/+$/, '')}/${bookingPool.slug}`;
+    const base = bookingPool.cal_base_url.replace(/\/+$/, '');
+    const meetingUrl =
+      !base || base.endsWith('/elephant')
+        ? origin
+          ? `${origin}/book/${bookingPool.slug}`
+          : `/book/${bookingPool.slug}`
+        : `${base}/${bookingPool.slug}`;
     try {
       await createBooking.mutateAsync({
         pool_id: bookingPool.id,
@@ -399,36 +504,296 @@ export default function GtmConnectionsPage() {
     }
   }
 
+  async function handleCreateApiKey() {
+    if (!apiKeyName.trim()) return;
+    try {
+      const created = await createMcpKey.mutateAsync({
+        name: apiKeyName.trim(),
+        allowed_tools: [...SCOPED_API_TOOLS],
+      });
+      setCreatedApiKey(created);
+      setApiKeyName('');
+      toast.success({ title: 'Workspace API key created' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not create API key',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  const webhookEndpoints = [
+    {
+      label: 'Booking Sync Webhook',
+      path: `${origin}/api/v2/gtm/scheduling/bookings`,
+      detail: 'Automatically links booked meetings to Contacts & Deals and stops follow-up emails.',
+    },
+    {
+      label: 'Inbound Reply Sync',
+      path: `${origin}/api/v2/gtm/inbox/ingest`,
+      detail: 'Routes prospect Email and LinkedIn replies into Inbox with intent sorting.',
+    },
+    {
+      label: 'LinkedIn Chrome Extension (.zip)',
+      path: `${origin}/api/v2/gtm/linkedin/extension/download`,
+      detail: 'Direct bundle download for setting up LinkedIn Browser Sync on Chrome.',
+    },
+  ];
+
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Connections & Booking"
-        description="Centralized envelope-encrypted OAuth/API integration hub and Cal.diy round-robin meeting pools synced to CRM records."
+        title="Integrations & Channels"
+        description="Connect your LinkedIn browser sync, email accounts, booking links, and local AI in a few clicks."
       />
 
       <GtmCoreStatusBanner errors={[connections.error, pools.error, bookings.error]} />
 
-      <Tabs defaultValue="connections">
+      {/* Quick Connect Cards */}
+      <section aria-label="Quick Connect" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {/* Card 1: LinkedIn Browser Sync */}
+        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-pousse">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-5"
+                  aria-hidden="true"
+                >
+                  <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+                  <rect width="4" height="12" x="2" y="9" />
+                  <circle cx="4" cy="4" r="2" />
+                </svg>
+              </span>
+              <Badge
+                tone={linkedinConnected ? 'success' : linkedinWaiting ? 'warning' : 'neutral'}
+                className="rounded-[6px] font-mono text-[0.65rem]"
+              >
+                {linkedinConnected ? (
+                  <>
+                    <CheckCircle2 className="size-3" aria-hidden="true" />
+                    Connected
+                  </>
+                ) : linkedinWaiting ? (
+                  'Waiting for Chrome'
+                ) : (
+                  'Not Connected'
+                )}
+              </Badge>
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-heading">LinkedIn Browser Sync</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {linkedinConnected && linkedinAccountName
+                  ? `Synced with ${linkedinAccountName}. Messages and connection invites run safely from Chrome.`
+                  : 'Pair your Chrome extension to sync LinkedIn conversations, invites, and DMs.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-border pt-3">
+            <Button size="sm" variant="primary" className="w-full px-3 text-xs" asChild>
+              <Link to="/gtm/outbound?tab=setup">
+                <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
+                Setup &amp; Connect Token
+              </Link>
+            </Button>
+            <Button size="sm" variant="secondary" className="w-full px-3 text-xs" asChild>
+              <a
+                href="/api/v2/gtm/linkedin/extension/download"
+                download="elephant-linkedin-sync-extension.zip"
+              >
+                <Download className="size-3.5 shrink-0" aria-hidden="true" />
+                Download Extension (.zip)
+              </a>
+            </Button>
+          </div>
+        </article>
+
+        {/* Card 2: Booking Links (Elephant Scheduling) */}
+        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-pousse text-averse">
+                <Calendar className="size-5" aria-hidden="true" />
+              </span>
+              <Badge tone="success" className="rounded-[6px] font-mono text-[0.65rem]">
+                <CheckCircle2 className="size-3" aria-hidden="true" />
+                Live
+              </Badge>
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-heading">
+                Booking Links (Elephant Scheduling)
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Share your public booking page so buyers pick a slot and sync straight to your
+                pipeline.
+              </p>
+              <code className="mt-2 block truncate rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[0.7rem] text-heading">
+                {quickBookingPath}
+              </code>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 border-t border-border pt-3">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => {
+                void navigator.clipboard?.writeText(quickBookingUrl);
+                toast.success({
+                  title: 'Booking link copied',
+                  description: quickBookingUrl,
+                });
+              }}
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              Copy Link
+            </Button>
+            <Button size="sm" variant="primary" className="flex-1" asChild>
+              <a href={quickBookingPath} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+                Open
+              </a>
+            </Button>
+          </div>
+        </article>
+
+        {/* Card 3: Email & Calendar */}
+        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border bg-background text-heading">
+                <Mail className="size-5" aria-hidden="true" />
+              </span>
+              <Badge
+                tone={emailConnectedCount > 0 ? 'success' : 'neutral'}
+                className="rounded-[6px] font-mono text-[0.65rem]"
+              >
+                {emailConnectedCount > 0 ? (
+                  <>
+                    <CheckCircle2 className="size-3" aria-hidden="true" />
+                    {emailConnectedCount} Connected
+                  </>
+                ) : (
+                  'Not Connected'
+                )}
+              </Badge>
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-heading">Email &amp; Calendar</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Send outreach from your domain mailbox and sync meetings with Google, Microsoft, or
+                SMTP.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 flex-1 px-2 text-xs"
+                onClick={() => handleQuickSelectProvider('google_workspace')}
+              >
+                Google
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 flex-1 px-2 text-xs"
+                onClick={() => handleQuickSelectProvider('microsoft_365')}
+              >
+                Microsoft
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 flex-1 px-2 text-xs"
+                onClick={() => handleQuickSelectProvider('smtp_imap')}
+              >
+                SMTP
+              </Button>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              className="w-full"
+              onClick={() => handleQuickSelectProvider('google_workspace')}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              Connect Mailbox
+            </Button>
+          </div>
+        </article>
+
+        {/* Card 4: Local AI (LM Studio) */}
+        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-white">
+                <Cpu className="size-5 text-pousse" aria-hidden="true" />
+              </span>
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
+              >
+                {localAiBadgeLabel}
+              </Badge>
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-heading">Local AI (LM Studio)</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Run private models directly on your GPU with LM Studio, or use Elephant AI
+                automatically.
+              </p>
+            </div>
+          </div>
+          <div className="border-t border-border pt-3">
+            <Button
+              size="sm"
+              variant="primary"
+              className="w-full"
+              onClick={handleOpenLocalAiModal}
+            >
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              Open Local GPU Setup
+            </Button>
+          </div>
+        </article>
+      </section>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
-          <TabsTrigger value="connections">
+          <TabsTrigger value="channels">
             <Plug className="mr-1.5 size-4" aria-hidden="true" />
-            Connections Hub ({connectionList.length})
+            Channels &amp; Accounts ({connectionList.length})
           </TabsTrigger>
           <TabsTrigger value="scheduling">
             <Calendar className="mr-1.5 size-4" aria-hidden="true" />
-            Cal.diy Pools &amp; Bookings ({poolList.length})
+            Booking Pools ({poolList.length})
+          </TabsTrigger>
+          <TabsTrigger value="api">
+            <Webhook className="mr-1.5 size-4" aria-hidden="true" />
+            API Keys &amp; Webhooks
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Connections Hub */}
-        <TabsContent value="connections" className="space-y-6">
-          {/* Visual Integration Hub Grid */}
+        {/* Tab 1: Channels & Accounts */}
+        <TabsContent value="channels" className="space-y-6">
+          {/* Channel Directory Grid */}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-heading">Visual Integration Hub</h2>
+                <h2 className="text-lg font-semibold text-heading">Available Channels</h2>
                 <p className="text-xs text-muted-foreground">
-                  Select an integration tile to pre-configure scopes and credentials below.
+                  Choose any channel below to pre-fill recommended settings and connect it.
                 </p>
               </div>
               <Badge tone="success" className="rounded-[6px] font-mono">
@@ -489,12 +854,15 @@ export default function GtmConnectionsPage() {
             </div>
           </section>
 
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          <section
+            ref={connectFormRef}
+            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-heading">Connect Integration</h2>
+              <h2 className="text-lg font-semibold text-heading">Connect a Channel</h2>
               <Badge tone="success" className="rounded-[6px] font-mono">
                 <KeyRound aria-hidden="true" />
-                Envelope KMS Encrypted · Write-Only Secrets
+                KMS Encrypted · Write-Only Secrets
               </Badge>
             </div>
 
@@ -535,7 +903,7 @@ export default function GtmConnectionsPage() {
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="conn-scopes">Scopes (comma-separated)</Label>
+                <Label htmlFor="conn-scopes">Permissions (comma-separated)</Label>
                 <Input
                   id="conn-scopes"
                   value={scopesCsv}
@@ -572,14 +940,17 @@ export default function GtmConnectionsPage() {
           {connectionList.length === 0 ? (
             <EmptyState
               icon={Plug}
-              title="No active connections"
-              description="Connect Google Workspace, Microsoft 365, SMTP/IMAP, Zoom, Cal.diy, LinkedIn, Slack, Rain, or custom MCP servers above."
+              title="No active channels yet"
+              description="Connect Google Workspace, Microsoft 365, SMTP/IMAP, Zoom, Elephant Scheduling, LinkedIn, Slack, or Rain above."
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {connectionList.map((conn) => {
                 const scopes = parseScopes(conn.scopes_json);
                 const healthy = isConnectionActive(conn.status) && !conn.last_error_class;
+                const providerLabel =
+                  SUPPORTED_PROVIDERS.find((p) => p.id === conn.provider)?.label ??
+                  conn.provider.replace(/_/g, ' ');
                 return (
                   <article
                     key={conn.id}
@@ -589,7 +960,7 @@ export default function GtmConnectionsPage() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                            {conn.provider.replace(/_/g, ' ')}
+                            {providerLabel}
                           </p>
                           <h3 className="text-base font-semibold text-heading">
                             {conn.display_name}
@@ -662,10 +1033,16 @@ export default function GtmConnectionsPage() {
           )}
         </TabsContent>
 
-        {/* Tab 2: Cal.diy Scheduling Pools & Synced Bookings */}
+        {/* Tab 2: Booking Pools & Synced Meetings */}
         <TabsContent value="scheduling" className="space-y-6">
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">Create Cal.diy Round-Robin Pool</h2>
+            <div>
+              <h2 className="text-lg font-semibold text-heading">Create Round-Robin Booking Pool</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Create a shareable Elephant booking link that rotates meetings fairly across your
+                team.
+              </p>
+            </div>
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
               <div className="min-w-0">
                 <Label htmlFor="pool-name">Pool Name</Label>
@@ -688,16 +1065,17 @@ export default function GtmConnectionsPage() {
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-url">Cal.diy Base URL</Label>
+                <Label htmlFor="pool-url">Booking Base URL</Label>
                 <Input
                   id="pool-url"
                   value={poolBaseUrl}
                   onChange={(e) => setPoolBaseUrl(e.target.value)}
+                  placeholder="/book"
                   className="h-10 text-sm"
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-members">Host User IDs (CSV)</Label>
+                <Label htmlFor="pool-members">Team Hosts (CSV)</Label>
                 <Input
                   id="pool-members"
                   value={poolMembersCsv}
@@ -735,7 +1113,7 @@ export default function GtmConnectionsPage() {
               className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-success-text/30 bg-success-soft px-4 py-3 text-xs text-success-text"
             >
               <span>
-                Next round-robin host claimed: <strong>{lastAssignment.host_user_id}</strong> (pool{' '}
+                Next round-robin host assigned: <strong>{lastAssignment.host_user_id}</strong> (pool{' '}
                 <code>{lastAssignment.pool_id}</code>, index {lastAssignment.assigned_index} -&gt;
                 cursor {lastAssignment.next_cursor})
               </span>
@@ -746,10 +1124,7 @@ export default function GtmConnectionsPage() {
             {poolList.map((pool) => {
               const members = parseMembers(pool.member_user_ids_json);
               const liveBookingPath = `/book/${pool.slug}`;
-              const liveBookingUrl =
-                typeof window !== 'undefined' && window.location?.origin
-                  ? `${window.location.origin}${liveBookingPath}`
-                  : liveBookingPath;
+              const liveBookingUrl = origin ? `${origin}${liveBookingPath}` : liveBookingPath;
               return (
                 <article
                   key={pool.id}
@@ -778,7 +1153,7 @@ export default function GtmConnectionsPage() {
                       />
                       Hosts: {members.join(', ') || 'None'}
                     </span>
-                    <span className="font-mono">· Cursor #{pool.round_robin_cursor}</span>
+                    <span className="font-mono">· Position #{pool.round_robin_cursor}</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
                     <Button size="sm" variant="primary" asChild>
@@ -793,13 +1168,13 @@ export default function GtmConnectionsPage() {
                       onClick={() => {
                         void navigator.clipboard?.writeText(liveBookingUrl);
                         toast.success({
-                          title: 'Live booking link copied',
+                          title: 'Booking link copied',
                           description: liveBookingUrl,
                         });
                       }}
                     >
                       <Copy className="size-3.5" aria-hidden="true" />
-                      Copy Booking Link
+                      Copy Link
                     </Button>
                     <Button
                       size="sm"
@@ -807,7 +1182,7 @@ export default function GtmConnectionsPage() {
                       onClick={() => openScheduleBookingDialog(pool)}
                     >
                       <CalendarCheck2 className="size-3.5" aria-hidden="true" />
-                      Schedule Test Booking
+                      Schedule Booking
                     </Button>
                     <Button
                       size="sm"
@@ -826,13 +1201,13 @@ export default function GtmConnectionsPage() {
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <h2 className="text-lg font-semibold text-heading">
-              Synced Cal.diy Bookings ({bookingList.length})
+              Synced Bookings ({bookingList.length})
             </h2>
             {bookingList.length === 0 ? (
               <EmptyState
                 icon={Calendar}
                 title="No bookings synced yet"
-                description="Incoming Cal.diy webhooks or scheduled bookings automatically link attendees to CRM contacts, deals, and cancel follow-up sequences."
+                description="Meetings scheduled through Elephant Booking Links automatically attach to Contacts & Deals and pause follow-up sequences."
                 className="py-8"
               />
             ) : (
@@ -897,9 +1272,175 @@ export default function GtmConnectionsPage() {
             )}
           </section>
         </TabsContent>
+
+        {/* Tab 3: API Keys & Webhooks */}
+        <TabsContent value="api" className="grid gap-6 lg:grid-cols-2">
+          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
+                  <KeyRound className="size-5 text-primary" aria-hidden="true" />
+                  Workspace API Keys
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Issue scoped read-and-propose keys for external IDE tools and custom automations.
+                </p>
+              </div>
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+              >
+                Least Privilege
+              </Badge>
+            </div>
+
+            {apiKeysForbidden ? (
+              <p className="rounded-2xl border border-border bg-background/60 p-4 text-xs text-muted-foreground">
+                Ask a workspace admin for agent access to issue or revoke API keys.
+              </p>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="Workspace API key label"
+                    placeholder="Key label (e.g. Cursor Copilot)"
+                    value={apiKeyName}
+                    onChange={(e) => setApiKeyName(e.target.value)}
+                    className="h-10 text-sm"
+                  />
+                  <Button
+                    size="sm"
+                    loading={createMcpKey.isPending}
+                    disabled={!apiKeyName.trim()}
+                    onClick={() => void handleCreateApiKey()}
+                  >
+                    Issue Key
+                  </Button>
+                </div>
+
+                {createdApiKey ? (
+                  <div
+                    role="status"
+                    className="space-y-2 rounded-2xl border border-warning-text/30 bg-warning-soft p-3.5 text-xs text-warning-text"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold">Copy key now (shown once):</p>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(createdApiKey.raw_api_key);
+                          toast.success({ title: 'API key copied' });
+                        }}
+                      >
+                        <Copy className="size-3" aria-hidden="true" />
+                        Copy
+                      </Button>
+                    </div>
+                    <code className="block break-all font-mono">{createdApiKey.raw_api_key}</code>
+                  </div>
+                ) : null}
+
+                {mcpKeyList.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    No API keys issued yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {mcpKeyList.map((k) => (
+                      <li
+                        key={k.id}
+                        className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-heading">{k.name}</p>
+                          <p className="font-mono text-[0.7rem] text-muted-foreground">
+                            {k.revoked_at ? `Revoked ${k.revoked_at}` : `Active · ${k.created_at}`}
+                          </p>
+                        </div>
+                        {!k.revoked_at ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-danger"
+                            loading={revokeMcpKey.isPending}
+                            onClick={() =>
+                              void revokeMcpKey
+                                .mutateAsync(k.id)
+                                .then(() => toast.success({ title: 'API key revoked' }))
+                            }
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            Revoke
+                          </Button>
+                        ) : (
+                          <Badge tone="danger" className="rounded-[6px]">
+                            Revoked
+                          </Badge>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </section>
+
+          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
+                  <Webhook className="size-5 text-primary" aria-hidden="true" />
+                  Webhooks &amp; Sync Endpoints
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Copy live Elephant endpoints to wire inbound events, calendars, and browser sync.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => handleQuickSelectProvider('custom_mcp')}
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                Connect Custom MCP
+              </Button>
+            </div>
+
+            <div className="space-y-3">
+              {webhookEndpoints.map((ep) => (
+                <div
+                  key={ep.label}
+                  className="space-y-1.5 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-heading">{ep.label}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(ep.path);
+                        toast.success({ title: `${ep.label} URL copied` });
+                      }}
+                    >
+                      <Copy className="size-3" aria-hidden="true" />
+                      Copy URL
+                    </Button>
+                  </div>
+                  <code className="block break-all rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[0.7rem] text-foreground">
+                    {ep.path}
+                  </code>
+                  <p className="text-muted-foreground">{ep.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </TabsContent>
       </Tabs>
 
-      {/* Schedule Test Booking Dialog */}
+      {/* Schedule Booking Dialog */}
       <Dialog
         open={Boolean(bookingPool)}
         onOpenChange={(open) => {
@@ -908,11 +1449,11 @@ export default function GtmConnectionsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Schedule Test Booking</DialogTitle>
+            <DialogTitle>Schedule a Booking</DialogTitle>
             <DialogDescription>
-              Create a real synced booking on{' '}
-              <span className="font-medium text-heading">{bookingPool?.name}</span> to verify
-              round-robin host assignment and CRM linkage end-to-end.
+              Create a confirmed booking on{' '}
+              <span className="font-medium text-heading">{bookingPool?.name}</span> and sync it
+              automatically with Contacts &amp; Deals.
             </DialogDescription>
           </DialogHeader>
 
@@ -967,7 +1508,7 @@ export default function GtmConnectionsPage() {
                   <option value="google_meet">Google Meet</option>
                   <option value="zoom">Zoom</option>
                   <option value="microsoft_teams">Microsoft Teams</option>
-                  <option value="cal_video">Cal Video</option>
+                  <option value="cal_video">Elephant Video</option>
                 </select>
               </div>
             </div>

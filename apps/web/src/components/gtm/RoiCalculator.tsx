@@ -74,9 +74,9 @@ export interface RoiCalculatorProps {
 }
 
 /**
- * Ported Aria Trust & ROI Proof Calculator adapted for Elephant GTM v2.
+ * Elephant Executive ROI Proof Calculator.
  * Uses only real verified send/meeting/SQL counts from `ExecRoiSummary` (never mixes
- * simulated dry-run volume into real ROI) multiplied by buyer-editable assumptions.
+ * simulated dry-run volume into real ROI) multiplied by team-editable assumptions.
  */
 export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
   const [mathOpen, setMathOpen] = useState(false);
@@ -121,11 +121,11 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
             Executive ROI Proof
           </p>
           <h3 className="mt-1 text-lg font-semibold text-heading">
-            Real-Send Return Calculator (Auditable)
+            Verified Return Calculator
           </h3>
           <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
             Every figure below multiplies real verified sends, replies, and booked meetings by your
-            team&apos;s assumptions. Simulated dry-run sends ({simulatedSends}) are strictly excluded.
+            team&apos;s assumptions. Dry-run previews ({simulatedSends}) are strictly excluded.
           </p>
         </div>
         <Button size="sm" variant="secondary" onClick={() => setMathOpen(true)}>
@@ -171,7 +171,7 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
           />
           <AssumptionSlider
             id="roi-hours-meeting"
-            label="Hours saved per Cal.diy booked meeting"
+            label="Hours saved per booked meeting"
             hint={`Applied to ${realMeetings} booked meeting(s).`}
             value={hoursPerMeeting}
             min={0.25}
@@ -262,7 +262,7 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
           <DialogHeader>
             <DialogTitle>How we counted ROI</DialogTitle>
             <DialogDescription>
-              Auditable real-only telemetry counts from GTM Core. Dry-run sends are never included.
+              Auditable real-only telemetry counts from Elephant. Dry-run sends are never included.
             </DialogDescription>
           </DialogHeader>
           <dl className="space-y-2.5 text-sm">

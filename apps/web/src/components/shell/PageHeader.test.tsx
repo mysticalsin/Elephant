@@ -18,24 +18,24 @@ function Settings({ tab }: { tab: 'nested' | 'plain' | 'gone' }) {
 
 describe('PageHeader document title', () => {
   it('drops back to the page title when a nested header goes away', () => {
-    document.title = 'Vision';
+    document.title = 'Elephant';
     const view = render(<Settings tab="nested" />);
-    expect(document.title).toBe('Privacy and security · Vision');
+    expect(document.title).toBe('Privacy and security · Elephant');
 
     view.rerender(<Settings tab="plain" />);
-    expect(document.title).toBe('Settings · Vision');
+    expect(document.title).toBe('Settings · Elephant');
 
     view.unmount();
-    expect(document.title).toBe('Vision');
+    expect(document.title).toBe('Elephant');
   });
 
   it('does not leave the outer title on the next page', () => {
-    document.title = 'Vision';
+    document.title = 'Elephant';
     const view = render(<Settings tab="nested" />);
-    expect(document.title).toBe('Privacy and security · Vision');
+    expect(document.title).toBe('Privacy and security · Elephant');
 
     view.rerender(<Settings tab="gone" />);
-    expect(document.title).toBe('Vision');
+    expect(document.title).toBe('Elephant');
     view.unmount();
   });
 });

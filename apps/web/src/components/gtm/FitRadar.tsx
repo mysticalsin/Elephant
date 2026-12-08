@@ -67,7 +67,7 @@ export interface FitRadarProps {
 }
 
 /**
- * Ported Aria FitRadar upgraded for Elephant GTM's tri-state scoring model:
+ * Elephant FitRadar for multi-dimension ICP scoring:
  * - `scored`: plotted at its resolved 0-100 radius with a solid vertex dot.
  * - `unknown`: plotted at its resolved fallback (or neutral 50%) with a hollow amber ring.
  * - `not_applicable`: plotted at 0 radius with a muted cross marker and 0 effective weight.
@@ -99,7 +99,7 @@ export function FitRadar({
       <EmptyState
         icon={Radar}
         title="No fit breakdown yet"
-        description="Run tri-state ICP fit scoring to inspect each dimension."
+        description="Run ICP fit scoring to inspect each dimension."
         className={cn('py-8', className)}
       />
     );
@@ -285,7 +285,10 @@ export function FitRadar({
 
       {showLegend ? (
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-          <Badge tone="purple" className="rounded-[6px] font-mono">
+          <Badge
+            tone="neutral"
+            className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+          >
             Fit {computedTotal}/100
           </Badge>
           <Badge tone="success" className="rounded-[6px]">

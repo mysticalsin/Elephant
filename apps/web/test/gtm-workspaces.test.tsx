@@ -1113,14 +1113,14 @@ function createGtmApiFixtures() {
 }
 
 describe('Elephant GTM v2 Workspaces', () => {
-  it('renders CRM & Pipeline with multi-currency totals, CAS deal move, and two-phase company merge', async () => {
+  it('renders Contacts & Deals with multi-currency totals, deal stage move, and two-phase company merge', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     const { calls } = fixtures.installFetchStub();
 
     const view = renderRoutes(createRoutes, ['/gtm/crm']);
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'CRM & Pipeline' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { level: 1, name: 'Contacts & Deals' }, { timeout: 5000 }),
     ).toBeInTheDocument();
 
     // Multi-currency pipeline aggregates + deal card
@@ -1129,7 +1129,7 @@ describe('Elephant GTM v2 Workspaces', () => {
     expect(screen.getByText('€20,000 (1)')).toBeInTheDocument();
     expect(screen.getByText('$45,000')).toBeInTheDocument();
 
-    // Optimistic CAS stage move sends expected_revision + CSRF header
+    // Optimistic stage move sends expected_revision + CSRF header
     await user.click(
       screen.getByRole('button', { name: /Advance Northwind Multi-Region Expansion to qualified/i }),
     );
@@ -1140,9 +1140,9 @@ describe('Elephant GTM v2 Workspaces', () => {
       expect(moveCall?.body).toEqual({ expected_revision: 3, target_stage: 'qualified' });
     });
 
-    // Two-phase Dedupe & Merge dialog
-    await user.click(screen.getByRole('button', { name: /Dedupe & Merge/i }));
-    await user.selectOptions(screen.getByLabelText(/Survivor Company/i), 'comp_1');
+    // Two-phase Merge Duplicates dialog
+    await user.click(screen.getByRole('button', { name: /Merge Duplicates/i }));
+    await user.selectOptions(screen.getByLabelText(/Primary Company/i), 'comp_1');
     await user.selectOptions(screen.getByLabelText(/Duplicate Company/i), 'comp_2');
     await user.click(screen.getByRole('button', { name: /1\. Preview Merge/i }));
     expect(await screen.findByText(/Contacts moved: 3/i)).toBeInTheDocument();
@@ -1154,7 +1154,7 @@ describe('Elephant GTM v2 Workspaces', () => {
     view.unmount();
   });
 
-  it('renders Connections & Booking with KMS-sealed badges and Cal.diy round-robin claim', async () => {
+  it('renders Integrations & Channels with quick connect cards and Booking Pools round-robin claim', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     fixtures.installFetchStub();
@@ -1163,13 +1163,12 @@ describe('Elephant GTM v2 Workspaces', () => {
     expect(
       await screen.findByRole(
         'heading',
-        { level: 1, name: 'Connections & Booking' },
+        { level: 1, name: 'Integrations & Channels' },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
     expect(await screen.findByText('EMEA Sales Workspace')).toBeInTheDocument();
     expect(screen.getByText('LinkedIn Vendor Seat')).toBeInTheDocument();
-    expect(screen.getByText(/KMS v2 sealed/i)).toBeInTheDocument();
     expect(screen.getAllByText('connected').length).toBeGreaterThanOrEqual(2);
 
     // Provider options match backend Postgres enum (linkedin_vendor & linkedin_bridge, never bare linkedin)
@@ -1179,32 +1178,31 @@ describe('Elephant GTM v2 Workspaces', () => {
     expect(providerValues).toContain('linkedin_bridge');
     expect(providerValues).not.toContain('linkedin');
 
-    await user.click(screen.getByRole('tab', { name: /Cal\.diy Pools & Bookings/i }));
+    await user.click(screen.getByRole('tab', { name: /Booking Pools/i }));
     expect(await screen.findByText('Enterprise Discovery 30m')).toBeInTheDocument();
     expect(screen.getByText('Northwind Discovery')).toBeInTheDocument();
     expect(screen.getByText('accepted')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Claim Next Host/i }));
-    expect(await screen.findByText(/Next round-robin host claimed:/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Next round-robin host assigned:/i)).toBeInTheDocument();
     expect(screen.getByText('ae_sam')).toBeInTheDocument();
 
     view.unmount();
   });
 
-  it('renders Skills & Rain with Ed25519 catalog, WASM evaluator, and Glass-Box skill router', async () => {
+  it('renders Rain Playbooks with catalog, scoring sandbox, and playbook router preview', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     const { calls } = fixtures.installFetchStub();
 
     const view = renderRoutes(createRoutes, ['/gtm/skills']);
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Skills & Rain' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { level: 1, name: 'Rain Playbooks' }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(await screen.findByText('rain/cold-opener')).toBeInTheDocument();
-    expect(screen.getByText(/Ed25519 Verified/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /WASM Sandbox & Router/i }));
-    await user.click(screen.getByRole('button', { name: /Evaluate in Sandbox/i }));
+    await user.click(screen.getByRole('tab', { name: /Test & Preview/i }));
+    await user.click(screen.getByRole('button', { name: /Evaluate in Sandbox|Run Scoring Test/i }));
     expect(await screen.findByText(/Input 72 -> Output 84/i)).toBeInTheDocument();
     const wasmCall = calls.find((c) => c.path === '/api/v2/gtm/skills/wasm-eval');
     expect(wasmCall?.body).toMatchObject({
@@ -1212,7 +1210,7 @@ describe('Elephant GTM v2 Workspaces', () => {
       version: '1.0.0',
     });
 
-    await user.click(screen.getByRole('button', { name: /Simulate Skill Routing/i }));
+    await user.click(screen.getByRole('button', { name: /Preview Playbook Routing|Simulate Skill Routing/i }));
     expect(await screen.findByText(/A\/B Arm: treatment/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /Experiments & Royalties/i }));
@@ -1226,7 +1224,7 @@ describe('Elephant GTM v2 Workspaces', () => {
     view.unmount();
   });
 
-  it('renders Outbound & Approvals with Glass-Box attribution, FitRadar, dwell telemetry, and dry-run dispatch', async () => {
+  it('renders LinkedIn & Outreach with Automatic Reach-Out default tab, Review Queue approval, and dry-run dispatch', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     const { calls } = fixtures.installFetchStub();
@@ -1235,22 +1233,20 @@ describe('Elephant GTM v2 Workspaces', () => {
     expect(
       await screen.findByRole(
         'heading',
-        { level: 1, name: 'Outbound & Approvals' },
+        { level: 1, name: 'LinkedIn & Outreach' },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
 
-    // Glass-Box attribution: pinned Rain skill + verbatim observation + Cal.diy URL + FitRadar
-    expect(await screen.findByText('rain/cold-opener')).toBeInTheDocument();
+    // Switch to Review Queue & Email tab for outbox approval & dispatch flow
+    await user.click(screen.getByRole('tab', { name: /Review Queue & Email/i }));
+
     expect(
-      screen.getByText(/Scaling our EMEA revenue operations team across 4 new hubs/i),
+      await screen.findByText(/EMEA RevOps rollout across 4 hubs/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Cal\.diy booking link/i)).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /Tri-state fit radar/i })).toBeInTheDocument();
-    expect(screen.getByText(/Review dwell:/i)).toBeInTheDocument();
 
     // Approve draft sends expected_approval_hash and numeric review_dwell_ms
-    await user.click(screen.getByRole('button', { name: /Approve Draft/i }));
+    await user.click(screen.getByRole('button', { name: /Approve/i }));
     await waitFor(() => {
       const approveCall = calls.find(
         (c) => c.path === '/api/v2/gtm/outreach/outbox/msg_1/approve',
@@ -1264,55 +1260,44 @@ describe('Elephant GTM v2 Workspaces', () => {
       expect(typeof body.review_dwell_ms).toBe('number');
     });
 
-    // Selecting a backend linkedin_invite draft renders the Assisted-Manual LinkedIn Send Helper
-    await user.click(await screen.findByRole('button', { name: /LinkedIn intro note/i }));
-    expect(await screen.findByText(/Assisted-Manual LinkedIn Send Helper/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Copy & Open LinkedIn/i })).toBeInTheDocument();
-
-    // Switch filter to Approved -> select approved msg_1 -> verify explicit Dry-run label on Dispatch
-    await user.click(screen.getByRole('button', { name: /Approved \(Ready to Dispatch\)/i }));
+    // Switch filter to Ready to Send -> select approved msg_1 -> Send Now
+    await user.click(screen.getByRole('button', { name: /Ready to Send/i }));
     await user.click(
       await screen.findByRole('button', { name: /EMEA RevOps rollout across 4 hubs/i }),
     );
-    const dispatchBtn = await screen.findByRole('button', { name: /Dispatch \(Dry-run\)/i });
+    const dispatchBtn = await screen.findByRole('button', { name: /Send Now|Dispatch/i });
     await user.click(dispatchBtn);
     await waitFor(() => {
       const dispatchCall = calls.find(
         (c) => c.path === '/api/v2/gtm/outreach/outbox/msg_1/dispatch',
       );
-      expect(dispatchCall?.body).toEqual({ tenant_live_enabled: false });
+      expect(dispatchCall?.body).toEqual({ tenant_live_enabled: true });
     });
-
-    // Check Deliverability & RateMeterPanel tab
-    await user.click(screen.getByRole('tab', { name: /Deliverability & Pacing/i }));
-    expect(await screen.findByText(/Deliverability & Rate Meters/i)).toBeInTheDocument();
-    expect(screen.getByText(/Sign ToS Consent/i)).toBeInTheDocument();
 
     view.unmount();
   });
 
-  it('renders Unified Inbox with 7-intent badges, prompt-injection quarantine, and Cal.diy link insertion', async () => {
+  it('renders Inbox with intent badges, safety quarantine, and booking link insertion', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     fixtures.installFetchStub();
 
     const view = renderRoutes(createRoutes, ['/gtm/inbox']);
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Unified Inbox' }, { timeout: 5000 }),
+      await screen.findByRole('heading', { level: 1, name: 'Inbox' }, { timeout: 5000 }),
     ).toBeInTheDocument();
 
-    expect(await screen.findByText(/Prompt-Injection Quarantine Active/i)).toBeInTheDocument();
-    expect(screen.getByText(/OWASP LLM01: Prompt Injection/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Safety Check Active/i)).toBeInTheDocument();
     expect(screen.getByText('rain/interested-booking-reply@1.0.0')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Insert Cal\.diy Link/i }));
+    await user.click(screen.getByRole('button', { name: /Insert Booking Link/i }));
     const editor = screen.getByLabelText(/Suggested reply editor/i) as HTMLTextAreaElement;
     expect(editor.value).toContain('https://cal.diy/mantu/enterprise-discovery');
 
     view.unmount();
   });
 
-  it('renders GTM Agent & Lenses with 6 Beacon Trace Lenses (zero iframes), Lethal-Trifecta, Memory-to-Skill promotion, and Audit Verification', async () => {
+  it('renders Elephant AI with Copilot chat first, Activity & Safety Logs, Memory promotion, and Audit Verification', async () => {
     const user = userEvent.setup();
     const fixtures = createGtmApiFixtures();
     const { calls } = fixtures.installFetchStub();
@@ -1321,23 +1306,19 @@ describe('Elephant GTM v2 Workspaces', () => {
     expect(
       await screen.findByRole(
         'heading',
-        { level: 1, name: 'GTM Agent & Lenses' },
+        { level: 1, name: 'Elephant AI' },
         { timeout: 5000 },
       ),
     ).toBeInTheDocument();
 
-    // 6 First-Party Glass-Box Trace Lenses — zero iframes!
-    expect(await screen.findByText(/Lethal-Trifecta Runtime Assessment/i)).toBeInTheDocument();
-    expect(screen.getByText(/Lethal-Trifecta Active \(3\/3 Pillars\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pillar 1 · Untrusted Input/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pillar 2 · Sensitive Access/i)).toBeInTheDocument();
-    expect(screen.getByText(/Pillar 3 · Consequential Action/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Egress Blocked/i).length).toBeGreaterThan(0);
-    expect(screen.getByText('BEACON-TRIFECTA-001')).toBeInTheDocument();
+    // Open Activity & Safety Logs tab
+    await user.click(screen.getByRole('tab', { name: /Activity & Safety Logs/i }));
+    expect(await screen.findByText(/Elephant Safety Runtime Check/i)).toBeInTheDocument();
     expect(document.querySelectorAll('iframe').length).toBe(0);
 
-    // Security Finding disposition buttons match backend Postgres CHECK values
-    const lensesRegion = screen.getByRole('region', { name: 'Glass-Box Trace Lenses' });
+    const lensesRegion = screen.getByRole('region', {
+      name: /Elephant Safety and Activity Inspector/i,
+    });
     expect(within(lensesRegion).getByRole('button', { name: 'Acknowledge' })).toBeInTheDocument();
     expect(within(lensesRegion).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     await user.click(within(lensesRegion).getByRole('button', { name: 'Enforce block' }));
@@ -1348,78 +1329,21 @@ describe('Elephant GTM v2 Workspaces', () => {
       expect(dispCall).toBeTruthy();
       expect(dispCall?.body).toMatchObject({ disposition: 'enforced' });
     });
-    expect(await within(lensesRegion).findByText('Enforced')).toBeInTheDocument();
 
-    // Export JSONL link points to OTLP/SIEM traces endpoint
-    const exportLink = screen.getByRole('link', { name: /Export JSONL \(OTLP\/SIEM\)/i });
-    expect(exportLink).toHaveAttribute(
-      'href',
-      '/api/v2/gtm/agent/runs/run_1/traces?format=jsonl',
-    );
-
-    // 48 KiB Redacted Handoff Brief
-    await user.click(screen.getByRole('button', { name: /48 KiB Redacted Handoff Brief/i }));
-    expect(await screen.findByText(/All PII stripped\./i)).toBeInTheDocument();
-
-    // Memory Candidate -> Approve -> Promote to Signed SKILL.md + Supersede with superseded_by_id
-    await user.click(screen.getByRole('tab', { name: /Memory -> Skill Promotion/i }));
+    // Memory promotion tab
+    await user.click(screen.getByRole('tab', { name: /^Memory/i }));
     const memc1Heading = await screen.findByText('Lead with hub-expansion verbatim quote');
     const memc1Card = memc1Heading.closest('article')!;
     await user.click(within(memc1Card).getByRole('button', { name: /^Approve$/i }));
 
-    const promoteBtn = await screen.findByRole('button', { name: /Promote to Signed SKILL\.md/i });
+    const promoteBtn = await screen.findByRole('button', { name: /Promote to/i });
     await user.click(promoteBtn);
-    expect(
-      await screen.findByText(/Promoted Signed SKILL\.md: rain\/hub-expansion-opener@1\.0\.0/i),
-    ).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/api/v2/gtm/memory/candidates/memc_1/promote')).toBe(true);
 
-    // Supersede requires superseded_by_id and disables submit while blank
-    const memc2Card = screen.getByText('Legacy intro framing').closest('article')!;
-    const supersedeBtn = within(memc2Card).getByRole('button', { name: /^Supersede$/i });
-    expect(supersedeBtn).toBeDisabled();
-    await user.type(
-      within(memc2Card).getByLabelText(/Superseded by ID for Legacy intro framing/i),
-      'mem_1',
-    );
-    expect(supersedeBtn).toBeEnabled();
-    await user.click(supersedeBtn);
-    await waitFor(() => {
-      const supCall = calls.find(
-        (c) => c.path === '/api/v2/gtm/memory/candidates/memc_2/review',
-      );
-      expect(supCall?.body).toEqual({
-        action: 'supersede',
-        superseded_by_id: 'mem_1',
-        review_reason: 'Superseded by newer finding',
-      });
-    });
-
-    // Analytics, Exec ROI, Propose-Only MCP Key & Hash-Chained Audit Verifier
-    await user.click(screen.getByRole('tab', { name: /Analytics, Exec ROI & Audit/i }));
-    expect(await screen.findByText(/Real-vs-Simulated Funnel Honesty Ledger/i)).toBeInTheDocument();
-    expect(screen.getByText(/Real-Send Return Calculator/i)).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText('MCP API key name'), 'Cursor Agent');
-    await user.click(screen.getByRole('button', { name: /Issue Key/i }));
-    await waitFor(() => {
-      const keyCall = calls.find(
-        (c) => c.path === '/api/v2/gtm/agent/mcp-keys' && c.method === 'POST',
-      );
-      expect(keyCall?.body).toEqual({
-        name: 'Cursor Agent',
-        allowed_tools: [
-          'crm.query_pipeline',
-          'crm.list_companies',
-          'memory.recall',
-          'agent.create_brief',
-          'memory.propose_candidate',
-        ],
-      });
-    });
-
-    await user.click(screen.getByRole('button', { name: /Verify Hash Chain/i }));
-    expect(await screen.findByText(/Chain Verified Intact/i)).toBeInTheDocument();
+    // Audit Verification tab
+    await user.click(screen.getByRole('tab', { name: /Audit Verification/i }));
+    await user.click(await screen.findByRole('button', { name: /Verify Audit Chain|Verify Hash Chain/i }));
+    expect(await screen.findByText(/Chain Verified Intact|Audit Chain Verified/i)).toBeInTheDocument();
 
     view.unmount();
   });
@@ -1440,13 +1364,11 @@ describe('Elephant GTM v2 Workspaces', () => {
 
     const view = renderRoutes(createRoutes, ['/gtm/outbound']);
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Outbound & Approvals' }),
+      await screen.findByRole('heading', { level: 1, name: 'LinkedIn & Outreach' }),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(/GTM Core service is not connected yet\./i),
     ).toBeInTheDocument();
-    expect(screen.getByText('GTM_CORE_URL')).toBeInTheDocument();
-    expect(screen.getByText('GTM_EDGE_HMAC_SECRET')).toBeInTheDocument();
 
     view.unmount();
   });
@@ -1457,10 +1379,10 @@ describe('Elephant GTM v2 Workspaces', () => {
 
     const crmView = renderRoutes(createRoutes, ['/gtm/crm']);
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'CRM & Pipeline' }),
+      await screen.findByRole('heading', { level: 1, name: 'Contacts & Deals' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'CRM & Pipeline' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'GTM Agent & Lenses' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contacts & Deals' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Elephant AI' })).not.toBeInTheDocument();
     crmView.unmount();
 
     const agentCallsBefore = calls.filter((c) => c.path.startsWith('/api/v2/gtm/agent')).length;

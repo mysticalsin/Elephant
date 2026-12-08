@@ -222,7 +222,8 @@ export type LinkedinJobOp =
   | 'sync_conversations'
   | 'sync_messages'
   | 'withdraw_invite'
-  | 'resolve_identity';
+  | 'resolve_identity'
+  | 'sync_me';
 
 export type LinkedinJobStatus =
   | 'queued'
@@ -261,6 +262,146 @@ export interface LinkedinBridgeJob {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  autopilot_campaign_id?: string | null | undefined;
+  autopilot_enrollment_id?: string | null | undefined;
+}
+
+export type LinkedinAutopilotStepKind =
+  | 'connect_or_dm'
+  | 'dm_followup'
+  | 'video_or_landing_touch'
+  | 'booking_nudge';
+
+export interface LinkedinAutopilotStep {
+  step_number: number;
+  kind: LinkedinAutopilotStepKind;
+  delay_days: number;
+  template: string;
+  attach_booking_slug?: string | null;
+  attach_landing_slug?: string | null;
+  attach_video_title?: string | null;
+  auto_personalize: boolean;
+}
+
+export interface LinkedinAutopilotCampaignStats {
+  enrolled: number;
+  active: number;
+  sent: number;
+  replied: number;
+  booked: number;
+}
+
+export interface LinkedinAutopilotCampaign {
+  id: string;
+  name: string;
+  status: 'active' | 'paused';
+  mode: 'autopilot' | 'review_first';
+  target_persona: string;
+  fallback_dm_to_invite: boolean;
+  stop_on_reply: boolean;
+  daily_new_prospects_cap: number;
+  steps: LinkedinAutopilotStep[];
+  stats: LinkedinAutopilotCampaignStats;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LinkedinAutopilotEnrollmentStatus =
+  | 'queued'
+  | 'in_progress'
+  | 'waiting_delay'
+  | 'replied'
+  | 'completed'
+  | 'paused'
+  | 'failed';
+
+export interface LinkedinAutopilotHistoryEntry {
+  step: number;
+  action: string;
+  preview: string;
+  at: string;
+  job_id?: string;
+}
+
+export interface LinkedinAutopilotEnrollment {
+  id: string;
+  campaign_id: string;
+  contact_id?: string | null;
+  candidate_id?: string | null;
+  full_name: string;
+  headline: string;
+  company: string;
+  linkedin_url: string;
+  status: LinkedinAutopilotEnrollmentStatus;
+  current_step: number;
+  next_run_at: string | null;
+  last_job_id?: string | null;
+  last_message_preview?: string | null;
+  history: LinkedinAutopilotHistoryEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateAutopilotCampaignInput {
+  name: string;
+  status?: 'active' | 'paused' | undefined;
+  mode?: 'autopilot' | 'review_first' | undefined;
+  target_persona?: string | undefined;
+  fallback_dm_to_invite?: boolean | undefined;
+  stop_on_reply?: boolean | undefined;
+  daily_new_prospects_cap?: number | undefined;
+  steps?: LinkedinAutopilotStep[] | undefined;
+}
+
+export interface UpdateAutopilotCampaignInput {
+  name?: string | undefined;
+  status?: 'active' | 'paused' | undefined;
+  mode?: 'autopilot' | 'review_first' | undefined;
+  target_persona?: string | undefined;
+  fallback_dm_to_invite?: boolean | undefined;
+  stop_on_reply?: boolean | undefined;
+  daily_new_prospects_cap?: number | undefined;
+  steps?: LinkedinAutopilotStep[] | undefined;
+}
+
+export interface EnrollAutopilotInput {
+  contact_ids?: string[] | undefined;
+  candidate_ids?: string[] | undefined;
+  linkedin_urls?: string[] | string | undefined;
+}
+
+export interface ListAutopilotCampaignsResponse {
+  ok: boolean;
+  campaigns: LinkedinAutopilotCampaign[];
+}
+
+export interface ListAutopilotEnrollmentsResponse {
+  ok: boolean;
+  campaign: LinkedinAutopilotCampaign;
+  enrollments: LinkedinAutopilotEnrollment[];
+}
+
+export interface EnrollAutopilotResponse {
+  ok: boolean;
+  enrolled: LinkedinAutopilotEnrollment[];
+  skipped_duplicates: number;
+  campaign: LinkedinAutopilotCampaign;
+}
+
+export interface RunAutopilotNowResponse {
+  ok: boolean;
+  checked: number;
+  dispatched: number;
+  replied_stopped: number;
+  paused_or_blocked: number;
+  jobs_created: LinkedinBridgeJob[];
+  campaign: LinkedinAutopilotCampaign;
+  enrollments: LinkedinAutopilotEnrollment[];
+}
+
+export interface TestBridgeSyncResponse {
+  ok: boolean;
+  queued_jobs: LinkedinBridgeJob[];
 }
 
 export interface ListConversationsResponse {
@@ -328,7 +469,14 @@ export const LINKEDIN_BRIDGE_KEYS = {
   candidates: (search?: string) =>
     ['gtm-v2', 'linkedin-bridge', 'candidates', search ?? ''] as const,
   jobs: (status?: string) => ['gtm-v2', 'linkedin-bridge', 'jobs', status ?? 'all'] as const,
+  autopilotCampaigns: () => ['gtm-v2', 'linkedin-bridge', 'autopilot', 'campaigns'] as const,
+  autopilotEnrollments: (campaignId: string) =>
+    ['gtm-v2', 'linkedin-bridge', 'autopilot', 'enrollments', campaignId] as const,
 };
+
+export function downloadExtensionZipUrl(): string {
+  return '/api/v2/gtm/linkedin/extension/download';
+}
 
 // ===========================================================================
 // Typed API Clients (`/api/v2/gtm/linkedin/*`)
@@ -481,6 +629,100 @@ export function withdrawBridgeJob(
   });
 }
 
+export function testBridgeSync(): Promise<TestBridgeSyncResponse> {
+  return gtmV2Fetch<TestBridgeSyncResponse>('/linkedin/bridge/test-sync', {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function listAutopilotCampaigns(
+  signal?: AbortSignal,
+): Promise<ListAutopilotCampaignsResponse> {
+  return gtmV2Fetch<ListAutopilotCampaignsResponse>('/linkedin/autopilot/campaigns', {
+    ...(signal ? { signal } : {}),
+  });
+}
+
+export function createAutopilotCampaign(
+  input: CreateAutopilotCampaignInput,
+): Promise<{ ok: boolean; campaign: LinkedinAutopilotCampaign }> {
+  return gtmV2Fetch<{ ok: boolean; campaign: LinkedinAutopilotCampaign }>(
+    '/linkedin/autopilot/campaigns',
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+}
+
+export function updateAutopilotCampaign(
+  campaignId: string,
+  patch: UpdateAutopilotCampaignInput,
+): Promise<{ ok: boolean; campaign: LinkedinAutopilotCampaign }> {
+  return gtmV2Fetch<{ ok: boolean; campaign: LinkedinAutopilotCampaign }>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}`,
+    {
+      method: 'PATCH',
+      body: patch,
+    },
+  );
+}
+
+export function deleteAutopilotCampaign(
+  campaignId: string,
+): Promise<{ ok: boolean; deleted: boolean; deleted_enrollments: number }> {
+  return gtmV2Fetch<{ ok: boolean; deleted: boolean; deleted_enrollments: number }>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export function listAutopilotEnrollments(
+  campaignId: string,
+  signal?: AbortSignal,
+): Promise<ListAutopilotEnrollmentsResponse> {
+  return gtmV2Fetch<ListAutopilotEnrollmentsResponse>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}/enrollments`,
+    { ...(signal ? { signal } : {}) },
+  );
+}
+
+export function enrollAutopilotProspects(
+  campaignId: string,
+  input: EnrollAutopilotInput,
+): Promise<EnrollAutopilotResponse> {
+  return gtmV2Fetch<EnrollAutopilotResponse>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}/enroll`,
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+}
+
+export function deleteAutopilotEnrollment(
+  campaignId: string,
+  enrollmentId: string,
+): Promise<{ ok: boolean; deleted: boolean }> {
+  return gtmV2Fetch<{ ok: boolean; deleted: boolean }>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}/enrollments/${encodeURIComponent(enrollmentId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function runAutopilotNow(campaignId: string): Promise<RunAutopilotNowResponse> {
+  return gtmV2Fetch<RunAutopilotNowResponse>(
+    `/linkedin/autopilot/campaigns/${encodeURIComponent(campaignId)}/run-now`,
+    {
+      method: 'POST',
+      body: {},
+    },
+  );
+}
+
 // ===========================================================================
 // TanStack Query Hooks
 // ===========================================================================
@@ -530,6 +772,25 @@ export function useBridgeJobs(status?: string) {
   });
 }
 
+export function useAutopilotCampaigns() {
+  return useQuery({
+    queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns(),
+    queryFn: ({ signal }) => listAutopilotCampaigns(signal),
+    refetchInterval: 20_000,
+    retry: false,
+  });
+}
+
+export function useAutopilotEnrollments(campaignId: string | null) {
+  return useQuery({
+    queryKey: LINKEDIN_BRIDGE_KEYS.autopilotEnrollments(campaignId ?? ''),
+    queryFn: ({ signal }) => listAutopilotEnrollments(campaignId!, signal),
+    enabled: Boolean(campaignId),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
 export function usePairBridge() {
   const qc = useQueryClient();
   return useMutation({
@@ -556,6 +817,96 @@ export function useUpdateBridgePolicy() {
     mutationFn: (patch: Partial<LinkedinBridgePolicy>) => updateBridgePolicy(patch),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.status() });
+    },
+  });
+}
+
+export function useTestBridgeSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => testBridgeSync(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.status() });
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.jobs() });
+    },
+  });
+}
+
+export function useCreateAutopilotCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateAutopilotCampaignInput) => createAutopilotCampaign(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+    },
+  });
+}
+
+export function useUpdateAutopilotCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { campaignId: string; patch: UpdateAutopilotCampaignInput }) =>
+      updateAutopilotCampaign(vars.campaignId, vars.patch),
+    onSuccess: (_res, vars) => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+      void qc.invalidateQueries({
+        queryKey: LINKEDIN_BRIDGE_KEYS.autopilotEnrollments(vars.campaignId),
+      });
+    },
+  });
+}
+
+export function useDeleteAutopilotCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (campaignId: string) => deleteAutopilotCampaign(campaignId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+    },
+  });
+}
+
+export function useEnrollAutopilot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { campaignId: string; input: EnrollAutopilotInput }) =>
+      enrollAutopilotProspects(vars.campaignId, vars.input),
+    onSuccess: (_res, vars) => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+      void qc.invalidateQueries({
+        queryKey: LINKEDIN_BRIDGE_KEYS.autopilotEnrollments(vars.campaignId),
+      });
+    },
+  });
+}
+
+export function useDeleteAutopilotEnrollment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { campaignId: string; enrollmentId: string }) =>
+      deleteAutopilotEnrollment(vars.campaignId, vars.enrollmentId),
+    onSuccess: (_res, vars) => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+      void qc.invalidateQueries({
+        queryKey: LINKEDIN_BRIDGE_KEYS.autopilotEnrollments(vars.campaignId),
+      });
+    },
+  });
+}
+
+export function useRunAutopilotNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (campaignId: string) => runAutopilotNow(campaignId),
+    onSuccess: (_res, campaignId) => {
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.autopilotCampaigns() });
+      void qc.invalidateQueries({
+        queryKey: LINKEDIN_BRIDGE_KEYS.autopilotEnrollments(campaignId),
+      });
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.conversations() });
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.jobs() });
+      void qc.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.status() });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'outbox'] });
     },
   });
 }

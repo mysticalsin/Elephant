@@ -329,63 +329,63 @@ export default function MacroTasksPage() {
                 <Link to={task.source_ref.href} className="hover:underline">
                   {task.source_ref.label}
                 </Link>
+                  <button
+                    type="button"
+                    onClick={() => openSplit(normalizeSplitRoute(task.source_ref!.href))}
+                    title="Open source in Split View"
+                    className="ml-0.5 text-ardoise hover:text-heading"
+                  >
+                    <Columns2 className="size-2.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-1">
+              {colIdx > 0 ? (
                 <button
                   type="button"
-                  onClick={() => openSplit(normalizeSplitRoute(task.source_ref!.href))}
-                  title="Open source in Split Pane"
-                  className="ml-0.5 text-ardoise hover:text-heading"
+                  onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx - 1]!.id)}
+                  title={`Move to ${STATUS_COLUMNS[colIdx - 1]!.label}`}
+                  aria-label={`Move ${task.title} back`}
+                  className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
                 >
-                  <Columns2 className="size-2.5" aria-hidden="true" />
+                  <ArrowLeft className="size-3" aria-hidden="true" />
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+              {colIdx < STATUS_COLUMNS.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx + 1]!.id)}
+                  title={`Move to ${STATUS_COLUMNS[colIdx + 1]!.label}`}
+                  aria-label={`Advance ${task.title}`}
+                  className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
+                >
+                  <ArrowRight className="size-3" aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeBlockTask(task);
+                  setSlotDate(task.due_date || todayDateInput());
+                }}
+                className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-bruine/60 px-2.5 text-[11px] font-semibold text-averse transition-colors hover:border-pousse hover:bg-pousse dark:bg-muted dark:text-foreground dark:hover:text-averse"
+              >
+                <CalendarClock className="size-3" aria-hidden="true" />
+                <span>{slotLabel ? 'Reschedule' : 'Time-block'}</span>
+              </button>
+              {slotLabel ? (
+                <button
+                  type="button"
+                  onClick={() => void handleClearTimeBlock(task)}
+                  className="text-[10px] font-medium text-ardoise hover:underline"
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
           </div>
-
-          <div className="flex items-center gap-1">
-            {colIdx > 0 ? (
-              <button
-                type="button"
-                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx - 1]!.id)}
-                title={`Move to ${STATUS_COLUMNS[colIdx - 1]!.label}`}
-                aria-label={`Move ${task.title} back`}
-                className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
-              >
-                <ArrowLeft className="size-3" aria-hidden="true" />
-              </button>
-            ) : null}
-            {colIdx < STATUS_COLUMNS.length - 1 ? (
-              <button
-                type="button"
-                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx + 1]!.id)}
-                title={`Move to ${STATUS_COLUMNS[colIdx + 1]!.label}`}
-                aria-label={`Advance ${task.title}`}
-                className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
-              >
-                <ArrowRight className="size-3" aria-hidden="true" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                setTimeBlockTask(task);
-                setSlotDate(task.due_date || todayDateInput());
-              }}
-              className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-bruine/60 px-2.5 text-[11px] font-semibold text-averse transition-colors hover:border-pousse hover:bg-pousse dark:bg-muted dark:text-foreground dark:hover:text-averse"
-            >
-              <CalendarClock className="size-3" aria-hidden="true" />
-              <span>{slotLabel ? 'Reschedule' : 'Time-block'}</span>
-            </button>
-            {slotLabel ? (
-              <button
-                type="button"
-                onClick={() => void handleClearTimeBlock(task)}
-                className="text-[10px] font-medium text-ardoise hover:underline"
-              >
-                Clear
-              </button>
-            ) : null}
-          </div>
-        </div>
       </article>
     );
   }
@@ -396,7 +396,7 @@ export default function MacroTasksPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Elephant Macro OS
+            Elephant Workspace
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-heading">Tasks</h1>
         </div>
@@ -445,7 +445,7 @@ export default function MacroTasksPage() {
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Add a founder action (e.g. Send Qonto mutual NDA via DocuSign)..."
+            placeholder="Add a founder action (e.g. Send Qonto mutual NDA via Elephant Sign)..."
             aria-label="New task title"
             className="h-9 min-w-[14rem] flex-1 rounded-xl border border-border bg-bruine/40 px-3 text-sm text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40"
           />
@@ -644,7 +644,7 @@ export default function MacroTasksPage() {
             Time-block on Calendar
           </DialogTitle>
           <DialogDescription className="text-xs text-ardoise dark:text-muted-foreground">
-            Reserve a focus block for "{timeBlockTask?.title}" directly on the shared Macro Calendar.
+            Reserve a focus block for &ldquo;{timeBlockTask?.title}&rdquo; directly on the shared Elephant Calendar.
           </DialogDescription>
           <form onSubmit={(e) => void handleSaveTimeBlock(e)} className="mt-4 grid gap-3.5">
             <label className="grid gap-1 text-xs font-medium text-heading">

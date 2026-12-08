@@ -207,10 +207,10 @@ export default function MacroCalendarPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Elephant Macro OS
+            Elephant Workspace
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-heading">
-            Calendar &amp; Live Scheduling
+            Calendar &amp; Booking
           </h1>
         </div>
 
@@ -467,10 +467,10 @@ export default function MacroCalendarPage() {
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-                  Live Booking Links
+                  Elephant Booking
                 </p>
                 <h2 className="font-display text-base font-bold text-heading">
-                  Scheduling Pools
+                  Booking Links
                 </h2>
               </div>
               <Users className="size-4 text-ardoise" aria-hidden="true" />
@@ -525,7 +525,7 @@ export default function MacroCalendarPage() {
             </div>
           </section>
 
-          {/* Unscheduled Macro Tasks */}
+          {/* Unscheduled Tasks */}
           <section className="rounded-2xl border border-border bg-card p-4 shadow-card">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>

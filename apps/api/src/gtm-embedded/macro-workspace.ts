@@ -413,8 +413,8 @@ function buildGroundedChatReply(
     const body = [
       `Grounded deal brief for ${matchedDeal.title} (${formatMoneyUsd(matchedDeal.amount_minor)}, stage: ${matchedDeal.stage}):`,
       `- Account: ${co ? `${co.name} (${co.industry}, fit ${co.fit_score}/100)` : 'Linked account'}`,
-      `- Champion: ${ct ? `${ct.full_name}, ${ct.title} (${ct.primary_email ?? 'email pending'})` : 'Assign primary contact in CRM'}`,
-      `- Recommended next move: attach a tailored landing page in Landing Studio (/landings), include the Rain Founders Discovery link (/book/founders-discovery), and stage the mutual agreement in DocuSign Studio (/sign).`,
+      `- Champion: ${ct ? `${ct.full_name}, ${ct.title} (${ct.primary_email ?? 'email pending'})` : 'Assign primary contact in Contacts & Deals (/gtm/crm)'}`,
+      `- Recommended next move: attach a tailored landing page in Landing Pages (/landings), include the Elephant Booking Founders Discovery link (/book/founders-discovery), update Contacts & Deals (/gtm/crm), and stage the mutual agreement in Elephant Sign (/sign).`,
     ].join('\n');
     return { body, mentions };
   }
@@ -434,13 +434,13 @@ function buildGroundedChatReply(
       ? topDeals
           .map((d) => `- ${d.title}: ${formatMoneyUsd(d.amount_minor)} (${d.stage})`)
           .join('\n')
-      : '- No active deals logged yet. Create a deal via C -> New CRM Deal.';
+      : '- No active deals logged yet. Create a deal via C -> New Deal in Contacts & Deals (/gtm/crm).';
 
   const body = [
-    `Selix live synthesis for ${channelName}:`,
-    `Active pipeline stands at ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} deals, with ${openTasks.length} open workspace tasks and ${snapshot.envelopes.length} e-signature envelopes tracked.`,
+    `Elephant AI live synthesis for ${channelName}:`,
+    `Active pipeline in Contacts & Deals (/gtm/crm) stands at ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} deals, with ${openTasks.length} open Tasks and ${snapshot.envelopes.length} Elephant Sign (/sign) envelopes tracked.`,
     dealBullets,
-    `Suggested action: press \\ to split CRM Pipeline beside this thread, convert key follow-ups into time-blocked tasks, or open Selix Agent (/gtm/agent) to route signed Rain skills for your next sequence.`,
+    `Suggested action: press \\ to split Contacts & Deals (/gtm/crm) beside this thread, publish a tailored deck in Landing Pages (/landings), stage agreements in Elephant Sign (/sign), or open Elephant AI (/gtm/agent) to route signed Rain skills for your next sequence.`,
   ].join('\n');
 
   return { body, mentions };
@@ -458,11 +458,11 @@ function buildGroundedDocBlock(
   const topContacts = snapshot.contacts.slice(0, 3);
 
   const lines = [
-    `### Selix Synthesis: ${prompt}`,
+    `### Elephant AI Synthesis: ${prompt}`,
     '',
     `Grounded in live Elephant workspace state for **${doc.title}**:`,
     '',
-    `- **Pipeline Coverage:** ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} active deals`,
+    `- **Pipeline Coverage (Contacts & Deals):** ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} active deals`,
     ...topDeals.map(
       (d) => `- **Priority Deal:** ${d.title} (${formatMoneyUsd(d.amount_minor)}, stage \`${d.stage}\`)`,
     ),
@@ -473,8 +473,8 @@ function buildGroundedDocBlock(
       : []),
     '- **Execution Checklist:**',
     '  - [ ] Verify latest buyer observation citations before sending outreach',
-    '  - [ ] Attach live booking link (`/book/founders-discovery`) and Vision proof reel',
-    '  - [ ] Prepare mutual agreement in DocuSign Studio (`/sign`) for 1-click closing',
+    '  - [ ] Attach live Elephant Booking link (`/book/founders-discovery`) and Landing Pages (`/landings`) proof reel',
+    '  - [ ] Prepare mutual agreement in Elephant Sign (`/sign`) for 1-click closing',
   ];
   return lines.join('\n');
 }
@@ -493,8 +493,8 @@ function dateOnlyAtOffset(baseMs: number, dayOffset: number): string {
 }
 
 /**
- * Seeds the collaborative Macro OS workspace (5 channels, 3 founder DMs, threaded messages
- * with curved-spine replies & structured mentions, 4 rich Macro Docs, and 6 Macro Tasks with
+ * Seeds the collaborative Elephant OS workspace (5 channels, 3 founder DMs, threaded messages
+ * with curved-spine replies & structured mentions, 4 rich Docs, and 6 Tasks with
  * calendar time-blocks). Idempotent: exits immediately when channels already exist.
  */
 export async function seedMacroWorkspace(
@@ -527,7 +527,7 @@ export async function seedMacroWorkspace(
       slug: 'gtm-outbound',
       name: '#gtm-outbound',
       kind: 'channel',
-      topic: 'LinkedIn Aria bridge, sequences, and high-signal outreach',
+      topic: 'LinkedIn Autopilot, sequences, and warm buyer outreach',
       member_emails: FOUNDER_EMAILS,
       pinned: true,
       created_by: 'tony.walteur@gmail.com',
@@ -566,7 +566,7 @@ export async function seedMacroWorkspace(
       slug: 'rain-skills',
       name: '#rain-skills',
       kind: 'channel',
-      topic: 'Signed Rain playbooks and Selix prompt craft',
+      topic: 'Rain playbooks and Elephant AI prompt craft',
       member_emails: FOUNDER_EMAILS,
       pinned: false,
       created_by: 'tony.walteur@gmail.com',
@@ -602,13 +602,13 @@ export async function seedMacroWorkspace(
     {
       id: 'dm_selix',
       tenant_id: tenantId,
-      slug: 'dm-selix',
-      name: 'Selix AI',
+      slug: 'dm-elephant-ai',
+      name: 'Elephant AI',
       kind: 'dm',
-      topic: 'Direct AI copilot thread powered by LM Studio & Edge AI',
+      topic: 'Direct AI copilot thread powered by Local GPU & Edge AI',
       member_emails: FOUNDER_EMAILS,
       pinned: true,
-      created_by: 'selix@elephant.rain',
+      created_by: 'ai@elephant.rain',
       created_at: ts(380),
       updated_at: ts(12),
     },
@@ -653,7 +653,7 @@ export async function seedMacroWorkspace(
           kind: 'envelope',
           id: 'env_spendesk_msa',
           label: 'Spendesk Enterprise MSA + DPA',
-          subtitle: 'DocuSign Studio',
+          subtitle: 'Elephant Sign',
           href: '/sign',
         },
       ],
@@ -664,7 +664,7 @@ export async function seedMacroWorkspace(
       attachments: [
         {
           kind: 'envelope',
-          label: 'Open Spendesk Agreement in DocuSign Studio',
+          label: 'Open Spendesk Agreement in Elephant Sign',
           href: '/sign',
         },
       ],
@@ -681,13 +681,13 @@ export async function seedMacroWorkspace(
       author_name: 'Tony Walteur',
       author_email: 'tony.walteur@gmail.com',
       author_role: 'founder',
-      body: 'Nice momentum. Let us split DocuSign Studio beside this channel, attach the Spendesk bespoke landing page with the compliance reel, and send the signing link before 16:00 CET.',
+      body: 'Nice momentum. Let us split Elephant Sign beside this channel, attach the Spendesk bespoke landing page with the compliance reel, and send the signing link before 16:00 CET.',
       mentions: [
         {
           kind: 'landing',
           id: 'land_spendesk_exec',
           label: 'Spendesk Executive Briefing Page',
-          subtitle: 'Landing Studio',
+          subtitle: 'Landing Pages',
           href: '/landings',
         },
       ],
@@ -702,9 +702,9 @@ export async function seedMacroWorkspace(
       tenant_id: tenantId,
       channel_id: 'chan_deals',
       parent_id: 'msg_deals_spendesk_root',
-      author_id: 'selix@elephant.rain',
-      author_name: 'Selix AI',
-      author_email: 'selix@elephant.rain',
+      author_id: 'ai@elephant.rain',
+      author_name: 'Elephant AI',
+      author_email: 'ai@elephant.rain',
       author_role: 'ai',
       body: 'Checked Spendesk observation log: finance and procurement require verifiable SHA-256 approval trails. Highlighted the audit chain verification and GDPR erasure tombstone section in the Enterprise AI Briefing Template.',
       mentions: [
@@ -763,7 +763,7 @@ export async function seedMacroWorkspace(
       author_name: 'Tony Walteur',
       author_email: 'tony.walteur@gmail.com',
       author_role: 'founder',
-      body: 'I sent Camille our /book/founders-discovery slot link from Unified Inbox and queued a tailored Alan briefing deck in Landing Studio.',
+      body: 'I sent Camille our /book/founders-discovery slot link from Unified Inbox and queued a tailored Alan briefing deck in Landing Pages.',
       mentions: [],
       reactions: [{ emoji: '⚡', users: ['Vincent Maquis'] }],
       attachments: [],
@@ -772,7 +772,7 @@ export async function seedMacroWorkspace(
       updated_at: ts(19),
     },
 
-    // #gtm-outbound - Aria bridge + approvals
+    // #gtm-outbound - LinkedIn Sync + approvals
     {
       id: 'msg_outbound_aria_root',
       tenant_id: tenantId,
@@ -782,7 +782,7 @@ export async function seedMacroWorkspace(
       author_name: 'Tony Walteur',
       author_email: 'tony.walteur@gmail.com',
       author_role: 'founder',
-      body: 'Aria LinkedIn Bridge synced 14 high-fit EMEA FinTech profiles under safe daily warmup pacing. Two drafts for @Qonto (Claire Moreau) are waiting in the approval queue with 100% Humanizer pass.',
+      body: 'Elephant LinkedIn Sync paired 14 high-fit EMEA FinTech profiles under safe daily warmup pacing. Two drafts for @Qonto (Claire Moreau) are waiting in the approval queue with 100% Humanizer pass.',
       mentions: [
         {
           kind: 'company',
@@ -794,7 +794,7 @@ export async function seedMacroWorkspace(
         {
           kind: 'doc',
           id: 'doc_aria_safety',
-          label: 'LinkedIn Aria Bridge Safety Policy',
+          label: 'LinkedIn Sync & Autopilot Safety Policy',
           subtitle: 'Guardrails',
           href: '/docs?doc=doc_aria_safety',
         },
@@ -861,7 +861,7 @@ export async function seedMacroWorkspace(
       author_name: 'Tony Walteur',
       author_email: 'tony.walteur@gmail.com',
       author_role: 'founder',
-      body: 'Morning team. Elephant Macro OS is live across Chat, Docs, Tasks, Calendar, CRM, Landings, and DocuSign. Press \\ anytime to tile two workspaces side by side or C to create anything instantly.',
+      body: 'Morning team. Elephant OS is live across Chat, Docs, Tasks, Calendar, Contacts & Deals, Landing Pages, and Elephant Sign. Press \\ anytime to tile two workspaces side by side or C to create anything instantly.',
       mentions: [
         {
           kind: 'doc',
@@ -889,7 +889,7 @@ export async function seedMacroWorkspace(
       author_name: 'Vincent Maquis',
       author_email: 'vincent.maquis@gmail.com',
       author_role: 'founder',
-      body: 'Having #deals on the left and CRM Pipeline on the right cuts context switching to zero. Ready for our 10:00 founder standup.',
+      body: 'Having #deals on the left and Contacts & Deals Pipeline on the right cuts context switching to zero. Ready for our 10:00 founder standup.',
       mentions: [],
       reactions: [{ emoji: '✅', users: ['Tony Walteur'] }],
       attachments: [],
@@ -1006,7 +1006,7 @@ export async function seedMacroWorkspace(
       author_name: 'Yanez Sondagur',
       author_email: 'yanezsondagur@gmail.com',
       author_role: 'founder',
-      body: 'Just refreshed the Spendesk redline notes. Ready to push the final MSA envelope in DocuSign Studio once you give thumbs up.',
+      body: 'Just refreshed the Spendesk redline notes. Ready to push the final MSA envelope in Elephant Sign once you give thumbs up.',
       mentions: [],
       reactions: [{ emoji: '🔥', users: ['Tony Walteur'] }],
       attachments: [],
@@ -1019,16 +1019,16 @@ export async function seedMacroWorkspace(
       tenant_id: tenantId,
       channel_id: 'dm_selix',
       parent_id: null,
-      author_id: 'selix@elephant.rain',
-      author_name: 'Selix AI',
-      author_email: 'selix@elephant.rain',
+      author_id: 'ai@elephant.rain',
+      author_name: 'Elephant AI',
+      author_email: 'ai@elephant.rain',
       author_role: 'ai',
-      body: 'Ready when you are. Ask me anything about live CRM pipeline ($284k across 4 deals), Rain skill routing, meeting prep, or type @Selix inside any channel for a grounded thread reply.',
+      body: 'Ready when you are. Ask me anything about live Contacts & Deals pipeline ($284k across 4 deals), Rain skill routing, meeting prep, or type @Elephant inside any channel for a grounded thread reply.',
       mentions: [
         {
           kind: 'agent',
-          id: 'selix',
-          label: 'Selix AI',
+          id: 'elephant_ai',
+          label: 'Elephant AI',
           subtitle: 'Rain GTM Copilot',
           href: '/gtm/agent',
         },
@@ -1070,8 +1070,8 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
 | Day | Channel | Objective | Guardrail |
 | --- | --- | --- | --- |
 | Day 1 | Email | Cited observation + concise offer | <= 115 words, SHA-256 human approval |
-| Day 3 | LinkedIn | Peer founder note via Aria Bridge | Assisted-manual cap <= 15/day |
-| Day 6 | Email | Tailored Landing Page + Vision proof reel | Personalized \`/p/:slug\` URL |
+| Day 3 | LinkedIn | Peer founder note via Elephant LinkedIn Sync | Assisted-manual cap <= 15/day |
+| Day 6 | Email | Tailored Landing Page + Rain proof reel | Personalized \`/p/:slug\` URL |
 
 > Callout: Always attach at least one verbatim observation URL before queuing approval.
 
@@ -1112,16 +1112,16 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
 - **Economic Buyer:** CRO / VP Revenue Operations / CISO
 - **Trigger Signal:** Multi-country expansion or procurement governance upgrade
 
-## 2. Glass-Box Security & Sovereignty Proof
+## 2. Verified Security & Sovereignty Proof
 - Tenant-isolated edge SQLite persistence with cryptographic audit hash chain
 - Explicit human approval hashes before any external dispatch
-- Local GPU LM Studio support with seamless edge fallback
+- Local GPU inference support with seamless Edge AI fallback
 - One-click GDPR erasure with suppression tombstones
 
 ## 3. Closing Bundle Checklist
-- [ ] Publish bespoke Landing Page (\`/landings\`) with Vision proof reel
+- [ ] Publish bespoke Landing Page (\`/landings\`) with Rain proof reel
 - [ ] Confirm executive walkthrough via \`/book/founders-discovery\`
-- [ ] Send Mutual NDA + MSA envelope via DocuSign Studio (\`/sign\`)
+- [ ] Send Mutual NDA + MSA envelope via Elephant Sign (\`/sign\`)
 
 /prompt Draft a 5-bullet executive briefing tailored for Spendesk procurement and security review.`,
       mentions: [
@@ -1145,19 +1145,19 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       tenant_id: tenantId,
       title: 'Founder Weekly Operating Cadence',
       folder: 'Operations',
-      tags: ['founders', 'cadence', 'macro-os'],
+      tags: ['founders', 'cadence', 'elephant-os'],
       content_md: `# Founder Weekly Operating Cadence
 
 ## Daily 15-Minute Command Rhythm (09:30 CET)
 1. **Inbox & Signals:** Clear Unified Inbox interested replies and objections first.
 2. **Approval Queue:** Review and sign pending Email and LinkedIn drafts.
-3. **Pipeline Split View:** Open \`#deals\` on the left and CRM Pipeline on the right (\`\\\`).
+3. **Pipeline Split View:** Open \`#deals\` on the left and Contacts & Deals Pipeline on the right (\`\\\`).
 4. **Calendar Blocks:** Time-block top 2 closing tasks directly on the weekly grid.
 
 ## Weekly Focus Ownership
-- **Tony Walteur:** Product velocity, Selix AI briefs, enterprise architecture demos.
+- **Tony Walteur:** Product velocity, Elephant AI briefs, enterprise architecture demos.
 - **Vincent Maquis:** FinTech discovery calls, Qonto & Alan expansion, Rain skill curation.
-- **Yanez Sondagur:** Procurement security packets, DocuSign closing, Spendesk MSA.
+- **Yanez Sondagur:** Procurement security packets, Elephant Sign closing, Spendesk MSA.
 
 /prompt Generate today's founder standup priorities from active deals and open tasks.`,
       mentions: [
@@ -1179,14 +1179,14 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
     {
       id: 'doc_aria_safety',
       tenant_id: tenantId,
-      title: 'LinkedIn Aria Bridge Safety Policy',
+      title: 'LinkedIn Sync & Autopilot Safety Policy',
       folder: 'Guardrails',
-      tags: ['linkedin', 'aria', 'deliverability', 'compliance'],
-      content_md: `# LinkedIn Aria Bridge Safety Policy
+      tags: ['linkedin', 'autopilot', 'deliverability', 'compliance'],
+      content_md: `# LinkedIn Sync & Autopilot Safety Policy
 
-## Assisted-Manual Operating Rules
-- Every LinkedIn invite and DM requires explicit founder consent and human approval.
-- Long-lived \`elbr_\` Bearer tokens are stored strictly as SHA-256 hashes server-side.
+## Assisted-Manual & Autopilot Operating Rules
+- Every LinkedIn invite, sequence touch, and DM respects explicit founder consent and human-approved pacing.
+- Long-lived \`elbr_\` Bearer tokens for Elephant LinkedIn Sync are stored strictly as SHA-256 hashes server-side.
 - Automatic DM-to-Invite fallback engages whenever a prospect is not yet a 1st-degree connection.
 
 ## Daily Velocity Ceilings
@@ -1229,7 +1229,7 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
     {
       id: 'task_spendesk_msa',
       tenant_id: tenantId,
-      title: 'Send Spendesk MSA + DPA envelope via DocuSign Studio',
+      title: 'Send Spendesk MSA + DPA envelope via Elephant Sign',
       description:
         'Attach mutual NDA + MSA bundle for Thomas Mercier and link bespoke compliance briefing page before 16:00 CET.',
       status: 'in_progress',
@@ -1248,7 +1248,7 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
         label: '#deals thread',
         href: '/chat?channel=chan_deals',
       },
-      tags: ['closing', 'docusign', 'spendesk'],
+      tags: ['closing', 'elephant-sign', 'spendesk'],
       mentions: [
         {
           kind: 'deal',
@@ -1267,7 +1267,7 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       tenant_id: tenantId,
       title: 'Publish personalized Alan executive landing page & proof reel',
       description:
-        'Tailor Rain Soul theme with InsurTech privacy proof, Vision walkthrough clip, and Camille discovery slot.',
+        'Tailor Rain Soul theme with InsurTech privacy proof, Rain walkthrough clip, and Camille discovery slot.',
       status: 'in_progress',
       priority: 'high',
       assignee_name: 'Tony Walteur',
@@ -1303,7 +1303,7 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
       tenant_id: tenantId,
       title: 'Prep Qonto discovery scorecard & screening reel for Julien',
       description:
-        'Review pan-European RevOps observations and verify 3-minute Vision customer proof playlist before call.',
+        'Review pan-European RevOps observations and verify 3-minute Rain customer proof playlist before call.',
       status: 'todo',
       priority: 'high',
       assignee_name: 'Vincent Maquis',
@@ -1647,16 +1647,15 @@ export async function handleMacroWorkspaceRoute(opts: {
         { createdAt: channel.created_at, updatedAt: nowStr },
       );
 
-      // Trigger instant threaded AI reply when @Selix, /brief, /selix, or in dm_selix
-      const lower = text.toLowerCase();
-      const wantsSelix =
+      // Trigger instant threaded AI reply when @Elephant, @Selix, /ai, /brief, /selix, or in dm_selix
+      const wantsAi =
         channelId === 'dm_selix' ||
+        /@elephant\b/i.test(text) ||
         /@selix\b/i.test(text) ||
-        lower.startsWith('/brief') ||
-        lower.startsWith('/selix');
+        /(?:^|\s)\/(?:ai|brief|selix)\b/i.test(text);
 
       let aiReply: MacroChannelMessage | null = null;
-      if (wantsSelix) {
+      if (wantsAi) {
         const snapshot = await gatherWorkspaceSnapshot(d1, tenantId);
         const grounded = buildGroundedChatReply(text, channel.name, snapshot);
         const contextLines = [
@@ -1675,7 +1674,7 @@ export async function handleMacroWorkspaceRoute(opts: {
 
         const aiText = await runEdgeAiText(
           ai,
-          'You are Selix AI inside Elephant Macro OS for Rain founders (Tony, Vincent, Yanez). Give concise, direct, actionable GTM advice grounded in the provided live CRM data. Never use em dashes or fluff.',
+          'You are Elephant AI inside Elephant OS for Rain founders (Tony, Vincent, Yanez). Give concise, direct, actionable GTM advice grounded in the provided live Contacts & Deals data. Refer to Elephant AI, Contacts & Deals (/gtm/crm), Landing Pages (/landings), and Elephant Sign (/sign). Never use em dashes or fluff.',
           `${contextLines}\n\nFounder message from ${actorName}:\n${text}`,
         );
 
@@ -1685,9 +1684,9 @@ export async function handleMacroWorkspaceRoute(opts: {
           tenant_id: tenantId,
           channel_id: channelId,
           parent_id: parentId ?? message.id,
-          author_id: 'selix@elephant.rain',
-          author_name: 'Selix AI',
-          author_email: 'selix@elephant.rain',
+          author_id: 'ai@elephant.rain',
+          author_name: 'Elephant AI',
+          author_email: 'ai@elephant.rain',
           author_role: 'ai',
           body: aiText ?? grounded.body,
           mentions: grounded.mentions,
@@ -1850,7 +1849,7 @@ export async function handleMacroWorkspaceRoute(opts: {
       }>(c);
       if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
 
-      const title = body.title?.trim() || 'Untitled Macro Doc';
+      const title = body.title?.trim() || 'Untitled Doc';
       const doc: MacroDoc = {
         id: newPrefixedId('doc'),
         tenant_id: tenantId,
@@ -1976,7 +1975,7 @@ export async function handleMacroWorkspaceRoute(opts: {
 
     const aiGenerated = await runEdgeAiText(
       ai,
-      'You write crisp Markdown blocks inside Elephant Macro Docs for Rain founders. Be concrete, grounded in the provided CRM data, structured with headings or bullet lists, and never use em dashes.',
+      'You write crisp Markdown blocks inside Elephant Docs for Rain founders. Be concrete, grounded in the provided Contacts & Deals data, structured with headings or bullet lists, and never use em dashes.',
       `${crmContext}\n\nRun /prompt instruction:\n${prompt}`,
     );
 
@@ -2263,9 +2262,9 @@ export async function handleMacroWorkspaceRoute(opts: {
     const items: MacroMention[] = [
       {
         kind: 'agent',
-        id: 'selix',
-        label: 'Selix',
-        subtitle: 'AI GTM Copilot (triggers instant reply)',
+        id: 'elephant_ai',
+        label: 'Elephant AI',
+        subtitle: 'AI GTM Copilot (triggers instant reply via @Elephant)',
         href: '/gtm/agent',
       },
     ];
@@ -2345,7 +2344,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         kind: 'envelope',
         id,
         label,
-        subtitle: `DocuSign | ${status}`,
+        subtitle: `Elephant Sign | ${status}`,
         href: `/sign?envelope=${encodeURIComponent(id)}`,
       });
     }
@@ -2364,7 +2363,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         kind: 'landing',
         id,
         label,
-        subtitle: slug ? `/p/${slug}` : 'Landing Studio',
+        subtitle: slug ? `/p/${slug}` : 'Landing Pages',
         href: slug ? `/landings?slug=${encodeURIComponent(slug)}` : '/landings',
       });
     }
@@ -2455,5 +2454,5 @@ export async function handleMacroWorkspaceRoute(opts: {
     return jsonRes({ kind, id, references });
   }
 
-  return errorRes(404, 'not_found', `Unknown Macro workspace route: ${method} ${path}`);
+  return errorRes(404, 'not_found', `Unknown Elephant workspace route: ${method} ${path}`);
 }

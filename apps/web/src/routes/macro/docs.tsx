@@ -60,7 +60,7 @@ const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
     id: 'checklist',
     label: '/checklist',
     hint: 'Actionable checklist items',
-    snippet: '- [ ] Confirm buyer champion\n- [ ] Attach Vision proof reel\n- [ ] Stage DocuSign envelope\n',
+    snippet: '- [ ] Confirm buyer champion\n- [ ] Attach Elephant proof video\n- [ ] Stage E-Signature agreement\n',
   },
   {
     id: 'table',
@@ -77,7 +77,7 @@ const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   {
     id: 'prompt',
     label: '/prompt',
-    hint: 'Runnable Selix AI prompt block',
+    hint: 'Runnable Elephant AI prompt block',
     snippet: '/prompt Summarize open enterprise deals and list top 3 next closing steps.\n',
   },
 ];
@@ -406,14 +406,14 @@ export default function MacroDocsPage() {
   async function handleCreateNewDoc() {
     try {
       const created = await createDoc.mutateAsync({
-        title: 'Untitled Rain Strategy Brief',
-        folder: 'GTM Playbooks',
-        tags: ['brief', 'macro'],
+        title: 'Untitled Strategy Brief',
+        folder: 'Playbooks',
+        tags: ['brief', 'playbook'],
         content_md:
-          '# Untitled Rain Strategy Brief\n\n## Objective\nWrite your key buyer thesis here.\n\n- [ ] Link target deal via @mention\n- [ ] Run /prompt for live CRM synthesis\n\n/prompt Summarize our active EMEA deals and propose next closing priorities.\n',
+          '# Untitled Strategy Brief\n\n## Objective\nWrite your key buyer thesis here.\n\n- [ ] Link target deal via @mention\n- [ ] Run /prompt for live workspace synthesis\n\n/prompt Summarize our active EMEA deals and propose next closing priorities.\n',
       });
       selectDoc(created.id);
-      toast.success({ title: 'Created new Macro Doc' });
+      toast.success({ title: 'Created new doc' });
     } catch (err) {
       toast.error({
         title: 'Could not create doc',
@@ -477,8 +477,8 @@ export default function MacroDocsPage() {
       setDirty(false);
       setCustomPrompt('');
       toast.success({
-        title: 'AI /prompt block appended',
-        description: `Synthesized via ${res.engine === 'edge-ai' ? 'Edge AI' : 'live CRM synthesis'}.`,
+        title: 'Elephant AI block appended',
+        description: `Synthesized via ${res.engine === 'edge-ai' ? 'Edge AI' : 'live workspace context'}.`,
       });
     } catch (err) {
       toast.error({
@@ -525,10 +525,10 @@ export default function MacroDocsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Elephant Macro OS
+            Elephant Workspace
           </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-heading">
-            Docs &amp; Notes
+            Docs &amp; Playbooks
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -538,7 +538,7 @@ export default function MacroDocsPage() {
             className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
           >
             <Columns2 className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
-            <span>Split Tasks beside</span>
+            <span>Split Tasks</span>
           </button>
           <button
             type="button"
@@ -631,7 +631,7 @@ export default function MacroDocsPage() {
           {!activeDoc ? (
             <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
               <FileText className="size-8 text-ardoise/60" aria-hidden="true" />
-              <p className="mt-3 text-sm font-semibold text-heading">Select or create a Macro Doc</p>
+              <p className="mt-3 text-sm font-semibold text-heading">Select or create a doc</p>
             </div>
           ) : (
             <>
@@ -759,10 +759,11 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={openLmStudio}
+                  title="Local AI (LM Studio)"
                   className="ml-auto inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground hover:border-eclaircie"
                 >
                   <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
-                  <span>LM Studio</span>
+                  <span>Local AI</span>
                 </button>
 
                 {/* @Mention Popover */}
@@ -794,7 +795,9 @@ export default function MacroDocsPage() {
                           onClick={() => addMentionChip(item)}
                           className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-bruine/70 dark:hover:bg-muted"
                         >
-                          <span className="truncate font-medium text-heading">{item.label}</span>
+                          <span className="truncate font-medium text-heading">
+                            {item.kind === 'agent' ? 'Elephant AI' : item.label}
+                          </span>
                           <span className="rounded bg-bruine px-1.5 py-0.5 font-mono text-[9px] uppercase text-averse dark:bg-muted dark:text-foreground">
                             {item.kind}
                           </span>
@@ -833,8 +836,8 @@ export default function MacroDocsPage() {
                       <button
                         type="button"
                         onClick={() => openSplit(normalizeSplitRoute(m.href))}
-                        aria-label={`Open ${m.label} in split pane`}
-                        title="Open in split pane"
+                        aria-label={`Open ${m.label} in split view`}
+                        title="Open in split view"
                       >
                         <Columns2 className="size-3" aria-hidden="true" />
                       </button>
@@ -856,7 +859,7 @@ export default function MacroDocsPage() {
                   type="text"
                   value={customPrompt}
                   onChange={(e) => setCustomPrompt(e.target.value)}
-                  placeholder="Run /prompt inside this doc (e.g. Draft Q2 Qonto discovery agenda from live CRM)..."
+                  placeholder="Ask Elephant AI to generate a /prompt block (e.g. Draft Q2 Qonto discovery agenda)..."
                   aria-label="Run AI prompt block"
                   className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-white/55 focus:outline-none"
                 />
@@ -948,7 +951,7 @@ export default function MacroDocsPage() {
                   <div className="flex flex-wrap gap-1.5">
                     {(referencesQuery.data?.references ?? []).length === 0 ? (
                       <span className="text-xs text-ardoise dark:text-muted-foreground">
-                        Mention this doc in Team Chat or Tasks to build cross-workspace backlinks.
+                        Mention this doc in Messages or Tasks to build cross-workspace backlinks.
                       </span>
                     ) : (
                       (referencesQuery.data?.references ?? []).map((ref) => (

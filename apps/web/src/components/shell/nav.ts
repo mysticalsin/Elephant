@@ -131,29 +131,29 @@ export function screeningsHref(
 }
 
 export const MACRO_NAV: readonly NavItem[] = [
-  { to: '/chat', label: 'Team Chat', icon: MessageSquare, section: 'gtm.crm' },
-  { to: '/calendar', label: 'Calendar & Booking', icon: Calendar, section: 'gtm.connections' },
-  { to: '/docs', label: 'Docs & Notes', icon: FileText, section: 'gtm.crm' },
+  { to: '/chat', label: 'Messages', icon: MessageSquare, section: 'gtm.crm' },
+  { to: '/calendar', label: 'Calendar', icon: Calendar, section: 'gtm.connections' },
+  { to: '/docs', label: 'Docs', icon: FileText, section: 'gtm.crm' },
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, section: 'gtm.crm' },
 ];
 
 export const STUDIO_NAV: readonly NavItem[] = [
-  { to: '/landings', label: 'Landing Studio', icon: Globe, section: 'gtm.outreach' },
-  { to: '/sign', label: 'DocuSign Studio', icon: FilePenLine, section: 'shares' },
+  { to: '/landings', label: 'Landing Pages', icon: Globe, section: 'gtm.outreach' },
+  { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' },
 ];
 
 export const GTM_NAV: readonly NavItem[] = [
-  { to: '/gtm/crm', label: 'CRM & Pipeline', icon: Kanban, section: 'gtm.crm' },
+  { to: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, section: 'gtm.crm' },
   {
     to: '/gtm/connections',
-    label: 'Connections & Booking',
+    label: 'Integrations',
     icon: Plug,
     section: 'gtm.connections',
   },
-  { to: '/gtm/skills', label: 'Skills & Rain', icon: Sparkles, section: 'gtm.skills' },
-  { to: '/gtm/outbound', label: 'Outbound & Approvals', icon: Send, section: 'gtm.outreach' },
-  { to: '/gtm/inbox', label: 'Unified Inbox', icon: Inbox, section: 'gtm.inbox' },
-  { to: '/gtm/agent', label: 'Selix AI & Lenses', icon: Bot, section: 'gtm.agent' },
+  { to: '/gtm/skills', label: 'Rain Playbooks', icon: Sparkles, section: 'gtm.skills' },
+  { to: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, section: 'gtm.outreach' },
+  { to: '/gtm/inbox', label: 'Inbox', icon: Inbox, section: 'gtm.inbox' },
+  { to: '/gtm/agent', label: 'Elephant AI', icon: Bot, section: 'gtm.agent' },
 ];
 
 export const KNOWLEDGE_NAV: readonly NavItem[] = [

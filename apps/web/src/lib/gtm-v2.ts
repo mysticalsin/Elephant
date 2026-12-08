@@ -174,7 +174,7 @@ function parseGtmV2Error(status: number, payload: unknown): ApiError {
         request_id: env.request_id ?? null,
       });
     }
-    // Vision standard nested error shape: `{ error: { code, message, details? } }`
+    // Elephant standard nested error shape: `{ error: { code, message, details? } }`
     if (record.error && typeof record.error === 'object') {
       const nested = record.error as Record<string, unknown>;
       return new ApiError(
@@ -200,9 +200,8 @@ function buildQuery(params?: Record<string, string | number | boolean | null | u
 }
 
 /**
- * Authenticated same-origin fetch wrapper for Vision's Edge-to-Rust `/api/v2/gtm/*` proxy.
- * Always attaches `X-Vision-Request: 1` (required by Vision's CSRF gate) and respects
- * Vision's request deadline.
+ * Authenticated same-origin fetch wrapper for Elephant's `/api/v2/gtm/*` API.
+ * Always attaches the workspace CSRF request header and respects the request deadline.
  */
 export async function gtmV2Fetch<T>(subpath: string, options: ApiOptions = {}): Promise<T> {
   const { method = 'GET', body, signal } = options;
@@ -647,7 +646,7 @@ export function useCreateGtmActivity() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Connections & Cal.diy Scheduling Hooks
+// 2. Integrations & Elephant Scheduling Hooks
 // ---------------------------------------------------------------------------
 
 export function useGtmConnections() {

@@ -61,8 +61,8 @@ export interface RateMeterPanelProps {
 }
 
 /**
- * Ported Aria RateMeterPanel adapted to Vision's design tokens and Elephant GTM's
- * mailbox hourly/daily caps and LinkedIn weekly/daily pacing guardrails.
+ * Elephant sending pace and deliverability guardrails for email mailboxes
+ * and LinkedIn outreach accounts.
  */
 export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateMeterPanelProps) {
   const totalEmailToday = mailboxes.reduce((sum, m) => sum + m.sent_today, 0);
@@ -109,7 +109,10 @@ export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateM
               <Mail className="size-4 text-primary" aria-hidden="true" />
               Email Mailboxes ({mailboxes.length})
             </span>
-            <Badge tone="purple" className="rounded-[6px] font-mono">
+            <Badge
+              tone="neutral"
+              className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+            >
               Warmup enforced
             </Badge>
           </div>

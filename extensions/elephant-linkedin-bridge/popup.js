@@ -1,5 +1,5 @@
 const DEFAULT_ELEPHANT_URL = "https://elephant.tony-walteur.workers.dev";
-const BRIDGE_TOKEN_RE = /^elbr_[A-Za-z0-9_-]{20,128}$/;
+const CONNECT_TOKEN_RE = /^elbr_[A-Za-z0-9_-]{20,128}$/;
 const $ = (id) => document.getElementById(id);
 let previousUnread = null;
 
@@ -26,30 +26,30 @@ async function load() {
 
 function render(data) {
   const { status, token, signedIn } = data;
-  const validToken = typeof token === "string" && BRIDGE_TOKEN_RE.test(token.trim());
+  const validToken = typeof token === "string" && CONNECT_TOKEN_RE.test(token.trim());
   const name = status.account && status.account.displayName;
 
   setCheck(
     "check-linkedin",
     signedIn ? "ok" : "warn",
-    signedIn ? "Signed in on linkedin.com" : "Not signed in: open linkedin.com",
+    signedIn ? "Signed in on linkedin.com" : "Sign in on linkedin.com first",
   );
 
   if (!validToken) {
-    setCheck("check-elephant", "warn", "Not paired: paste elbr_ token below");
+    setCheck("check-elephant", "warn", "Not connected: paste Connect Token below");
   } else if (status.state === "error") {
-    setCheck("check-elephant", "err", "Connection problem");
+    setCheck("check-elephant", "err", "Connection needs attention");
   } else if (status.state === "pairing" || (!name && status.running)) {
-    setCheck("check-elephant", "busy", "Connecting...");
+    setCheck("check-elephant", "busy", "Connecting to Elephant...");
   } else {
-    setCheck("check-elephant", "ok", name ? `Connected as ${name}` : "Paired with elbr_ token");
+    setCheck("check-elephant", "ok", name ? `Connected as ${name}` : "Connected to Elephant");
   }
 
   const last = ago(status.lastPollAt);
   if (status.running) setCheck("check-sync", "busy", "Syncing with Elephant...");
-  else if (!validToken) setCheck("check-sync", "", "Waiting for elbr_ token");
+  else if (!validToken) setCheck("check-sync", "", "Waiting for Connect Token");
   else if (last) {
-    setCheck("check-sync", status.state === "error" ? "warn" : "ok", `Last heartbeat ${last}`);
+    setCheck("check-sync", status.state === "error" ? "warn" : "ok", `Last synced ${last}`);
   } else {
     setCheck("check-sync", "", "Not synced yet");
   }
@@ -81,8 +81,8 @@ function render(data) {
   $("meter").style.transform = `scaleX(${dmCap ? Math.min(1, (dms || 0) / dmCap) : 0})`;
   $("quota-caption").textContent =
     invites !== null && inviteCap !== null
-      ? `DMs today · Invites ${invites}/${inviteCap}`
-      : "DMs sent today";
+      ? `Messages today · Invites ${invites}/${inviteCap}`
+      : "messages sent today";
 
   const alert = $("alert");
   alert.hidden = !status.message;
@@ -91,7 +91,9 @@ function render(data) {
   const sync = $("sync");
   sync.disabled = !validToken || Boolean(status.running);
   sync.querySelector(".spinner").hidden = !status.running;
-  sync.querySelector(".sync-label").textContent = status.running ? "Syncing..." : "Sync now";
+  sync.querySelector(".sync-label").textContent = status.running
+    ? "Syncing..."
+    : "Sync LinkedIn Now";
 }
 
 async function refresh() {
@@ -122,13 +124,14 @@ $("settings-form").addEventListener("submit", async (event) => {
     origin = new URL(raw).origin;
   } catch {
     $("alert").hidden = false;
-    $("alert").textContent = "That Elephant endpoint URL is not valid.";
+    $("alert").textContent = "That Elephant workspace URL is not valid.";
     return;
   }
   const tokenVal = $("token").value.trim();
-  if (tokenVal && !BRIDGE_TOKEN_RE.test(tokenVal)) {
+  if (tokenVal && !CONNECT_TOKEN_RE.test(tokenVal)) {
     $("alert").hidden = false;
-    $("alert").textContent = "Bridge token must start with elbr_ (copy it from Elephant Outbound Studio).";
+    $("alert").textContent =
+      "Connect Token must start with elbr_ (copy it from Elephant LinkedIn & Outreach).";
     return;
   }
   const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
@@ -142,7 +145,7 @@ $("settings-form").addEventListener("submit", async (event) => {
       const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
       if (!granted) {
         $("alert").hidden = false;
-        $("alert").textContent = "Permission for that Elephant address was refused.";
+        $("alert").textContent = "Permission for that Elephant workspace was refused.";
         return;
       }
     }
@@ -169,7 +172,7 @@ async function openElephant(path) {
   window.close();
 }
 
-// -- 1-Click "Clip Current LinkedIn Profile to Elephant CRM" -----------------
+// -- 1-Click "Save LinkedIn Profile to Elephant CRM" -------------------------
 
 let clipTabId = null;
 let clipCampaignId = null;
@@ -233,25 +236,25 @@ $("clip-add").addEventListener("click", async () => {
   if (clipTabId === null || !basis) return;
   button.disabled = true;
   button.querySelector(".spinner").hidden = false;
-  button.querySelector(".clip-label").textContent = "Clipping profile...";
+  button.querySelector(".clip-label").textContent = "Saving profile...";
   showClipResult("");
   const answer = await chrome.runtime
     .sendMessage({ type: "clip-add", tabId: clipTabId, campaignId, lawfulBasis: basis.value })
     .catch((err) => ({ ok: false, error: String(err) }));
   button.disabled = false;
   button.querySelector(".spinner").hidden = true;
-  button.querySelector(".clip-label").textContent = "Clip Current LinkedIn Profile to Elephant CRM";
+  button.querySelector(".clip-label").textContent = "Save LinkedIn Profile to Elephant CRM";
   const outcome = answer && answer.ok ? answer.outcome : null;
   if (!outcome) {
     return showClipResult((answer && answer.error) || "Elephant did not answer.", true);
   }
   clipCampaignId = campaignId;
   if (outcome.status === "added") {
-    showClipResult(`${outcome.name} clipped to Elephant CRM candidates.`, false, true);
+    showClipResult(`${outcome.name} saved to Elephant CRM.`, false, true);
   } else if (outcome.status === "updated") {
-    showClipResult(`${outcome.name} updated in Elephant CRM candidates.`, false, true);
+    showClipResult(`${outcome.name} updated in Elephant CRM.`, false, true);
   } else {
-    showClipResult(outcome.reason || "Profile could not be clipped.", true);
+    showClipResult(outcome.reason || "Profile could not be saved.", true);
   }
 });
 
@@ -260,11 +263,11 @@ $("clip-open").addEventListener(
   () =>
     void openElephant(
       clipCampaignId && clipCampaignId !== "crm_general"
-        ? `/gtm/outbound?tab=linkedin&campaign=${encodeURIComponent(clipCampaignId)}`
-        : "/gtm/outbound?tab=linkedin",
+        ? `/gtm/outbound?tab=autopilot&campaign=${encodeURIComponent(clipCampaignId)}`
+        : "/gtm/outbound?tab=autopilot",
     ),
 );
-$("open").addEventListener("click", () => void openElephant("/gtm/outbound?tab=linkedin"));
+$("open").addEventListener("click", () => void openElephant("/gtm/outbound"));
 $("settings-link").addEventListener("click", () => void openElephant("/gtm/crm"));
 
 void init();

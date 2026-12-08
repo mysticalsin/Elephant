@@ -37,7 +37,7 @@ export default function DocumentsPage() {
         <EmptyState
           icon={Files}
           title="No documents yet"
-          description="Upload one or more files — documents, installers (.dmg, .exe), archives, images, or media — and share one link."
+          description="Upload one or more files (documents, installers, archives, images, or media) and share one link."
           action={
             <Button asChild>
               <Link to="/documents/new">New document</Link>

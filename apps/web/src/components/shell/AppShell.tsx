@@ -433,6 +433,7 @@ function AppShellInner() {
 
   const {
     sidebarOpen,
+    setSidebarOpen,
     splitRoute,
     splitRatio,
     setSplitRatio,
@@ -441,6 +442,34 @@ function AppShellInner() {
     focusMode,
     setFocusMode,
   } = useWorkspace();
+
+  const isSplit = Boolean(splitRoute);
+  const sidebarOpenRef = useRef(sidebarOpen);
+  const prevSplitOpenRef = useRef(false);
+  const sidebarBeforeSplitRef = useRef<boolean | null>(null);
+
+  // Auto-collapse the 256px secondary sidebar when Split View opens (+256px for split panes)
+  // and restore the user's prior sidebar open/closed preference when Split View closes.
+  useEffect(() => {
+    if (isSplit && !prevSplitOpenRef.current) {
+      prevSplitOpenRef.current = true;
+      sidebarBeforeSplitRef.current = sidebarOpenRef.current;
+      if (sidebarOpenRef.current) {
+        setSidebarOpen(false);
+      }
+    } else if (!isSplit && prevSplitOpenRef.current) {
+      prevSplitOpenRef.current = false;
+      const priorSidebarOpen = sidebarBeforeSplitRef.current;
+      sidebarBeforeSplitRef.current = null;
+      if (priorSidebarOpen !== null) {
+        setSidebarOpen(priorSidebarOpen);
+      }
+    }
+  }, [isSplit, setSidebarOpen]);
+
+  useEffect(() => {
+    sidebarOpenRef.current = sidebarOpen;
+  }, [sidebarOpen]);
 
   // Room for the floating reel tray so it never covers the end of a page.
   const reelCount = useReel().count;
@@ -495,8 +524,6 @@ function AppShellInner() {
       ? 'lg:pl-[19rem]'
       : 'lg:pl-12';
 
-  const isSplit = Boolean(splitRoute);
-
   return (
     <div className="min-h-dvh bg-background">
       <a
@@ -546,7 +573,7 @@ function AppShellInner() {
                 onMouseDown={() => setActivePane('left')}
                 style={{ flexBasis: `${splitRatio * 100}%` }}
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 overflow-y-auto transition-opacity duration-150 lg:flex-none',
+                  'min-h-0 min-w-0 flex-1 overflow-y-auto transition-opacity duration-150 lg:grow-0 lg:shrink',
                   activePane === 'left' ? 'opacity-100' : 'opacity-90',
                 )}
               >
@@ -584,7 +611,7 @@ function AppShellInner() {
               {/* Right Split Pane */}
               <div
                 style={{ flexBasis: `${(1 - splitRatio) * 100}%` }}
-                className="min-h-[50dvh] min-w-0 flex-1 border-t border-border lg:min-h-0 lg:flex-none lg:border-t-0"
+                className="min-h-[50dvh] min-w-0 flex-1 border-t border-border lg:min-h-0 lg:grow-0 lg:shrink lg:border-t-0"
               >
                 <SplitPaneView />
               </div>

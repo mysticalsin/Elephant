@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v4';
+export const SEED_VERSION = 'v5';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -242,11 +242,11 @@ async function runInitialize(
   const recheck = await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
-  // Non-destructive one-time upgrade for existing v1/v2/v3 tenants
-  if (recheck === 'v1' || recheck === 'v2' || recheck === 'v3') {
+  // Non-destructive one-time upgrade for existing v1/v2/v3/v4 tenants
+  if (recheck === 'v1' || recheck === 'v2' || recheck === 'v3' || recheck === 'v4') {
     const upgradeLock = await d1
       .prepare(
-        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v4_lock', '1')",
+        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v5_lock', '1')",
       )
       .bind(tenantId)
       .run();
@@ -256,7 +256,7 @@ async function runInitialize(
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
     } catch (err) {
       await d1
-        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v4_lock'")
+        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v5_lock'")
         .bind(tenantId)
         .run()
         .catch(() => undefined);
@@ -291,7 +291,7 @@ async function runInitialize(
 }
 
 /**
- * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v2'`).
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v5'`).
  * Coalesces concurrent requests in-isolate and guards cross-isolate races atomically.
  */
 export async function ensureInitialized(

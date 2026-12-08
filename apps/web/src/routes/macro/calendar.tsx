@@ -13,8 +13,8 @@ import {
   Users,
   Video,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useLocation } from 'react-router';
 import {
   normalizeSplitRoute,
   useWorkspace,
@@ -38,6 +38,7 @@ import {
 } from '@/lib/macro-workspace';
 
 type CalView = 'week' | 'agenda';
+type WeekSpan = 'workweek' | 'fullweek';
 
 const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
 
@@ -79,13 +80,25 @@ function formatTimeRange(startIso: string, endIso: string): string {
 }
 
 export default function MacroCalendarPage() {
+  const { pathname } = useLocation();
   const { openSplit } = useWorkspace();
+
+  useEffect(() => {
+    if (!pathname.startsWith('/calendar')) return;
+    const previous = document.title;
+    document.title = 'Calendar & Booking · Elephant';
+    return () => {
+      document.title = previous;
+    };
+  }, [pathname]);
+
   const calendarQuery = useMacroCalendar();
   const tasksQuery = useMacroTasks();
   const updateTask = useUpdateMacroTask();
   const createBooking = useCreateMacroBooking();
 
   const [view, setView] = useState<CalView>('week');
+  const [weekSpan, setWeekSpan] = useState<WeekSpan>('workweek');
   const [weekOffset, setWeekOffset] = useState(0);
 
   // Quick Create Booking modal
@@ -110,9 +123,9 @@ export default function MacroCalendarPage() {
     return addDays(monday, weekOffset * 7);
   }, [weekOffset]);
 
-  const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
+  const visibleDays = useMemo(
+    () => Array.from({ length: weekSpan === 'workweek' ? 5 : 7 }, (_, i) => addDays(weekStart, i)),
+    [weekStart, weekSpan],
   );
 
   const todayKey = isoDateKey(new Date());
@@ -199,7 +212,12 @@ export default function MacroCalendarPage() {
     }
   }
 
-  const weekLabel = `${weekDays[0]!.toLocaleDateString([], { month: 'short', day: 'numeric' })} - ${weekDays[6]!.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const lastVisibleDay = visibleDays[visibleDays.length - 1] ?? weekStart;
+  const weekLabel = `${visibleDays[0]!.toLocaleDateString([], { month: 'short', day: 'numeric' })} - ${lastVisibleDay.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const gridColsClass =
+    weekSpan === 'workweek'
+      ? 'grid-cols-[4rem_repeat(5,minmax(0,1fr))]'
+      : 'grid-cols-[4rem_repeat(7,minmax(0,1fr))]';
 
   return (
     <div className="grid gap-5">
@@ -239,6 +257,37 @@ export default function MacroCalendarPage() {
             >
               <ChevronRight className="size-3.5" aria-hidden="true" />
             </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Calendar day span"
+            className="inline-flex rounded-full border border-border bg-card p-0.5"
+          >
+            {(
+              [
+                { id: 'workweek', label: 'Workweek (Mon-Fri)' },
+                { id: 'fullweek', label: '7 Days' },
+              ] as const
+            ).map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={weekSpan === id}
+                onClick={() => {
+                  setWeekSpan(id);
+                  if (view !== 'week') setView('week');
+                }}
+                className={cn(
+                  'inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold transition-colors',
+                  weekSpan === id && view === 'week'
+                    ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                    : 'text-ardoise hover:text-heading dark:text-muted-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           <div className="inline-flex rounded-full border border-border bg-card p-0.5">
@@ -300,13 +349,18 @@ export default function MacroCalendarPage() {
             </div>
           ) : view === 'week' ? (
             <div className="overflow-x-auto">
-              <div className="min-w-[44rem]">
+              <div className={weekSpan === 'workweek' ? 'min-w-[36rem]' : 'min-w-[48rem]'}>
                 {/* Day Headers */}
-                <div className="grid grid-cols-[4rem_repeat(7,minmax(0,1fr))] border-b border-border bg-bruine/40 dark:bg-muted/35">
+                <div
+                  className={cn(
+                    'grid border-b border-border bg-bruine/40 dark:bg-muted/35',
+                    gridColsClass,
+                  )}
+                >
                   <div className="px-2 py-2.5 font-mono text-[10px] uppercase text-ardoise">
                     Time
                   </div>
-                  {weekDays.map((day) => {
+                  {visibleDays.map((day) => {
                     const key = isoDateKey(day);
                     const isToday = key === todayKey;
                     return (
@@ -336,55 +390,71 @@ export default function MacroCalendarPage() {
                 {/* Hourly Rows */}
                 <div className="divide-y divide-border/70">
                   {HOURS.map((hour) => (
-                    <div
-                      key={hour}
-                      className="grid min-h-[3.5rem] grid-cols-[4rem_repeat(7,minmax(0,1fr))]"
-                    >
+                    <div key={hour} className={cn('grid min-h-[3.75rem]', gridColsClass)}>
                       <div className="px-2 py-1.5 font-mono text-[10px] text-ardoise dark:text-muted-foreground">
                         {formatHourLabel(hour)}
                       </div>
-                      {weekDays.map((day) => {
+                      {visibleDays.map((day) => {
                         const dayKey = isoDateKey(day);
                         const cellEvents = eventsByDayHour.get(`${dayKey}-${hour}`) ?? [];
                         return (
                           <div
                             key={`${dayKey}-${hour}`}
                             className={cn(
-                              'grid content-start gap-1 border-l border-border/70 p-1',
+                              'grid min-w-0 content-start gap-1 border-l border-border/70 p-1.5',
                               dayKey === todayKey && 'bg-pousse-soft/20 dark:bg-pousse/5',
                             )}
                           >
-                            {cellEvents.map((ev) => (
-                              <button
-                                key={ev.id}
-                                type="button"
-                                onClick={() => openSplit(normalizeSplitRoute(ev.href))}
-                                title={`${ev.title} (${ev.owner_label})`}
-                                className={cn(
-                                  'grid gap-0.5 rounded-lg border p-1.5 text-left transition-transform hover:scale-[1.01]',
-                                  ev.kind === 'booking'
-                                    ? 'border-averse bg-averse text-white'
-                                    : 'border-eclaircie/70 bg-eclaircie-soft text-averse',
-                                )}
-                              >
-                                <span className="flex items-center gap-1 truncate text-[11px] font-semibold">
-                                  {ev.kind === 'booking' ? (
-                                    <Video className="size-2.5 shrink-0 text-pousse" aria-hidden="true" />
-                                  ) : (
-                                    <CheckSquare className="size-2.5 shrink-0" aria-hidden="true" />
-                                  )}
-                                  <span className="truncate">{ev.title}</span>
-                                </span>
-                                <span
+                            {cellEvents.map((ev) => {
+                              const timeRange = formatTimeRange(ev.start_time, ev.end_time);
+                              const hoverTitle = [ev.title, timeRange, ev.owner_label]
+                                .filter(Boolean)
+                                .join(' · ');
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => openSplit(normalizeSplitRoute(ev.href))}
+                                  title={hoverTitle}
                                   className={cn(
-                                    'truncate font-mono text-[9px]',
-                                    ev.kind === 'booking' ? 'text-white/75' : 'text-averse/75',
+                                    'grid w-full min-w-0 gap-1 rounded-lg border px-2 py-1.5 text-left transition-transform hover:scale-[1.01]',
+                                    ev.kind === 'booking'
+                                      ? 'border-averse bg-averse text-white'
+                                      : 'border-eclaircie/70 bg-eclaircie-soft text-averse',
                                   )}
                                 >
-                                  {ev.owner_label}
-                                </span>
-                              </button>
-                            ))}
+                                  <span className="flex items-start gap-1.5 text-[11px] font-semibold leading-snug">
+                                    {ev.kind === 'booking' ? (
+                                      <Video
+                                        className="mt-0.5 size-3 shrink-0 text-pousse"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <CheckSquare
+                                        className="mt-0.5 size-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="line-clamp-2 min-w-0 break-words">
+                                      {ev.title}
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'flex items-center justify-between gap-1 font-mono text-[9.5px]',
+                                      ev.kind === 'booking' ? 'text-white/75' : 'text-averse/75',
+                                    )}
+                                  >
+                                    <span className="truncate">{ev.owner_label}</span>
+                                    {timeRange ? (
+                                      <span className="shrink-0 opacity-85">
+                                        {timeRange.split(' - ')[0]}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
                         );
                       })}
@@ -667,7 +737,7 @@ export default function MacroCalendarPage() {
               <button
                 type="submit"
                 disabled={!bkAttendeeEmail.trim() || createBooking.isPending}
-                className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+                className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-bruine disabled:text-ardoise disabled:opacity-100 dark:disabled:bg-muted dark:disabled:text-muted-foreground"
               >
                 Confirm Booking
               </button>

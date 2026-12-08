@@ -1266,7 +1266,7 @@ Tony`;
     status: 'open',
     latest_intent: 'objection',
     prompt_injection_flagged: false,
-    suggested_reply: `Hi Hannah, great question on GDPR and security review. Elephant isolates tenant SQLite state, requires explicit human SHA-256 approval hashes before any send, and supports one-click GDPR erasure with suppression tombstones. Happy to walk your security lead through our controls in 15 minutes: ${bookingUrl}`,
+    suggested_reply: `Hi Hannah, great question on GDPR and security review. Elephant isolates every customer workspace, requires founder review before any outreach goes out, and supports one-click GDPR erasure with automatic do-not-contact protection. Happy to walk your security lead through our controls in 15 minutes: ${bookingUrl}`,
     suggested_skills_json: [
       'rain.elephant.enterprise-objection-handler',
       'rain.elephant.fintech-vertical-playbook',
@@ -1799,7 +1799,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
       tenant_id: tenantId,
       role: 'assistant',
       content:
-        'Welcome to Elephant AI. Your live Rain workspace is connected with Contacts & Deals, LinkedIn Autopilot, Landing Pages, Elephant Sign, and live Booking links. Currently tracking 4 high-fit accounts (Qonto, Alan, Spendesk, Payhawk), 5 verified buyer contacts, $284,000 in active pipeline, 2 drafts awaiting SHA-256 human approval, 2 open inbox threads, and 10 signed Rain playbooks with $18.40 in attributed skill royalties.',
+        'Welcome to Elephant AI. Your live Rain workspace is connected with Contacts & Deals, LinkedIn Autopilot, Landing Pages, Elephant Sign, and live Booking links. Currently tracking 4 high-fit accounts (Qonto, Alan, Spendesk, Payhawk), 5 verified buyer contacts, $284,000 in active pipeline, 2 drafts awaiting your review, 2 open inbox threads, and 10 signed Rain playbooks with $18.40 in attributed skill royalties.',
       language: 'en',
       actions_taken: [],
       links: [
@@ -1815,11 +1815,11 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
       tenant_id: tenantId,
       role: 'assistant',
       content:
-        'Ask Elephant AI in plain English or French to query Contacts & Deals (for example "FinTech companies fit > 80" or "deals in proposal"), route Rain skills for a persona, or draft a cited email or LinkedIn touch in your learned Elephant Voice. Nothing is ever sent without your explicit SHA-256 approval.',
+        'Ask Elephant AI in plain English or French to query Contacts & Deals (for example "FinTech companies fit > 80" or "deals in proposal"), route Rain skills for a persona, or draft a cited email or LinkedIn touch in your learned Elephant Voice. Nothing is ever sent without your explicit approval.',
       language: 'en',
       actions_taken: [],
       links: [
-        { label: 'Inspect Rain Skills', to: '/gtm/skills', href: '/gtm/skills' },
+        { label: 'Browse Rain Playbooks', to: '/gtm/skills', href: '/gtm/skills' },
         { label: 'Open Unified Inbox', to: '/gtm/inbox', href: '/gtm/inbox' },
       ],
       model_used: 'elephant-ai-seed',
@@ -1869,6 +1869,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
   await seedMacroWorkspace(d1, tenantId, clockMs);
   await seedDocuSignWorkspace(d1, tenantId, clockMs);
   await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs);
+  await polishSeededAutopilotCampaignTitle(d1, tenantId, nowIso(clockMs));
   await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
 }
 
@@ -1920,13 +1921,59 @@ function cleanLegacyTag(tag: string): string {
   return tag;
 }
 
+function cleanFounderEnglishText(input: string): string {
+  return input
+    .replaceAll(
+      'Elephant isolates tenant SQLite state, requires explicit human SHA-256 approval hashes before any send, and supports one-click GDPR erasure with suppression tombstones.',
+      'Elephant isolates every customer workspace, requires founder review before any outreach goes out, and supports one-click GDPR erasure with automatic do-not-contact protection.',
+    )
+    .replaceAll('2 drafts awaiting SHA-256 human approval', '2 drafts awaiting your review')
+    .replaceAll('explicit SHA-256 approval', 'explicit approval')
+    .replaceAll('your SHA-256 approval', 'your explicit approval')
+    .replaceAll('Inspect Rain Skills', 'Browse Rain Playbooks')
+    .replaceAll('verifiable SHA-256 approval trails', 'verifiable approval trails')
+    .replaceAll('GDPR erasure tombstone section', 'GDPR erasure & compliance section')
+    .replaceAll('SHA-256 human approval', 'human review before sending')
+    .replaceAll('Assisted-manual cap', 'Safe Autopilot cap');
+}
+
+async function polishSeededAutopilotCampaignTitle(
+  d1: D1Database,
+  tenantId: string,
+  updatedAt: string,
+): Promise<void> {
+  const rows = await listRecordsWithMeta<{ id: string; name: string; updated_at?: string }>(
+    d1,
+    tenantId,
+    'linkedin_autopilot_campaigns',
+  );
+  const target = rows.find((row) => row.id === 'lap_eu_fintech_founders');
+  if (
+    target &&
+    target.data.name === 'European FinTech Founders: Connect -> Video -> Booking'
+  ) {
+    await putRecord(
+      d1,
+      tenantId,
+      'linkedin_autopilot_campaigns',
+      target.id,
+      {
+        ...target.data,
+        name: 'European FinTech Founders: Connect → Video → Booking',
+        updated_at: updatedAt,
+      },
+      { isSample: target.isSample, createdAt: target.createdAt, updatedAt },
+    );
+  }
+}
+
 /**
- * Non-destructive one-time upgrade for existing v1/v2/v3 tenants -> v4:
+ * Non-destructive one-time upgrade for existing v1/v2/v3/v4 tenants -> v5:
  * updates starter pool URL to real /book, sets starter connections to 'connected',
  * clears bogus intent on seeded outbound inbox messages, populates default voice profile /
  * starter chat / Rain royalty attribution / workspace modules if missing, and refreshes
- * seeded sample & Rain catalog copy to pure Elephant branding. Never deletes user records
- * and never modifies the `_gtm_edge_audit` hash chain.
+ * seeded sample & Rain catalog copy to pure Elephant branding and clear founder-English copy.
+ * Never deletes user records and never modifies the `_gtm_edge_audit` hash chain.
  */
 export async function upgradeTenantWorkspaceV1ToV2(
   d1: D1Database,
@@ -2117,11 +2164,11 @@ export async function upgradeTenantWorkspaceV1ToV2(
         tenant_id: tenantId,
         role: 'assistant',
         content:
-          'Ask Elephant AI to query Contacts & Deals, route Rain playbooks, or queue a grounded draft in your Elephant Voice. Every draft requires your SHA-256 approval before dispatch.',
+          'Ask Elephant AI to query Contacts & Deals, route Rain playbooks, or queue a grounded draft in your Elephant Voice. Every draft requires your explicit approval before dispatch.',
         language: 'en',
         actions_taken: [],
         links: [
-          { label: 'Inspect Rain Skills', to: '/gtm/skills', href: '/gtm/skills' },
+          { label: 'Browse Rain Playbooks', to: '/gtm/skills', href: '/gtm/skills' },
           { label: 'Open Unified Inbox', to: '/gtm/inbox', href: '/gtm/inbox' },
         ],
         model_used: 'elephant-ai-seed',
@@ -2144,7 +2191,7 @@ export async function upgradeTenantWorkspaceV1ToV2(
   await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
 
   // -------------------------------------------------------------------------
-  // 9. Non-Destructive v4 Native Elephant Brand Refresh
+  // 9. Non-Destructive v4/v5 Native Elephant Brand & Founder-English Refresh
   //    Updates seeded sample & Rain platform records in place without deleting
   //    any user-created data or touching `_gtm_edge_audit`.
   // -------------------------------------------------------------------------
@@ -2223,7 +2270,7 @@ export async function upgradeTenantWorkspaceV1ToV2(
     const nextAuthorEmail =
       msg.author_email === 'selix@elephant.rain' ? 'ai@elephant.rain' : msg.author_email;
     const nextAuthorName = cleanLegacyBrandText(msg.author_name);
-    const nextBody = cleanLegacyBrandText(msg.body);
+    const nextBody = cleanFounderEnglishText(cleanLegacyBrandText(msg.body));
     const nextMentions = msg.mentions.map((m) => ({
       ...m,
       id: m.kind === 'agent' && m.id === 'selix' ? 'elephant_ai' : m.id,
@@ -2265,7 +2312,7 @@ export async function upgradeTenantWorkspaceV1ToV2(
     const updatedDoc: MacroDoc = {
       ...doc,
       title: cleanLegacyBrandText(doc.title),
-      content_md: cleanLegacyBrandText(doc.content_md),
+      content_md: cleanFounderEnglishText(cleanLegacyBrandText(doc.content_md)),
       tags: doc.tags.map(cleanLegacyTag),
       mentions: doc.mentions.map((m) => ({
         ...m,
@@ -2320,8 +2367,11 @@ export async function upgradeTenantWorkspaceV1ToV2(
     const msg = row.data;
     const updatedChat: AgentChatMessage = {
       ...msg,
-      content: cleanLegacyBrandText(msg.content),
-      links: msg.links.map((l) => ({ ...l, label: cleanLegacyBrandText(l.label) })),
+      content: cleanFounderEnglishText(cleanLegacyBrandText(msg.content)),
+      links: msg.links.map((l) => ({
+        ...l,
+        label: cleanFounderEnglishText(cleanLegacyBrandText(l.label)),
+      })),
       model_used: msg.model_used === 'elephant-selix-seed' ? 'elephant-ai-seed' : msg.model_used,
     };
     if (JSON.stringify(updatedChat) !== JSON.stringify(msg)) {
@@ -2332,6 +2382,27 @@ export async function upgradeTenantWorkspaceV1ToV2(
       });
     }
   }
+
+  // 9f-2. Inbox threads (ONLY isSample / Payhawk seeded objection reply)
+  const threadRows = await listRecordsWithMeta<InboxThreadRecord>(d1, tenantId, 'inbox_threads');
+  for (const row of threadRows) {
+    if (!row.isSample && row.id !== 'thr_sample_payhawk_objection') continue;
+    const thr = row.data;
+    const nextReply = cleanFounderEnglishText(thr.suggested_reply);
+    if (nextReply !== thr.suggested_reply) {
+      await putRecord(
+        d1,
+        tenantId,
+        'inbox_threads',
+        row.id,
+        { ...thr, suggested_reply: nextReply },
+        { isSample: row.isSample, createdAt: row.createdAt, updatedAt: nowStr },
+      );
+    }
+  }
+
+  // 9f-3. LinkedIn Autopilot seeded campaign title arrow polish
+  await polishSeededAutopilotCampaignTitle(d1, tenantId, nowStr);
 
   // 9g. Rain & sample skills (clean Cal.diy / Glass-Box & refresh digest/signature cleanly)
   const skillRows = await listRecordsWithMeta<CachedSkillRecord>(d1, tenantId, 'skills');

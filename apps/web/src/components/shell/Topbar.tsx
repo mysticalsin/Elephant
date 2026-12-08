@@ -58,7 +58,7 @@ function breadcrumbForPath(pathname: string): string {
   return 'Workspace';
 }
 
-function SearchBox() {
+function SearchBox({ isGtm }: { isGtm: boolean }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
@@ -87,7 +87,7 @@ function SearchBox() {
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={SEARCH_SCOPE}
+        placeholder={isGtm ? 'Search deals, messages, videos...' : SEARCH_SCOPE}
         aria-label={SEARCH_SCOPE}
         className="h-8 w-full rounded-full border border-border bg-bruine/55 pl-8 pr-3 text-xs text-foreground placeholder:text-ardoise transition-[border-color,background-color] focus-visible:border-averse focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-muted/60 dark:placeholder:text-muted-foreground"
       />
@@ -189,7 +189,7 @@ export function Topbar() {
 
         {/* Center: SearchBox + Universal Command Pill */}
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
-          <SearchBox />
+          <SearchBox isGtm={Boolean(gtmRuntime)} />
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
@@ -207,7 +207,7 @@ export function Topbar() {
         </div>
 
         {/* Right: Split View, Local AI, Integrations, Inspector, Notifications, Theme, Account */}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => workspace.toggleSplit()}
@@ -285,6 +285,12 @@ export function Topbar() {
           </Button>
           <NotificationsBell />
           <ThemeToggle />
+          {user ? (
+            <span
+              className="mx-0.5 hidden h-5 w-px bg-border sm:inline-block"
+              aria-hidden="true"
+            />
+          ) : null}
           <AccountMenu />
         </div>
       </header>

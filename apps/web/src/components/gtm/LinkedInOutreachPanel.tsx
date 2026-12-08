@@ -201,6 +201,10 @@ function formatRelativeTime(iso: string | null | undefined): string {
   return `${Math.round(diffSec / 86_400)}d ago`;
 }
 
+function formatSequenceTitle(name: string): string {
+  return name.replaceAll('->', '→');
+}
+
 function safeProfileUrl(rawUrl: string | null | undefined, slug?: string | null): string | null {
   if (rawUrl && rawUrl.trim()) {
     try {
@@ -497,11 +501,11 @@ export function LinkedInOutreachPanel({
 
   const messagesQuery = useConversationMessages(activeConversation?.id ?? null);
   const messages = messagesQuery.data?.messages ?? [];
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (activeSection === 'messages') {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (activeSection === 'messages' && messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
     }
   }, [messages.length, activeConversation?.id, activeSection]);
 
@@ -589,11 +593,12 @@ export function LinkedInOutreachPanel({
         campaignId: camp.id,
         patch: { status: active ? 'active' : 'paused' },
       });
+      const displayName = formatSequenceTitle(camp.name);
       toast.success({
         title: active ? 'Autopilot turned ON' : 'Sequence paused',
         description: active
-          ? `${camp.name} will automatically advance due steps when Chrome syncs.`
-          : `${camp.name} is paused. No new messages will go out.`,
+          ? `${displayName} will automatically advance due steps when Chrome syncs.`
+          : `${displayName} is paused. No new messages will go out.`,
       });
     } catch (err) {
       toast.error({
@@ -643,7 +648,7 @@ export function LinkedInOutreachPanel({
     try {
       await deleteCampaignMutation.mutateAsync(camp.id);
       if (selectedCampaignId === camp.id) setSelectedCampaignId(null);
-      toast.success({ title: `Deleted "${camp.name}"` });
+      toast.success({ title: `Deleted "${formatSequenceTitle(camp.name)}"` });
     } catch (err) {
       toast.error({
         title: 'Could not delete sequence',
@@ -1108,29 +1113,36 @@ export function LinkedInOutreachPanel({
         <div className="space-y-6">
           {/* Gentle Setup Nudge when not yet connected */}
           {!isConnected && !statusQuery.isLoading ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/60 px-4 py-3 text-xs text-averse">
-              <div className="flex items-center gap-2.5">
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/60 px-4 text-xs text-averse',
+                controlled ? 'py-2' : 'py-3',
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-2">
                 <Puzzle className="size-4 shrink-0 text-averse" aria-hidden="true" />
-                <span>
-                  <strong>Connect your Chrome extension to send live on LinkedIn.</strong> You can
-                  build sequences and enroll prospects right now, then connect in 2 minutes.
+                <span className={controlled ? 'truncate sm:whitespace-normal' : undefined}>
+                  <strong>Connect your Chrome extension to send live on LinkedIn.</strong> Build
+                  sequences and enroll prospects now, then connect in 2 minutes.
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={downloadExtensionZipUrl()}
-                  download="elephant-linkedin-sync-extension.zip"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-averse px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
-                >
-                  <Download className="size-3.5" aria-hidden="true" />
-                  Download Extension (.zip)
-                </a>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {!controlled ? (
+                  <a
+                    href={downloadExtensionZipUrl()}
+                    download="elephant-linkedin-sync-extension.zip"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-averse px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                  >
+                    <Download className="size-3.5" aria-hidden="true" />
+                    Download Extension (.zip)
+                  </a>
+                ) : null}
                 <Button
                   size="sm"
                   variant="secondary"
                   onClick={() => goToSection('setup')}
                 >
-                  Open 3-Step Setup
+                  Open 3-Step Setup →
                 </Button>
               </div>
             </div>
@@ -1176,6 +1188,7 @@ export function LinkedInOutreachPanel({
                   {campaigns.map((camp) => {
                     const selected = activeCampaign?.id === camp.id;
                     const isActive = camp.status === 'active';
+                    const displayTitle = formatSequenceTitle(camp.name);
                     return (
                       <div
                         key={camp.id}
@@ -1198,7 +1211,7 @@ export function LinkedInOutreachPanel({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="line-clamp-2 text-sm font-semibold leading-snug text-heading">
-                              {camp.name}
+                              {displayTitle}
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               <span
@@ -1221,7 +1234,7 @@ export function LinkedInOutreachPanel({
                             onClick={(e) => e.stopPropagation()}
                           >
                             <Switch
-                              aria-label={`Toggle ${camp.name} autopilot`}
+                              aria-label={`Toggle ${displayTitle} autopilot`}
                               checked={isActive}
                               onCheckedChange={(checked) =>
                                 void handleToggleCampaignStatus(camp, checked)
@@ -1284,7 +1297,9 @@ export function LinkedInOutreachPanel({
                           sent · {activeCampaign.stats.replied} replied
                         </span>
                       </div>
-                      <h3 className="text-lg font-bold text-heading">{activeCampaign.name}</h3>
+                      <h3 className="text-lg font-bold text-heading">
+                        {formatSequenceTitle(activeCampaign.name)}
+                      </h3>
                       <p className="text-xs text-muted-foreground">
                         Audience: {activeCampaign.target_persona}
                       </p>
@@ -1853,10 +1868,10 @@ export function LinkedInOutreachPanel({
       {/* =================================================================== */}
       {activeSection === 'messages' ? (
         <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <div className="grid gap-5 lg:h-[calc(100dvh-19rem)] lg:min-h-[540px] lg:grid-cols-[340px_minmax(0,1fr)]">
             {/* Left Pane: Thread List */}
-            <aside className="flex flex-col rounded-3xl border border-border bg-card shadow-(--shadow-card)">
-              <div className="space-y-3 border-b border-border p-4">
+            <aside className="flex max-h-[440px] min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-(--shadow-card) lg:h-full lg:max-h-none">
+              <div className="shrink-0 space-y-3 border-b border-border p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="inline-flex items-center gap-2 text-sm font-bold text-heading">
                     <LinkedInMark className="size-4 text-averse dark:text-pousse" />
@@ -1924,7 +1939,7 @@ export function LinkedInOutreachPanel({
                 ) : null}
               </div>
 
-              <div className="max-h-[560px] divide-y divide-border overflow-y-auto">
+              <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
                 {conversations.length === 0 ? (
                   <div className="p-6 text-center text-xs text-muted-foreground">
                     No LinkedIn conversations yet. Start a chat above or sync your inbox.
@@ -1938,12 +1953,12 @@ export function LinkedInOutreachPanel({
                         type="button"
                         onClick={() => setSelectedConversationId(conv.id)}
                         className={cn(
-                          'w-full space-y-1.5 p-4 text-left transition-colors',
+                          'w-full space-y-1.5 p-3.5 text-left transition-colors',
                           selected ? 'bg-bruine/70 dark:bg-muted/60' : 'hover:bg-accent/50',
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex min-w-0 items-center gap-2">
                             {conv.unread ? (
                               <span
                                 className="size-2 shrink-0 rounded-full bg-pousse ring-2 ring-averse/20"
@@ -1984,11 +1999,11 @@ export function LinkedInOutreachPanel({
               </div>
             </aside>
 
-            {/* Right Pane: Conversation Thread & Composer */}
-            <section className="flex min-h-[560px] flex-col rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+            {/* Right Pane: Conversation Thread & Pinned Composer */}
+            <section className="flex h-[540px] min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-(--shadow-card) lg:h-full">
               {activeConversation ? (
                 <>
-                  <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+                  <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold text-heading">
@@ -1996,7 +2011,7 @@ export function LinkedInOutreachPanel({
                         </h3>
                         <RelationshipPill relationship={activeConversation.relationship} />
                       </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {[
                           activeConversation.participant_headline,
                           activeConversation.participant_company,
@@ -2018,7 +2033,7 @@ export function LinkedInOutreachPanel({
                         }
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-averse"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-averse"
                       >
                         View on LinkedIn
                         <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -2027,7 +2042,7 @@ export function LinkedInOutreachPanel({
                   </header>
 
                   {activeConversation.fallback_triggered ? (
-                    <div className="mx-4 mt-3 flex items-start gap-2 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/70 px-3.5 py-2.5 text-xs text-averse">
+                    <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/70 px-3.5 py-2 text-xs text-averse">
                       <ArrowRightLeft className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                       <span>
                         <strong>Automatic Connect Request Fallback:</strong> Because this person was
@@ -2037,7 +2052,10 @@ export function LinkedInOutreachPanel({
                     </div>
                   ) : null}
 
-                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                  <div
+                    ref={messagesContainerRef}
+                    className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+                  >
                     {messages.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
                         No messages yet. Write a warm note below or insert your Elephant Booking link.
@@ -2078,11 +2096,10 @@ export function LinkedInOutreachPanel({
                         );
                       })
                     )}
-                    <div ref={messagesEndRef} />
                   </div>
 
-                  {/* Composer */}
-                  <div className="space-y-3 border-t border-border p-4">
+                  {/* Pinned Composer */}
+                  <div className="shrink-0 space-y-2.5 border-t border-border bg-card px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
                         <button
@@ -2150,7 +2167,7 @@ export function LinkedInOutreachPanel({
                       value={composerText}
                       onChange={(e) => setComposerText(e.target.value)}
                       maxLength={composerMode === 'invite' ? INVITE_MAX_CHARS + 50 : DM_MAX_CHARS}
-                      className="w-full rounded-2xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                      className="w-full rounded-2xl border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2292,7 +2309,7 @@ export function LinkedInOutreachPanel({
                                 })
                                 .then(() =>
                                   toast.success({
-                                    title: `Enrolled ${cand.full_name} in ${activeCampaign.name}`,
+                                    title: `Enrolled ${cand.full_name} in ${formatSequenceTitle(activeCampaign.name)}`,
                                   }),
                                 )
                             }
@@ -2835,7 +2852,7 @@ export function LinkedInOutreachPanel({
               </Label>
               <Input
                 id="new-seq-name"
-                placeholder="e.g. Series A SaaS Founders: Connect -> Walkthrough -> Call"
+                placeholder="e.g. Series A SaaS Founders: Connect → Walkthrough → Call"
                 value={newSeqName}
                 onChange={(e) => setNewSeqName(e.target.value)}
               />

@@ -132,6 +132,89 @@ function inferNameFromEmail(email: string): string {
     .join(' ');
 }
 
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+function formatHumanTimestamp(iso: string | null | undefined): string {
+  if (!iso) return 'Just now';
+  const date = new Date(iso);
+  const ts = date.getTime();
+  if (!Number.isFinite(ts)) return iso;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const timeStr = `${hh}:${mm}`;
+  const diffSec = Math.round((Date.now() - ts) / 1000);
+  if (diffSec >= 0 && diffSec < 60) return 'Just now';
+  if (diffSec >= 60 && diffSec < 3600) {
+    return `${Math.round(diffSec / 60)}m ago · ${timeStr}`;
+  }
+  if (diffSec >= 3600 && diffSec < 86_400) {
+    return `${Math.round(diffSec / 3600)}h ago · ${timeStr}`;
+  }
+  if (diffSec >= 86_400 && diffSec < 7 * 86_400) {
+    return `${Math.round(diffSec / 86_400)}d ago · ${timeStr}`;
+  }
+  const month = SHORT_MONTHS[date.getMonth()] ?? 'Jan';
+  return `${month} ${date.getDate()}, ${timeStr}`;
+}
+
+const PLAYBOOK_ACRONYMS: Record<string, string> = {
+  fintech: 'FinTech',
+  icp: 'ICP',
+  linkedin: 'LinkedIn',
+  saas: 'SaaS',
+  ai: 'AI',
+  b2b: 'B2B',
+  roi: 'ROI',
+  crm: 'CRM',
+  gtm: 'GTM',
+  emea: 'EMEA',
+  abm: 'ABM',
+  sdr: 'SDR',
+  cro: 'CRO',
+  vp: 'VP',
+  revops: 'RevOps',
+  meddpicc: 'MEDDPICC',
+  meddic: 'MEDDIC',
+  bant: 'BANT',
+  spin: 'SPIN',
+  gdpr: 'GDPR',
+};
+
+function formatSuggestedPlaybookLabel(rawId: string): { label: string; isHumanized: boolean } {
+  if (!rawId.startsWith('rain.elephant.')) {
+    return { label: rawId, isHumanized: false };
+  }
+  const slug = rawId
+    .slice('rain.elephant.'.length)
+    .split('@')[0]!
+    .split('#')[0]!;
+  const words = slug
+    .split(/[-_.]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (lower in PLAYBOOK_ACRONYMS) return PLAYBOOK_ACRONYMS[lower]!;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    });
+  return {
+    label: words.length > 0 ? words.join(' ') : rawId,
+    isHumanized: true,
+  };
+}
+
 export default function GtmInboxPage() {
   const { data: me } = useMe();
   const canReadConnections = canActForSection(me?.sections ?? [], 'gtm.connections');
@@ -324,7 +407,7 @@ export default function GtmInboxPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <PageHeader
         title="Inbox"
         description="All Email and LinkedIn prospect replies in one place, automatically sorted by buyer intent."
@@ -340,13 +423,14 @@ export default function GtmInboxPage() {
 
       {/* Buyer Intent Filter Bar */}
       <div
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-1.5"
         role="group"
         aria-label="Filter by buyer intent"
       >
         <Button
           size="sm"
           variant={intentFilter === '' ? 'primary' : 'secondary'}
+          className="h-8 px-3 text-xs"
           onClick={() => setIntentFilter('')}
         >
           All Replies ({threadList.length})
@@ -356,6 +440,7 @@ export default function GtmInboxPage() {
             key={intent}
             size="sm"
             variant={intentFilter === intent ? 'primary' : 'secondary'}
+            className="h-8 px-3 text-xs"
             onClick={() => setIntentFilter(intent)}
           >
             {INTENT_META[intent].label}
@@ -363,9 +448,9 @@ export default function GtmInboxPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
+      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         {/* Thread List */}
-        <aside className="space-y-2.5">
+        <aside className="max-h-[calc(100dvh-16rem)] min-h-[420px] space-y-2 overflow-y-auto pr-1">
           {threadList.length === 0 ? (
             <EmptyState
               icon={Inbox}
@@ -385,7 +470,7 @@ export default function GtmInboxPage() {
                     setSelectedThreadId(thread.id);
                     setReplyDraft(thread.suggested_reply);
                   }}
-                  className={`w-full rounded-2xl border p-4 text-left transition-colors ${
+                  className={`w-full rounded-2xl border p-3 text-left transition-colors ${
                     active
                       ? 'border-primary bg-accent/50 shadow-xs'
                       : 'border-border bg-card hover:border-primary/40'
@@ -410,12 +495,19 @@ export default function GtmInboxPage() {
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="mt-2 truncate text-sm font-semibold text-heading">
+                  <p className="mt-1.5 truncate text-sm font-semibold text-heading">
                     {thread.subject || '(No subject)'}
                   </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Status: {thread.status} · {thread.last_message_at}
-                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="capitalize">{thread.status}</span>
+                    <time
+                      dateTime={thread.last_message_at}
+                      title={thread.last_message_at}
+                      className="font-mono text-[11px]"
+                    >
+                      {formatHumanTimestamp(thread.last_message_at)}
+                    </time>
+                  </div>
                 </button>
               );
             })
@@ -423,17 +515,17 @@ export default function GtmInboxPage() {
         </aside>
 
         {/* Thread Inspector + Suggested Reply */}
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-3">
           {selectedThread ? (
             <>
               {hasInjectionQuarantine ? (
                 <div
                   role="alert"
-                  className="space-y-2 rounded-2xl border border-danger/40 bg-danger-soft p-5 text-xs text-danger"
+                  className="space-y-1.5 rounded-2xl border border-danger/40 bg-danger-soft px-4 py-3 text-xs text-danger"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-2 text-sm font-semibold">
-                      <ShieldAlert className="size-5 shrink-0" aria-hidden="true" />
+                      <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
                       Safety Check Active
                     </p>
                     <div className="flex flex-wrap gap-1.5">
@@ -445,7 +537,7 @@ export default function GtmInboxPage() {
                       </Badge>
                     </div>
                   </div>
-                  <p className="leading-relaxed">
+                  <p className="leading-snug">
                     Suspicious instructions in this reply were isolated so Elephant AI cannot act on
                     them automatically. Review the message manually before replying.
                   </p>
@@ -462,13 +554,13 @@ export default function GtmInboxPage() {
                 </div>
               ) : null}
 
-              <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-                  <div>
-                    <h2 className="text-lg font-semibold text-heading">
+              <section className="space-y-3 rounded-3xl border border-border bg-card p-4 shadow-(--shadow-card) sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-semibold text-heading">
                       {selectedThread.subject || 'Reply Thread'}
                     </h2>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       {(() => {
                         const info = intentBadgeInfo(selectedThread.latest_intent);
                         return (
@@ -495,7 +587,7 @@ export default function GtmInboxPage() {
                       </Badge>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <Button size="sm" variant="secondary" onClick={openBookMeetingModal}>
                       <CalendarCheck2 aria-hidden="true" />
                       Book Meeting
@@ -514,7 +606,7 @@ export default function GtmInboxPage() {
                 </div>
 
                 {/* Messages */}
-                <div className="space-y-3">
+                <div className="max-h-[240px] space-y-2.5 overflow-y-auto pr-1">
                   {messageList.length === 0 ? (
                     <p className="text-sm text-muted-foreground">No individual messages loaded.</p>
                   ) : (
@@ -526,7 +618,7 @@ export default function GtmInboxPage() {
                         <article
                           key={msg.id}
                           className={cn(
-                            'rounded-2xl border p-4 text-sm',
+                            'rounded-2xl border p-3 text-sm',
                             isInbound && msg.injection_detected
                               ? 'border-danger/40 bg-danger-soft/40'
                               : isOutbound
@@ -545,7 +637,16 @@ export default function GtmInboxPage() {
                               />
                               {msg.sender_address} ({msg.direction})
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {msg.occurred_at ? (
+                                <time
+                                  dateTime={msg.occurred_at}
+                                  title={msg.occurred_at}
+                                  className="font-mono text-[11px] text-muted-foreground"
+                                >
+                                  {formatHumanTimestamp(msg.occurred_at)}
+                                </time>
+                              ) : null}
                               {isInbound ? (
                                 <Badge
                                   tone={msgIntent.tone}
@@ -568,7 +669,7 @@ export default function GtmInboxPage() {
                               ) : null}
                             </div>
                           </div>
-                          <p className="mt-2 whitespace-pre-wrap leading-relaxed text-foreground">
+                          <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
                             {msg.body_text}
                           </p>
                         </article>
@@ -578,31 +679,38 @@ export default function GtmInboxPage() {
                 </div>
 
                 {/* Suggested Reply + Live Send Composer */}
-                <div className="space-y-3 rounded-2xl border border-primary/25 bg-accent/30 p-4">
+                <div className="space-y-2.5 rounded-2xl border border-primary/25 bg-accent/30 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
                       <Sparkles className="size-3.5" aria-hidden="true" />
                       Suggested Reply (Rain Playbook)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
-                      {suggestedSkills.map((sk) => (
-                        <Badge
-                          key={sk}
-                          tone="neutral"
-                          className="rounded-[6px] border border-averse/15 bg-pousse-soft font-mono text-averse dark:border-pousse/30 dark:bg-averse-mid dark:text-pousse"
-                        >
-                          {sk}
-                        </Badge>
-                      ))}
+                      {suggestedSkills.map((sk) => {
+                        const formatted = formatSuggestedPlaybookLabel(sk);
+                        return (
+                          <Badge
+                            key={sk}
+                            tone="neutral"
+                            title={sk}
+                            className={cn(
+                              'rounded-[6px] border border-averse/15 bg-pousse-soft text-averse dark:border-pousse/30 dark:bg-averse-mid dark:text-pousse',
+                              formatted.isHumanized ? 'font-sans font-semibold' : 'font-mono',
+                            )}
+                          >
+                            {formatted.label}
+                          </Badge>
+                        );
+                      })}
                     </div>
                   </div>
                   <textarea
                     aria-label="Suggested reply editor"
-                    rows={4}
+                    rows={3}
                     value={activeReplyText}
                     onChange={(e) => setReplyDraft(e.target.value)}
                     placeholder="Edit, copy, or send your reply..."
-                    className="w-full rounded-xl border border-input bg-card p-3 text-sm text-foreground"
+                    className="w-full rounded-xl border border-input bg-card p-3 text-sm leading-relaxed text-foreground"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-1 flex-wrap items-center gap-2">

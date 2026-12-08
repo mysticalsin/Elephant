@@ -203,6 +203,14 @@ function readPdfFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function SignStudioPage() {
+  useEffect(() => {
+    const previous = document.title;
+    document.title = 'Elephant Sign · Elephant';
+    return () => {
+      document.title = previous;
+    };
+  }, []);
+
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedEnvelopeId = searchParams.get('envelope');
 
@@ -881,7 +889,7 @@ export function SignStudioPage() {
     null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1620px] flex-col gap-6 pb-10">
+    <div className="mx-auto flex w-full max-w-[1620px] flex-col gap-5 pb-10">
       {/* Studio Top Header */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -924,14 +932,14 @@ export function SignStudioPage() {
 
       {/* Top KPI Bar */}
       <section aria-label="Agreement metrics" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
             <span>Total Signed Value</span>
             <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#C7DF4E] text-[#16232A]">
               <Award className="size-3.5" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#16232A]">
+          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
             {formatEurValue(summary.total_signed_value_eur)}
           </div>
           <p className="mt-0.5 text-xs text-[#5B6B70]">
@@ -939,14 +947,14 @@ export function SignStudioPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
             <span>Awaiting Signature</span>
             <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#FFE5D5] text-[#16232A]">
               <Clock className="size-3.5" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#16232A]">
+          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
             {summary.awaiting_signature}
           </div>
           <p className="mt-0.5 text-xs text-[#5B6B70]">
@@ -954,63 +962,75 @@ export function SignStudioPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
             <span>Drafts Ready</span>
             <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#E9EEEA] text-[#16232A]">
               <FileText className="size-3.5" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-[#16232A]">
+          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
             {summary.draft}
           </div>
           <p className="mt-0.5 text-xs text-[#5B6B70]">
-            Editable clauses & interactive field placer
+            Editable clauses &amp; interactive field placer
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#CCD5D0] bg-[#16232A] p-4 text-white shadow-sm">
+        <div className="rounded-2xl border border-[#16232A] bg-[#16232A] px-4 py-3.5 text-white shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-[#E9EEEA]/80">
             <span>Completion Rate</span>
             <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#C7DF4E] text-[#16232A]">
               <ShieldCheck className="size-3.5" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold text-white">
+          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-white">
             {summary.completion_rate_pct}%
           </div>
           <p className="mt-0.5 text-xs text-[#C7DF4E]">
-            eIDAS & ESIGN SHA-256 verified seals
+            eIDAS &amp; ESIGN SHA-256 verified seals
           </p>
         </div>
       </section>
 
       {/* Filter Pills + Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CCD5D0] bg-white px-3.5 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
           {(
             [
-              { id: 'all', label: `All (${summary.total})` },
-              { id: 'draft', label: `Draft (${summary.draft})` },
-              { id: 'sent', label: `Sent (${summary.awaiting_signature})` },
-              { id: 'signed', label: `Signed (${summary.signed})` },
-              { id: 'voided', label: `Voided (${summary.voided})` },
+              { id: 'all', label: 'All', count: summary.total },
+              { id: 'draft', label: 'Draft', count: summary.draft },
+              { id: 'sent', label: 'Sent', count: summary.awaiting_signature },
+              { id: 'signed', label: 'Signed', count: summary.signed },
+              { id: 'voided', label: 'Voided', count: summary.voided },
             ] as const
-          ).map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              onClick={() => setFilterStatus(pill.id)}
-              className={cn(
-                'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                filterStatus === pill.id
-                  ? 'bg-[#16232A] text-white'
-                  : 'bg-[#E9EEEA]/70 text-[#5B6B70] hover:bg-[#E9EEEA] hover:text-[#16232A]',
-              )}
-            >
-              {pill.label}
-            </button>
-          ))}
+          ).map((pill) => {
+            const active = filterStatus === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilterStatus(pill.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
+                  active
+                    ? 'bg-[#16232A] text-white'
+                    : 'bg-[#E9EEEA]/70 text-[#5B6B70] hover:bg-[#E9EEEA] hover:text-[#16232A]',
+                )}
+              >
+                <span>{pill.label}</span>
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                    active ? 'bg-white/15 text-[#C7DF4E]' : 'bg-white text-[#5B6B70]',
+                  )}
+                >
+                  {pill.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <div className="relative w-full sm:w-72">
           <Search
@@ -1028,11 +1048,11 @@ export function SignStudioPage() {
       </div>
 
       {/* Main 3-Column Split Studio Workspace */}
-      <div className="grid items-start gap-5 xl:grid-cols-[310px_minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)_270px]">
         {/* LEFT RAIL: Agreements List + 1-Click Templates */}
         <aside className="flex flex-col gap-4">
-          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
+          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-3.5 shadow-sm">
+            <div className="mb-3 flex items-center justify-between px-0.5">
               <h2 className="font-display text-sm font-bold text-[#16232A]">Agreements</h2>
               <span className="font-mono text-[11px] text-[#5B6B70]">
                 {filteredEnvelopes.length} shown
@@ -1050,7 +1070,7 @@ export function SignStudioPage() {
                 No agreements match this filter. Pick a template below to create one.
               </div>
             ) : (
-              <ul className="flex max-h-[460px] flex-col gap-2 overflow-y-auto pr-0.5">
+              <ul className="flex max-h-[480px] flex-col gap-2 overflow-y-auto pr-0.5">
                 {filteredEnvelopes.map((env) => {
                   const selected = env.id === activeEnvelope?.id;
                   return (
@@ -1059,7 +1079,7 @@ export function SignStudioPage() {
                         type="button"
                         onClick={() => selectEnvelope(env.id)}
                         className={cn(
-                          'w-full rounded-2xl border p-3.5 text-left transition-all',
+                          'w-full rounded-2xl border p-3 text-left transition-all',
                           selected
                             ? 'border-[#16232A] bg-[#16232A] text-white shadow-sm'
                             : 'border-[#CCD5D0] bg-white text-[#16232A] hover:border-[#16232A]/60 hover:bg-[#E9EEEA]/40',
@@ -1089,7 +1109,7 @@ export function SignStudioPage() {
                           {typeof env.deal_value_eur === 'number' ? (
                             <span
                               className={cn(
-                                'font-mono font-semibold',
+                                'shrink-0 font-mono font-semibold',
                                 selected ? 'text-[#C7DF4E]' : 'text-[#16232A]',
                               )}
                             >
@@ -1099,7 +1119,7 @@ export function SignStudioPage() {
                         </div>
 
                         <div className="mt-2.5 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1">
                             {env.signers.length === 0 ? (
                               <span
                                 className={cn(
@@ -1134,11 +1154,11 @@ export function SignStudioPage() {
                           </div>
                           <span
                             className={cn(
-                              'font-mono text-[10px]',
-                              selected ? 'text-[#E9EEEA]/65' : 'text-[#5B6B70]',
+                              'shrink-0 font-mono text-[10px]',
+                              selected ? 'text-[#E9EEEA]/75' : 'text-[#5B6B70]',
                             )}
                           >
-                            {env.fields.length}f
+                            {env.fields.length} {env.fields.length === 1 ? 'field' : 'fields'}
                           </span>
                         </div>
                       </button>
@@ -1150,8 +1170,8 @@ export function SignStudioPage() {
           </section>
 
           {/* 1-Click Create from Template Cards */}
-          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center gap-2">
+          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-3.5 shadow-sm">
+            <div className="mb-3 flex items-center gap-2 px-0.5">
               <FilePlus2 className="size-4 text-[#16232A]" aria-hidden="true" />
               <h2 className="font-display text-sm font-bold text-[#16232A]">
                 Create from Template
@@ -1164,7 +1184,7 @@ export function SignStudioPage() {
                   type="button"
                   disabled={createMutation.isPending}
                   onClick={() => void handleQuickTemplateCreate(tpl.kind)}
-                  className="group flex items-start justify-between gap-2 rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-3 text-left transition-all hover:border-[#16232A] hover:bg-[#EEF5C7]/50 disabled:opacity-55"
+                  className="group flex items-start justify-between gap-2 rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-2.5 text-left transition-all hover:border-[#16232A] hover:bg-[#EEF5C7]/50 disabled:opacity-55"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[#16232A]">{tpl.label}</div>
@@ -1332,13 +1352,23 @@ export function SignStudioPage() {
                         </div>
                       </>
                     ) : (
-                      <div className="flex w-full items-center justify-between gap-2 text-xs text-[#5B6B70]">
-                        <span className="inline-flex items-center gap-2 font-medium text-[#16232A]">
-                          <Lock className="size-3.5 text-[#5B6B70]" aria-hidden="true" />
-                          Document content and field placements are cryptographically locked ({statusDisplayLabel(activeEnvelope.status)}).
+                      <div className="flex w-full items-center justify-between gap-3 text-xs text-[#5B6B70]">
+                        <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap font-medium text-[#16232A]">
+                          <Lock className="size-3.5 shrink-0 text-[#5B6B70]" aria-hidden="true" />
+                          <span>
+                            {activeEnvelope.status === 'signed'
+                              ? 'Sealed & locked'
+                              : activeEnvelope.status === 'voided'
+                                ? 'Voided & locked'
+                                : 'Locked for signing'}
+                          </span>
+                          <span className="text-[#CCD5D0]" aria-hidden="true">·</span>
+                          <span className="font-mono text-[11px] text-[#5B6B70]">
+                            {draftFields.length} placed {draftFields.length === 1 ? 'field' : 'fields'}
+                          </span>
                         </span>
-                        <span className="font-mono text-[11px]">
-                          {draftFields.length} placed {draftFields.length === 1 ? 'field' : 'fields'}
+                        <span className="hidden shrink-0 font-mono text-[11px] text-[#5B6B70] sm:inline">
+                          {statusDisplayLabel(activeEnvelope.status)}
                         </span>
                       </div>
                     )}
@@ -1937,17 +1967,22 @@ export function SignStudioPage() {
           {activeEnvelope ? (
             <>
               {/* Primary Action Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-5 shadow-sm">
+              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={cn(
-                      'rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider',
+                      'shrink-0 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider',
                       statusBadgeClasses(activeEnvelope.status),
                     )}
                   >
                     {statusDisplayLabel(activeEnvelope.status)}
                   </span>
-                  <span className="font-mono text-[11px] text-[#5B6B70]">{activeEnvelope.id}</span>
+                  <span
+                    title={activeEnvelope.id}
+                    className="min-w-0 truncate font-mono text-[11px] text-[#5B6B70]"
+                  >
+                    {activeEnvelope.id}
+                  </span>
                 </div>
 
                 {activeEnvelope.status === 'draft' ? (
@@ -1956,9 +1991,9 @@ export function SignStudioPage() {
                       type="button"
                       disabled={sendMutation.isPending || updateMutation.isPending}
                       onClick={() => void handleSendAgreement()}
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-sm font-bold text-[#16232A] shadow-sm transition-all hover:brightness-95 disabled:opacity-50"
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] shadow-sm transition-all hover:brightness-95 disabled:opacity-50"
                     >
-                      <Send className="size-4" aria-hidden="true" />
+                      <Send className="size-3.5 shrink-0" aria-hidden="true" />
                       {sendMutation.isPending ? 'Sending...' : 'Send Agreement'}
                     </button>
                     <Button
@@ -1990,9 +2025,9 @@ export function SignStudioPage() {
                           href={`/esign/${encodeURIComponent(primaryLiveSigner.token)}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-sm font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
+                          className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
                         >
-                          <ExternalLink className="size-4" aria-hidden="true" />
+                          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
                           Open Live Signing Room
                         </a>
                         <Button
@@ -2056,10 +2091,10 @@ export function SignStudioPage() {
 
                 {activeEnvelope.status === 'signed' ? (
                   <div className="mt-4 flex flex-col gap-2.5">
-                    <div className="rounded-2xl bg-[#EEF5C7] p-3.5 text-xs text-[#16232A]">
+                    <div className="rounded-2xl bg-[#EEF5C7] p-3 text-xs text-[#16232A]">
                       <div className="flex items-center gap-1.5 font-bold">
-                        <FileCheck2 className="size-4" aria-hidden="true" />
-                        Sealed & SHA-256 Verified
+                        <FileCheck2 className="size-4 shrink-0" aria-hidden="true" />
+                        Sealed &amp; SHA-256 Verified
                       </div>
                       <p className="mt-1 text-[11px] text-[#243843]">
                         Completed {formatSignTimestamp(activeEnvelope.completed_at)}
@@ -2109,7 +2144,7 @@ export function SignStudioPage() {
               </section>
 
               {/* Signer Routing Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-5 shadow-sm">
+              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Users className="size-4 text-[#16232A]" aria-hidden="true" />
@@ -2262,11 +2297,11 @@ export function SignStudioPage() {
               </section>
 
               {/* Agreement Details & CRM Deal Automation Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-5 shadow-sm">
+              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
                 <div className="mb-3 flex items-center gap-2">
                   <Briefcase className="size-4 text-[#16232A]" aria-hidden="true" />
                   <h2 className="font-display text-sm font-bold text-[#16232A]">
-                    Deal & Envelope Details
+                    Deal &amp; Envelope Details
                   </h2>
                 </div>
 

@@ -91,8 +91,107 @@ function formatMicrocentsUsd(microcents: number): string {
   return `$${(microcents / 100_000_000).toFixed(4)}`;
 }
 
-function formatRoyaltyPercent(bps: number): string {
-  return `${(bps / 100).toFixed(2)}%`;
+const PLAYBOOK_WORD_MAP: Record<string, string> = {
+  icp: 'ICP',
+  linkedin: 'LinkedIn',
+  fintech: 'FinTech',
+  saas: 'SaaS',
+  ai: 'AI',
+  b2b: 'B2B',
+  roi: 'ROI',
+  crm: 'CRM',
+  gtm: 'GTM',
+  emea: 'EMEA',
+  abm: 'ABM',
+  sdr: 'SDR',
+  cro: 'CRO',
+  vp: 'VP',
+  revops: 'RevOps',
+  meddpicc: 'MEDDPICC',
+  meddic: 'MEDDIC',
+  bant: 'BANT',
+  spin: 'SPIN',
+  gdpr: 'GDPR',
+  wasm: 'Sandbox',
+};
+
+const PLAYBOOK_CATEGORY_LABELS: Record<string, string> = {
+  account_research: 'Account Research',
+  email_framework: 'Email Framework',
+  outbound_opener: 'Email Framework',
+  icp_offer: 'ICP & Offer',
+  linkedin_etiquette: 'LinkedIn Etiquette',
+  objection_handling: 'Objection Handling',
+  vertical_playbook: 'Vertical Playbook',
+  sales_methodology: 'Sales Methodology',
+  prospecting: 'Prospecting',
+  signals: 'Buying Signals',
+  scoring: 'Lead Scoring',
+};
+
+function formatPlaybookTitle(skillId: string): string {
+  const withoutVersion = skillId.split('@')[0]?.split('#')[0] ?? skillId;
+  const slug = withoutVersion
+    .replace(/^rain\.elephant\./i, '')
+    .replace(/^(?:rain|local|elephant)\//i, '')
+    .replace(/^.*\./, '');
+  const words = slug
+    .split(/[-_/]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (lower in PLAYBOOK_WORD_MAP) return PLAYBOOK_WORD_MAP[lower]!;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    });
+  return words.length > 0 ? words.join(' ') : skillId;
+}
+
+function formatPlaybookKind(kind: string): string {
+  const normalized = kind.trim().toLowerCase();
+  if (normalized === 'declarative_markdown' || normalized === 'markdown') {
+    return 'Playbook Guide';
+  }
+  if (normalized === 'wasm_module' || normalized === 'wasm_executable' || normalized === 'wasm') {
+    return 'Scoring Engine';
+  }
+  return kind
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function formatAuthorShare(bps: number): string {
+  const pct = Number((bps / 100).toFixed(2));
+  return `${pct}% author share`;
+}
+
+function formatPlaybookCategory(category: string): string {
+  const key = category.trim().toLowerCase();
+  if (key in PLAYBOOK_CATEGORY_LABELS) return PLAYBOOK_CATEGORY_LABELS[key]!;
+  return category
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (lower in PLAYBOOK_WORD_MAP) return PLAYBOOK_WORD_MAP[lower]!;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+function formatPlaybookSource(source: string): string {
+  const key = source.trim().toLowerCase();
+  if (key === 'rain') return 'Rain Verified';
+  if (key === 'local' || key === 'workspace') return 'Workspace';
+  return source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+function formatChannelLabel(channel: string): string {
+  const key = channel.trim().toLowerCase();
+  if (key === 'linkedin') return 'LinkedIn';
+  if (key === 'email') return 'Email';
+  return channel.charAt(0).toUpperCase() + channel.slice(1);
 }
 
 function readStringArray(obj: Record<string, unknown>, key: string): string[] {
@@ -504,11 +603,16 @@ export default function GtmSkillsPage() {
                           e.stopPropagation();
                           openCachedSkillDrawer(skill);
                         }}
-                        className="block w-full text-left font-mono text-sm font-semibold text-heading hover:underline [overflow-wrap:anywhere]"
+                        className="group block w-full text-left"
                       >
-                        {skill.skill_id}
+                        <span className="block text-[15px] font-bold leading-snug text-heading group-hover:underline">
+                          {formatPlaybookTitle(skill.skill_id)}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                          {skill.skill_id}
+                        </span>
                       </button>
-                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1 text-foreground">
                           <span
                             className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
@@ -517,21 +621,25 @@ export default function GtmSkillsPage() {
                           by {skill.author_name}
                         </span>
                         <span>·</span>
-                        <span>{skill.category}</span>
+                        <span>{formatPlaybookCategory(skill.category)}</span>
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
                       <Badge
                         tone="neutral"
-                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                        className="rounded-[6px] bg-accent font-medium text-accent-foreground"
                       >
-                        {skill.kind}
+                        {formatPlaybookKind(skill.kind)}
                       </Badge>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
-                        {formatRoyaltyPercent(skill.royalty_bps)} ({skill.royalty_bps} bps)
+                      <Badge
+                        tone="neutral"
+                        title={`${skill.royalty_bps} bps`}
+                        className="rounded-[6px]"
+                      >
+                        {formatAuthorShare(skill.royalty_bps)}
                       </Badge>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
-                        {skill.source}
+                      <Badge tone="neutral" className="rounded-[6px]">
+                        {formatPlaybookSource(skill.source)}
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -573,8 +681,11 @@ export default function GtmSkillsPage() {
                       >
                         Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
                       </Badge>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {formatRoyaltyPercent(item.royalty_bps)}
+                      <span
+                        title={`${item.royalty_bps} bps`}
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        {formatAuthorShare(item.royalty_bps)}
                       </span>
                     </div>
                     <button
@@ -583,9 +694,14 @@ export default function GtmSkillsPage() {
                         e.stopPropagation();
                         openRainSkillDrawer(item);
                       }}
-                      className="block w-full text-left font-mono text-sm font-semibold text-heading hover:underline [overflow-wrap:anywhere]"
+                      className="group block w-full text-left"
                     >
-                      {item.skill_id}
+                      <span className="block text-[15px] font-bold leading-snug text-heading group-hover:underline">
+                        {formatPlaybookTitle(item.skill_id)}
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                        {item.skill_id}
+                      </span>
                     </button>
                     <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1 text-foreground">
@@ -596,13 +712,19 @@ export default function GtmSkillsPage() {
                         {item.author_name}
                       </span>
                       <span>·</span>
-                      <span>{item.category}</span>
+                      <span>{formatPlaybookCategory(item.category)}</span>
                     </p>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex flex-wrap gap-1">
+                        <Badge
+                          tone="neutral"
+                          className="rounded-[6px] bg-accent font-medium text-accent-foreground"
+                        >
+                          {formatPlaybookKind(item.kind)}
+                        </Badge>
                         {item.channels.map((ch) => (
-                          <Badge key={ch} tone="neutral" className="rounded-[6px] font-mono">
-                            {ch}
+                          <Badge key={ch} tone="neutral" className="rounded-[6px]">
+                            {formatChannelLabel(ch)}
                           </Badge>
                         ))}
                       </div>
@@ -1026,11 +1148,18 @@ export default function GtmSkillsPage() {
                   >
                     v{inspectedSkill.version}
                   </Badge>
-                  <Badge tone="neutral" className="rounded-[6px] font-mono">
-                    {inspectedSkill.kind}
+                  <Badge tone="neutral" className="rounded-[6px] font-medium">
+                    {formatPlaybookKind(inspectedSkill.kind)}
                   </Badge>
                 </div>
-                <SheetTitle className="font-mono text-lg">{inspectedSkill.skill_id}</SheetTitle>
+                <div>
+                  <SheetTitle className="text-lg font-bold text-heading">
+                    {formatPlaybookTitle(inspectedSkill.skill_id)}
+                  </SheetTitle>
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                    {inspectedSkill.skill_id}
+                  </p>
+                </div>
                 <SheetDescription className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="inline-flex items-center gap-1.5 text-foreground">
                     <span
@@ -1040,11 +1169,10 @@ export default function GtmSkillsPage() {
                     Author: {inspectedSkill.author_name}
                   </span>
                   <span>·</span>
-                  <span>Category: {inspectedSkill.category}</span>
+                  <span>{formatPlaybookCategory(inspectedSkill.category)}</span>
                   <span>·</span>
-                  <span className="font-mono">
-                    Royalty: {formatRoyaltyPercent(inspectedSkill.royalty_bps)} (
-                    {inspectedSkill.royalty_bps} bps)
+                  <span title={`${inspectedSkill.royalty_bps} bps`}>
+                    {formatAuthorShare(inspectedSkill.royalty_bps)}
                   </span>
                 </SheetDescription>
               </div>

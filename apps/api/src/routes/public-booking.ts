@@ -59,9 +59,20 @@ const PublicBookingBody = z.object({
   video_provider: z.enum(VIDEO_PROVIDERS).optional(),
 });
 
+const KNOWN_PUBLIC_HOST_NAMES: Readonly<Record<string, string>> = {
+  'tony.walteur': 'Tony Walteur',
+  'vincent.maquis': 'Vincent Maquis',
+  yanezsondagur: 'Yanez Sondagur',
+  'yanez.sondagur': 'Yanez Sondagur',
+};
+
 /** Converts an internal host identifier or email into a public-safe display name (never exposes email or domain). */
 export function formatPublicHostDisplayName(raw: string): string {
-  const localPart = raw.trim().split('@')[0] ?? '';
+  const localPart = (raw.trim().split('@')[0] ?? '').trim();
+  const canonical = localPart.toLowerCase();
+  if (canonical && KNOWN_PUBLIC_HOST_NAMES[canonical]) {
+    return KNOWN_PUBLIC_HOST_NAMES[canonical]!;
+  }
   const words = localPart
     .split(/[._-]+/)
     .map((w) => w.replace(/[^a-zA-Z]/g, '').trim())
@@ -117,7 +128,7 @@ function buildIcsInvite(opts: {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Elephant GTM//Cal.diy Booking//EN',
+    'PRODID:-//Elephant//Rain Booking//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:REQUEST',
     'BEGIN:VEVENT',
@@ -161,11 +172,21 @@ function buildCalendarLinks(opts: {
   return { googleCalendarUrl, outlookCalendarUrl };
 }
 
+const PREFERRED_DAY_SLOT_MINUTES = [
+  9 * 60, // 09:00 UTC
+  10 * 60, // 10:00 UTC
+  11 * 60, // 11:00 UTC
+  13 * 60 + 30, // 13:30 UTC
+  14 * 60 + 30, // 14:30 UTC
+  15 * 60 + 30, // 15:30 UTC
+] as const;
+
 function computeNextAvailableSlots(
   nowMs: number,
   durationMinutes: number,
   existingBookings: readonly BookingRecord[],
-  count = 10,
+  maxBusinessDays = 5,
+  slotsPerDay = 6,
 ): Array<{ start_at: string; end_at: string }> {
   const safeDuration = Math.max(15, Math.min(180, Math.round(durationMinutes || 30)));
   const durationMs = safeDuration * 60_000;
@@ -184,39 +205,63 @@ function computeNextAvailableSlots(
     nowDate.getUTCDate(),
   );
 
+  // Check evenly spaced preferred times first, then backfill remaining 30-min slots inside 09:00-17:00 UTC.
+  const preferredSet = new Set<number>(PREFERRED_DAY_SLOT_MINUTES);
+  const fallbackMinutes: number[] = [];
+  for (let minute = 9 * 60; minute + safeDuration <= 17 * 60; minute += 30) {
+    if (!preferredSet.has(minute)) fallbackMinutes.push(minute);
+  }
+  const candidateMinutes = [
+    ...PREFERRED_DAY_SLOT_MINUTES.filter((m) => m + safeDuration <= 17 * 60),
+    ...fallbackMinutes,
+  ];
+
   const slots: Array<{ start_at: string; end_at: string }> = [];
-  for (let dayOffset = 0; dayOffset < 30 && slots.length < count; dayOffset += 1) {
+  let matchedDays = 0;
+
+  for (let dayOffset = 0; dayOffset < 30 && matchedDays < maxBusinessDays; dayOffset += 1) {
     const dayStartMs = startDayUtcMs + dayOffset * 24 * 60 * 60_000;
     const dow = new Date(dayStartMs).getUTCDay();
     if (dow === 0 || dow === 6) continue; // Weekdays only (Mon-Fri UTC)
 
-    for (
-      let minute = 9 * 60;
-      minute + safeDuration <= 17 * 60 && slots.length < count;
-      minute += safeDuration
-    ) {
+    const dayPicked: Array<{ startMs: number; endMs: number }> = [];
+    for (const minute of candidateMinutes) {
+      if (dayPicked.length >= slotsPerDay) break;
       const slotStartMs = dayStartMs + minute * 60_000;
       const slotEndMs = slotStartMs + durationMs;
       if (slotStartMs <= nowMs) continue;
 
-      const overlaps = bookedIntervals.some(
+      const overlapsBooked = bookedIntervals.some(
         (iv) => iv.start < slotEndMs && slotStartMs < iv.end,
       );
-      if (overlaps) continue;
+      if (overlapsBooked) continue;
 
-      slots.push({
-        start_at: new Date(slotStartMs).toISOString(),
-        end_at: new Date(slotEndMs).toISOString(),
-      });
+      const overlapsPicked = dayPicked.some(
+        (iv) => iv.startMs < slotEndMs && slotStartMs < iv.endMs,
+      );
+      if (overlapsPicked) continue;
+
+      dayPicked.push({ startMs: slotStartMs, endMs: slotEndMs });
+    }
+
+    if (dayPicked.length > 0) {
+      dayPicked.sort((a, b) => a.startMs - b.startMs);
+      for (const picked of dayPicked) {
+        slots.push({
+          start_at: new Date(picked.startMs).toISOString(),
+          end_at: new Date(picked.endMs).toISOString(),
+        });
+      }
+      matchedDays += 1;
     }
   }
   return slots;
 }
 
 /**
- * Public Cal.diy-style booking routes backed by ElephantStore SQLite:
+ * Public Elephant booking routes backed by ElephantStore SQLite:
  * - `GET /api/public/book/:slug`: returns public-safe pool details, host display names (zero PII),
- *   supported video providers, and the next 10 available weekday slots (09:00-17:00 UTC).
+ *   supported video providers, and up to 5 business days of weekday slots (6 evenly spaced per day, 09:00-17:00 UTC).
  * - `POST /api/public/book/:slug`: rate-limited booking creation with round-robin host rotation,
  *   video link synthesis, CRM contact/deal sync (`meeting_booked`), audit entry, RFC 5545 `.ics`,
  *   and Google/Outlook calendar URLs.
@@ -269,7 +314,7 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
       : [];
     const poolBookings = bookings.filter((b) => b.pool_id === pool.id);
     const durationMinutes = pool.duration_minutes > 0 ? pool.duration_minutes : 30;
-    const slots = computeNextAvailableSlots(nowMs, durationMinutes, poolBookings, 10);
+    const slots = computeNextAvailableSlots(nowMs, durationMinutes, poolBookings, 5, 6);
 
     return c.json({
       slug: pool.slug,
@@ -470,7 +515,7 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
       contact_id: contact.id,
       company_id: companyId,
       deal_id: linkedDealId,
-      external_uid: `caldiy_pub_${bookingId}`,
+      external_uid: `elephant_pub_${bookingId}`,
       title,
       attendee_name: attendeeName,
       attendee_email: attendeeEmail,

@@ -45,8 +45,8 @@ beforeEach(async () => {
   await resetTables();
 });
 
-describe('public Cal.diy booking route (/api/public/book/:slug) and PRIVATE_ONLY invariants', () => {
-  it('exposes ONLY public-safe pool data & 10 weekday UTC slots while keeping /api/public/gtm/* and /api/public/solutions strictly 401', async () => {
+describe('public Elephant booking route (/api/public/book/:slug) and PRIVATE_ONLY invariants', () => {
+  it('exposes ONLY public-safe pool data & multi-day weekday UTC slots while keeping /api/public/gtm/* and /api/public/solutions strictly 401', async () => {
     const { app } = makePrivateEmbeddedApp();
 
     // 1. Public booking endpoint works anonymously under PRIVATE_ONLY=true when embedded GTM is active
@@ -76,19 +76,24 @@ describe('public Cal.diy booking route (/api/public/book/:slug) and PRIVATE_ONLY
     expect(body.hosts).toEqual([
       { display_name: 'Tony Walteur', name: 'Tony Walteur' },
       { display_name: 'Vincent Maquis', name: 'Vincent Maquis' },
-      { display_name: 'Yanezsondagur', name: 'Yanezsondagur' },
+      { display_name: 'Yanez Sondagur', name: 'Yanez Sondagur' },
     ]);
     expect(body.video_providers).toEqual(['google_meet', 'microsoft_teams', 'zoom']);
-    expect(body.slots).toHaveLength(10);
+    expect(body.slots.length).toBeGreaterThanOrEqual(25);
+    const distinctWeekdays = new Set<string>();
     for (const slot of body.slots) {
       const start = new Date(slot.start_at);
       const end = new Date(slot.end_at);
+      distinctWeekdays.add(slot.start_at.slice(0, 10));
       expect(start.getUTCDay()).toBeGreaterThanOrEqual(1);
       expect(start.getUTCDay()).toBeLessThanOrEqual(5);
       expect(start.getUTCHours()).toBeGreaterThanOrEqual(9);
-      expect(end.getUTCHours()).toBeLessThanOrEqual(17);
+      expect(
+        end.getUTCHours() < 17 || (end.getUTCHours() === 17 && end.getUTCMinutes() === 0),
+      ).toBe(true);
       expect(end.getTime() - start.getTime()).toBe(30 * 60_000);
     }
+    expect(distinctWeekdays.size).toBeGreaterThanOrEqual(5);
 
     // 2. Unknown slug returns 404
     const notFound = await app.request(`${ORIGIN}/api/public/book/unknown-pool-slug`, {
@@ -176,6 +181,8 @@ describe('public Cal.diy booking route (/api/public/book/:slug) and PRIVATE_ONLY
     // Verify RFC 5545 .ics + Google/Outlook calendar links
     expect(book1.ics).toContain('BEGIN:VCALENDAR\r\n');
     expect(book1.ics).toContain('VERSION:2.0\r\n');
+    expect(book1.ics).toContain('PRODID:-//Elephant//Rain Booking//EN\r\n');
+    expect(book1.ics).not.toMatch(/cal\.diy/i);
     expect(book1.ics).toContain('BEGIN:VEVENT\r\n');
     expect(book1.ics).toContain('STATUS:CONFIRMED\r\n');
     expect(book1.ics).toContain(`LOCATION:${book1.booking.video_url}\r\n`);

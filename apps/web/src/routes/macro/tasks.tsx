@@ -12,10 +12,12 @@ import {
   Link2,
   List,
   Plus,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   normalizeSplitRoute,
   useWorkspace,
@@ -84,12 +86,82 @@ function formatSlotLabel(task: MacroTask): string | null {
 }
 
 function todayDateInput(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalIsoDate(isoDate: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(year, month, day);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatDueDateBadge(
+  isoDate: string | null | undefined,
+  status: MacroTaskStatus,
+): { label: string; isOverdue: boolean; isToday: boolean } | null {
+  if (!isoDate) return null;
+  const due = parseLocalIsoDate(isoDate);
+  if (!due) return { label: `Due ${isoDate}`, isOverdue: false, isToday: false };
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((due.getTime() - today.getTime()) / 86_400_000);
+  const shortDate = due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+  if (diffDays === 0) {
+    return { label: 'Due Today', isOverdue: false, isToday: true };
+  }
+  if (diffDays === 1) {
+    return { label: 'Due Tomorrow', isOverdue: false, isToday: false };
+  }
+  if (diffDays < 0 && status !== 'done') {
+    return { label: `Overdue · ${shortDate}`, isOverdue: true, isToday: false };
+  }
+  const formatted =
+    due.getFullYear() !== today.getFullYear()
+      ? due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      : shortDate;
+  return { label: `Due ${formatted}`, isOverdue: false, isToday: false };
+}
+
+function formatTimelineHeading(dateKey: string): string {
+  if (dateKey === 'Unscheduled') return 'Unscheduled';
+  const parsed = parseLocalIsoDate(dateKey);
+  if (!parsed) return dateKey;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((parsed.getTime() - today.getTime()) / 86_400_000);
+  const label = parsed.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  if (diffDays === 0) return `Today · ${label}`;
+  if (diffDays === 1) return `Tomorrow · ${label}`;
+  return label;
 }
 
 export default function MacroTasksPage() {
+  const { pathname } = useLocation();
   const [params] = useSearchParams();
   const { openSplit } = useWorkspace();
+
+  useEffect(() => {
+    if (!pathname.startsWith('/tasks')) return;
+    const previous = document.title;
+    document.title = 'Tasks · Elephant';
+    return () => {
+      document.title = previous;
+    };
+  }, [pathname]);
 
   const tasksQuery = useMacroTasks();
   const createTask = useCreateMacroTask();
@@ -100,6 +172,7 @@ export default function MacroTasksPage() {
   const [view, setView] = useState<ViewMode>('kanban');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Inline create form state
   const [newTitle, setNewTitle] = useState('');
@@ -116,12 +189,25 @@ export default function MacroTasksPage() {
   const tasks = tasksQuery.data ?? [];
 
   const filteredTasks = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return tasks.filter((task) => {
       if (assigneeFilter !== 'all' && task.assignee_email !== assigneeFilter) return false;
       if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
+      if (query) {
+        const haystack = [
+          task.title,
+          task.description ?? '',
+          task.assignee_name,
+          task.source_ref?.label ?? '',
+          task.priority,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
       return true;
     });
-  }, [tasks, assigneeFilter, priorityFilter]);
+  }, [tasks, assigneeFilter, priorityFilter, searchQuery]);
 
   const counts = useMemo(() => {
     let todo = 0;
@@ -231,6 +317,7 @@ export default function MacroTasksPage() {
 
   function renderTaskCard(task: MacroTask, compact = false) {
     const slotLabel = formatSlotLabel(task);
+    const dueBadge = formatDueDateBadge(task.due_date, task.status);
     const highlighted = highlightedTaskId === task.id;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
 
@@ -307,9 +394,19 @@ export default function MacroTasksPage() {
           <span className="rounded-full bg-bruine px-2 py-0.5 text-[11px] font-medium text-averse dark:bg-muted dark:text-foreground">
             {task.assignee_name}
           </span>
-          {task.due_date ? (
-            <span className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
-              Due {task.due_date}
+          {dueBadge ? (
+            <span
+              title={task.due_date ?? undefined}
+              className={cn(
+                'font-mono text-[10px]',
+                dueBadge.isOverdue
+                  ? 'rounded-full border border-eclaircie/50 bg-warning-soft px-2 py-0.5 font-semibold text-warning-text'
+                  : dueBadge.isToday
+                    ? 'rounded-full bg-pousse-soft/80 px-2 py-0.5 font-semibold text-averse dark:bg-pousse/20 dark:text-pousse'
+                    : 'text-ardoise dark:text-muted-foreground',
+              )}
+            >
+              {dueBadge.label}
             </span>
           ) : null}
           {slotLabel ? (
@@ -483,7 +580,7 @@ export default function MacroTasksPage() {
           <button
             type="submit"
             disabled={!newTitle.trim() || createTask.isPending}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pousse px-4 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pousse px-4 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-bruine disabled:text-ardoise disabled:opacity-100 dark:disabled:bg-muted dark:disabled:text-muted-foreground"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             <span>Add Task</span>
@@ -526,7 +623,7 @@ export default function MacroTasksPage() {
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
               aria-label="Filter by priority"
-              className="ml-2 h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
+              className="ml-1 h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
             >
               <option value="all">All priorities</option>
               {PRIORITIES.map((p) => (
@@ -535,6 +632,30 @@ export default function MacroTasksPage() {
                 </option>
               ))}
             </select>
+            <div className="relative ml-1 flex items-center">
+              <Search
+                className="pointer-events-none absolute left-2.5 size-3 text-ardoise dark:text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search tasks..."
+                aria-label="Search tasks"
+                className="h-7 w-44 rounded-full border border-border bg-bruine/40 pl-7 pr-6 text-xs text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none sm:w-52 dark:bg-muted/40 dark:placeholder:text-muted-foreground"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear task search"
+                  className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-full text-ardoise hover:text-heading"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[11px] text-ardoise dark:text-muted-foreground">
@@ -596,23 +717,33 @@ export default function MacroTasksPage() {
           })}
         </div>
       ) : view === 'list' ? (
-        <div className="grid gap-5">
-          {STATUS_COLUMNS.map((col) => {
-            const colTasks = filteredTasks.filter((t) => t.status === col.id);
-            if (colTasks.length === 0) return null;
-            return (
-              <section key={col.id} className="grid gap-2.5">
-                <div className="flex items-center gap-2 px-1">
-                  <CheckCircle2 className="size-4 text-ardoise" aria-hidden="true" />
-                  <h2 className="font-display text-sm font-bold text-heading">{col.label}</h2>
-                  <span className="font-mono text-xs text-ardoise">({colTasks.length})</span>
-                </div>
-                <div className="grid gap-2">
-                  {colTasks.map((task) => renderTaskCard(task, false))}
-                </div>
-              </section>
-            );
-          })}
+        filteredTasks.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center text-xs text-ardoise dark:text-muted-foreground">
+            No matching tasks found. Clear filters or search to view all tasks.
+          </div>
+        ) : (
+          <div className="grid gap-5">
+            {STATUS_COLUMNS.map((col) => {
+              const colTasks = filteredTasks.filter((t) => t.status === col.id);
+              if (colTasks.length === 0) return null;
+              return (
+                <section key={col.id} className="grid gap-2.5">
+                  <div className="flex items-center gap-2 px-1">
+                    <CheckCircle2 className="size-4 text-ardoise" aria-hidden="true" />
+                    <h2 className="font-display text-sm font-bold text-heading">{col.label}</h2>
+                    <span className="font-mono text-xs text-ardoise">({colTasks.length})</span>
+                  </div>
+                  <div className="grid gap-2">
+                    {colTasks.map((task) => renderTaskCard(task, false))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )
+      ) : timelineGroups.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center text-xs text-ardoise dark:text-muted-foreground">
+          No matching tasks found. Clear filters or search to view all tasks.
         </div>
       ) : (
         <div className="grid gap-4">
@@ -623,7 +754,7 @@ export default function MacroTasksPage() {
             >
               <div className="mb-3 flex items-center justify-between border-b border-border pb-2">
                 <h2 className="font-mono text-xs font-bold uppercase tracking-[0.12em] text-heading">
-                  {dateKey}
+                  {formatTimelineHeading(dateKey)}
                 </h2>
                 <span className="font-mono text-[11px] text-ardoise dark:text-muted-foreground">
                   {groupTasks.length} {groupTasks.length === 1 ? 'task' : 'tasks'}

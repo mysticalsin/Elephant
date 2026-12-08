@@ -9,12 +9,14 @@ import {
   Sliders,
   Square,
   Terminal,
+  X,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -319,21 +321,32 @@ export function LmStudioModal({ open: controlledOpen, onOpenChange }: LmStudioMo
 
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
-      <DialogContent className="max-w-2xl rounded-2xl border-[#CCD5D0] bg-[#FFFFFF] p-0 text-[#16232A] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]">
-        <div className="border-b border-[#CCD5D0] bg-[#16232A] px-6 py-5 text-[#FFFFFF] dark:border-[#2A3E48]">
-          <DialogHeader className="gap-1">
-            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#C7DF4E]">
-              <Cpu className="size-3.5" aria-hidden="true" />
-              <span>Elephant Sovereign AI Engine</span>
-            </div>
-            <DialogTitle className="font-display text-2xl font-bold tracking-tight text-[#FFFFFF]">
-              LM Studio &amp; Edge AI Gateway
-            </DialogTitle>
-            <DialogDescription className="text-sm text-[#E9EEEA]/80">
-              Route generation directly to your local GPU in LM Studio with automatic failover to
-              Elephant Edge AI.
-            </DialogDescription>
-          </DialogHeader>
+      <DialogContent
+        hideClose
+        className="flex max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-[#CCD5D0] bg-[#FFFFFF] p-0 text-[#16232A] sm:p-0 dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]"
+      >
+        <div className="shrink-0 border-b border-[#CCD5D0] bg-[#16232A] px-6 py-5 text-[#FFFFFF] dark:border-[#2A3E48]">
+          <div className="flex items-start justify-between gap-4">
+            <DialogHeader className="gap-1 pr-0">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#C7DF4E]">
+                <Cpu className="size-3.5" aria-hidden="true" />
+                <span>Elephant Sovereign AI Engine</span>
+              </div>
+              <DialogTitle className="font-display text-2xl font-bold tracking-tight text-[#FFFFFF]">
+                LM Studio &amp; Edge AI Gateway
+              </DialogTitle>
+              <DialogDescription className="text-sm text-[#E9EEEA]/80">
+                Route generation directly to your local GPU in LM Studio with automatic failover to
+                Elephant Edge AI.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogClose
+              aria-label="Close"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7DF4E]"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </DialogClose>
+          </div>
 
           {/* Provider Mode Tabs */}
           <div
@@ -372,7 +385,7 @@ export function LmStudioModal({ open: controlledOpen, onOpenChange }: LmStudioMo
           </div>
         </div>
 
-        <div className="grid gap-5 px-6 py-5">
+        <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-6 py-5">
           {/* TAB 1: LOCAL SOVEREIGN GPU */}
           {activeTab === 'lmstudio_local' ? (
             <div className="grid gap-4">
@@ -773,7 +786,7 @@ export function LmStudioModal({ open: controlledOpen, onOpenChange }: LmStudioMo
           </div>
         </div>
 
-        <DialogFooter className="items-center justify-between border-t border-[#CCD5D0] bg-[#E9EEEA]/60 px-6 py-4 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+        <DialogFooter className="shrink-0 items-center justify-between border-t border-[#CCD5D0] bg-[#E9EEEA]/60 px-6 py-4 dark:border-[#2A3E48] dark:bg-[#0E171C]">
           <div className="text-xs font-medium text-[#16232A] dark:text-[#C7DF4E]">
             {savedBanner ?? 'Changes sync across Landing Studio and Elephant AI workflows.'}
           </div>

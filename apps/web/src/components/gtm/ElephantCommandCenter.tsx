@@ -38,7 +38,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { useWorkspace } from '@/components/shell/WorkspaceContext';
@@ -157,6 +157,97 @@ const BRIEF_PRESETS: readonly BriefPreset[] = [
 
 const LANGUAGES: readonly OutreachLanguage[] = ['EN', 'FR', 'ES', 'PT'];
 
+const SKILL_ACRONYMS: Readonly<Record<string, string>> = {
+  ai: 'AI',
+  b2b: 'B2B',
+  cro: 'CRO',
+  crm: 'CRM',
+  dm: 'DM',
+  emea: 'EMEA',
+  fintech: 'FinTech',
+  gdpr: 'GDPR',
+  gtm: 'GTM',
+  icp: 'ICP',
+  insurtech: 'InsurTech',
+  linkedin: 'LinkedIn',
+  meddpicc: 'MEDDPICC',
+  revops: 'RevOps',
+  saas: 'SaaS',
+  wasm: 'WASM',
+};
+
+const SKILL_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  account_research: 'Account Research',
+  email_framework: 'Email Framework',
+  icp_offer: 'ICP & Offer',
+  linkedin_etiquette: 'LinkedIn',
+  objection_handling: 'Objection Handling',
+  vertical_playbook: 'Vertical Playbook',
+  sales_methodology: 'Sales Methodology',
+  prospecting: 'Prospecting',
+  signals: 'Buying Signals',
+  outbound: 'Outbound',
+  booking: 'Booking',
+};
+
+function formatChannelLabel(channel: string): string {
+  const key = channel.trim().toLowerCase();
+  if (key === 'linkedin_dm' || key === 'linkedin') return 'LinkedIn';
+  if (key === 'linkedin_invite') return 'LinkedIn Invite';
+  if (key === 'email') return 'Email';
+  return key
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => SKILL_ACRONYMS[word] ?? `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
+}
+
+function formatSkillLabel(skillId: string): string {
+  const cleanId = skillId.split('@')[0]?.split('#')[0] ?? skillId;
+  const segments = cleanId.split('.').filter(Boolean);
+  const slug =
+    segments[0] === 'rain' && segments[1] === 'elephant' && segments.length > 2
+      ? segments.slice(2).join('-')
+      : segments[0] === 'rain' && segments.length > 1
+        ? segments.slice(1).join('-')
+        : cleanId;
+
+  return slug
+    .split(/[-_.\s]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      return SKILL_ACRONYMS[lower] ?? `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`;
+    })
+    .join(' ');
+}
+
+function formatSkillCategory(category: string): string {
+  const key = category.trim().toLowerCase();
+  if (SKILL_CATEGORY_LABELS[key]) return SKILL_CATEGORY_LABELS[key]!;
+  return key
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => SKILL_ACRONYMS[word] ?? `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
+}
+
+function formatDraftFallbackTitle(channel: string, recipient: string): string {
+  const key = channel.trim().toLowerCase();
+  if (key === 'linkedin_invite') return `LinkedIn invite for ${recipient}`;
+  if (key === 'linkedin_dm' || key === 'linkedin') return `LinkedIn draft for ${recipient}`;
+  if (key === 'email') return `Email draft for ${recipient}`;
+  return `${formatChannelLabel(channel)} draft for ${recipient}`;
+}
+
+function humanizeActivityText(text: string): string {
+  return text
+    .replace(/\blinkedin_invite\s+draft\s+for\b/gi, 'LinkedIn invite for')
+    .replace(/\blinkedin_invite\b/gi, 'LinkedIn invite')
+    .replace(/\blinkedin_dm\s+draft\s+for\b/gi, 'LinkedIn draft for')
+    .replace(/\blinkedin_dm\b/gi, 'LinkedIn');
+}
+
 function formatMinorMoney(amountMinor: number, currency: string): string {
   try {
     return new Intl.NumberFormat('en-US', {
@@ -257,6 +348,16 @@ export function ElephantCommandCenter() {
   const { openSplit, openLmStudio } = useWorkspace();
   const sections = user?.sections ?? [];
   const mountedAtRef = useRef(Date.now());
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Command Center · Elephant';
+    return () => {
+      if (document.title === 'Command Center · Elephant') {
+        document.title = prevTitle || 'Elephant';
+      }
+    };
+  }, []);
 
   const canCrm = hasSection(sections, 'gtm.crm');
   const canOutreach = hasSection(sections, 'gtm.outreach');
@@ -516,17 +617,22 @@ export function ElephantCommandCenter() {
         id: `feed-ch-${ch.id}`,
         kind: 'Messages',
         title: `${ch.name}${ch.latest_author ? ` · ${ch.latest_author}` : ''}`,
-        detail: ch.latest_message_preview,
+        detail: humanizeActivityText(ch.latest_message_preview),
         href: `/chat?channel=${encodeURIComponent(ch.id)}`,
       });
     }
 
     for (const draft of pendingDrafts.slice(0, 2)) {
+      const contact = contactById.get(draft.contact_id);
+      const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
+      const rawTitle = draft.subject
+        ? humanizeActivityText(draft.subject)
+        : formatDraftFallbackTitle(draft.channel, recipientLabel);
       entries.push({
         id: `feed-out-${draft.id}`,
         kind: 'Outreach',
-        title: draft.subject || `${draft.channel} draft for ${draft.recipient_canonical}`,
-        detail: draft.body_text.slice(0, 110),
+        title: rawTitle,
+        detail: humanizeActivityText(draft.body_text.slice(0, 110)),
         href: '/gtm/outbound',
       });
     }
@@ -535,14 +641,16 @@ export function ElephantCommandCenter() {
       entries.push({
         id: `feed-in-${thread.id}`,
         kind: 'Inbox',
-        title: thread.subject || 'Open prospect thread',
-        detail: thread.suggested_reply || `${thread.latest_intent} reply awaiting response`,
+        title: thread.subject ? humanizeActivityText(thread.subject) : 'Open prospect thread',
+        detail: humanizeActivityText(
+          thread.suggested_reply || `${formatIntentLabel(thread.latest_intent)} reply awaiting response`,
+        ),
         href: '/gtm/inbox',
       });
     }
 
     return entries.slice(0, 5);
-  }, [activeChannels, openThreads, pendingDrafts]);
+  }, [activeChannels, contactById, openThreads, pendingDrafts]);
 
   const errors = [
     pipelinesQuery.error,
@@ -780,7 +888,7 @@ export function ElephantCommandCenter() {
               <button
                 type="submit"
                 disabled={!canAgent || !briefText.trim() || runBrief.isPending}
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:opacity-50"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-transparent bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:border-white/15 disabled:bg-white/12 disabled:text-white/55 disabled:opacity-100"
               >
                 {runBrief.isPending ? (
                   <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -879,9 +987,10 @@ export function ElephantCommandCenter() {
                   {lastBriefResult.routed_skills.map((skill) => (
                     <span
                       key={skill.skill_id}
-                      className="rounded-md border border-white/15 bg-averse-deep/70 px-2 py-0.5 font-mono text-[11px] text-white/85"
+                      title={skill.skill_id}
+                      className="rounded-md border border-white/15 bg-averse-deep/70 px-2 py-0.5 text-[11px] font-medium text-white/90"
                     >
-                      {skill.skill_id}
+                      {formatSkillLabel(skill.skill_id)}
                     </span>
                   ))}
                 </div>
@@ -1210,8 +1319,8 @@ export function ElephantCommandCenter() {
                           ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase text-foreground">
-                            {draft.channel}
+                          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                            {formatChannelLabel(draft.channel)}
                           </span>
                           <span
                             className={cn(
@@ -1240,9 +1349,10 @@ export function ElephantCommandCenter() {
                         {citedSkills.slice(0, 3).map((skillId) => (
                           <span
                             key={skillId}
-                            className="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-foreground"
+                            title={skillId}
+                            className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
                           >
-                            {skillId}
+                            {formatSkillLabel(skillId)}
                           </span>
                         ))}
                         {draft.booking_url ? (
@@ -1393,7 +1503,7 @@ export function ElephantCommandCenter() {
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-ardoise dark:text-muted-foreground">
-                          {thread.suggested_reply || `${thread.channel} conversation`}
+                          {thread.suggested_reply || `${formatChannelLabel(thread.channel)} conversation`}
                         </p>
                       </Link>
                     </li>
@@ -1438,11 +1548,14 @@ export function ElephantCommandCenter() {
                       className="flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-bruine/55 dark:hover:bg-muted/50"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-mono text-xs font-semibold text-heading">
+                        <p className="truncate text-sm font-semibold text-heading">
+                          {formatSkillLabel(skill.skillId)}
+                        </p>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-ardoise/85 dark:text-muted-foreground">
                           {skill.skillId}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-ardoise dark:text-muted-foreground">
-                          {skill.category} · {skill.author}
+                          {formatSkillCategory(skill.category)} · {skill.author}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-bruine px-2.5 py-0.5 font-mono text-[11px] font-medium text-averse tabular-nums dark:bg-muted dark:text-foreground">

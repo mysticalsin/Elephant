@@ -706,7 +706,7 @@ export async function seedMacroWorkspace(
       author_name: 'Elephant AI',
       author_email: 'ai@elephant.rain',
       author_role: 'ai',
-      body: 'Checked Spendesk observation log: finance and procurement require verifiable SHA-256 approval trails. Highlighted the audit chain verification and GDPR erasure tombstone section in the Enterprise AI Briefing Template.',
+      body: 'Checked Spendesk observation log: finance and procurement require verifiable approval trails. Highlighted the audit chain verification and GDPR erasure & compliance section in the Enterprise AI Briefing Template.',
       mentions: [
         {
           kind: 'doc',
@@ -1069,8 +1069,8 @@ Lead every EMEA FinTech and InsurTech conversation with verifiable public accoun
 ## Sequence Cadence
 | Day | Channel | Objective | Guardrail |
 | --- | --- | --- | --- |
-| Day 1 | Email | Cited observation + concise offer | <= 115 words, SHA-256 human approval |
-| Day 3 | LinkedIn | Peer founder note via Elephant LinkedIn Sync | Assisted-manual cap <= 15/day |
+| Day 1 | Email | Cited observation + concise offer | <= 115 words, human review before sending |
+| Day 3 | LinkedIn | Peer founder note via Elephant LinkedIn Sync | Safe Autopilot cap <= 15/day |
 | Day 6 | Email | Tailored Landing Page + Rain proof reel | Personalized \`/p/:slug\` URL |
 
 > Callout: Always attach at least one verbatim observation URL before queuing approval.

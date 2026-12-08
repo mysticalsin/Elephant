@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   normalizeSplitRoute,
   useWorkspace,
@@ -329,8 +329,18 @@ function SafeMarkdownPreview({
 }
 
 export default function MacroDocsPage() {
+  const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const { openSplit, openLmStudio, inspectEntity } = useWorkspace();
+
+  useEffect(() => {
+    if (!pathname.startsWith('/docs')) return;
+    const previous = document.title;
+    document.title = 'Docs & Playbooks · Elephant';
+    return () => {
+      document.title = previous;
+    };
+  }, [pathname]);
 
   const docsQuery = useMacroDocs();
   const createDoc = useCreateMacroDoc();
@@ -521,17 +531,17 @@ export default function MacroDocsPage() {
   };
 
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+    <div className="flex h-[calc(100dvh-7.5rem)] min-h-[560px] flex-col gap-3 overflow-hidden @container">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
             Elephant Workspace
           </p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-heading">
+          <h1 className="font-display text-xl font-bold tracking-tight text-heading @2xl:text-2xl">
             Docs &amp; Playbooks
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => openSplit('/tasks')}
@@ -552,10 +562,10 @@ export default function MacroDocsPage() {
         </div>
       </div>
 
-      <div className="grid min-h-[72vh] overflow-hidden rounded-2xl border border-border bg-card shadow-card lg:grid-cols-[16rem_1fr]">
-        {/* Left Document Index */}
-        <aside className="flex flex-col border-b border-border bg-bruine/35 p-3 lg:border-b-0 lg:border-r dark:bg-averse-deep/50">
-          <div className="relative mb-2.5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card @2xl:flex-row">
+        {/* Left Document Index (independently scrollable) */}
+        <aside className="flex max-h-44 shrink-0 flex-col overflow-hidden border-b border-border bg-bruine/35 p-3 @2xl:max-h-none @2xl:w-56 @3xl:w-64 @2xl:border-b-0 @2xl:border-r dark:bg-averse-deep/50">
+          <div className="relative mb-2.5 shrink-0">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ardoise"
               aria-hidden="true"
@@ -577,7 +587,7 @@ export default function MacroDocsPage() {
               <Skeleton className="h-12 w-full rounded-xl" />
             </div>
           ) : (
-            <ul className="grid gap-1 overflow-y-auto">
+            <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
               {filteredDocs.map((doc) => {
                 const active = doc.id === activeDoc?.id;
                 return (
@@ -627,7 +637,7 @@ export default function MacroDocsPage() {
         </aside>
 
         {/* Right Editor & Preview Stage */}
-        <section className="flex min-w-0 flex-col">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {!activeDoc ? (
             <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
               <FileText className="size-8 text-ardoise/60" aria-hidden="true" />
@@ -636,7 +646,7 @@ export default function MacroDocsPage() {
           ) : (
             <>
               {/* Doc Header Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <input
                     type="text"
@@ -699,7 +709,7 @@ export default function MacroDocsPage() {
               </div>
 
               {/* Formatting & Slash / Mention Toolbar */}
-              <div className="relative flex flex-wrap items-center gap-1 border-b border-border bg-bruine/35 px-4 py-1.5 dark:bg-muted/35">
+              <div className="relative flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-bruine/35 px-4 py-1.5 dark:bg-muted/35">
                 <button
                   type="button"
                   onClick={() => insertSnippet('## ')}
@@ -810,7 +820,7 @@ export default function MacroDocsPage() {
 
               {/* Linked @Mentions Strip */}
               {mentions.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
                     Linked:
                   </span>
@@ -852,7 +862,7 @@ export default function MacroDocsPage() {
                   e.preventDefault();
                   void handleRunPrompt(customPrompt);
                 }}
-                className="flex flex-wrap items-center gap-2 border-b border-border bg-averse px-4 py-2.5 text-white"
+                className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-averse px-4 py-2.5 text-white"
               >
                 <Sparkles className="size-4 shrink-0 text-pousse" aria-hidden="true" />
                 <input
@@ -866,7 +876,7 @@ export default function MacroDocsPage() {
                 <button
                   type="submit"
                   disabled={!customPrompt.trim() || runPrompt.isPending}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-pousse px-3 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-pousse px-3 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:cursor-not-allowed disabled:bg-white/12 disabled:text-white/55 disabled:opacity-100"
                 >
                   {runPrompt.isPending ? (
                     <Loader2 className="size-3 animate-spin" aria-hidden="true" />
@@ -877,15 +887,16 @@ export default function MacroDocsPage() {
                 </button>
               </form>
 
-              {/* Editor + Live Preview Surface */}
+              {/* Editor + Live Preview Surface (independently scrollable panes) */}
               <div
                 className={cn(
-                  'relative grid min-h-[24rem] flex-1',
-                  mode === 'split' && 'divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0',
+                  'relative grid min-h-0 flex-1 overflow-hidden',
+                  mode === 'split' &&
+                    'grid-rows-2 divide-y divide-border @2xl:grid-cols-2 @2xl:grid-rows-1 @2xl:divide-x @2xl:divide-y-0',
                 )}
               >
                 {mode !== 'preview' ? (
-                  <div className="relative flex flex-col">
+                  <div className="relative flex min-h-0 flex-col overflow-hidden">
                     <textarea
                       ref={editorRef}
                       value={content}
@@ -899,7 +910,7 @@ export default function MacroDocsPage() {
                       }}
                       aria-label="Markdown document editor"
                       placeholder="Write Markdown... Type / at the start of a line for /heading, /checklist, /table, /callout, or /prompt."
-                      className="min-h-[24rem] flex-1 resize-none bg-transparent p-4 font-mono text-xs leading-relaxed text-foreground focus:outline-none"
+                      className="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-xs leading-relaxed text-foreground focus:outline-none"
                     />
                     {slashOpen ? (
                       <div className="absolute bottom-4 left-4 z-20 w-64 rounded-2xl border border-border bg-card p-1.5 shadow-pop">
@@ -925,7 +936,7 @@ export default function MacroDocsPage() {
                 ) : null}
 
                 {mode !== 'edit' ? (
-                  <div className="overflow-y-auto bg-bruine/20 p-5 dark:bg-averse-deep/25">
+                  <div className="min-h-0 overflow-y-auto bg-bruine/20 p-5 dark:bg-averse-deep/25">
                     <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
                       <Eye className="size-3" aria-hidden="true" />
                       <span>Live Preview</span>
@@ -940,7 +951,7 @@ export default function MacroDocsPage() {
               </div>
 
               {/* Backlinks Footer */}
-              <footer className="border-t border-border bg-bruine/35 px-4 py-3 dark:bg-muted/30">
+              <footer className="shrink-0 border-t border-border bg-bruine/35 px-4 py-2.5 dark:bg-muted/30">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
                     <Link2 className="size-3" aria-hidden="true" />

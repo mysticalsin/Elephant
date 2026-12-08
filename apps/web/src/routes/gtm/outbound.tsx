@@ -7,11 +7,13 @@ import type {
 } from '@vision/gtm-contract';
 import {
   AlertTriangle,
+  Calendar,
   CheckCircle2,
   Clock,
   Copy,
   Download,
   ExternalLink,
+  FileText,
   KeyRound,
   Mail,
   MessageSquare,
@@ -163,6 +165,37 @@ function outboxStatusBadge(status: string): { label: string; tone: 'success' | '
   }
 }
 
+const REVIEW_TONE_RULES: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+  { pattern: /\u2014|\u2013/, reason: 'Replace long dashes with commas or periods' },
+  {
+    pattern: /\bhope this (?:email |message |note )?finds you well\b/i,
+    reason: 'Use a more natural opening',
+  },
+  {
+    pattern: /\bjust touching base\b|\bcircle back\b|\bsynergy\b/i,
+    reason: 'Keep language direct and human',
+  },
+  {
+    pattern: /\bdelve into\b|\bgame[- ]changer\b|\brevolutionize\b/i,
+    reason: 'Avoid hype phrasing',
+  },
+];
+
+function checkReviewTone(text: string): { passed: boolean; issues: string[] } {
+  const trimmed = text.trim();
+  const issues: string[] = [];
+  for (const rule of REVIEW_TONE_RULES) {
+    if (rule.pattern.test(trimmed)) issues.push(rule.reason);
+  }
+  return { passed: issues.length === 0, issues };
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
 export default function GtmOutboundPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryContactId = searchParams.get('contactId') ?? '';
@@ -185,7 +218,7 @@ export default function GtmOutboundPage() {
     setActiveTab(valid);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('tab', valid);
-    setSearchParams(nextParams, { replace: true });
+    setSearchParams(nextParams, { replace: true, preventScrollReset: true });
   }
 
   // LinkedIn connection status + pause switch for Top Status Strip
@@ -300,6 +333,41 @@ export default function GtmOutboundPage() {
     setDraftDirty(false);
     draftOpenedAtRef.current = Date.now();
   }, [selectedDraft?.id, selectedDraft?.approval_hash]);
+
+  const draftWordCount = useMemo(() => countWords(draftBody), [draftBody]);
+  const draftToneCheck = useMemo(() => checkReviewTone(draftBody), [draftBody]);
+
+  function handleInsertReviewBookingLink() {
+    const link = draftBooking.trim() || activeBookingUrl;
+    if (!link) return;
+    setDraftBody((prev) => {
+      const trimmed = prev.trimEnd();
+      const sep = trimmed.length > 0 ? '\n\n' : '';
+      return `${trimmed}${sep}Feel free to pick a quick slot here: ${link}`;
+    });
+    if (!draftBooking.trim()) {
+      setDraftBooking(link);
+    }
+    setDraftDirty(true);
+    toast.success({ title: 'Booking link inserted into draft' });
+  }
+
+  function handleInsertReviewLandingPage() {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    const lp = landingOptions[0] ?? {
+      slug: 'rain-northwind-cloud',
+      title: 'Rain Personalized Brief',
+    };
+    const landingUrl = origin ? `${origin}/p/${lp.slug}` : `/p/${lp.slug}`;
+    setDraftBody((prev) => {
+      const trimmed = prev.trimEnd();
+      const sep = trimmed.length > 0 ? '\n\n' : '';
+      return `${trimmed}${sep}Put together a quick tailored brief here: ${landingUrl}`;
+    });
+    setDraftDirty(true);
+    toast.success({ title: 'Landing page inserted into draft' });
+  }
 
   const effectiveComposerContactId = composerContactId || contactList[0]?.id || '';
   const effectiveComposerCampaignId = composerCampaignId || campaignList[0]?.id || '';
@@ -1001,10 +1069,51 @@ export default function GtmOutboundPage() {
                     </div>
                   ) : null}
 
-                  <div className="space-y-1">
-                    <Label htmlFor="review-body" className="text-xs">
-                      Message
-                    </Label>
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label htmlFor="review-body" className="mb-0 text-xs">
+                        Message
+                      </Label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleInsertReviewBookingLink}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                        >
+                          <Calendar className="size-3" aria-hidden="true" />
+                          + Booking Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleInsertReviewLandingPage}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                        >
+                          <FileText className="size-3" aria-hidden="true" />
+                          + Landing Page
+                        </button>
+                        <span
+                          title={
+                            draftToneCheck.passed
+                              ? 'Tone verified: natural, direct language'
+                              : draftToneCheck.issues.join('. ')
+                          }
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold',
+                            draftToneCheck.passed
+                              ? 'bg-pousse-soft text-averse dark:bg-averse-mid dark:text-pousse'
+                              : 'bg-eclaircie-soft text-averse',
+                          )}
+                        >
+                          {draftToneCheck.passed ? (
+                            <ShieldCheck className="size-3" aria-hidden="true" />
+                          ) : (
+                            <AlertTriangle className="size-3" aria-hidden="true" />
+                          )}
+                          {draftToneCheck.passed ? 'Natural tone' : 'Tone tip'} · {draftWordCount}{' '}
+                          {draftWordCount === 1 ? 'word' : 'words'}
+                        </span>
+                      </div>
+                    </div>
                     <textarea
                       id="review-body"
                       rows={7}

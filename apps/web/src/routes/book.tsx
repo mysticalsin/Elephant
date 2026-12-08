@@ -179,8 +179,19 @@ function detectUserTimeZone(): string {
   return 'UTC';
 }
 
+const KNOWN_HOST_LABELS: Readonly<Record<string, string>> = {
+  'tony.walteur': 'Tony Walteur',
+  'vincent.maquis': 'Vincent Maquis',
+  yanezsondagur: 'Yanez Sondagur',
+  'yanez.sondagur': 'Yanez Sondagur',
+};
+
 function humanizeEmail(email: string): string {
-  const local = email.split('@')[0] ?? email;
+  const local = (email.split('@')[0] ?? email).trim();
+  const canonical = local.toLowerCase();
+  if (canonical && KNOWN_HOST_LABELS[canonical]) {
+    return KNOWN_HOST_LABELS[canonical]!;
+  }
   return local
     .split(/[._-]+/)
     .filter(Boolean)
@@ -459,6 +470,14 @@ export default function PublicBookingPage() {
 
   const pool = poolQuery.data ?? null;
 
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = pool?.name ? `${pool.name} · Elephant` : 'Book a Meeting · Elephant';
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [pool?.name]);
+
   const groupedDates = useMemo(() => {
     const groups = new Map<
       string,
@@ -618,6 +637,10 @@ export default function PublicBookingPage() {
       toast.error({ title: 'Could not copy link' });
     }
   }
+
+  const canSubmit = Boolean(
+    selectedSlot && attendeeName.trim() && attendeeEmail.trim() && !confirmMutation.isPending,
+  );
 
   return (
     <div className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6 lg:py-12">
@@ -976,13 +999,19 @@ export default function PublicBookingPage() {
                     <>
                       {/* Date Selector */}
                       <div className="grid gap-2.5">
-                        <span className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-                          1. Choose a day
-                        </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                            1. Choose a day
+                          </span>
+                          <span className="font-mono text-[10px] font-medium text-ardoise dark:text-muted-foreground">
+                            {groupedDates.length}{' '}
+                            {groupedDates.length === 1 ? 'business day' : 'business days'} open
+                          </span>
+                        </div>
                         <div
                           role="group"
                           aria-label="Available dates"
-                          className="flex gap-2 overflow-x-auto pb-1"
+                          className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5"
                         >
                           {groupedDates.map((group) => {
                             const active = activeDay?.dateKey === group.dateKey;
@@ -996,31 +1025,31 @@ export default function PublicBookingPage() {
                                   setSelectedSlotId(group.slots[0]?.id ?? '');
                                 }}
                                 className={cn(
-                                  'flex min-w-[92px] shrink-0 flex-col items-center rounded-2xl border px-3 py-2.5 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                                  'flex flex-col items-center justify-center rounded-2xl border px-2.5 py-2.5 text-center transition-all focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
                                   active
-                                    ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                                    : 'border-border bg-bruine/45 text-foreground hover:border-averse/45 hover:bg-bruine/80 dark:bg-muted/40',
+                                    ? 'border-averse bg-averse text-white shadow-sm dark:border-pousse dark:bg-pousse dark:text-averse'
+                                    : 'border-border bg-bruine/45 text-foreground hover:border-averse/45 hover:bg-bruine/80 dark:bg-muted/40 dark:hover:bg-muted/70',
                                 )}
                               >
                                 <span
                                   className={cn(
-                                    'font-mono text-[10px] font-medium uppercase tracking-[0.1em]',
+                                    'font-mono text-[10px] font-semibold uppercase tracking-[0.12em]',
                                     active
-                                      ? 'text-pousse dark:text-averse/75'
+                                      ? 'text-pousse dark:text-averse/80'
                                       : 'text-ardoise dark:text-muted-foreground',
                                   )}
                                 >
                                   {group.weekday}
                                 </span>
-                                <span className="mt-0.5 font-display text-lg font-bold tabular-nums">
+                                <span className="mt-0.5 whitespace-nowrap font-display text-base font-bold tabular-nums">
                                   {group.day} {group.month}
                                 </span>
                                 <span
                                   className={cn(
-                                    'mt-0.5 font-mono text-[10px]',
+                                    'mt-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums',
                                     active
-                                      ? 'text-white/75 dark:text-averse/75'
-                                      : 'text-ardoise dark:text-muted-foreground',
+                                      ? 'bg-white/12 text-white/90 dark:bg-averse/15 dark:text-averse'
+                                      : 'bg-card/80 text-ardoise dark:bg-background/60 dark:text-muted-foreground',
                                   )}
                                 >
                                   {group.slots.length}{' '}
@@ -1043,7 +1072,7 @@ export default function PublicBookingPage() {
                           <div
                             role="group"
                             aria-label="Available time slots"
-                            className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4"
+                            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
                           >
                             {activeDay.slots.map((slot) => {
                               const active = selectedSlot?.id === slot.id;
@@ -1144,13 +1173,13 @@ export default function PublicBookingPage() {
                           </p>
                           <button
                             type="submit"
-                            disabled={
-                              !selectedSlot ||
-                              !attendeeName.trim() ||
-                              !attendeeEmail.trim() ||
-                              confirmMutation.isPending
-                            }
-                            className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-pousse px-6 text-sm font-semibold text-averse transition-colors hover:bg-pousse/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+                            disabled={!canSubmit}
+                            className={cn(
+                              'inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                              canSubmit
+                                ? 'bg-pousse text-averse shadow-sm hover:bg-pousse/90'
+                                : 'cursor-not-allowed border border-border bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+                            )}
                           >
                             {confirmMutation.isPending ? (
                               <Loader2 className="size-4 animate-spin" aria-hidden="true" />

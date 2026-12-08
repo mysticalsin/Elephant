@@ -24,7 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActiveModelChip, LmStudioModal } from '@/components/ai/LmStudioModal';
+import { LmStudioModal } from '@/components/ai/LmStudioModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -36,10 +36,12 @@ import {
   deleteStudioLanding,
   generateStudioLanding,
   listStudioLandings,
+  openLmStudioModal,
   probeLocalLmStudio,
   readStoredLmStudioConfig,
   streamLocalLmStudioCompletion,
   updateStudioLanding,
+  useLmStudioConfig,
   type StudioLandingMetric,
   type StudioLandingRecord,
   type StudioLandingSection,
@@ -239,6 +241,12 @@ export function AmazingLandingStudio() {
   const [viewport, setViewport] = useState<StageViewport>('desktop');
   const [fullscreen, setFullscreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Live AI engine state for the calm top-bar indicator
+  const { config: aiConfig, localStatus } = useLmStudioConfig({ autoProbe: true });
+  const isLocalGpuReady =
+    aiConfig.active_provider === 'lmstudio_local' && localStatus === 'connected';
+  const isRemoteGpuActive = aiConfig.active_provider === 'lmstudio_remote';
 
   // Connected platform catalogs for Embeds & Proof
   const [videos, setVideos] = useState<VideoCard[]>([]);
@@ -704,31 +712,26 @@ export function AmazingLandingStudio() {
         fullscreen ? 'fixed inset-3 z-40 shadow-2xl' : 'min-h-[calc(100dvh-8.5rem)]',
       )}
     >
-      {/* Global LM Studio Modal bound to ActiveModelChip & window event */}
+      {/* Global LM Studio Modal bound to AI Engine pill & window event */}
       <LmStudioModal />
 
       {/* ================================================================= */}
-      {/* TOP STUDIO BAR                                                    */}
+      {/* TOP STUDIO BAR (SINGLE COMPACT ROW)                               */}
       {/* ================================================================= */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#CCD5D0] bg-[#FFFFFF] px-4 py-3 dark:border-[#2A3E48] dark:bg-[#16232A]">
-        {/* Left: Saved Pages Switcher + New Page + Active AI Model Chip */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            <img
-              src="/brand/elephant-mark.svg"
-              alt="Elephant Studio"
-              className="size-7 rounded-lg bg-[#16232A] p-1"
-            />
-            <span className="hidden font-display text-sm font-bold tracking-tight text-[#16232A] xl:inline dark:text-[#FFFFFF]">
-              Landing Studio
-            </span>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CCD5D0] bg-[#FFFFFF] px-3.5 py-2 lg:flex-nowrap dark:border-[#2A3E48] dark:bg-[#16232A]">
+        {/* Left: Brand Icon + Saved Page Selector + New */}
+        <div className="flex min-w-0 items-center gap-2">
+          <img
+            src="/brand/elephant-mark.svg"
+            alt="Elephant Studio"
+            className="size-7 shrink-0 rounded-lg bg-[#16232A] p-1"
+          />
 
           <select
             aria-label="Select saved landing page"
             value={activeId}
             onChange={(e) => setActiveId(e.target.value)}
-            className="h-9 max-w-[260px] rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/70 px-3 text-xs font-semibold text-[#16232A] focus-visible:outline-2 focus-visible:outline-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#FFFFFF]"
+            className="h-8 min-w-0 max-w-[230px] rounded-lg border border-[#CCD5D0] bg-[#E9EEEA]/70 px-2.5 text-xs font-semibold text-[#16232A] focus-visible:outline-2 focus-visible:outline-[#16232A] sm:max-w-[260px] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#FFFFFF]"
           >
             {landings.map((item) => (
               <option key={item.id} value={item.id}>
@@ -741,74 +744,40 @@ export function AmazingLandingStudio() {
           <button
             type="button"
             onClick={() => void handleCreateBlank()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
           >
             <Plus className="size-3.5" aria-hidden="true" />
-            <span>New Page</span>
+            <span>New</span>
           </button>
-
-          <ActiveModelChip />
         </div>
 
-        {/* Center: Device Viewport Switcher */}
-        <div
-          role="group"
-          aria-label="Preview viewport width"
-          className="inline-flex items-center gap-0.5 rounded-lg border border-[#CCD5D0] bg-[#E9EEEA] p-0.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
-        >
-          {(
-            [
-              { id: 'desktop', label: 'Desktop 1440', icon: Monitor },
-              { id: 'tablet', label: 'Tablet 768', icon: Tablet },
-              { id: 'mobile', label: 'Mobile 390', icon: Smartphone },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = viewport === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setViewport(item.id)}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
-                  active
-                    ? 'bg-[#16232A] text-[#FFFFFF] dark:bg-[#C7DF4E] dark:text-[#16232A]'
-                    : 'text-[#5B6B70] hover:text-[#16232A] dark:text-[#9FB0B5]',
-                )}
-              >
-                <Icon className="size-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Right: Fullscreen, Export HTML, Copy Link, Open /p/:slug, Publish Live */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right: Calm AI Engine Pill + Copy Link + Open Live + Publish Toggle */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2 lg:flex-nowrap">
           <button
             type="button"
-            onClick={() => setFullscreen((f) => !f)}
-            aria-label={fullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+            onClick={openLmStudioModal}
+            data-testid="active-model-chip"
+            title="Configure Local GPU or Elephant Edge AI"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#CCD5D0] bg-[#E9EEEA]/60 px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA] dark:hover:border-[#C7DF4E]"
           >
-            {fullscreen ? (
-              <Minimize2 className="size-3.5" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="size-3.5" aria-hidden="true" />
-            )}
-            <span className="hidden md:inline">{fullscreen ? 'Exit Preview' : 'Fullscreen'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!draft}
-            onClick={handleExportHtml}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-3 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] disabled:opacity-50 dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
-          >
-            <Download className="size-3.5" aria-hidden="true" />
-            <span className="hidden lg:inline">Export HTML</span>
+            <span
+              className={cn(
+                'inline-block size-2 shrink-0 rounded-full',
+                isLocalGpuReady
+                  ? 'bg-[#C7DF4E]'
+                  : isRemoteGpuActive
+                    ? 'bg-[#FF9A62]'
+                    : 'bg-[#5B6B70] dark:bg-[#9FB0B5]',
+              )}
+              aria-hidden="true"
+            />
+            <span className="whitespace-nowrap">
+              {isLocalGpuReady
+                ? 'Local GPU · Ready'
+                : isRemoteGpuActive
+                  ? 'Remote GPU'
+                  : 'Elephant Edge AI'}
+            </span>
           </button>
 
           {draft ? (
@@ -816,17 +785,17 @@ export function AmazingLandingStudio() {
               <button
                 type="button"
                 onClick={() => void handleCopyLiveLink()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-3 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
               >
                 {copiedLink ? (
                   <>
                     <Check className="size-3.5 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
-                    <span>Copied</span>
+                    <span className="whitespace-nowrap">Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="size-3.5" aria-hidden="true" />
-                    <span className="hidden lg:inline">Copy Live Link</span>
+                    <span className="hidden whitespace-nowrap sm:inline">Copy Link</span>
                   </>
                 )}
               </button>
@@ -835,28 +804,37 @@ export function AmazingLandingStudio() {
                 href={`/p/${encodeURIComponent(draft.slug)}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-3 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+                title={`/p/${draft.slug}`}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
               >
-                <ExternalLink className="size-3.5" aria-hidden="true" />
-                <span className="font-mono text-[11px]">/p/{draft.slug}</span>
+                <span className="whitespace-nowrap">Open Live</span>
+                <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
               </a>
 
               <button
                 type="button"
                 disabled={publishing}
                 onClick={() => void handleTogglePublish()}
+                title={
+                  draft.status === 'published'
+                    ? 'Published live. Click to revert to draft.'
+                    : 'Publish this page live'
+                }
                 className={cn(
-                  'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-60',
+                  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-60',
                   draft.status === 'published'
                     ? 'bg-[#16232A] text-[#C7DF4E]'
                     : 'bg-[#C7DF4E] text-[#16232A]',
                 )}
               >
-                <span>
+                {draft.status === 'published' && !publishing ? (
+                  <span className="size-1.5 rounded-full bg-[#C7DF4E]" aria-hidden="true" />
+                ) : null}
+                <span className="whitespace-nowrap">
                   {publishing
                     ? 'Updating...'
                     : draft.status === 'published'
-                      ? 'Live · Unpublish'
+                      ? 'Published'
                       : 'Publish Live'}
                 </span>
               </button>
@@ -893,7 +871,7 @@ export function AmazingLandingStudio() {
       {/* ================================================================= */}
       {/* SPLIT-PANE STUDIO BODY                                            */}
       {/* ================================================================= */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[400px_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_1fr]">
         {/* LEFT CONTROL INSPECTOR */}
         {!fullscreen ? (
           <aside className="flex min-h-0 flex-col border-b border-[#CCD5D0] bg-[#FFFFFF] lg:border-b-0 lg:border-r dark:border-[#2A3E48] dark:bg-[#16232A]">
@@ -1601,40 +1579,93 @@ export function AmazingLandingStudio() {
           aria-label="Live interactive landing page stage"
           className="flex min-h-0 flex-col bg-[#E9EEEA] dark:bg-[#0E171C]"
         >
-          {/* Live Conversion & Provenance Strip */}
-          {draft ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#CCD5D0] bg-[#FFFFFF]/80 px-5 py-2.5 text-xs dark:border-[#2A3E48] dark:bg-[#16232A]/90">
-              <div className="flex flex-wrap items-center gap-4">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider',
-                    draft.status === 'published'
-                      ? 'bg-[#C7DF4E] text-[#16232A]'
-                      : 'bg-[#E9EEEA] text-[#5B6B70] dark:bg-[#243843] dark:text-[#E9EEEA]',
-                  )}
-                >
-                  {draft.status === 'published' ? 'Live' : 'Draft'}
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[#16232A] dark:text-[#E9EEEA]">
-                  <Eye className="size-3.5 text-[#5B6B70]" aria-hidden="true" />
-                  <strong>{draft.views_count}</strong> views
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[#16232A] dark:text-[#E9EEEA]">
-                  <Users className="size-3.5 text-[#5B6B70]" aria-hidden="true" />
-                  <strong>{draft.leads_count}</strong> leads captured
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3 font-mono text-[11px] text-[#5B6B70] dark:text-[#9FB0B5]">
-                <span>Model: {draft.generated_by_model}</span>
-                <span>·</span>
-                <span>Click hero text to edit inline</span>
-              </div>
+          {/* Slim Preview Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CCD5D0] bg-[#FFFFFF]/90 px-3.5 py-1.5 text-xs dark:border-[#2A3E48] dark:bg-[#16232A]/95">
+            {/* Left: Desktop / Tablet / Mobile Viewport Toggle */}
+            <div
+              role="group"
+              aria-label="Preview viewport width"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-[#CCD5D0] bg-[#E9EEEA] p-0.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
+            >
+              {(
+                [
+                  { id: 'desktop', label: 'Desktop', title: 'Desktop (1440px)', icon: Monitor },
+                  { id: 'tablet', label: 'Tablet', title: 'Tablet (768px)', icon: Tablet },
+                  { id: 'mobile', label: 'Mobile', title: 'Mobile (390px)', icon: Smartphone },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = viewport === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.title}
+                    aria-pressed={active}
+                    onClick={() => setViewport(item.id)}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-[#16232A] text-[#FFFFFF] dark:bg-[#C7DF4E] dark:text-[#16232A]'
+                        : 'text-[#5B6B70] hover:text-[#16232A] dark:text-[#9FB0B5]',
+                    )}
+                  >
+                    <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          ) : null}
+
+            {/* Right: Compact Views / Leads Metrics + Export HTML + Fullscreen */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {draft ? (
+                <div
+                  className="inline-flex items-center gap-2 rounded-md bg-[#E9EEEA]/70 px-2.5 py-1 font-mono text-[11px] text-[#5B6B70] dark:bg-[#0E171C] dark:text-[#9FB0B5]"
+                  title={`Model: ${draft.generated_by_model} · Click hero text to edit inline`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Eye className="size-3 shrink-0" aria-hidden="true" />
+                    <strong className="text-[#16232A] dark:text-[#E9EEEA]">{draft.views_count}</strong>
+                    <span className="hidden md:inline">views</span>
+                  </span>
+                  <span className="text-[#CCD5D0] dark:text-[#2A3E48]" aria-hidden="true">/</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="size-3 shrink-0" aria-hidden="true" />
+                    <strong className="text-[#16232A] dark:text-[#E9EEEA]">{draft.leads_count}</strong>
+                    <span className="hidden md:inline">leads</span>
+                  </span>
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                disabled={!draft}
+                onClick={handleExportHtml}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] disabled:opacity-50 dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+              >
+                <Download className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Export HTML</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFullscreen((f) => !f)}
+                aria-label={fullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
+              >
+                {fullscreen ? (
+                  <Minimize2 className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="size-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">{fullscreen ? 'Exit' : 'Fullscreen'}</span>
+              </button>
+            </div>
+          </div>
 
           {/* Scrollable Responsive Stage Container */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4">
             {draft ? (
               <div
                 className={cn(

@@ -964,7 +964,7 @@ export default function GtmCrmPage() {
 
         {/* Tab 1: Deal Pipeline */}
         <TabsContent value="kanban" className="space-y-6">
-          <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) xl:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
             <div className="min-w-0 space-y-3">
               <Label htmlFor="crm-pipeline-select">Active Pipeline</Label>
               <div className="flex min-w-0 gap-2">
@@ -984,13 +984,13 @@ export default function GtmCrmPage() {
                   ) : null}
                 </select>
               </div>
-              <div className="flex min-w-0 gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Input
                   aria-label="New pipeline name"
                   placeholder="New pipeline name..."
                   value={pipelineName}
                   onChange={(e) => setPipelineName(e.target.value)}
-                  className="h-10 min-w-0 flex-1 text-sm"
+                  className="h-10 min-w-[150px] flex-1 text-sm"
                 />
                 <Button
                   size="sm"
@@ -1260,9 +1260,9 @@ export default function GtmCrmPage() {
             </span>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             {/* Companies */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
                   <Building2 className="size-5 text-primary" aria-hidden="true" />
@@ -1324,10 +1324,10 @@ export default function GtmCrmPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/60 text-muted-foreground">
                       <tr>
-                        <th className="px-3.5 py-2.5 font-semibold">Company</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Domain</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Industry</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Fit</th>
+                        <th className="px-3 py-2.5 font-semibold">Company</th>
+                        <th className="px-3 py-2.5 font-semibold">Domain</th>
+                        <th className="px-3 py-2.5 font-semibold">Industry</th>
+                        <th className="px-3 py-2.5 font-semibold">Fit</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1337,10 +1337,11 @@ export default function GtmCrmPage() {
                           onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
                           className="cursor-pointer transition-colors hover:bg-accent/50"
                         >
-                          <td className="px-3.5 py-2.5 font-medium text-heading">
+                          <td className="max-w-[160px] px-3 py-2.5 font-medium text-heading">
                             <button
                               type="button"
-                              className="text-left font-medium text-heading hover:underline"
+                              title={c.name}
+                              className="block max-w-full truncate text-left font-medium text-heading hover:underline"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setInspectedEntity({ type: 'company', id: c.id });
@@ -1349,11 +1350,14 @@ export default function GtmCrmPage() {
                               {c.name}
                             </button>
                           </td>
-                          <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                          <td
+                            title={c.primary_domain ?? ''}
+                            className="max-w-[150px] truncate px-3 py-2.5 font-mono text-muted-foreground"
+                          >
                             {c.primary_domain ?? '-'}
                           </td>
-                          <td className="px-3.5 py-2.5">{c.industry}</td>
-                          <td className="px-3.5 py-2.5">
+                          <td className="whitespace-nowrap px-3 py-2.5">{c.industry}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5">
                             <Badge
                               tone={c.fit_score >= 70 ? 'success' : 'neutral'}
                               className="rounded-[6px] font-mono"
@@ -1370,7 +1374,7 @@ export default function GtmCrmPage() {
             </section>
 
             {/* Contacts */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
               <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
                 <Users className="size-5 text-primary" aria-hidden="true" />
                 Contacts ({contactList.length})
@@ -1403,7 +1407,7 @@ export default function GtmCrmPage() {
                     aria-label="Contact company"
                     value={contactCompanyId}
                     onChange={(e) => setContactCompanyId(e.target.value)}
-                    className="h-10 flex-1 rounded-xl border border-input bg-card px-2 text-xs text-foreground"
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-input bg-card px-2 text-xs text-foreground"
                   >
                     <option value="">No company</option>
                     {companyList.map((c) => (
@@ -1414,6 +1418,7 @@ export default function GtmCrmPage() {
                   </select>
                   <Button
                     size="sm"
+                    className="shrink-0"
                     loading={createContact.isPending}
                     onClick={() => void handleCreateContact()}
                   >
@@ -1435,10 +1440,10 @@ export default function GtmCrmPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/60 text-muted-foreground">
                       <tr>
-                        <th className="px-3.5 py-2.5 font-semibold">Contact</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Title</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Fit</th>
-                        <th className="px-3.5 py-2.5 font-semibold">Privacy</th>
+                        <th className="px-3 py-2.5 font-semibold">Contact</th>
+                        <th className="px-3 py-2.5 font-semibold">Title</th>
+                        <th className="px-3 py-2.5 font-semibold">Fit</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Privacy</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1448,10 +1453,11 @@ export default function GtmCrmPage() {
                           onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
                           className="cursor-pointer transition-colors hover:bg-accent/50"
                         >
-                          <td className="px-3.5 py-2.5">
+                          <td className="max-w-[200px] px-3 py-2.5">
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1.5 text-left font-medium text-heading hover:underline"
+                              title={person.full_name}
+                              className="inline-flex max-w-full items-center gap-1.5 text-left font-medium text-heading hover:underline"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setInspectedEntity({ type: 'contact', id: person.id });
@@ -1461,14 +1467,22 @@ export default function GtmCrmPage() {
                                 className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
                                 aria-hidden="true"
                               />
-                              {person.full_name}
+                              <span className="truncate">{person.full_name}</span>
                             </button>
-                            <p className="font-mono text-[0.7rem] text-muted-foreground">
+                            <p
+                              title={person.primary_email ?? ''}
+                              className="truncate font-mono text-[0.7rem] text-muted-foreground"
+                            >
                               {person.primary_email ?? '-'}
                             </p>
                           </td>
-                          <td className="px-3.5 py-2.5">{person.title}</td>
-                          <td className="px-3.5 py-2.5">
+                          <td
+                            title={person.title ?? ''}
+                            className="max-w-[140px] truncate px-3 py-2.5 text-muted-foreground"
+                          >
+                            {person.title}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5">
                             <Badge
                               tone={person.fit_score >= 70 ? 'success' : 'neutral'}
                               className="rounded-[6px] font-mono"
@@ -1476,11 +1490,13 @@ export default function GtmCrmPage() {
                               {person.fit_score}
                             </Badge>
                           </td>
-                          <td className="px-3.5 py-2.5">
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 px-2 text-xs text-danger"
+                              aria-label="GDPR Erase"
+                              title="GDPR Erase"
+                              className="h-7 shrink-0 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold text-danger hover:bg-danger-soft"
                               disabled={gdprErase.isPending}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1489,8 +1505,8 @@ export default function GtmCrmPage() {
                                 });
                               }}
                             >
-                              <Trash2 className="size-3.5" aria-hidden="true" />
-                              GDPR Erase
+                              <Trash2 className="size-3 shrink-0" aria-hidden="true" />
+                              Erase
                             </Button>
                           </td>
                         </tr>
@@ -1839,12 +1855,21 @@ export default function GtmCrmPage() {
                   {inspectedContact.primary_email ? ` · ${inspectedContact.primary_email}` : ''}
                 </SheetDescription>
                 <div className="flex flex-wrap gap-2 pt-2">
+                  <Button size="sm" variant="primary" asChild>
+                    <Link
+                      to={`/gtm/outbound?contactId=${encodeURIComponent(inspectedContact.id)}`}
+                      onClick={() => setInspectedEntity(null)}
+                    >
+                      <Send aria-hidden="true" />
+                      Start LinkedIn Outreach →
+                    </Link>
+                  </Button>
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant="secondary"
                     onClick={() => handleDraftForContact(inspectedContact.id)}
                   >
-                    <Send aria-hidden="true" />
+                    <Mail aria-hidden="true" />
                     Draft Email / LinkedIn
                   </Button>
                   {isSafeHttpUrl(inspectedContact.linkedin_url) ? (

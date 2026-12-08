@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   normalizeSplitRoute,
   useWorkspace,
@@ -117,7 +117,7 @@ function MentionChip({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium',
+        'inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium',
         mentionChipTone(mention.kind),
       )}
     >
@@ -125,13 +125,13 @@ function MentionChip({
       <button
         type="button"
         onClick={() => onInspect({ ...mention, label: displayLabel })}
-        className="truncate text-left font-semibold hover:underline"
+        className="min-w-0 truncate text-left font-semibold hover:underline"
         title="Inspect backlinks in right drawer"
       >
         @{displayLabel}
       </button>
       {mention.subtitle ? (
-        <span className="hidden font-mono text-[10px] opacity-75 sm:inline">
+        <span className="hidden shrink-0 font-mono text-[10px] opacity-75 @lg:inline">
           {mention.subtitle}
         </span>
       ) : null}
@@ -140,7 +140,7 @@ function MentionChip({
         onClick={() => onSplit(normalizeSplitRoute(mention.href))}
         title={`Open ${displayLabel} in Split View`}
         aria-label={`Open ${displayLabel} in split view`}
-        className="ml-0.5 inline-flex size-4 items-center justify-center rounded hover:bg-averse/15"
+        className="ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-averse/15"
       >
         <Columns2 className="size-2.5" aria-hidden="true" />
       </button>
@@ -216,7 +216,7 @@ function MessageRow({
   return (
     <div
       className={cn(
-        'group relative flex items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-bruine/45 dark:hover:bg-muted/35',
+        'group relative flex min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-bruine/45 dark:hover:bg-muted/35',
         isReply && 'py-1.5',
       )}
     >
@@ -261,11 +261,13 @@ function MessageRow({
           ) : null}
         </div>
 
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{msg.body}</p>
+        <p className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-foreground">
+          {msg.body}
+        </p>
 
         {/* Structured @Mentions */}
         {msg.mentions.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+          <div className="flex min-w-0 flex-wrap gap-1.5 pt-0.5">
             {msg.mentions.map((mention) => (
               <MentionChip
                 key={`${mention.kind}-${mention.id}`}
@@ -279,15 +281,15 @@ function MessageRow({
 
         {/* Attachments */}
         {msg.attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+          <div className="flex min-w-0 flex-wrap gap-1.5 pt-0.5">
             {msg.attachments.map((att) => (
               <Link
                 key={att.href}
                 to={att.href}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-heading transition-colors hover:border-averse/45"
+                className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-heading transition-colors hover:border-averse/45"
               >
-                <FilePenLine className="size-3 text-eclaircie" aria-hidden="true" />
-                <span>{att.label}</span>
+                <FilePenLine className="size-3 shrink-0 text-eclaircie" aria-hidden="true" />
+                <span className="truncate">{att.label}</span>
               </Link>
             ))}
           </div>
@@ -365,8 +367,18 @@ function MessageRow({
 }
 
 export default function MessagesPage() {
+  const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
   const { openSplit, inspectEntity } = useWorkspace();
+
+  useEffect(() => {
+    if (!pathname.startsWith('/chat')) return;
+    const previous = document.title;
+    document.title = 'Messages · Elephant';
+    return () => {
+      document.title = previous;
+    };
+  }, [pathname]);
 
   const channelsQuery = useMacroChannels();
   const createChannel = useCreateMacroChannel();
@@ -578,24 +590,25 @@ export default function MessagesPage() {
   };
 
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+    <div className="flex h-[calc(100dvh-7.5rem)] min-h-[540px] flex-col gap-3 overflow-hidden @container">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
             Elephant Workspace
           </p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-heading">
+          <h1 className="font-display text-xl font-bold tracking-tight text-heading @2xl:text-2xl">
             Messages
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => openSplit('/gtm/crm')}
             className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-bruine/60 dark:hover:bg-accent"
           >
             <Columns2 className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
-            <span>Split Contacts &amp; Deals</span>
+            <span className="hidden @lg:inline">Split Contacts &amp; Deals</span>
+            <span className="@lg:hidden">Split</span>
           </button>
           <button
             type="button"
@@ -608,11 +621,79 @@ export default function MessagesPage() {
         </div>
       </div>
 
-      {/* Main Two-Column Messages Surface */}
-      <div className="grid min-h-[72vh] overflow-hidden rounded-2xl border border-border bg-card shadow-card lg:grid-cols-[15.5rem_1fr]">
-        {/* Left Channel List */}
-        <aside className="flex flex-col border-b border-border bg-bruine/35 p-3 lg:border-b-0 lg:border-r dark:bg-averse-deep/50">
-          <div className="flex items-center justify-between px-2 pb-2">
+      {/* Main Viewport-Locked Messages Surface */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card @2xl:flex-row">
+        {/* Compact Horizontal Channel Switcher for Narrow & Split View Containers */}
+        <nav
+          aria-label="Channel switcher"
+          className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-bruine/35 px-3 py-2 @2xl:hidden dark:bg-averse-deep/50"
+        >
+          {publicChannels.map((ch) => {
+            const active = ch.id === activeChannelId;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => selectChannel(ch.id)}
+                className={cn(
+                  'inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                    : 'border border-border bg-card text-foreground hover:bg-bruine/70 dark:hover:bg-muted',
+                )}
+              >
+                <Hash
+                  className={cn(
+                    'size-3 shrink-0',
+                    active ? 'text-pousse dark:text-averse' : 'text-ardoise',
+                  )}
+                  aria-hidden="true"
+                />
+                <span>{ch.name.replace(/^#/, '')}</span>
+                {ch.unread_count > 0 && !active ? (
+                  <span className="rounded-full bg-pousse px-1.5 py-0.25 font-mono text-[9px] font-bold text-averse">
+                    {ch.unread_count}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+          {directMessages.map((dm) => {
+            const active = dm.id === activeChannelId;
+            const isAiAssistant = isAiDirectChannel(dm);
+            const displayName = isAiAssistant ? 'Elephant AI' : dm.name;
+            return (
+              <button
+                key={dm.id}
+                type="button"
+                onClick={() => selectChannel(dm.id)}
+                className={cn(
+                  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                    : 'border border-border bg-card text-foreground hover:bg-bruine/70 dark:hover:bg-muted',
+                )}
+              >
+                {isAiAssistant ? (
+                  <Bot
+                    className={cn(
+                      'size-3 shrink-0',
+                      active ? 'text-pousse dark:text-averse' : 'text-eclaircie',
+                    )}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <span className="size-1.5 shrink-0 rounded-full bg-pousse" aria-hidden="true" />
+                )}
+                <span>{displayName}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Left Channel Sidebar (Wide & Medium Containers) */}
+        <aside className="hidden shrink-0 flex-col overflow-y-auto border-r border-border bg-bruine/35 p-3 @2xl:flex @2xl:w-44 @3xl:w-56 dark:bg-averse-deep/50">
+          <div className="flex shrink-0 items-center justify-between px-2 pb-2">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
               Channels
             </span>
@@ -680,7 +761,7 @@ export default function MessagesPage() {
                 })}
               </ul>
 
-              <div className="mt-4 flex items-center justify-between px-2 pb-2">
+              <div className="mt-4 flex shrink-0 items-center justify-between px-2 pb-2">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
                   Direct Messages
                 </span>
@@ -735,16 +816,16 @@ export default function MessagesPage() {
           )}
         </aside>
 
-        {/* Right Timeline + Composer */}
-        <section className="flex min-w-0 flex-col">
+        {/* Right Timeline + Pinned Composer */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Channel Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <div className="min-w-0">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <h2 className="truncate font-display text-base font-bold text-heading">
                   {activeChannelName}
                 </h2>
-                <span className="rounded-full bg-bruine px-2 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
+                <span className="shrink-0 rounded-full bg-bruine px-2 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
                   {activeChannel?.member_emails.length ?? 3} founders
                 </span>
               </div>
@@ -755,7 +836,7 @@ export default function MessagesPage() {
               ) : null}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -771,7 +852,7 @@ export default function MessagesPage() {
           </div>
 
           {/* Threaded Timeline with Curved SVG Spines */}
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-4 @2xl:px-5">
             {messagesQuery.isLoading ? (
               <div className="grid gap-4">
                 <Skeleton className="h-20 w-full rounded-2xl" />
@@ -795,7 +876,7 @@ export default function MessagesPage() {
                 const isReplyingHere = replyingToId === root.id;
 
                 return (
-                  <article key={root.id} className="grid gap-0.5">
+                  <article key={root.id} className="min-w-0 space-y-0.5">
                     <MessageRow
                       msg={root}
                       onReact={(messageId, emoji) => reactMessage.mutate({ messageId, emoji })}
@@ -818,12 +899,12 @@ export default function MessagesPage() {
 
                     {/* Inline Threaded Replies with Curved SVG Thread Spines */}
                     {(visibleReplies.length > 0 || isReplyingHere) ? (
-                      <div className="ml-4 grid">
+                      <div className="ml-2 min-w-0 space-y-0.5 @2xl:ml-4">
                         {visibleReplies.map((reply, index) => {
                           const hasMoreBelow =
                             index < visibleReplies.length - 1 || hiddenCount > 0 || isReplyingHere;
                           return (
-                            <div key={reply.id} className="flex items-start">
+                            <div key={reply.id} className="flex min-w-0 items-start">
                               <ThreadSpineElbow hasMoreBelow={hasMoreBelow} />
                               <div className="min-w-0 flex-1">
                                 <MessageRow
@@ -854,7 +935,7 @@ export default function MessagesPage() {
                         })}
 
                         {hiddenCount > 0 ? (
-                          <div className="flex items-center">
+                          <div className="flex min-w-0 items-center">
                             <ThreadSpineElbow hasMoreBelow={isReplyingHere} />
                             <button
                               type="button"
@@ -871,7 +952,7 @@ export default function MessagesPage() {
                         ) : null}
 
                         {isReplyingHere ? (
-                          <div className="flex items-start pt-1">
+                          <div className="flex min-w-0 items-start pt-1">
                             <ThreadSpineElbow hasMoreBelow={false} />
                             <form
                               onSubmit={(e) => {
@@ -891,7 +972,7 @@ export default function MessagesPage() {
                               <button
                                 type="submit"
                                 disabled={!replyDraft.trim() || postMessage.isPending}
-                                className="inline-flex h-7 items-center gap-1 rounded-lg bg-averse px-2.5 text-xs font-semibold text-white hover:bg-averse-mid disabled:opacity-50 dark:bg-pousse dark:text-averse"
+                                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-averse px-2.5 text-xs font-semibold text-white hover:bg-averse-mid disabled:cursor-not-allowed disabled:bg-bruine disabled:text-ardoise disabled:opacity-100 dark:bg-pousse dark:text-averse dark:disabled:bg-muted dark:disabled:text-muted-foreground"
                               >
                                 <Send className="size-3" aria-hidden="true" />
                                 <span>Reply</span>
@@ -900,7 +981,7 @@ export default function MessagesPage() {
                                 type="button"
                                 onClick={() => setReplyingToId(null)}
                                 aria-label="Cancel reply"
-                                className="inline-flex size-7 items-center justify-center rounded-lg text-ardoise hover:bg-card"
+                                className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-ardoise hover:bg-card"
                               >
                                 <X className="size-3.5" aria-hidden="true" />
                               </button>
@@ -915,8 +996,8 @@ export default function MessagesPage() {
             )}
           </div>
 
-          {/* Bottom Message Composer with Live @Mention Autocomplete */}
-          <div className="relative border-t border-border bg-bruine/30 p-3 dark:bg-averse-deep/40">
+          {/* Pinned Bottom Message Composer with Live @Mention Autocomplete */}
+          <div className="relative shrink-0 border-t border-border bg-card p-3">
             {/* Floating @Mention Dropdown */}
             {mentionQuery !== null ? (
               <div
@@ -1014,7 +1095,7 @@ export default function MessagesPage() {
 
             <form
               onSubmit={(e) => void handleSendMain(e)}
-              className="flex items-end gap-2 rounded-xl border border-border bg-card p-2 focus-within:border-averse dark:focus-within:border-pousse"
+              className="flex items-end gap-2 rounded-xl border border-border bg-bruine/25 p-2 focus-within:border-averse focus-within:bg-card dark:bg-muted/25 dark:focus-within:border-pousse dark:focus-within:bg-card"
             >
               <textarea
                 ref={composerRef}
@@ -1029,7 +1110,7 @@ export default function MessagesPage() {
               <button
                 type="submit"
                 disabled={!draft.trim() || postMessage.isPending}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-averse px-3.5 text-xs font-semibold text-white transition-colors hover:bg-averse-mid disabled:opacity-50 dark:bg-pousse dark:text-averse"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-averse px-3.5 text-xs font-semibold text-white transition-colors hover:bg-averse-mid disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-bruine disabled:text-ardoise disabled:opacity-100 dark:bg-pousse dark:text-averse dark:disabled:bg-muted dark:disabled:text-muted-foreground"
               >
                 {postMessage.isPending ? (
                   <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />

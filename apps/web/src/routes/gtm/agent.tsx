@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { RoiCalculator } from '@/components/gtm/RoiCalculator';
@@ -140,6 +140,52 @@ function parsePlanSteps(raw: unknown): string[] {
   });
 }
 
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+function formatHumanTimestamp(iso: string | null | undefined): string {
+  if (!iso) return 'Just now';
+  const date = new Date(iso);
+  const ts = date.getTime();
+  if (!Number.isFinite(ts)) return iso;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const timeStr = `${hh}:${mm}`;
+  const diffSec = Math.round((Date.now() - ts) / 1000);
+  if (diffSec >= 0 && diffSec < 60) return 'Just now';
+  if (diffSec >= 60 && diffSec < 3600) {
+    return `${Math.round(diffSec / 60)}m ago · ${timeStr}`;
+  }
+  if (diffSec >= 3600 && diffSec < 86_400) {
+    return `${Math.round(diffSec / 3600)}h ago · ${timeStr}`;
+  }
+  if (diffSec >= 86_400 && diffSec < 7 * 86_400) {
+    return `${Math.round(diffSec / 86_400)}d ago · ${timeStr}`;
+  }
+  const month = SHORT_MONTHS[date.getMonth()] ?? 'Jan';
+  return `${month} ${date.getDate()}, ${timeStr}`;
+}
+
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return 'Never';
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return iso;
+  const month = SHORT_MONTHS[date.getMonth()] ?? 'Jan';
+  return `${month} ${date.getDate()}, ${date.getFullYear()}`;
+}
+
 export default function GtmAgentPage() {
   const [activeTab, setActiveTab] = useState('copilot');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -204,6 +250,13 @@ export default function GtmAgentPage() {
   const handoff = useGtmRunHandoff(activeRunId, handoffRequested);
 
   const chatMessages = agentChat.data?.messages ?? [];
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeTab === 'copilot' && chatScrollRef.current && chatMessages.length > 0) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatMessages.length, activeTab]);
 
   async function handleSendChatPrompt(rawPrompt?: string) {
     const prompt = (rawPrompt ?? chatInput).trim();
@@ -462,130 +515,140 @@ export default function GtmAgentPage() {
               ))}
             </div>
 
-            {/* Multi-Turn Message History */}
-            <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-2xl border border-border bg-background/60 p-4">
-              {chatMessages.length === 0 ? (
-                <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
-                  <p className="text-sm font-semibold text-heading">
-                    Start a conversation with Elephant AI
-                  </p>
-                  <p>
-                    Click a starter prompt above or ask about your pipeline, recent replies, or
-                    multilingual Email and LinkedIn drafts.
-                  </p>
-                </div>
-              ) : (
-                chatMessages.map((msg) => {
-                  const isUser = msg.role === 'user';
-                  return (
-                    <article
-                      key={msg.id}
-                      className={
-                        isUser
-                          ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
-                          : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
-                      }
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={
-                            isUser
-                              ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
-                              : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
-                          }
-                        >
-                          {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
-                          {isUser ? 'You' : 'Elephant AI'}
-                        </span>
-                        <span
-                          className={
-                            isUser
-                              ? 'font-mono text-[0.65rem] text-bruine/75'
-                              : 'font-mono text-[0.65rem] text-muted-foreground'
-                          }
-                        >
-                          {msg.created_at}
-                        </span>
-                      </div>
-
-                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-
-                      {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {msg.actions_taken.map((act, idx) => (
-                            <Badge
-                              key={`${msg.id}-act-${idx}`}
-                              tone="neutral"
-                              className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
-                            >
-                              {act}
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : null}
-
-                      {!isUser && msg.links && msg.links.length > 0 ? (
-                        <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
-                          {msg.links.map((link, idx) => {
-                            const openExternal =
-                              link.to.startsWith('http://') ||
-                              link.to.startsWith('https://') ||
-                              link.to.startsWith('/book/');
-                            return openExternal ? (
-                              <Button
-                                key={`${msg.id}-lnk-${idx}`}
-                                size="sm"
-                                variant="secondary"
-                                className="h-7 px-2.5 text-xs"
-                                asChild
-                              >
-                                <a href={link.to} target="_blank" rel="noreferrer">
-                                  {link.label}
-                                  <ArrowUpRight className="size-3" aria-hidden="true" />
-                                </a>
-                              </Button>
-                            ) : (
-                              <Button
-                                key={`${msg.id}-lnk-${idx}`}
-                                size="sm"
-                                variant="secondary"
-                                className="h-7 px-2.5 text-xs"
-                                asChild
-                              >
-                                <Link to={link.to}>
-                                  {link.label}
-                                  <ArrowUpRight className="size-3" aria-hidden="true" />
-                                </Link>
-                              </Button>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-                    </article>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Chat Composer */}
-            <form onSubmit={handleChatSubmit} className="flex flex-wrap items-center gap-2">
-              <Input
-                aria-label="Message Elephant AI"
-                placeholder="Ask Elephant AI to inspect pipeline, summarize replies, or draft outreach with your booking link..."
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                className="h-10 min-w-0 flex-1 text-sm"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                loading={sendAgentChat.isPending}
-                disabled={!chatInput.trim() || sendAgentChat.isPending}
+            {/* Multi-Turn Message History + Anchored Composer */}
+            <div className="overflow-hidden rounded-2xl border border-border bg-background/60">
+              <div
+                ref={chatScrollRef}
+                className="max-h-[460px] min-h-[220px] space-y-3 overflow-y-auto p-4"
               >
-                <Send className="size-3.5" aria-hidden="true" />
-                Send
-              </Button>
-            </form>
+                {chatMessages.length === 0 ? (
+                  <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
+                    <p className="text-sm font-semibold text-heading">
+                      Start a conversation with Elephant AI
+                    </p>
+                    <p>
+                      Click a starter prompt above or ask about your pipeline, recent replies, or
+                      multilingual Email and LinkedIn drafts.
+                    </p>
+                  </div>
+                ) : (
+                  chatMessages.map((msg) => {
+                    const isUser = msg.role === 'user';
+                    return (
+                      <article
+                        key={msg.id}
+                        className={
+                          isUser
+                            ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
+                            : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
+                        }
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={
+                              isUser
+                                ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
+                                : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
+                            }
+                          >
+                            {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
+                            {isUser ? 'You' : 'Elephant AI'}
+                          </span>
+                          <time
+                            dateTime={msg.created_at}
+                            title={msg.created_at}
+                            className={
+                              isUser
+                                ? 'font-mono text-[0.65rem] text-bruine/75'
+                                : 'font-mono text-[0.65rem] text-muted-foreground'
+                            }
+                          >
+                            {formatHumanTimestamp(msg.created_at)}
+                          </time>
+                        </div>
+
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+
+                        {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {msg.actions_taken.map((act, idx) => (
+                              <Badge
+                                key={`${msg.id}-act-${idx}`}
+                                tone="neutral"
+                                className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
+                              >
+                                {act}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {!isUser && msg.links && msg.links.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
+                            {msg.links.map((link, idx) => {
+                              const openExternal =
+                                link.to.startsWith('http://') ||
+                                link.to.startsWith('https://') ||
+                                link.to.startsWith('/book/');
+                              return openExternal ? (
+                                <Button
+                                  key={`${msg.id}-lnk-${idx}`}
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-7 px-2.5 text-xs"
+                                  asChild
+                                >
+                                  <a href={link.to} target="_blank" rel="noreferrer">
+                                    {link.label}
+                                    <ArrowUpRight className="size-3" aria-hidden="true" />
+                                  </a>
+                                </Button>
+                              ) : (
+                                <Button
+                                  key={`${msg.id}-lnk-${idx}`}
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-7 px-2.5 text-xs"
+                                  asChild
+                                >
+                                  <Link to={link.to}>
+                                    {link.label}
+                                    <ArrowUpRight className="size-3" aria-hidden="true" />
+                                  </Link>
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Anchored Chat Composer */}
+              <form
+                onSubmit={handleChatSubmit}
+                className="flex flex-wrap items-center gap-2 border-t border-border bg-card/90 p-3"
+              >
+                <Input
+                  aria-label="Message Elephant AI"
+                  placeholder="Ask Elephant AI to inspect pipeline, summarize replies, or draft outreach with your booking link..."
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  className="h-10 min-w-0 flex-1 text-sm"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={sendAgentChat.isPending}
+                  disabled={!chatInput.trim() || sendAgentChat.isPending}
+                >
+                  <Send className="size-3.5" aria-hidden="true" />
+                  Send
+                </Button>
+              </form>
+            </div>
           </section>
 
           {/* Quick Campaign Brief */}
@@ -784,7 +847,7 @@ export default function GtmAgentPage() {
               >
                 {runList.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.id} · {r.state} ({r.created_at})
+                    {r.id} · {r.state} ({formatHumanTimestamp(r.created_at)})
                   </option>
                 ))}
                 {runList.length === 0 ? <option value="">No runs yet</option> : null}
@@ -1120,7 +1183,10 @@ export default function GtmAgentPage() {
                     </div>
                     <p className="mt-2 text-foreground">{mem.content}</p>
                     <p className="mt-1 font-mono text-[0.65rem] text-muted-foreground">
-                      Ref: {mem.source_ref} · Expires {mem.expires_at}
+                      Ref: {mem.source_ref} · Expires{' '}
+                      <time dateTime={mem.expires_at} title={mem.expires_at}>
+                        {formatShortDate(mem.expires_at)}
+                      </time>
                     </p>
                   </li>
                 ))}
@@ -1294,8 +1360,13 @@ export default function GtmAgentPage() {
                   >
                     <div>
                       <p className="font-semibold text-heading">{k.name}</p>
-                      <p className="font-mono text-[0.7rem] text-muted-foreground">
-                        {k.revoked_at ? `Revoked ${k.revoked_at}` : `Active · ${k.created_at}`}
+                      <p
+                        title={k.revoked_at ?? k.created_at}
+                        className="font-mono text-[0.7rem] text-muted-foreground"
+                      >
+                        {k.revoked_at
+                          ? `Revoked ${formatHumanTimestamp(k.revoked_at)}`
+                          : `Active · ${formatHumanTimestamp(k.created_at)}`}
                       </p>
                     </div>
                     {!k.revoked_at ? (

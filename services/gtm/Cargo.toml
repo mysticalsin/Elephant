@@ -18,6 +18,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "LicenseRef-Elephant-Proprietary"
+publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

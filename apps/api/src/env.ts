@@ -1,4 +1,5 @@
 import type { EmailSendBinding, ProcessVideoParams, VisionMedia } from '@vision/cf';
+import type { ElephantStore } from './elephant-store.js';
 
 /** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
 export interface Env {
@@ -7,6 +8,11 @@ export interface Env {
   ASSETS: Fetcher;
   /** The video processing workflow (class ProcessVideoWorkflow). */
   PROCESS_VIDEO: Workflow<ProcessVideoParams>;
+  /**
+   * Optional single-instance SQLite Durable Object hosting both SQL tables and chunked object
+   * storage for zero-D1/zero-R2 private Elephant deployments.
+   */
+  ELEPHANT_STORE?: DurableObjectNamespace<ElephantStore>;
   /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
   VECTORS?: VectorizeIndex;
   AI?: Ai;
@@ -101,3 +107,18 @@ export interface Env {
   GTM_EDGE_HMAC_KID?: string;
   GTM_TENANT_ID?: string;
 }
+
+/**
+ * Bindings for a SQLite-Durable-Object-backed Elephant deployment: `DB`, `BUCKET`, and
+ * `PROCESS_VIDEO` are optional ONLY when `ELEPHANT_STORE` is bound.
+ */
+export interface ElephantEnv
+  extends Omit<Env, 'DB' | 'BUCKET' | 'PROCESS_VIDEO' | 'ELEPHANT_STORE'> {
+  ELEPHANT_STORE: DurableObjectNamespace<ElephantStore>;
+  DB?: D1Database | undefined;
+  BUCKET?: R2Bucket | undefined;
+  PROCESS_VIDEO?: Workflow<ProcessVideoParams> | undefined;
+}
+
+/** Bindings accepted by the Worker runtime: either standard Vision (`Env`) or DO-backed Elephant (`ElephantEnv`). */
+export type WorkerEnv = Env | ElephantEnv;

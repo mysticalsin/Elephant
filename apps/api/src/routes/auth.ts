@@ -1,20 +1,27 @@
 import {
+  ADMIN_LINK_TTL_MS,
   AppError,
   BASE64URL_256BIT,
+  EmailSchema,
   RequestOtpBody,
   VerifyOtpBody,
+  constantTimeEqual,
   displayNameFromEmail,
   emailDomain,
   enforceOtpRequestLimits,
   enforceOtpVerifyLimit,
   hashAdminLinkToken,
   issueOtp,
+  newAdminLinkToken,
+  newId,
+  sha256Hex,
   staffCodeEmail,
   verifyOtp,
   type OtpDeps,
 } from '@vision/core';
 import { adminLinks, allowedDomains, isUniqueViolation, recordAudit, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { accessEmail, safeNext } from '../access.js';
 import { ensureScope } from '../access-scope.js';
 import { afterResponse } from '../after-response.js';
@@ -30,6 +37,28 @@ type User = users.User;
 const invalidCode = () => new AppError('validation', 'Invalid or expired code');
 
 const LINK_EXPIRED_URL = '/sign-in?link=expired';
+const DEFAULT_ADMIN_LINK_TTL_MINUTES = Math.round(ADMIN_LINK_TTL_MS / 60_000);
+const MIN_ADMIN_LINK_TTL_MINUTES = 1;
+const MAX_ADMIN_LINK_TTL_MINUTES = 1440;
+
+const MintAdminSigninLinkBody = z.object({
+  email: EmailSchema,
+  ttlMinutes: z.number().finite().optional(),
+});
+
+async function hasValidBearerSecret(
+  header: string | undefined,
+  expectedSecret: string,
+): Promise<boolean> {
+  const match = /^Bearer (\S+)$/.exec(header ?? '');
+  const provided = match?.[1];
+  if (!provided || expectedSecret.length === 0) return false;
+  const [providedHash, expectedHash] = await Promise.all([
+    sha256Hex(provided),
+    sha256Hex(expectedSecret),
+  ]);
+  return constantTimeEqual(providedHash, expectedHash);
+}
 
 function otpDeps(deps: AppDeps): OtpDeps {
   return { otpStore: deps.otpStore, clock: deps.clock, pepper: deps.config.secrets.otpPepper };
@@ -252,6 +281,71 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     c.header('Cache-Control', 'no-store');
     return c.json(await ensureScope(deps, currentUser(c).id));
   });
+
+  // Private-only operator link minting: authenticated with constant-time MEDIA_SECRET bearer auth
+  // so zero-D1 deployments (ElephantStore) can mint single-use admin sign-in links without direct DB CLI access.
+  if (deps.config.auth.privateOnly === true) {
+    app.use('/internal/admin-signin-link', async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      await next();
+      c.res.headers.set('Cache-Control', 'no-store');
+    });
+
+    app.post('/internal/admin-signin-link', async (c) => {
+      const authorized = await hasValidBearerSecret(
+        c.req.header('Authorization'),
+        deps.config.secrets.mediaSecret,
+      );
+      if (!authorized) {
+        throw new AppError('unauthenticated', 'Missing or invalid credentials');
+      }
+
+      const { email, ttlMinutes } = await parseJson(c, MintAdminSigninLinkBody);
+      if (!isAdminEmail(deps, email) || !(await isAllowedAddress(deps, email))) {
+        throw new AppError('forbidden', 'Address is not an allowlisted admin');
+      }
+      const existing = await users.findByEmail(deps.db, email);
+      if (existing && existing.disabledAt !== null) {
+        throw new AppError('forbidden', 'Account is disabled');
+      }
+
+      const clampedMinutes =
+        ttlMinutes === undefined
+          ? DEFAULT_ADMIN_LINK_TTL_MINUTES
+          : Math.min(
+              MAX_ADMIN_LINK_TTL_MINUTES,
+              Math.max(MIN_ADMIN_LINK_TTL_MINUTES, Math.round(ttlMinutes)),
+            );
+      const now = deps.clock.now();
+      const expiresAt = now + clampedMinutes * 60_000;
+      const id = newId(now);
+      const token = newAdminLinkToken();
+      const codeHash = await hashAdminLinkToken(token);
+
+      await recordAudit(deps.db, {
+        actorType: 'system',
+        actorId: null,
+        action: 'admin.link.mint',
+        targetType: 'admin_link',
+        targetId: id,
+        metadata: { ttlMinutes: clampedMinutes, expiresAt },
+        ipPrefix: c.var.ipPrefix,
+        at: now,
+      });
+      await adminLinks.create(deps.db, {
+        id,
+        email,
+        codeHash,
+        createdAt: now,
+        expiresAt,
+      });
+
+      return c.json({
+        url: `${deps.config.appOrigin}/sign-in/link/${token}`,
+        expiresAt,
+      });
+    });
+  }
 
   return app;
 }

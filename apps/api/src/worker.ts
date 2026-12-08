@@ -31,6 +31,7 @@ import type {
   PipelineDeps,
   SearchIndex,
   Storage,
+  Workflow as VideoWorkflow,
 } from '@vision/core';
 import {
   createDb,
@@ -45,16 +46,18 @@ import type { Hono } from 'hono';
 import { createApp } from './app.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { systemClock } from './deps.js';
+import { createDurableD1, createDurableStorage } from './elephant-store.js';
 import { httpsRedirect } from './https.js';
-import type { Env } from './env.js';
+import type { WorkerEnv } from './env.js';
 import { readLandingAsset, readLandingMark } from './routes/landing-pages.js';
 import { runScheduled } from './scheduled.js';
 import { recomputeAll, type RecomputeSummary } from './access-scope.js';
 import type { AppEnv } from './types.js';
 
 export { VisionMedia } from '@vision/cf';
+export { ElephantStore } from './elephant-store.js';
 
-function createMedia(env: Env, config: AppConfig, storage: Storage, clock: Clock): MediaJobs {
+function createMedia(env: WorkerEnv, config: AppConfig, storage: Storage, clock: Clock): MediaJobs {
   if (config.mediaProvider === 'fake') return new FakeMediaJobs(storage);
   if (!env.MEDIA) throw new Error('MEDIA_PROVIDER=container needs the MEDIA container binding');
   return new ContainerMediaJobs(env.MEDIA, {
@@ -71,13 +74,13 @@ function createMcp(config: AppConfig): McpTransport {
   return new FetchMcpTransport();
 }
 
-function createAi(env: Env, config: AppConfig): Ai {
+function createAi(env: WorkerEnv, config: AppConfig): Ai {
   if (config.aiProvider === 'fake') return new FakeAi();
   if (!env.AI) throw new Error('AI_PROVIDER=workers-ai needs the AI binding');
   return new WorkersAi(env.AI);
 }
 
-function createDecision(env: Env, config: AppConfig): DecisionModel | undefined {
+function createDecision(env: WorkerEnv, config: AppConfig): DecisionModel | undefined {
   if (config.decision.provider === 'off') return undefined;
   if (config.decision.provider === 'fake') return new FakeDecisionModel();
   if (config.decision.provider === 'kev') {
@@ -91,7 +94,7 @@ function createDecision(env: Env, config: AppConfig): DecisionModel | undefined 
   return new WorkersAiDecisionModel(env.AI);
 }
 
-function createExtraction(env: Env, config: AppConfig): ExtractionModel | undefined {
+function createExtraction(env: WorkerEnv, config: AppConfig): ExtractionModel | undefined {
   if (config.extractionProvider === 'off') return undefined;
   if (config.extractionProvider === 'fake') return new FakeExtractionModel();
   if (!env.AI) throw new Error('EXTRACTION_PROVIDER=workers-ai needs the AI binding');
@@ -99,28 +102,49 @@ function createExtraction(env: Env, config: AppConfig): ExtractionModel | undefi
 }
 
 /** The platform pieces the API and the processing workflow share. Throws on missing or invalid config. */
-function createPlatform(env: Env) {
+function createPlatform(env: WorkerEnv) {
   const config = loadConfig(env);
-  const db = createDb(env.DB);
+  const d1 = env.DB ?? (env.ELEPHANT_STORE ? createDurableD1(env.ELEPHANT_STORE) : undefined);
+  if (!d1) throw new Error('Missing DB or ELEPHANT_STORE binding');
+  const db = createDb(d1);
   const clock = systemClock;
-  const storage = new R2Storage(env.BUCKET);
+  const storage: Storage = env.BUCKET
+    ? new R2Storage(env.BUCKET)
+    : env.ELEPHANT_STORE
+      ? createDurableStorage(env.ELEPHANT_STORE)
+      : (() => {
+          throw new Error('Missing BUCKET or ELEPHANT_STORE binding');
+        })();
   return { config, db, clock, storage };
 }
 
-// Without a VECTORS binding (dev, e2e) vectors live in memory for as long as the isolate does.
+// Without a VECTORS binding (dev, e2e, or private-only Elephant) vectors live in memory for as long as the isolate does.
 const memorySearchIndex = new MemorySearchIndex();
 
-function createSearch(env: Env, config: AppConfig): SearchIndex {
+function createSearch(env: WorkerEnv, config: AppConfig): SearchIndex {
   if (env.VECTORS) return new VectorizeSearchIndex(env.VECTORS);
-  if (config.environment === 'production') {
+  if (config.environment === 'production' && config.auth.privateOnly !== true) {
     throw new Error('ENVIRONMENT=production needs the VECTORS (Vectorize) binding');
   }
   return memorySearchIndex;
 }
 
+const noopWorkflow: VideoWorkflow = {
+  async start(_versionId: string, instanceId: string): Promise<string> {
+    return instanceId;
+  },
+  async notify(): Promise<void> {},
+};
+
+function createWorkflow(env: WorkerEnv, config: AppConfig): VideoWorkflow {
+  if (env.PROCESS_VIDEO) return new CloudflareWorkflow(env.PROCESS_VIDEO);
+  if (config.auth.privateOnly === true) return noopWorkflow;
+  throw new Error('PROCESS_VIDEO workflow binding is required');
+}
+
 /** The video processing workflow: core's pipeline, wired to this Worker's bindings. */
-export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
-  protected createDeps(env: Env): PipelineDeps {
+export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<WorkerEnv> {
+  protected createDeps(env: WorkerEnv): PipelineDeps {
     const { config, db, clock, storage } = createPlatform(env);
     const decision = createDecision(env, config);
     const extraction = createExtraction(env, config);
@@ -139,7 +163,7 @@ export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<Env> {
   }
 }
 
-function buildApp(env: Env): Hono<AppEnv> {
+function buildApp(env: WorkerEnv): Hono<AppEnv> {
   const { config, db, clock, storage } = createPlatform(env);
   return createApp(
     {
@@ -154,7 +178,7 @@ function buildApp(env: Env): Hono<AppEnv> {
       ...(config.directUpload
         ? { directUpload: new R2DirectUploadSigner({ ...config.directUpload, clock }) }
         : {}),
-      workflow: new CloudflareWorkflow(env.PROCESS_VIDEO),
+      workflow: createWorkflow(env, config),
       media: createMedia(env, config, storage, clock),
       ai: createAi(env, config),
       search: createSearch(env, config),
@@ -190,7 +214,7 @@ function buildApp(env: Env): Hono<AppEnv> {
   );
 }
 
-let cached: { env: Env; app: Hono<AppEnv> } | undefined;
+let cached: { env: WorkerEnv; app: Hono<AppEnv> } | undefined;
 
 function logRecompute(summary: RecomputeSummary): void {
   if (summary.failed === 0) return;
@@ -200,7 +224,7 @@ function logRecompute(summary: RecomputeSummary): void {
   );
 }
 
-function appFor(env: Env): Hono<AppEnv> {
+function appFor(env: WorkerEnv): Hono<AppEnv> {
   if (cached?.env !== env) cached = { env, app: buildApp(env) };
   return cached.app;
 }
@@ -260,4 +284,4 @@ export default {
     ctx.waitUntil(run);
     return run;
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<WorkerEnv>;

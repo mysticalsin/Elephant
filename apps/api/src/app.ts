@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { AppDeps } from './deps.js';
 import { requestContext } from './middleware/context.js';
 import { csrf } from './middleware/csrf.js';
-import { requireAdmin } from './middleware/auth.js';
+import { requireAdmin, requireUser } from './middleware/auth.js';
 import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { createSecurityHeaders } from './middleware/security-headers.js';
@@ -133,6 +133,19 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.
   app.use('/api/admin/*', requireAdmin);
+  if (deps.config.auth.privateOnly === true) {
+    // Private-only mode: every /api/public/* endpoint (except GET/HEAD /api/public/meta needed by
+    // /sign-in) fails closed with 401 unauthenticated unless a signed-in staff session is present.
+    app.use('/api/public/*', (c, next) => {
+      if (
+        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+        c.req.path === '/api/public/meta'
+      ) {
+        return next();
+      }
+      return requireUser(c, next);
+    });
+  }
   app.onError(onError);
 
   app.route('/', healthRoutes(deps));

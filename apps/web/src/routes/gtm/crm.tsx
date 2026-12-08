@@ -520,15 +520,21 @@ export default function GtmCrmPage() {
                 >
                   <header className="space-y-1 border-b border-border pb-3">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold uppercase tracking-wide text-heading">
+                      <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-heading">
                         {stage.replace(/_/g, ' ')}
                       </h3>
-                      <Badge tone="purple">{stageDeals.length}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        {stageDeals.length}
+                      </Badge>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
                       {stageAggs.length > 0 ? (
                         stageAggs.map((agg) => (
-                          <Badge key={`${agg.stage}-${agg.currency}`} tone="neutral">
+                          <Badge
+                            key={`${agg.stage}-${agg.currency}`}
+                            tone="neutral"
+                            className="rounded-[6px] font-mono"
+                          >
                             {formatMinorMoney(agg.total_amount_minor, agg.currency)} ({agg.deal_count}
                             )
                           </Badge>
@@ -689,7 +695,10 @@ export default function GtmCrmPage() {
                           </td>
                           <td className="px-3.5 py-2.5">{c.industry}</td>
                           <td className="px-3.5 py-2.5">
-                            <Badge tone={c.fit_score >= 70 ? 'success' : 'neutral'}>
+                            <Badge
+                              tone={c.fit_score >= 70 ? 'success' : 'neutral'}
+                              className="rounded-[6px] font-mono"
+                            >
                               {c.fit_score}
                             </Badge>
                           </td>
@@ -777,14 +786,23 @@ export default function GtmCrmPage() {
                       {contactList.map((person) => (
                         <tr key={person.id}>
                           <td className="px-3.5 py-2.5">
-                            <p className="font-medium text-heading">{person.full_name}</p>
+                            <p className="inline-flex items-center gap-1.5 font-medium text-heading">
+                              <span
+                                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                                aria-hidden="true"
+                              />
+                              {person.full_name}
+                            </p>
                             <p className="font-mono text-[0.7rem] text-muted-foreground">
                               {person.primary_email ?? '—'}
                             </p>
                           </td>
                           <td className="px-3.5 py-2.5">{person.title}</td>
                           <td className="px-3.5 py-2.5">
-                            <Badge tone={person.fit_score >= 70 ? 'success' : 'neutral'}>
+                            <Badge
+                              tone={person.fit_score >= 70 ? 'success' : 'neutral'}
+                              className="rounded-[6px] font-mono"
+                            >
                               {person.fit_score}
                             </Badge>
                           </td>
@@ -956,7 +974,9 @@ export default function GtmCrmPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-heading">{prop.label}</span>
-                    <Badge tone="purple">{prop.entity_type}</Badge>
+                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                      {prop.entity_type}
+                    </Badge>
                   </div>
                   <p className="mt-1 font-mono text-muted-foreground">
                     {prop.key} · {prop.value_type}

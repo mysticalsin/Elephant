@@ -27,7 +27,7 @@ describe('<RequireUser>', () => {
   it('shows a loading state while the session is checked', () => {
     stubApi({ '/api/me': () => new Promise<Response>(() => {}) });
     renderRoutes(routes, ['/']);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading Vision');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading Elephant');
   });
 
   it('renders the page for a signed-in user', async () => {
@@ -59,7 +59,7 @@ describe('<RequireUser>', () => {
   it('shows a retry screen, not sign-in, when the session check itself fails', async () => {
     stubApi({ '/api/me': () => json({ error: { code: 'internal' } }, 500) });
     renderRoutes(routes, ['/']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Vision is not reachable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Elephant is not reachable');
     expect(screen.getByRole('button', { name: /Try again/ })).toBeInTheDocument();
     expect(screen.queryByText('Sign-in page')).not.toBeInTheDocument();
   });

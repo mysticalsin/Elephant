@@ -61,6 +61,23 @@ export interface Env {
   HIGGSFIELD_KEY_SECRET?: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
   /**
+   * Optional comma-separated exact email allowlist. When non-empty, enables strict exact-email
+   * lockdown: ONLY these addresses (plus `BOOTSTRAP_ADMIN_EMAIL`) may sign in; `allowed_domains`
+   * is ignored.
+   */
+  ALLOWED_EMAILS?: string;
+  /**
+   * Optional comma-separated exact email addresses automatically granted `role = 'admin'` on first
+   * sign-in (in addition to `BOOTSTRAP_ADMIN_EMAIL`).
+   */
+  ADMIN_EMAILS?: string;
+  /**
+   * Optional private-only deployment switch (`'true'` | `'false'`, default `'false'`).
+   * When `'true'`, unauthenticated requests to `/api/public/*` (except `/api/public/meta`) fail
+   * closed with `401 unauthenticated`.
+   */
+  PRIVATE_ONLY?: string;
+  /**
    * Plain Worker var, not a binding. Unset runs the purge.
    * `off` skips the scheduled purge and logs. `dry-run` reports counts and deletes nothing.
    */

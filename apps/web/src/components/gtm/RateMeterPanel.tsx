@@ -87,7 +87,7 @@ export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateM
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
             Pacing Guardrails
           </p>
           <h3 className="mt-1 text-lg font-semibold text-heading">
@@ -95,7 +95,7 @@ export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateM
           </h3>
         </div>
         <span
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-foreground"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-averse text-pousse dark:bg-accent dark:text-pousse"
           aria-hidden="true"
         >
           <Gauge className="size-5" />
@@ -109,7 +109,9 @@ export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateM
               <Mail className="size-4 text-primary" aria-hidden="true" />
               Email Mailboxes ({mailboxes.length})
             </span>
-            <Badge tone="purple">Warmup enforced</Badge>
+            <Badge tone="purple" className="rounded-[6px] font-mono">
+              Warmup enforced
+            </Badge>
           </div>
           <MeterBar
             label="Hourly email cap"
@@ -133,11 +135,13 @@ export function RateMeterPanel({ mailboxes, linkedinAccounts, className }: RateM
               LinkedIn Accounts ({linkedinAccounts.length})
             </span>
             {quarantinedCount > 0 ? (
-              <Badge tone="danger">
+              <Badge tone="danger" className="rounded-[6px]">
                 <AlertTriangle aria-hidden="true" /> {quarantinedCount} Quarantined
               </Badge>
             ) : (
-              <Badge tone="success">Circuit clear</Badge>
+              <Badge tone="success" className="rounded-[6px]">
+                Circuit clear
+              </Badge>
             )}
           </div>
           <MeterBar

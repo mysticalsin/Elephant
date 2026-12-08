@@ -482,6 +482,7 @@ export default function GtmOutboundPage() {
                               ? 'purple'
                               : 'neutral'
                           }
+                          className="rounded-[6px] font-mono"
                         >
                           {draft.channel}
                         </Badge>
@@ -493,6 +494,7 @@ export default function GtmOutboundPage() {
                                 ? 'warning'
                                 : 'neutral'
                           }
+                          className="rounded-[6px] font-mono"
                         >
                           {draft.status}
                         </Badge>
@@ -500,8 +502,12 @@ export default function GtmOutboundPage() {
                       <p className="mt-2 truncate text-sm font-semibold text-heading">
                         {draft.subject || draft.recipient_canonical}
                       </p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {draft.recipient_canonical}
+                      <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                        <span
+                          className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{draft.recipient_canonical}</span>
                       </p>
                     </button>
                   );
@@ -603,7 +609,9 @@ export default function GtmOutboundPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-heading">{c.name}</span>
-                      <Badge tone="purple">{c.status}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        {c.status}
+                      </Badge>
                     </div>
                     <p className="mt-1 text-muted-foreground">{c.offer_summary}</p>
                   </li>
@@ -618,7 +626,9 @@ export default function GtmOutboundPage() {
                   <RadarIcon className="size-5 text-primary" aria-hidden="true" />
                   Tri-State FitRadar Breakdown
                 </h2>
-                <Badge tone="purple">Scored / Unknown / N/A</Badge>
+                <Badge tone="purple" className="rounded-[6px] font-mono">
+                  Scored / Unknown / N/A
+                </Badge>
               </div>
 
               <div className="flex justify-center py-2">
@@ -729,12 +739,14 @@ export default function GtmOutboundPage() {
                   className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge tone="purple">{obs.signal_code}</Badge>
+                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                      {obs.signal_code}
+                    </Badge>
                     <span className="font-mono text-muted-foreground">
                       {Math.round(obs.confidence * 100)}% confidence
                     </span>
                   </div>
-                  <blockquote className="mt-2 border-l-2 border-primary pl-3 italic text-foreground">
+                  <blockquote className="mt-2 border-l-2 border-pousse pl-3 italic text-foreground">
                     “{obs.verbatim_quote}”
                   </blockquote>
                   {isSafeHttpUrl(obs.evidence_url) ? (
@@ -810,7 +822,7 @@ export default function GtmOutboundPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-semibold text-heading">{mb.email_address}</p>
-                        <p className="text-muted-foreground">
+                        <p className="font-mono text-muted-foreground">
                           Warmup day {mb.warmup_day} · Today {mb.sent_today}/{mb.daily_cap} · Hour{' '}
                           {mb.sent_this_hour}/{mb.hourly_cap}
                         </p>
@@ -834,7 +846,10 @@ export default function GtmOutboundPage() {
                     <span className="font-semibold text-heading">
                       DNS Report · {lastDnsReport.domain}
                     </span>
-                    <Badge tone={lastDnsReport.send_ready ? 'success' : 'warning'}>
+                    <Badge
+                      tone={lastDnsReport.send_ready ? 'success' : 'warning'}
+                      className="rounded-[6px] font-mono"
+                    >
                       {lastDnsReport.overall_status} ({lastDnsReport.score}/100)
                     </Badge>
                   </div>
@@ -865,7 +880,7 @@ export default function GtmOutboundPage() {
 
               <div
                 role="note"
-                className="flex items-start gap-2.5 rounded-2xl border border-warning-text/30 bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text"
+                className="flex items-start gap-2.5 rounded-[6px] border border-warning-text/30 bg-warning-soft px-3.5 py-2.5 text-xs text-warning-text"
               >
                 <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span>
@@ -913,7 +928,11 @@ export default function GtmOutboundPage() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-mono font-semibold text-heading">
+                        <p className="inline-flex items-center gap-1.5 font-mono font-semibold text-heading">
+                          <span
+                            className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                            aria-hidden="true"
+                          />
                           linkedin.com/in/{acct.profile_slug}
                         </p>
                         <p className="text-muted-foreground">
@@ -923,12 +942,18 @@ export default function GtmOutboundPage() {
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {acct.tos_consent_signed_at ? (
-                          <Badge tone="success">ToS Consent Signed</Badge>
+                          <Badge tone="success" className="rounded-[6px]">
+                            ToS Consent Signed
+                          </Badge>
                         ) : (
-                          <Badge tone="warning">Consent Pending</Badge>
+                          <Badge tone="warning" className="rounded-[6px]">
+                            Consent Pending
+                          </Badge>
                         )}
                         {acct.quarantined_until ? (
-                          <Badge tone="danger">72h Quarantine Active</Badge>
+                          <Badge tone="danger" className="rounded-[6px]">
+                            72h Quarantine Active
+                          </Badge>
                         ) : null}
                       </div>
                     </div>

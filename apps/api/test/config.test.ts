@@ -30,7 +30,12 @@ describe('loadConfig', () => {
       extractionProvider: 'fake',
       mailer: 'dev-outbox',
       mediaProvider: 'fake',
-      auth: { provider: 'otp' },
+      auth: {
+        provider: 'otp',
+        allowedEmails: [],
+        adminEmails: [],
+        privateOnly: false,
+      },
       directUpload: null,
       secrets: {
         otpPepper: 'o'.repeat(32),
@@ -215,6 +220,9 @@ describe('loadConfig: AUTH_PROVIDER', () => {
       teamDomain: 'acme.cloudflareaccess.com',
       audStaff: 'a'.repeat(64),
       audViewer: 'b'.repeat(64),
+      allowedEmails: [],
+      adminEmails: [],
+      privateOnly: false,
     });
   });
 
@@ -229,6 +237,75 @@ describe('loadConfig: AUTH_PROVIDER', () => {
     expect(() =>
       loadConfig({ ...VALID, ...ACCESS, ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com/' }),
     ).toThrow(/ACCESS_TEAM_DOMAIN/);
+  });
+});
+
+describe('loadConfig: ALLOWED_EMAILS, ADMIN_EMAILS, PRIVATE_ONLY', () => {
+  it('trims, lowercases, and deduplicates ALLOWED_EMAILS and ADMIN_EMAILS', () => {
+    const config = loadConfig({
+      ...VALID,
+      ALLOWED_EMAILS: '  Alice@Example.com , bob@partner.example, ALICE@example.com , ',
+      ADMIN_EMAILS: 'Bob@Partner.Example, Carol@Partner.Example, bob@partner.example',
+      PRIVATE_ONLY: 'true',
+    });
+    expect(config.auth).toEqual({
+      provider: 'otp',
+      allowedEmails: ['alice@example.com', 'bob@partner.example'],
+      adminEmails: ['bob@partner.example', 'carol@partner.example'],
+      privateOnly: true,
+    });
+  });
+
+  it('treats empty or whitespace-only email lists as empty arrays and PRIVATE_ONLY=false as false', () => {
+    const config = loadConfig({
+      ...VALID,
+      ALLOWED_EMAILS: '   ',
+      ADMIN_EMAILS: '',
+      PRIVATE_ONLY: 'false',
+    });
+    expect(config.auth).toEqual({
+      provider: 'otp',
+      allowedEmails: [],
+      adminEmails: [],
+      privateOnly: false,
+    });
+  });
+
+  it('rejects invalid addresses in ALLOWED_EMAILS and ADMIN_EMAILS without echoing the values', () => {
+    const badAllowed = () =>
+      loadConfig({ ...VALID, ALLOWED_EMAILS: 'good@example.com, bad-address-secret' });
+    expect(badAllowed).toThrow(/ALLOWED_EMAILS/);
+    expect(badAllowed).not.toThrow(/bad-address-secret/);
+
+    const badAdmin = () =>
+      loadConfig({ ...VALID, ADMIN_EMAILS: 'not-valid-admin' });
+    expect(badAdmin).toThrow(/ADMIN_EMAILS/);
+    expect(badAdmin).not.toThrow(/not-valid-admin/);
+  });
+
+  it('rejects invalid PRIVATE_ONLY values', () => {
+    expect(() => loadConfig({ ...VALID, PRIVATE_ONLY: 'yes' })).toThrow(/PRIVATE_ONLY/);
+    expect(() => loadConfig({ ...VALID, PRIVATE_ONLY: '1' })).toThrow(/PRIVATE_ONLY/);
+  });
+
+  it('allows MEDIA_PROVIDER=fake in production only when PRIVATE_ONLY=true', () => {
+    const elephantProd = {
+      ...VALID,
+      ENVIRONMENT: 'production',
+      APP_ORIGIN: 'https://elephant.tony-walteur.workers.dev',
+      MAILER: 'disabled',
+      AI_PROVIDER: 'workers-ai',
+      MEDIA_PROVIDER: 'fake',
+      PRIVATE_ONLY: 'true',
+    };
+    const loaded = loadConfig(elephantProd);
+    expect(loaded.environment).toBe('production');
+    expect(loaded.mediaProvider).toBe('fake');
+    expect(loaded.auth.privateOnly).toBe(true);
+    // Still enforces all other production safety rails.
+    expect(() => loadConfig({ ...elephantProd, AI_PROVIDER: 'fake' })).toThrow(/AI_PROVIDER/);
+    expect(() => loadConfig({ ...elephantProd, MAILER: 'dev-outbox' })).toThrow(/MAILER/);
+    expect(() => loadConfig({ ...elephantProd, PRIVATE_ONLY: 'false' })).toThrow(/MEDIA_PROVIDER/);
   });
 });
 

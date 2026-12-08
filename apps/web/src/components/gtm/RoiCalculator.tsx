@@ -1,7 +1,6 @@
 import type { AnalyticsOverviewResponse } from '@vision/gtm-contract';
 import { Calculator, Info, Sparkles } from 'lucide-react';
 import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -117,7 +116,7 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+          <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
             <Calculator className="size-3.5" aria-hidden="true" />
             Executive ROI Proof
           </p>
@@ -195,27 +194,33 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
         </div>
 
         <div className="flex flex-col justify-between gap-5">
-          <div className="rounded-3xl border border-primary/20 bg-accent/40 p-6 text-center">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+          <div className="rounded-2xl border border-averse-mid/60 bg-averse p-6 text-center text-white shadow-xs">
+            <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-pousse">
               <Sparkles className="size-3.5" aria-hidden="true" />
               Computed Annualized Multiple
             </p>
-            <p className="mt-2 text-5xl font-bold tabular-nums text-heading">
+            <p className="mt-2 font-display text-5xl font-bold tabular-nums text-white">
               {computedMultiple.toFixed(1)}×
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-bruine/80">
               {formatUsd(annualizedSaving)} estimated annual value vs. {formatUsd(annualizedCost)}{' '}
               annual cost
             </p>
-            <div className="mt-3 flex flex-wrap justify-center gap-2">
-              <Badge tone="success">{realMeetings} Meetings</Badge>
-              <Badge tone="purple">{realSqls} Stage-2 SQLs</Badge>
-              <Badge tone="neutral">{formatUsd(realWonRevenueUsd)} Won Revenue</Badge>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <span className="inline-flex items-center rounded-[6px] bg-pousse px-2.5 py-1 font-mono text-xs font-semibold text-averse">
+                {realMeetings} Meetings
+              </span>
+              <span className="inline-flex items-center rounded-[6px] border border-white/15 bg-white/10 px-2.5 py-1 font-mono text-xs font-medium text-white">
+                {realSqls} Stage-2 SQLs
+              </span>
+              <span className="inline-flex items-center rounded-[6px] border border-white/15 bg-white/10 px-2.5 py-1 font-mono text-xs font-medium text-bruine">
+                {formatUsd(realWonRevenueUsd)} Won Revenue
+              </span>
             </div>
           </div>
 
           <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
               Annual Cost vs. Computed Annual Value
             </p>
             <div className="space-y-2.5">
@@ -228,7 +233,7 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
                 </div>
                 <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full bg-muted-foreground/60 transition-[width] duration-300"
+                    className="h-full rounded-full bg-ardoise/60 transition-[width] duration-300"
                     style={{ width: `${Math.min(100, (annualizedCost / barMax) * 100)}%` }}
                   />
                 </div>
@@ -236,13 +241,13 @@ export function RoiCalculator({ overview, className }: RoiCalculatorProps) {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs">
                   <span className="text-muted-foreground">Computed annual value</span>
-                  <span className="font-mono font-semibold text-primary">
+                  <span className="font-mono font-semibold text-heading">
                     {formatUsd(annualizedSaving)}
                   </span>
                 </div>
                 <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-300"
+                    className="h-full rounded-full bg-averse transition-[width] duration-300 dark:bg-pousse"
                     style={{ width: `${Math.min(100, (annualizedSaving / barMax) * 100)}%` }}
                   />
                 </div>

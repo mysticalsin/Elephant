@@ -255,29 +255,43 @@ export function GlassBoxPanel({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+          <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
             <ShieldCheck className="size-3.5" aria-hidden="true" />
             Glass-Box Approval
           </p>
           <h3 className="mt-1 text-lg font-semibold text-heading">
             {message.subject || `${message.channel} outreach draft`}
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            To: <span className="font-medium text-foreground">{message.recipient_canonical}</span> ·
-            Channel: <span className="uppercase">{message.channel}</span> · Step #
-            {message.step_number} · Hash{' '}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
-              {message.approval_hash.slice(0, 12)}
-            </code>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                aria-hidden="true"
+              />
+              To: <span className="font-medium text-foreground">{message.recipient_canonical}</span>
+            </span>
+            <span>·</span>
+            <span>
+              Channel: <span className="font-mono uppercase">{message.channel}</span>
+            </span>
+            <span>·</span>
+            <span className="font-mono">Step #{message.step_number}</span>
+            <span>·</span>
+            <span>
+              Hash{' '}
+              <code className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.7rem]">
+                {message.approval_hash.slice(0, 12)}
+              </code>
+            </span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={fastClickWarning ? 'warning' : 'success'}>
+          <Badge tone={fastClickWarning ? 'warning' : 'success'} className="rounded-[6px] font-mono">
             <Clock aria-hidden="true" />
             Review dwell: {dwellSeconds}s
           </Badge>
-          <Badge tone={hasBlock ? 'danger' : 'success'}>
+          <Badge tone={hasBlock ? 'danger' : 'success'} className="rounded-[6px]">
             {hasBlock ? (
               <>
                 <XCircle aria-hidden="true" /> Gate blocked
@@ -288,7 +302,9 @@ export function GlassBoxPanel({
               </>
             )}
           </Badge>
-          <Badge tone="neutral">{message.status}</Badge>
+          <Badge tone="neutral" className="rounded-[6px] font-mono">
+            {message.status}
+          </Badge>
         </div>
       </div>
 
@@ -296,7 +312,7 @@ export function GlassBoxPanel({
       {actionable && fastClickWarning ? (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-2xl border border-warning-text/30 bg-warning-soft px-3.5 py-2 text-xs text-warning-text"
+          className="flex items-center gap-2 rounded-[6px] border border-warning-text/30 bg-warning-soft px-3.5 py-2 text-xs text-warning-text"
         >
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span>
@@ -308,7 +324,7 @@ export function GlassBoxPanel({
 
       {/* Draft message body */}
       <div className="rounded-2xl border border-border bg-background/70 p-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Draft Copy
           {gateReport.wordCount !== null ? ` · ${gateReport.wordCount} words` : ''}
         </p>
@@ -317,7 +333,7 @@ export function GlassBoxPanel({
         </p>
         {message.booking_url ? (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
-            <Badge tone="purple">
+            <Badge tone="purple" className="rounded-[6px]">
               <Calendar aria-hidden="true" />
               Cal.diy booking link
             </Badge>
@@ -340,11 +356,11 @@ export function GlassBoxPanel({
 
       {/* Anti-AI-tell Humanizer & Policy Gate Checklist */}
       <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Anti-AI-Tell Humanizer &amp; Policy Gate
         </p>
         {gateReport.violations.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-xl border border-success-text/20 bg-success-soft px-3.5 py-2.5 text-xs text-success-text">
+          <div className="flex items-center gap-2 rounded-[6px] border border-success-text/20 bg-success-soft/55 px-3.5 py-2.5 text-xs font-medium text-success-text">
             <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
             <span>
               Zero AI-tell clichés, valid booking link host allowlist, and compliant opt-out
@@ -357,7 +373,7 @@ export function GlassBoxPanel({
               <li
                 key={`${v.code}-${i}`}
                 className={cn(
-                  'flex items-start gap-2.5 rounded-xl border px-3.5 py-2 text-xs',
+                  'flex items-start gap-2.5 rounded-[6px] border px-3.5 py-2 text-xs',
                   v.severity === 'block'
                     ? 'border-danger/30 bg-danger-soft text-danger'
                     : 'border-warning-text/30 bg-warning-soft text-warning-text',
@@ -369,7 +385,7 @@ export function GlassBoxPanel({
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 )}
                 <span>
-                  <strong className="font-semibold uppercase">{v.code}</strong>: {v.detail}
+                  <strong className="font-mono font-semibold uppercase">{v.code}</strong>: {v.detail}
                 </span>
               </li>
             ))}
@@ -380,7 +396,7 @@ export function GlassBoxPanel({
       {/* Pinned Rain / Local Skills + Verbatim Observations */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
             Pinned Rain &amp; Local Skills ({skillPins.length})
           </p>
@@ -396,9 +412,13 @@ export function GlassBoxPanel({
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-mono font-semibold text-heading">{pin.skillId}</span>
                     <div className="flex items-center gap-1">
-                      {pin.version ? <Badge tone="purple">v{pin.version}</Badge> : null}
+                      {pin.version ? (
+                        <Badge tone="purple" className="rounded-[6px] font-mono">
+                          v{pin.version}
+                        </Badge>
+                      ) : null}
                       {pin.sha256 ? (
-                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground">
+                        <code className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground">
                           {pin.sha256.slice(0, 10)}
                         </code>
                       ) : null}
@@ -416,7 +436,7 @@ export function GlassBoxPanel({
         </div>
 
         <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Verbatim Evidence Cited ({citedObservations.length})
           </p>
           {citedObservations.length === 0 ? (
@@ -433,12 +453,14 @@ export function GlassBoxPanel({
                   className="rounded-xl border border-border bg-card px-3 py-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Badge tone="neutral">{obs.signal_code}</Badge>
+                    <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      {obs.signal_code}
+                    </Badge>
                     <span className="font-mono text-[0.7rem] text-muted-foreground">
                       {Math.round(obs.confidence * 100)}% conf
                     </span>
                   </div>
-                  <blockquote className="mt-1.5 border-l-2 border-primary pl-2.5 italic text-foreground">
+                  <blockquote className="mt-1.5 border-l-2 border-pousse pl-2.5 italic text-foreground">
                     “{obs.verbatim_quote}”
                   </blockquote>
                   {isSafeHttpUrl(obs.evidence_url) ? (
@@ -462,9 +484,19 @@ export function GlassBoxPanel({
       {/* Contact FitRadar when available */}
       {fitBreakdown.length > 0 ? (
         <div className="rounded-2xl border border-border bg-background/60 p-4">
-          <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <p className="mb-2 inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <RadarIcon className="size-3.5 text-primary" aria-hidden="true" />
-            Contact Tri-State Fit Radar{contact ? ` · ${contact.full_name}` : ''}
+            <span>Contact Tri-State Fit Radar</span>
+            {contact ? (
+              <span className="inline-flex items-center gap-1.5 font-sans normal-case tracking-normal text-heading">
+                <span>·</span>
+                <span
+                  className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                  aria-hidden="true"
+                />
+                {contact.full_name}
+              </span>
+            ) : null}
           </p>
           <FitRadar
             breakdown={fitBreakdown}

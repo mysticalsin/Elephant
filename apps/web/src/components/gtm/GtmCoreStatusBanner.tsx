@@ -17,7 +17,7 @@ export function GtmCoreStatusBanner({ errors }: GtmCoreStatusBannerProps) {
     return (
       <div
         role="status"
-        className="flex items-start gap-3 rounded-2xl border border-warning-text/30 bg-warning-soft px-4 py-3.5 text-sm text-warning-text"
+        className="flex items-start gap-3 rounded-[6px] border border-warning-text/30 bg-warning-soft px-4 py-3.5 text-sm text-warning-text"
       >
         <PlugZap className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <div className="min-w-0 space-y-1">
@@ -36,7 +36,7 @@ export function GtmCoreStatusBanner({ errors }: GtmCoreStatusBannerProps) {
   return (
     <div
       role="alert"
-      className="flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3.5 text-sm text-danger"
+      className="flex items-start gap-3 rounded-[6px] border border-danger/30 bg-danger-soft px-4 py-3.5 text-sm text-danger"
     >
       <ServerOff className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 space-y-1">

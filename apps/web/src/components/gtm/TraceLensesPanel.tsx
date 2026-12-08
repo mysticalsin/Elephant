@@ -136,7 +136,7 @@ export function TraceLensesPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+          <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
             <Activity className="size-3.5" aria-hidden="true" />
             Glass-Box Trace Lenses
           </p>
@@ -145,18 +145,18 @@ export function TraceLensesPanel({
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             First-party observability across {traces.length || skills_loaded.length} trace span(s) ·
-            6 structured security &amp; cost lenses.
+            6 structured security &amp; cost lenses · Execution receipt available.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {security_review.lethal_trifecta_triggered ? (
-            <Badge tone="danger">
+            <Badge tone="danger" className="rounded-[6px]">
               <ShieldAlert aria-hidden="true" />
               Lethal-Trifecta Triggered
             </Badge>
           ) : (
-            <Badge tone="success">
+            <Badge tone="success" className="rounded-[6px]">
               <ShieldCheck aria-hidden="true" />
               Trifecta Clear
             </Badge>
@@ -215,7 +215,9 @@ export function TraceLensesPanel({
                     <span className="font-mono text-sm font-semibold text-heading">
                       {entry.skill_id}
                     </span>
-                    <Badge tone="purple">v{entry.skill_version}</Badge>
+                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                      v{entry.skill_version}
+                    </Badge>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Executed across {entry.event_count} trace event(s).
@@ -224,7 +226,7 @@ export function TraceLensesPanel({
                     {entry.trace_event_ids.map((evId) => (
                       <code
                         key={evId}
-                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
+                        className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
                       >
                         {evId}
                       </code>
@@ -261,7 +263,9 @@ export function TraceLensesPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-heading">Review Health</span>
-                <Badge tone={reviewHealthTone}>{approvals_policy.review_health.status}</Badge>
+                <Badge tone={reviewHealthTone} className="rounded-[6px] font-mono">
+                  {approvals_policy.review_health.status}
+                </Badge>
               </div>
               <span className="font-mono text-xs text-muted-foreground">
                 Median dwell: {(approvals_policy.median_dwell_ms / 1000).toFixed(2)}s · Velocity{' '}
@@ -295,7 +299,7 @@ export function TraceLensesPanel({
               'rounded-2xl border p-4',
               security_review.lethal_trifecta_triggered || security_review.egress_blocked
                 ? 'border-danger/40 bg-danger-soft/60'
-                : 'border-success-text/30 bg-success-soft/50',
+                : 'border-success-text/25 bg-success-soft/45',
             )}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -310,12 +314,18 @@ export function TraceLensesPanel({
                 </h4>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={security_review.lethal_trifecta_triggered ? 'danger' : 'success'}>
+                <Badge
+                  tone={security_review.lethal_trifecta_triggered ? 'danger' : 'success'}
+                  className="rounded-[6px]"
+                >
                   {security_review.lethal_trifecta_triggered
                     ? 'Lethal-Trifecta Active (3/3 Pillars)'
                     : 'Lethal-Trifecta Not Triggered'}
                 </Badge>
-                <Badge tone={security_review.egress_blocked ? 'danger' : 'success'}>
+                <Badge
+                  tone={security_review.egress_blocked ? 'danger' : 'success'}
+                  className="rounded-[6px]"
+                >
                   {security_review.egress_blocked ? 'Egress Blocked' : 'Egress Permitted'}
                 </Badge>
               </div>
@@ -334,7 +344,7 @@ export function TraceLensesPanel({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-heading">{pillar.label}</span>
-                    <Badge tone={pillar.active ? 'danger' : 'neutral'}>
+                    <Badge tone={pillar.active ? 'danger' : 'neutral'} className="rounded-[6px]">
                       {pillar.active ? 'Detected' : 'Absent'}
                     </Badge>
                   </div>
@@ -346,7 +356,7 @@ export function TraceLensesPanel({
 
           {/* Persisted security findings */}
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Security Findings ({security_review.persisted_findings.length || verdict.findings.length}
               )
             </p>
@@ -361,17 +371,29 @@ export function TraceLensesPanel({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={severityTone(finding.severity)}>{finding.severity}</Badge>
+                          <Badge tone={severityTone(finding.severity)} className="rounded-[6px]">
+                            {finding.severity}
+                          </Badge>
                           <span className="font-mono font-semibold text-heading">
                             {finding.rule_id}
                           </span>
-                          <Badge tone="neutral">{finding.owasp_llm}</Badge>
+                          <Badge tone="neutral" className="rounded-[6px] font-mono">
+                            {finding.owasp_llm}
+                          </Badge>
                           {finding.mitre_atlas ? (
-                            <Badge tone="neutral">{finding.mitre_atlas}</Badge>
+                            <Badge tone="neutral" className="rounded-[6px] font-mono">
+                              {finding.mitre_atlas}
+                            </Badge>
                           ) : null}
-                          {finding.blocked_egress ? <Badge tone="danger">Egress Blocked</Badge> : null}
+                          {finding.blocked_egress ? (
+                            <Badge tone="danger" className="rounded-[6px]">
+                              Egress Blocked
+                            </Badge>
+                          ) : null}
                         </div>
-                        <Badge tone={disp.tone}>{disp.label}</Badge>
+                        <Badge tone={disp.tone} className="rounded-[6px]">
+                          {disp.label}
+                        </Badge>
                       </div>
                       <p className="mt-2 text-sm text-foreground">{finding.reason}</p>
                       {onDisposeFinding && finding.disposition === 'open' ? (
@@ -432,11 +454,17 @@ export function TraceLensesPanel({
                     className="rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={severityTone(finding.severity)}>{finding.severity}</Badge>
+                      <Badge tone={severityTone(finding.severity)} className="rounded-[6px]">
+                        {finding.severity}
+                      </Badge>
                       <span className="font-mono font-semibold text-heading">{finding.rule_id}</span>
-                      <Badge tone="neutral">{finding.owasp_llm}</Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {finding.owasp_llm}
+                      </Badge>
                       {finding.mitre_atlas ? (
-                        <Badge tone="neutral">{finding.mitre_atlas}</Badge>
+                        <Badge tone="neutral" className="rounded-[6px] font-mono">
+                          {finding.mitre_atlas}
+                        </Badge>
                       ) : null}
                     </div>
                     <p className="mt-1.5 text-sm text-foreground">{finding.reason}</p>
@@ -477,7 +505,10 @@ export function TraceLensesPanel({
                       </td>
                       <td className="px-4 py-2.5 font-mono">{call.mcp_tool}</td>
                       <td className="px-4 py-2.5">
-                        <Badge tone={call.status === 'ok' ? 'success' : 'warning'}>
+                        <Badge
+                          tone={call.status === 'ok' ? 'success' : 'warning'}
+                          className="rounded-[6px] font-mono"
+                        >
                           {call.status}
                         </Badge>
                       </td>
@@ -560,7 +591,9 @@ export function TraceLensesPanel({
                       {entry.event_action}
                     </span>
                     <div className="flex items-center gap-2">
-                      <Badge tone="danger">{entry.status}</Badge>
+                      <Badge tone="danger" className="rounded-[6px] font-mono">
+                        {entry.status}
+                      </Badge>
                       <span className="text-muted-foreground">{entry.occurred_at}</span>
                     </div>
                   </div>

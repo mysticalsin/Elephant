@@ -36,12 +36,30 @@ function otpDeps(deps: AppDeps): OtpDeps {
 }
 
 const isBootstrapAdmin = (deps: AppDeps, email: string) =>
-  email === deps.config.secrets.bootstrapAdminEmail;
+  email.trim().toLowerCase() === deps.config.secrets.bootstrapAdminEmail;
 
-/** Sign-in is open to the allowed domains (admin-managed) and to the bootstrap admin, always. */
-async function isAllowedAddress(deps: AppDeps, email: string): Promise<boolean> {
+const isAdminEmail = (deps: AppDeps, email: string) => {
+  const normalized = email.trim().toLowerCase();
   return (
-    isBootstrapAdmin(deps, email) || (await allowedDomains.isAllowed(deps.db, emailDomain(email)))
+    isBootstrapAdmin(deps, normalized) ||
+    (deps.config.auth.adminEmails ?? []).includes(normalized)
+  );
+};
+
+/**
+ * When `ALLOWED_EMAILS` is configured (strict lockdown mode), ONLY those exact addresses (plus
+ * `BOOTSTRAP_ADMIN_EMAIL`) may sign in — `allowed_domains` is NOT consulted.
+ * Otherwise, sign-in is open to the allowed domains (admin-managed) and to the bootstrap admin, always.
+ */
+async function isAllowedAddress(deps: AppDeps, email: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  const allowedEmails = deps.config.auth.allowedEmails ?? [];
+  if (allowedEmails.length > 0) {
+    return isBootstrapAdmin(deps, normalized) || allowedEmails.includes(normalized);
+  }
+  return (
+    isBootstrapAdmin(deps, normalized) ||
+    (await allowedDomains.isAllowed(deps.db, emailDomain(normalized)))
   );
 }
 
@@ -68,7 +86,7 @@ async function findOrCreateUser(deps: AppDeps, email: string): Promise<User> {
     return await users.create(deps.db, {
       email,
       name: displayNameFromEmail(email),
-      role: isBootstrapAdmin(deps, email) ? 'admin' : 'member',
+      role: isAdminEmail(deps, email) ? 'admin' : 'member',
       createdAt: deps.clock.now(),
     });
   } catch (err) {
@@ -168,12 +186,19 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     const email = BASE64URL_256BIT.test(token)
       ? await adminLinks.consume(deps.db, await hashAdminLinkToken(token), deps.clock.now())
       : null;
-    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin is created here; any other
-    // address needs an existing active admin.
+    if (
+      email !== null &&
+      (deps.config.auth.allowedEmails ?? []).length > 0 &&
+      !(await isAllowedAddress(deps, email))
+    ) {
+      throw invalidCode();
+    }
+    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin and any configured
+    // ADMIN_EMAILS address are created here; any other address needs an existing active admin.
     const user =
       email === null
         ? null
-        : isBootstrapAdmin(deps, email)
+        : isAdminEmail(deps, email)
           ? await findOrCreateUser(deps, email)
           : await users.findByEmail(deps.db, email);
     if (!user || user.role !== 'admin' || user.disabledAt !== null) throw invalidCode();

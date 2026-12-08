@@ -1,0 +1,86 @@
+{
+  // Elephant: dedicated private Cloudflare Worker deployment (separate from live Vision in wrangler.jsonc).
+  //
+  // NEVER overwrite apps/api/wrangler.jsonc (which points to live Vision). Deploy Elephant with:
+  //   scripts/deploy-elephant.sh
+  //   (or from apps/api: npx wrangler deploy -c wrangler.elephant.jsonc)
+  //
+  // Strict 3-person private lockdown is enforced via Worker secrets + PRIVATE_ONLY=true:
+  //   - PRIVATE_ONLY="true": gates all /api/public/* routes (except /api/public/meta) behind requireUser.
+  //   - ALLOWED_EMAILS (secret): comma-separated exact email allowlist (completely disables domain-based sign-in).
+  //   - ADMIN_EMAILS (secret): comma-separated exact emails granted role='admin' (all 21 sections incl. gtm.*).
+  //   - BOOTSTRAP_ADMIN_EMAIL (secret): primary bootstrap admin email.
+  //
+  // Secrets are NEVER committed here. Set via `npx wrangler secret put <NAME> -c wrangler.elephant.jsonc`:
+  //   Required crypto secrets (>= 32 chars each):
+  //     OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, SHARE_LINK_KEY
+  //   Required lockdown & admin identity secrets:
+  //     BOOTSTRAP_ADMIN_EMAIL, ALLOWED_EMAILS, ADMIN_EMAILS
+  //   Optional secrets:
+  //     MCP_CREDENTIAL_KEY, GTM_CORE_URL (var or secret), GTM_EDGE_HMAC_SECRET
+  //
+  // MEDIA_PROVIDER is set to "fake" with no containers binding so deploys finish in ~10s without
+  // building or pushing the heavy services/media Docker image. If you later need video transcoding,
+  // copy the `containers`, `durable_objects`, and `migrations` blocks from wrangler.jsonc and switch
+  // MEDIA_PROVIDER to "container".
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "elephant",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The Worker runs first for ALL paths so security headers and PRIVATE_ONLY API guards apply everywhere.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  "d1_databases": [
+    // Replace database_id with the UUID output by `npx wrangler d1 create elephant --jurisdiction eu`
+    // (automated by `scripts/deploy-elephant.sh --provision`). Never reuse Vision's live database_id.
+    {
+      "binding": "DB",
+      "migrations_dir": "../../packages/db/migrations",
+      "database_name": "elephant",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "elephant-media", "jurisdiction": "eu" }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "elephant-chunks" }],
+  "ai": { "binding": "AI" },
+
+  "workflows": [
+    {
+      "name": "elephant-process-video",
+      "binding": "PROCESS_VIDEO",
+      "class_name": "ProcessVideoWorkflow",
+    },
+  ],
+
+  "triggers": { "crons": ["0 3 * * *"] },
+
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APP_ORIGIN": "https://elephant.tony-walteur.workers.dev",
+    "PRIVATE_ONLY": "true",
+    "AI_PROVIDER": "workers-ai",
+    "MAILER": "disabled",
+    "MEDIA_PROVIDER": "fake",
+    "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    // Sign-in codes are emailed by Cloudflare Access One-time PIN (MAILER is disabled).
+    // Before enabling sign-in on elephant.tony-walteur.workers.dev, create dedicated Cloudflare Access
+    // applications for `/auth/staff` and `/auth/s/*` under tony-walteur.cloudflareaccess.com and replace
+    // the two placeholder AUD tags below (not secrets).
+    "AUTH_PROVIDER": "cloudflare-access",
+    "ACCESS_TEAM_DOMAIN": "tony-walteur.cloudflareaccess.com",
+    // Placeholder until the Cloudflare Access Staff app for elephant.tony-walteur.workers.dev is created:
+    "ACCESS_AUD_STAFF": "REPLACE_WITH_ELEPHANT_STAFF_ACCESS_AUD",
+    // Placeholder until the Cloudflare Access Viewer app for elephant.tony-walteur.workers.dev is created:
+    "ACCESS_AUD_VIEWER": "REPLACE_WITH_ELEPHANT_VIEWER_ACCESS_AUD",
+    // Non-secret R2 bucket metadata matching elephant-media in EU.
+    "R2_BUCKET_NAME": "elephant-media",
+    "R2_JURISDICTION": "eu",
+  },
+}

@@ -1,85 +1,114 @@
 /*
- * Vision design tokens (Mantu brand, spec §9).
- * Brand colours are constants; semantic tokens swap between light and dark.
- * Yellow is an accent on dark surfaces only: never use it as text on a light background.
+ * Elephant Enterprise design tokens (Soul/Rain brand system).
+ * Palette: Averse (#16232A), Ardoise (#5B6B70), Bruine (#E9EEEA),
+ * Blanc (#FFFFFF), Pousse (#C7DF4E), Éclaircie (#FF9A62).
+ * Contrast invariant: Pousse and Éclaircie surfaces carry only Averse (#16232A) text.
  */
 
 :root {
-  --purple: #6600ae;
-  --purple-dark: #2b0058;
-  --purple-bright: #7f00da;
-  --purple-soft: #c9a3f0;
-  --yellow: #f8f060;
-  --black: #17121a;
-  --gray-deep: #3d3c3e;
-  --gray: #d6d6d6;
-  --bg-light: #f4f1f6;
+  /* Core Elephant brand palette */
+  --averse: #16232a;
+  --averse-deep: #0e171c;
+  --averse-mid: #243843;
+  --ardoise: #5b6b70;
+  --bruine: #e9eeea;
+  --blanc: #ffffff;
+  --pousse: #c7df4e;
+  --pousse-soft: #eef5c7;
+  --eclaircie: #ff9a62;
+  --eclaircie-soft: #ffe5d5;
 
-  --gradient-impact: radial-gradient(120% 120% at 0% 100%, #2b0058 0%, #2b0058 40%, #6600ae 100%);
-  --gradient-hero: radial-gradient(120% 120% at 0% 100%, #17121a 0%, #2b0058 100%);
+  /* Legacy alias tokens remapped to the Elephant palette (zero purple anywhere) */
+  --purple: #16232a;
+  --purple-dark: #0e171c;
+  --purple-bright: #243843;
+  --purple-soft: #c7df4e;
+  --yellow: #ff9a62;
+  --black: #16232a;
+  --gray-deep: #39484f;
+  --gray: #ccd5d0;
+  --bg-light: #e9eeea;
 
-  /* Semantic, light theme */
-  --background: #f4f1f6;
-  --foreground: #17121a;
+  --gradient-impact: radial-gradient(120% 120% at 0% 100%, #0e171c 0%, #16232a 48%, #243843 100%);
+  --gradient-hero: radial-gradient(120% 120% at 0% 100%, #0e171c 0%, #16232a 60%, #1d2f38 100%);
+
+  /* Semantic, light theme (Bruine canvas, Blanc cards, Averse structure) */
+  --background: #e9eeea;
+  --foreground: #16232a;
   --card: #ffffff;
-  --card-foreground: #17121a;
-  --muted: #ebe6f0;
-  --muted-foreground: #5f5c64;
-  --border: #d6d6d6;
-  --input: #8f8b96;
-  --primary: #6600ae;
-  --primary-hover: #7f00da;
+  --card-foreground: #16232a;
+  --muted: #dde4df;
+  --muted-foreground: #5b6b70;
+  --border: #ccd5d0;
+  --input: #7c8d92;
+  --primary: #16232a;
+  --primary-hover: #243843;
   --primary-foreground: #ffffff;
-  --accent: #efe5f8;
-  --accent-foreground: #2b0058;
-  --heading: #2b0058;
-  --link: #6600ae;
-  --ring: #6600ae;
+  --accent: #dfe7e2;
+  --accent-foreground: #16232a;
+  --heading: #16232a;
+  --link: #243843;
+  --ring: #16232a;
   --danger: #b42318;
   --danger-foreground: #ffffff;
   --danger-soft: #fdecea;
-  --success-soft: #e3f5e6;
-  --success-text: #0b5d1e;
-  --warning-soft: #fdf0e0;
-  --warning-text: #8a4300;
-  --overlay: rgb(23 18 26 / 0.55);
-  --shadow-card: 0 1px 2px rgb(23 18 26 / 0.05), 0 8px 24px -12px rgb(43 0 88 / 0.18);
-  --shadow-pop: 0 12px 40px -8px rgb(43 0 88 / 0.35);
+  --success-soft: #c7df4e;
+  --success-text: #16232a;
+  --warning-soft: #ffe5d5;
+  --warning-text: #8c3b10;
+  --overlay: rgb(22 35 42 / 0.55);
+  --shadow-card: 0 1px 2px rgb(22 35 42 / 0.05), 0 8px 24px -12px rgb(22 35 42 / 0.16);
+  --shadow-pop: 0 12px 40px -8px rgb(14 23 28 / 0.34);
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
-  --background: #17121a;
-  --foreground: #f4f1f6;
-  --card: #211a26;
-  --card-foreground: #f4f1f6;
-  --muted: #2b2231;
-  --muted-foreground: #b9b3c0;
-  --border: #3b3042;
-  --input: #7d7585;
-  --primary: #7f00da;
-  --primary-hover: #9500ff;
-  --primary-foreground: #ffffff;
-  --accent: #34204a;
-  --accent-foreground: #f4f1f6;
-  --heading: #f4f1f6;
-  --link: #c9a3f0;
-  --ring: #c9a3f0;
+  --background: #0e171c;
+  --foreground: #e9eeea;
+  --card: #16232a;
+  --card-foreground: #e9eeea;
+  --muted: #1e2f38;
+  --muted-foreground: #9fb0b5;
+  --border: #2a3e48;
+  --input: #5b6b70;
+  --primary: #c7df4e;
+  --primary-hover: #d4e870;
+  --primary-foreground: #16232a;
+  --accent: #22353f;
+  --accent-foreground: #e9eeea;
+  --heading: #ffffff;
+  --link: #c7df4e;
+  --ring: #c7df4e;
   --danger: #f97066;
-  --danger-foreground: #17121a;
-  --danger-soft: #3a1b1b;
-  --success-soft: #11301a;
-  --success-text: #7ddc8f;
-  --warning-soft: #3a2610;
-  --warning-text: #f5b266;
-  --overlay: rgb(10 6 14 / 0.7);
+  --danger-foreground: #16232a;
+  --danger-soft: #3a1d1b;
+  --success-soft: #223519;
+  --success-text: #c7df4e;
+  --warning-soft: #3a2419;
+  --warning-text: #ff9a62;
+  --overlay: rgb(14 23 28 / 0.72);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   --shadow-pop: 0 12px 40px -8px rgb(0 0 0 / 0.7);
 }
 
 @theme inline {
-  --font-sans: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  /* Core Elephant brand tokens */
+  --color-averse: var(--averse);
+  --color-averse-deep: var(--averse-deep);
+  --color-averse-mid: var(--averse-mid);
+  --color-ardoise: var(--ardoise);
+  --color-bruine: var(--bruine);
+  --color-blanc: var(--blanc);
+  --color-pousse: var(--pousse);
+  --color-pousse-soft: var(--pousse-soft);
+  --color-eclaircie: var(--eclaircie);
+  --color-eclaircie-soft: var(--eclaircie-soft);
+
+  /* Legacy alias tokens mapped to Elephant palette */
   --color-purple: var(--purple);
   --color-purple-dark: var(--purple-dark);
   --color-purple-bright: var(--purple-bright);

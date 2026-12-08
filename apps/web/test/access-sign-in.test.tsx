@@ -101,7 +101,7 @@ describe('staff sign-in page', () => {
     stubLocation();
     stubApi('cloudflare-access');
     renderRoutes(createRoutes, ['/sign-in?error=not_allowed']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('cannot use Vision');
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot use Elephant');
   });
 
   it('keeps the 80ms rise inline when motion is reduced', async () => {

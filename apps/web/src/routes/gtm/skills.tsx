@@ -205,6 +205,26 @@ export default function GtmSkillsPage() {
 
       <GtmCoreStatusBanner errors={[catalog.error, experiments.error, royalties.error]} />
 
+      {/* Enterprise Reservoir & Rain Drops governance strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-averse-mid/40 bg-averse px-5 py-3.5 text-xs text-white shadow-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.14em] text-pousse">
+            <span className="size-1.5 rounded-full bg-pousse" aria-hidden="true" />
+            Reservoir · {cachedSkills.length} governed method(s)
+          </span>
+          <span className="font-mono text-bruine/85">
+            Rain Drops · {rainCatalog.length} signed release(s)
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-bruine/85">
+            <span className="size-1.5 rounded-full bg-eclaircie" aria-hidden="true" />
+            Rainmakers · Peer-reviewed &amp; attributed
+          </span>
+        </div>
+        <span className="inline-flex items-center rounded-[6px] bg-pousse px-2.5 py-1 font-mono text-[11px] font-semibold text-averse">
+          Ed25519 · Trace-Backed
+        </span>
+      </div>
+
       <Tabs defaultValue="catalog">
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="catalog">
@@ -228,9 +248,14 @@ export default function GtmSkillsPage() {
         {/* Tab 1: Marketplace & Cached Catalog */}
         <TabsContent value="catalog" className="space-y-6">
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-heading">
-              Installed &amp; Cached Skills ({cachedSkills.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-heading">
+                Installed &amp; Cached Skills ({cachedSkills.length})
+              </h2>
+              <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
+                Reservoir · Private &amp; Pinned Playbooks
+              </span>
+            </div>
             {cachedSkills.length === 0 ? (
               <EmptyState
                 icon={Sparkles}
@@ -240,7 +265,7 @@ export default function GtmSkillsPage() {
               />
             ) : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {cachedSkills.map((skill) => (
+                {cachedSkills.map((skill, idx) => (
                   <article
                     key={skill.id}
                     className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
@@ -250,26 +275,44 @@ export default function GtmSkillsPage() {
                         <p className="font-mono text-sm font-semibold text-heading">
                           {skill.skill_id}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          v{skill.version} · by {skill.author_name} · {skill.category}
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span className="font-mono">
+                            Drop #{String(idx + 1).padStart(2, '0')} · v{skill.version}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 text-foreground">
+                            <span
+                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                              aria-hidden="true"
+                            />
+                            by {skill.author_name}
+                          </span>
+                          <span>·</span>
+                          <span>{skill.category}</span>
                         </p>
                       </div>
                       {skill.kill_switch_revoked ? (
-                        <Badge tone="danger">
+                        <Badge tone="danger" className="rounded-[6px]">
                           <ShieldOff aria-hidden="true" />
                           Revoked
                         </Badge>
                       ) : (
-                        <Badge tone="success">
+                        <Badge tone="success" className="rounded-[6px]">
                           <ShieldCheck aria-hidden="true" />
                           Ed25519 Verified
                         </Badge>
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
-                      <Badge tone="purple">{skill.kind}</Badge>
-                      <Badge tone="neutral">{skill.royalty_bps} bps</Badge>
-                      <Badge tone="neutral">{skill.source}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        {skill.kind}
+                      </Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {skill.royalty_bps} bps
+                      </Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {skill.source}
+                      </Badge>
                     </div>
                     <p className="truncate font-mono text-[0.7rem] text-muted-foreground">
                       sig: {skill.ed25519_signature.slice(0, 24)}… · sha:{skill.sha256.slice(0, 12)}
@@ -282,11 +325,16 @@ export default function GtmSkillsPage() {
 
           {rainCatalog.length > 0 ? (
             <section className="space-y-3">
-              <h2 className="text-lg font-semibold text-heading">
-                Rain Marketplace Directory ({rainCatalog.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-heading">
+                  Rain Marketplace Directory ({rainCatalog.length})
+                </h2>
+                <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
+                  Signed Rain Drops · Attribution &amp; Royalties
+                </span>
+              </div>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {rainCatalog.map((item) => (
+                {rainCatalog.map((item, idx) => (
                   <article
                     key={`${item.skill_id}@${item.latest_version}`}
                     className="space-y-2 rounded-3xl border border-border bg-card/80 p-5"
@@ -295,14 +343,26 @@ export default function GtmSkillsPage() {
                       <span className="font-mono text-sm font-semibold text-heading">
                         {item.skill_id}
                       </span>
-                      <Badge tone="purple">v{item.latest_version}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
+                      </Badge>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {item.author_name} · {item.category} · {item.royalty_bps} bps
+                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 text-foreground">
+                        <span
+                          className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                          aria-hidden="true"
+                        />
+                        {item.author_name}
+                      </span>
+                      <span>·</span>
+                      <span>{item.category}</span>
+                      <span>·</span>
+                      <span className="font-mono">{item.royalty_bps} bps</span>
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {item.channels.map((ch) => (
-                        <Badge key={ch} tone="neutral">
+                        <Badge key={ch} tone="neutral" className="rounded-[6px] font-mono">
                           {ch}
                         </Badge>
                       ))}
@@ -322,10 +382,12 @@ export default function GtmSkillsPage() {
                 <h2 className="text-lg font-semibold text-heading">Upload Custom SKILL.md</h2>
                 <p className="text-xs text-muted-foreground">
                   Server-side static prompt-injection &amp; exfiltration linter verifies every upload
-                  before caching.
+                  before caching in your Reservoir.
                 </p>
               </div>
-              <Badge tone="purple">Static Linter Enforced</Badge>
+              <Badge tone="purple" className="rounded-[6px] font-mono">
+                Static Linter Enforced
+              </Badge>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -493,7 +555,9 @@ export default function GtmSkillsPage() {
             {routeResult ? (
               <div className="space-y-2">
                 {routeResult.ab_arm ? (
-                  <Badge tone="purple">A/B Arm: {routeResult.ab_arm}</Badge>
+                  <Badge tone="purple" className="rounded-[6px] font-mono">
+                    A/B Arm: {routeResult.ab_arm}
+                  </Badge>
                 ) : null}
                 <ul className="space-y-2">
                   {routeResult.matches.map((match) => (
@@ -505,7 +569,9 @@ export default function GtmSkillsPage() {
                         <span className="font-mono font-semibold text-heading">
                           {match.skill_id}@{match.version}
                         </span>
-                        <Badge tone="success">Score {match.score.toFixed(1)}</Badge>
+                        <Badge tone="success" className="rounded-[6px] font-mono">
+                          Score {match.score.toFixed(1)}
+                        </Badge>
                       </div>
                       <p className="mt-1 text-muted-foreground">
                         Reasons: {match.match_reasons.join(' · ') || 'Baseline match'}
@@ -523,7 +589,9 @@ export default function GtmSkillsPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">Skill A/B Experiments</h2>
-              <Badge tone="purple">Minimum sample: 100 / arm</Badge>
+              <Badge tone="purple" className="rounded-[6px] font-mono">
+                Minimum sample: 100 / arm
+              </Badge>
             </div>
             <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-7">
               <Input
@@ -595,7 +663,9 @@ export default function GtmSkillsPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-heading">{exp.name}</span>
-                      <Badge tone="purple">{exp.status}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        {exp.status}
+                      </Badge>
                     </div>
                     <p className="mt-1 font-mono text-muted-foreground">
                       Control: {exp.control_skill_id}@{exp.control_version} vs Treatment:{' '}
@@ -616,7 +686,9 @@ export default function GtmSkillsPage() {
                 <Coins className="size-5 text-primary" aria-hidden="true" />
                 Rain Royalty Ledger
               </h2>
-              <Badge tone="success">Real sends separated from Dry-run</Badge>
+              <Badge tone="success" className="rounded-[6px]">
+                Real sends separated from Dry-run
+              </Badge>
             </div>
 
             {royaltyList.length === 0 ? (

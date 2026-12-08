@@ -326,7 +326,9 @@ export default function GtmAgentPage() {
                   verified Rain skills, enforces security checks, and queues approval-gated drafts.
                 </p>
               </div>
-              <Badge tone="purple">Zero Auto-Send · Human Gate Required</Badge>
+              <Badge tone="purple" className="rounded-[6px] font-mono">
+                Zero Auto-Send · Human Gate Required
+              </Badge>
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -451,7 +453,9 @@ export default function GtmAgentPage() {
                 <h3 className="text-base font-semibold text-heading">
                   Run Plan · <span className="font-mono text-sm">{activeRun.id}</span>
                 </h3>
-                <Badge tone="purple">{activeRun.state}</Badge>
+                <Badge tone="purple" className="rounded-[6px] font-mono">
+                  {activeRun.state}
+                </Badge>
               </div>
               <ol className="list-decimal space-y-1 pl-5 text-xs text-foreground">
                 {parsePlanSteps(activeRun.plan_steps_json).map((step, i) => (
@@ -460,11 +464,13 @@ export default function GtmAgentPage() {
               </ol>
               {lastBriefResult && lastBriefResult.run.id === activeRun.id ? (
                 <div className="flex flex-wrap gap-2 pt-2 text-xs">
-                  <Badge tone="success">
+                  <Badge tone="success" className="rounded-[6px] font-mono">
                     {lastBriefResult.contact_scores.length} Contact(s) Scored
                   </Badge>
-                  <Badge tone="purple">{lastBriefResult.drafts.length} Draft(s) Queued</Badge>
-                  <Badge tone="neutral">
+                  <Badge tone="purple" className="rounded-[6px] font-mono">
+                    {lastBriefResult.drafts.length} Draft(s) Queued
+                  </Badge>
+                  <Badge tone="neutral" className="rounded-[6px] font-mono">
                     {lastBriefResult.routed_skills.length} Rain Skill(s) Routed
                   </Badge>
                 </div>
@@ -532,15 +538,20 @@ export default function GtmAgentPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-heading">
+                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                  Reservoir · Governed Memory Pipeline
+                </p>
+                <h2 className="mt-0.5 text-lg font-semibold text-heading">
                   Memory Candidates Queue ({candidateList.length})
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Every proposed lesson must cite exact trace event IDs and pass human review before
-                  entering active memory or being promoted into a signed Rain SKILL.md.
+                  entering your Reservoir or being promoted into a signed Rain SKILL.md.
                 </p>
               </div>
-              <Badge tone="purple">Review-Gated Learning</Badge>
+              <Badge tone="purple" className="rounded-[6px] font-mono">
+                Review-Gated Learning
+              </Badge>
             </div>
 
             {candidateList.length === 0 ? (
@@ -562,9 +573,18 @@ export default function GtmAgentPage() {
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <h3 className="text-sm font-semibold text-heading">{cand.title}</h3>
-                          <p className="text-xs text-muted-foreground">
-                            Kind: {cand.kind} · Applicability: {cand.applicability} · Created by{' '}
-                            {cand.created_by}
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>Kind: {cand.kind}</span>
+                            <span>·</span>
+                            <span>Applicability: {cand.applicability}</span>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 text-foreground">
+                              <span
+                                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                                aria-hidden="true"
+                              />
+                              Created by {cand.created_by}
+                            </span>
                           </p>
                         </div>
                         <Badge
@@ -577,6 +597,7 @@ export default function GtmAgentPage() {
                                   ? 'neutral'
                                   : 'warning'
                           }
+                          className="rounded-[6px] font-mono"
                         >
                           {cand.state}
                         </Badge>
@@ -591,14 +612,14 @@ export default function GtmAgentPage() {
                         {traceIds.map((evId) => (
                           <code
                             key={evId}
-                            className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.65rem]"
+                            className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem]"
                           >
                             {evId}
                           </code>
                         ))}
                         {cand.evaluator_evidence_score !== null &&
                         cand.evaluator_evidence_score !== undefined ? (
-                          <Badge tone="neutral">
+                          <Badge tone="neutral" className="rounded-[6px] font-mono">
                             Evidence {Math.round(cand.evaluator_evidence_score * 100)}%
                           </Badge>
                         ) : null}
@@ -702,7 +723,7 @@ export default function GtmAgentPage() {
             )}
 
             {lastPromoted ? (
-              <div className="space-y-2 rounded-2xl border border-success-text/30 bg-success-soft/50 p-4 text-xs">
+              <div className="space-y-2 rounded-2xl border border-success-text/25 bg-success-soft/45 p-4 text-xs">
                 <p className="inline-flex items-center gap-1.5 font-semibold text-success-text">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
                   Promoted Signed SKILL.md: {lastPromoted.cached_skill.skill_id}@
@@ -720,9 +741,14 @@ export default function GtmAgentPage() {
           </section>
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">
-              Approved Active Memories ({approvedList.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-heading">
+                Approved Active Memories ({approvedList.length})
+              </h2>
+              <Badge tone="success" className="rounded-[6px] font-mono">
+                Reservoir · Validated
+              </Badge>
+            </div>
             {approvedList.length === 0 ? (
               <p className="text-sm text-muted-foreground">No approved memories active yet.</p>
             ) : (
@@ -733,7 +759,9 @@ export default function GtmAgentPage() {
                     className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <Badge tone="purple">{mem.kind}</Badge>
+                      <Badge tone="purple" className="rounded-[6px] font-mono">
+                        {mem.kind}
+                      </Badge>
                       <span className="font-mono text-muted-foreground">
                         {Math.round(mem.confidence * 100)}% conf
                       </span>
@@ -754,7 +782,7 @@ export default function GtmAgentPage() {
           {analyticsForbidden ? (
             <div
               role="status"
-              className="rounded-2xl border border-warning-text/30 bg-warning-soft p-4 text-xs text-warning-text"
+              className="rounded-[6px] border border-warning-text/30 bg-warning-soft p-4 text-xs text-warning-text"
             >
               Analytics and Audit endpoints require the <code>gtm.analytics</code> section. Ask an
               admin to grant access.
@@ -773,12 +801,14 @@ export default function GtmAgentPage() {
                       into real conversion metrics.
                     </p>
                   </div>
-                  <Badge tone="success">Zero Metric Contamination</Badge>
+                  <Badge tone="success" className="rounded-[6px]">
+                    Zero Metric Contamination
+                  </Badge>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/40 p-4">
-                    <p className="text-xs text-success-text">Real Verified Sends</p>
+                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/45 p-4">
+                    <p className="text-xs font-medium text-success-text">Real Verified Sends</p>
                     <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
                       {analytics.data?.exec_roi.real_sends ?? 0}
                     </p>
@@ -789,8 +819,8 @@ export default function GtmAgentPage() {
                       {analytics.data?.exec_roi.simulated_sends ?? 0}
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/40 p-4">
-                    <p className="text-xs text-success-text">Real Meetings Booked</p>
+                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/45 p-4">
+                    <p className="text-xs font-medium text-success-text">Real Meetings Booked</p>
                     <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
                       {analytics.data?.exec_roi.real_meetings_booked ?? 0}
                     </p>
@@ -825,7 +855,9 @@ export default function GtmAgentPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-heading">{prop.title}</span>
-                        <Badge tone="purple">{prop.status}</Badge>
+                        <Badge tone="purple" className="rounded-[6px] font-mono">
+                          {prop.status}
+                        </Badge>
                       </div>
                       <p className="text-muted-foreground">{prop.rationale}</p>
                       {prop.status === 'pending' ? (
@@ -867,7 +899,9 @@ export default function GtmAgentPage() {
                   <KeyRound className="size-5 text-primary" aria-hidden="true" />
                   Propose-Only MCP API Keys
                 </h2>
-                <Badge tone="purple">Least Privilege</Badge>
+                <Badge tone="purple" className="rounded-[6px] font-mono">
+                  Least Privilege
+                </Badge>
               </div>
               <div className="flex gap-2">
                 <Input
@@ -888,7 +922,7 @@ export default function GtmAgentPage() {
               {createdMcpKey ? (
                 <div
                   role="status"
-                  className="rounded-2xl border border-warning-text/30 bg-warning-soft p-3 text-xs text-warning-text"
+                  className="rounded-[6px] border border-warning-text/30 bg-warning-soft p-3 text-xs text-warning-text"
                 >
                   <p className="font-semibold">Copy key now (shown once):</p>
                   <code className="mt-1 block break-all font-mono">{createdMcpKey.raw_api_key}</code>
@@ -922,7 +956,9 @@ export default function GtmAgentPage() {
                         Revoke
                       </Button>
                     ) : (
-                      <Badge tone="danger">Revoked</Badge>
+                      <Badge tone="danger" className="rounded-[6px]">
+                        Revoked
+                      </Badge>
                     )}
                   </li>
                 ))}
@@ -958,7 +994,7 @@ export default function GtmAgentPage() {
               {auditVerification ? (
                 <div
                   role="status"
-                  className={`rounded-2xl border px-4 py-3 text-xs ${
+                  className={`rounded-[6px] border px-4 py-3 text-xs ${
                     auditVerification.verified
                       ? 'border-success-text/30 bg-success-soft text-success-text'
                       : 'border-danger/40 bg-danger-soft text-danger'
@@ -991,7 +1027,13 @@ export default function GtmAgentPage() {
                           <td className="px-3.5 py-2 font-mono">#{entry.seq}</td>
                           <td className="px-3.5 py-2 font-semibold text-heading">{entry.action}</td>
                           <td className="px-3.5 py-2 font-mono text-muted-foreground">
-                            {entry.actor_id}
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                                aria-hidden="true"
+                              />
+                              {entry.actor_id}
+                            </span>
                           </td>
                           <td className="px-3.5 py-2 font-mono text-muted-foreground">
                             {entry.target_type}:{entry.target_id}

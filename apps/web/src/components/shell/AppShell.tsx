@@ -61,7 +61,7 @@ export function AppShell() {
           }}
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <SheetDescription className="sr-only">Move between Vision sections.</SheetDescription>
+          <SheetDescription className="sr-only">Move between Elephant sections.</SheetDescription>
           <SidebarContent
             onNavigate={() => {
               leftByLink.current = true;

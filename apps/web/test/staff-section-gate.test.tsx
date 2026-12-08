@@ -259,7 +259,7 @@ describe('staff route gates', () => {
     });
     const view = renderRoutes(createRoutes, ['/customers']);
     // Signed-out visit redirects to sign-in without poisoning the /customers route component.
-    expect(await screen.findByRole('heading', { name: 'Sign in to Vision' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to Elephant' })).toBeInTheDocument();
     // Simulate completing sign-in and navigating back to /customers in the same SPA router.
     authed = true;
     await view.client.invalidateQueries({ queryKey: ['me'] });

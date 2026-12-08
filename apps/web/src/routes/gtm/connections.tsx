@@ -208,7 +208,7 @@ export default function GtmConnectionsPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-heading">Connect Integration</h2>
-              <Badge tone="success">
+              <Badge tone="success" className="rounded-[6px] font-mono">
                 <KeyRound aria-hidden="true" />
                 Envelope KMS Encrypted · Write-Only Secrets
               </Badge>
@@ -304,7 +304,7 @@ export default function GtmConnectionsPage() {
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
                             {conn.provider.replace(/_/g, ' ')}
                           </p>
                           <h3 className="text-base font-semibold text-heading">
@@ -312,18 +312,28 @@ export default function GtmConnectionsPage() {
                           </h3>
                           <p className="text-xs text-muted-foreground">{conn.account_label}</p>
                         </div>
-                        <Badge tone={healthy ? 'success' : 'warning'}>{conn.status}</Badge>
+                        <Badge
+                          tone={healthy ? 'success' : 'warning'}
+                          className="rounded-[6px] font-mono"
+                        >
+                          {conn.status}
+                        </Badge>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <Badge tone={conn.has_secret ? 'purple' : 'neutral'}>
+                        <Badge
+                          tone={conn.has_secret ? 'purple' : 'neutral'}
+                          className="rounded-[6px] font-mono"
+                        >
                           <ShieldCheck aria-hidden="true" />
                           {conn.has_secret
                             ? `KMS v${conn.key_version} sealed`
                             : 'No secret stored'}
                         </Badge>
                         {conn.last_error_class ? (
-                          <Badge tone="danger">{conn.last_error_class}</Badge>
+                          <Badge tone="danger" className="rounded-[6px] font-mono">
+                            {conn.last_error_class}
+                          </Badge>
                         ) : null}
                       </div>
 
@@ -332,7 +342,7 @@ export default function GtmConnectionsPage() {
                           {scopes.map((scope) => (
                             <code
                               key={scope}
-                              className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
+                              className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
                             >
                               {scope}
                             </code>
@@ -342,7 +352,7 @@ export default function GtmConnectionsPage() {
                     </div>
 
                     <div className="flex items-center justify-between border-t border-border pt-3 text-xs">
-                      <span className="text-muted-foreground">
+                      <span className="font-mono text-muted-foreground">
                         Checked: {conn.last_health_check_at ?? 'Pending'}
                       </span>
                       <Button
@@ -433,7 +443,7 @@ export default function GtmConnectionsPage() {
           {lastAssignment ? (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success-text/30 bg-success-soft px-4 py-3 text-xs text-success-text"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-success-text/30 bg-success-soft px-4 py-3 text-xs text-success-text"
             >
               <span>
                 Next round-robin host claimed: <strong>{lastAssignment.host_user_id}</strong> (pool{' '}
@@ -457,12 +467,20 @@ export default function GtmConnectionsPage() {
                       <h3 className="text-base font-semibold text-heading">{pool.name}</h3>
                       <p className="font-mono text-xs text-primary">{bookingUrl}</p>
                     </div>
-                    <Badge tone="purple">{pool.duration_minutes} min</Badge>
+                    <Badge tone="purple" className="rounded-[6px] font-mono">
+                      {pool.duration_minutes} min
+                    </Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <Users className="size-3.5" aria-hidden="true" />
-                    <span>Hosts: {members.join(', ') || 'None'}</span>
-                    <span>· Cursor #{pool.round_robin_cursor}</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                        aria-hidden="true"
+                      />
+                      Hosts: {members.join(', ') || 'None'}
+                    </span>
+                    <span className="font-mono">· Cursor #{pool.round_robin_cursor}</span>
                   </div>
                   <div className="flex justify-end">
                     <Button
@@ -508,7 +526,11 @@ export default function GtmConnectionsPage() {
                       <tr key={booking.id}>
                         <td className="px-4 py-2.5">
                           <p className="font-semibold text-heading">{booking.title}</p>
-                          <p className="text-muted-foreground">
+                          <p className="inline-flex items-center gap-1.5 text-muted-foreground">
+                            <span
+                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                              aria-hidden="true"
+                            />
                             {booking.attendee_name} ({booking.attendee_email}) · {booking.start_time}
                           </p>
                         </td>
@@ -518,7 +540,10 @@ export default function GtmConnectionsPage() {
                           {booking.deal_id ? ` · deal:${booking.deal_id}` : ''}
                         </td>
                         <td className="px-4 py-2.5">
-                          <Badge tone={booking.status === 'accepted' ? 'success' : 'neutral'}>
+                          <Badge
+                            tone={booking.status === 'accepted' ? 'success' : 'neutral'}
+                            className="rounded-[6px] font-mono"
+                          >
                             {booking.status}
                           </Badge>
                         </td>

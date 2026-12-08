@@ -233,11 +233,15 @@ export default function GtmInboxPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5">
-                      <Badge tone={badge.tone}>{badge.label}</Badge>
-                      <Badge tone="neutral">{thread.channel}</Badge>
+                      <Badge tone={badge.tone} className="rounded-[6px]">
+                        {badge.label}
+                      </Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {thread.channel}
+                      </Badge>
                     </div>
                     {thread.prompt_injection_flagged ? (
-                      <Badge tone="danger">
+                      <Badge tone="danger" className="rounded-[6px]">
                         <ShieldAlert aria-hidden="true" />
                         Quarantined
                       </Badge>
@@ -262,7 +266,7 @@ export default function GtmInboxPage() {
               {hasInjectionQuarantine ? (
                 <div
                   role="alert"
-                  className="space-y-2 rounded-3xl border border-danger/40 bg-danger-soft p-5 text-xs text-danger"
+                  className="space-y-2 rounded-2xl border border-danger/40 bg-danger-soft p-5 text-xs text-danger"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-2 text-sm font-semibold">
@@ -270,8 +274,12 @@ export default function GtmInboxPage() {
                       Prompt-Injection Quarantine Active
                     </p>
                     <div className="flex flex-wrap gap-1.5">
-                      <Badge tone="danger">OWASP LLM01: Prompt Injection</Badge>
-                      <Badge tone="danger">Rule: BEACON-INJ-001</Badge>
+                      <Badge tone="danger" className="rounded-[6px] font-mono">
+                        OWASP LLM01: Prompt Injection
+                      </Badge>
+                      <Badge tone="danger" className="rounded-[6px] font-mono">
+                        Rule: BEACON-INJ-001
+                      </Badge>
                     </div>
                   </div>
                   <p className="leading-relaxed">
@@ -299,11 +307,19 @@ export default function GtmInboxPage() {
                       {selectedThread.subject || 'Reply Thread'}
                     </h2>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <Badge tone={intentBadgeInfo(selectedThread.latest_intent).tone}>
+                      <Badge
+                        tone={intentBadgeInfo(selectedThread.latest_intent).tone}
+                        className="rounded-[6px]"
+                      >
                         {intentBadgeInfo(selectedThread.latest_intent).label}
                       </Badge>
-                      <Badge tone="neutral">{selectedThread.channel}</Badge>
-                      <Badge tone={selectedThread.status === 'handled' ? 'success' : 'purple'}>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {selectedThread.channel}
+                      </Badge>
+                      <Badge
+                        tone={selectedThread.status === 'handled' ? 'success' : 'purple'}
+                        className="rounded-[6px] font-mono"
+                      >
                         {selectedThread.status}
                       </Badge>
                     </div>
@@ -335,16 +351,25 @@ export default function GtmInboxPage() {
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                          <span className="font-semibold text-heading">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-heading">
+                            <span
+                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                              aria-hidden="true"
+                            />
                             {msg.sender_address} ({msg.direction})
                           </span>
                           <div className="flex items-center gap-1.5">
-                            <Badge tone={intentBadgeInfo(msg.intent).tone}>
+                            <Badge
+                              tone={intentBadgeInfo(msg.intent).tone}
+                              className="rounded-[6px]"
+                            >
                               {intentBadgeInfo(msg.intent).label} ({Math.round(msg.confidence * 100)}
                               %)
                             </Badge>
                             {msg.injection_detected ? (
-                              <Badge tone="danger">Untrusted Input Isolated</Badge>
+                              <Badge tone="danger" className="rounded-[6px]">
+                                Untrusted Input Isolated
+                              </Badge>
                             ) : null}
                           </div>
                         </div>
@@ -359,13 +384,13 @@ export default function GtmInboxPage() {
                 {/* Rain-Routed Suggested Reply */}
                 <div className="space-y-3 rounded-2xl border border-primary/25 bg-accent/30 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+                    <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
                       <Sparkles className="size-3.5" aria-hidden="true" />
                       Rain-Routed Suggested Reply
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {suggestedSkills.map((sk) => (
-                        <Badge key={sk} tone="purple">
+                        <Badge key={sk} tone="purple" className="rounded-[6px] font-mono">
                           {sk}
                         </Badge>
                       ))}

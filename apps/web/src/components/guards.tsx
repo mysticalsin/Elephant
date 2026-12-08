@@ -9,7 +9,7 @@ import { useMe } from '@/lib/auth';
 export function Splash() {
   return (
     <div role="status" aria-live="polite" className="grid min-h-dvh place-items-center">
-      <span className="sr-only">Loading Vision</span>
+      <span className="sr-only">Loading Elephant</span>
       <Skeleton className="h-3 w-40 rounded-full" />
     </div>
   );
@@ -25,7 +25,7 @@ export function RequireUser({ children }: { children?: ReactNode }) {
     return (
       <div role="alert" className="grid min-h-dvh place-items-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
-          <h1 className="text-2xl">Vision is not reachable</h1>
+          <h1 className="text-2xl">Elephant is not reachable</h1>
           <p className="text-muted-foreground">
             We could not check your session. Check your connection and try again.
           </p>

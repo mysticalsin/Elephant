@@ -1,7 +1,89 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
-/* Self-hosted Space Grotesk (@fontsource, OFL). Latin subset, woff2 only: every supported browser reads it. */
+/* Self-hosted Bricolage Grotesque (@fontsource, OFL) for display headings and wordmark. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-500-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-600-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-700-normal.woff2')
+    format('woff2');
+}
+
+/* Self-hosted Inter (@fontsource, OFL) for UI copy and body text. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-700-normal.woff2') format('woff2');
+}
+
+/* Self-hosted JetBrains Mono (@fontsource, OFL) for Drops, versions, hashes, and enterprise metadata. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2')
+    format('woff2');
+}
+
+/* Self-hosted Space Grotesk (@fontsource, OFL) preserved for customer landing studio sheets. */
 @font-face {
   font-family: 'Space Grotesk';
   font-style: normal;
@@ -53,25 +135,32 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-display);
     color: var(--heading);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
   h1 {
     font-weight: 700;
   }
   h2,
   h3 {
-    font-weight: 500;
+    font-weight: 600;
+  }
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
   }
   a,
   a:link,
   a:visited {
-    /* The dark-scheme default (#9e9eff) fails on white. The token is the link colour. */
+    /* The dark-scheme default fails on light surfaces. The token is the link colour. */
     color: var(--link);
   }
   ::selection {
-    background: var(--purple);
-    color: #fff;
+    background: var(--pousse);
+    color: var(--averse);
   }
   /* One consistent, visible focus ring (WCAG 2.4.7, 2.4.11). */
   :focus-visible {
@@ -86,6 +175,22 @@
   }
   button:disabled {
     cursor: not-allowed;
+  }
+}
+
+/* Elephant mark micro-animation: the Éclaircie dot drops lightly and rises back up. */
+@keyframes el-drop-rise {
+  0% {
+    transform: translateY(0);
+  }
+  42% {
+    transform: translateY(3.5px);
+  }
+  74% {
+    transform: translateY(-1px);
+  }
+  100% {
+    transform: translateY(0);
   }
 }
 
@@ -175,6 +280,10 @@
 }
 
 @layer components {
+  .el-mark:hover .el-mark-dot,
+  .el-lockup:hover .el-mark-dot {
+    animation: el-drop-rise 520ms var(--ease-out-soft);
+  }
   .vx-overlay[data-state='open'] {
     animation: vx-fade-in 200ms var(--ease-out-soft);
   }
@@ -237,14 +346,14 @@ html.dark {
 /*
  * `scrollbar-gutter: stable` reserves a strip that html paints with the page
  * background. Sign-in and the other full-page dark surfaces sit in the content
- * box, so the light colour (#f4f1f6) showed as a pale bar down the right edge
+ * box, so the light colour (Bruine) showed as a pale bar down the right edge
  * in Chrome. These pages do not need a reserved gutter: drop it, and if a
- * gutter is still reserved, paint it with the hero's right-hand purple rather
- * than the light page colour. The staff theme stays on `html`.
+ * gutter is still reserved, paint it with Averse (#16232a) rather than the
+ * light page colour. The staff theme stays on `html`.
  */
 html:has(.vx-full-surface) {
   scrollbar-gutter: auto;
-  background-color: #2b0058;
+  background-color: #16232a;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -255,6 +364,10 @@ html:has(.vx-full-surface) {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .el-mark:hover .el-mark-dot,
+  .el-lockup:hover .el-mark-dot {
+    animation: none !important;
   }
   .vx-indeterminate {
     animation: none !important;

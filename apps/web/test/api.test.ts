@@ -177,7 +177,7 @@ describe('JSON request deadline', () => {
     expect(error).toMatchObject({
       status: 0,
       code: 'network',
-      message: 'Could not reach Vision. Check your connection and try again.',
+      message: 'Could not reach Elephant. Check your connection and try again.',
     });
     await pending;
     expect(vi.getTimerCount()).toBe(0);

@@ -285,14 +285,16 @@ export function FitRadar({
 
       {showLegend ? (
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-          <Badge tone="purple">Fit {computedTotal}/100</Badge>
-          <Badge tone="success">
+          <Badge tone="purple" className="rounded-[6px] font-mono">
+            Fit {computedTotal}/100
+          </Badge>
+          <Badge tone="success" className="rounded-[6px]">
             Scored ({breakdown.filter((b) => b.input.state === 'scored').length})
           </Badge>
-          <Badge tone="warning">
+          <Badge tone="warning" className="rounded-[6px]">
             Unknown ({breakdown.filter((b) => b.input.state === 'unknown').length})
           </Badge>
-          <Badge tone="neutral">
+          <Badge tone="neutral" className="rounded-[6px]">
             N/A ({breakdown.filter((b) => b.input.state === 'not_applicable').length})
           </Badge>
         </div>

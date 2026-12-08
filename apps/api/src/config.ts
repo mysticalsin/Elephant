@@ -2,6 +2,34 @@ import { z } from 'zod';
 
 const secret = z.string().min(32, 'must be at least 32 characters');
 
+const emailItem = z.email();
+const emailListSchema = z
+  .string()
+  .optional()
+  .transform((raw, ctx): readonly string[] => {
+    if (raw === undefined) return [];
+    const trimmed = raw.trim();
+    if (trimmed === '') return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of trimmed.split(',')) {
+      const candidate = part.trim().toLowerCase();
+      if (candidate === '') continue;
+      if (!emailItem.safeParse(candidate).success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'must be a comma-separated list of valid email addresses',
+        });
+        return z.NEVER;
+      }
+      if (!seen.has(candidate)) {
+        seen.add(candidate);
+        out.push(candidate);
+      }
+    }
+    return out;
+  });
+
 const envSchema = z
   .object({
     ENVIRONMENT: z.enum(['production', 'development', 'e2e']),
@@ -52,6 +80,15 @@ const envSchema = z
     HIGGSFIELD_KEY_ID: z.string().optional(),
     HIGGSFIELD_KEY_SECRET: z.string().optional(),
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
+    /** Optional comma-separated exact email allowlist (strict lockdown when non-empty). */
+    ALLOWED_EMAILS: emailListSchema,
+    /** Optional comma-separated exact email addresses auto-assigned `role = 'admin'` on first sign-in. */
+    ADMIN_EMAILS: emailListSchema,
+    /** Optional private-only flag; `'true'` gates `/api/public/*` (except `/api/public/meta`) behind `requireUser`. */
+    PRIVATE_ONLY: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
     /** Optional R2 S3 credentials enabling direct browser-to-R2 presigned multipart uploads. */
     R2_ACCOUNT_ID: z
       .string()
@@ -104,9 +141,20 @@ export type DecisionConfig =
   | { provider: 'off' }
   | { provider: 'kev'; endpoint: string; apiKey?: string; model: string };
 
-export type AuthConfig =
+export interface AuthLockdownConfig {
+  /** Exact email allowlist; non-empty enables strict exact-email lockdown (ignores `allowed_domains`). */
+  allowedEmails?: readonly string[];
+  /** Exact email addresses automatically granted `role = 'admin'` on first sign-in. */
+  adminEmails?: readonly string[];
+  /** When true, `/api/public/*` (except `/api/public/meta`) requires an authenticated staff session. */
+  privateOnly?: boolean;
+}
+
+export type AuthConfig = (
   | { provider: 'otp' }
-  | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string };
+  | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string }
+) &
+  AuthLockdownConfig;
 
 export interface DirectUploadConfig {
   accountId: string;
@@ -255,7 +303,9 @@ export function loadConfig(source: object): AppConfig {
         problems.push('DECISION_API_KEY: is required when DECISION_PROVIDER=kev in production');
       }
     }
-    if (v.MEDIA_PROVIDER === 'fake')
+    // Lightweight private-only deployments (e.g. Elephant without the video media container) may
+    // run MEDIA_PROVIDER=fake; public production Vision deployments still require the container.
+    if (v.MEDIA_PROVIDER === 'fake' && !v.PRIVATE_ONLY)
       problems.push('MEDIA_PROVIDER: fake is not allowed in production');
     if (v.MAILER === 'dev-outbox') problems.push('MAILER: dev-outbox is not allowed in production');
     if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
@@ -290,8 +340,16 @@ export function loadConfig(source: object): AppConfig {
             teamDomain: v.ACCESS_TEAM_DOMAIN ?? '',
             audStaff: v.ACCESS_AUD_STAFF ?? '',
             audViewer: v.ACCESS_AUD_VIEWER ?? '',
+            allowedEmails: v.ALLOWED_EMAILS,
+            adminEmails: v.ADMIN_EMAILS,
+            privateOnly: v.PRIVATE_ONLY,
           }
-        : { provider: 'otp' },
+        : {
+            provider: 'otp',
+            allowedEmails: v.ALLOWED_EMAILS,
+            adminEmails: v.ADMIN_EMAILS,
+            privateOnly: v.PRIVATE_ONLY,
+          },
     directUpload:
       v.R2_ACCOUNT_ID && v.R2_ACCESS_KEY_ID && v.R2_SECRET_ACCESS_KEY
         ? {

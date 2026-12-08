@@ -19,7 +19,7 @@ import { useAuthProvider } from '@/lib/viewer';
 import { ME_KEY } from '@/lib/query';
 
 export const RESEND_AFTER_SECONDS = 30;
-const PRIVACY_LINE = 'Your email address is only used to sign you in to Vision.';
+const PRIVACY_LINE = 'Your email address is only used to sign you in to Elephant.';
 
 type EmailForm = z.input<typeof RequestOtpBody>;
 type EmailValues = z.output<typeof RequestOtpBody>;
@@ -74,7 +74,7 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   return (
     <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-6">
       <div>
-        <h1 className="text-3xl text-white">Sign in to Vision</h1>
+        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
         <p className="mt-2 text-muted-foreground">
           Enter your work email and we will send you a code.
         </p>
@@ -172,9 +172,9 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
       className="grid grid-cols-1 gap-6"
     >
       <div>
-        <h1 className="text-3xl text-white">Check your email</h1>
+        <h1 className="font-display text-3xl text-white">Check your email</h1>
         <p className="mt-2 text-muted-foreground">
-          If this address can use Vision, we&apos;ve sent a code.
+          If this address can use Elephant, we&apos;ve sent a code.
         </p>
         <p className="mt-3 flex items-center gap-2 text-sm text-foreground">
           <MailCheck className="size-4 shrink-0 text-link" aria-hidden="true" />
@@ -245,7 +245,7 @@ function AccessStep({ next, refused }: { next: string; refused: boolean }) {
   return (
     <div className="grid grid-cols-1 gap-6">
       <div>
-        <h1 className="text-3xl text-white">Sign in to Vision</h1>
+        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
         <p className="mt-2 text-muted-foreground">
           We&apos;ll email you a 6-digit code to confirm it&apos;s you.
         </p>
@@ -253,7 +253,7 @@ function AccessStep({ next, refused }: { next: string; refused: boolean }) {
       {refused ? (
         <p role="alert" className="flex items-start gap-2 text-sm text-danger">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> This email address
-          cannot use Vision. Use your work email, or ask an administrator for access.
+          cannot use Elephant. Use your work email, or ask an administrator for access.
         </p>
       ) : null}
       <Button
@@ -285,13 +285,18 @@ export default function SignInPage() {
         className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-12 px-6 pb-16 sm:px-12 lg:grid-cols-[1.2fr_1fr] lg:gap-16"
       >
         <div className="vx-rise hidden lg:block">
-          <p className="text-balance text-5xl font-bold leading-[1.05] tracking-tight text-white xl:text-6xl">
-            Every Mantu video.
-            <br />
-            <span className="text-yellow">One secure place.</span>
+          <p className="mb-4 inline-flex items-center gap-2 rounded-[6px] border border-white/15 bg-white/5 px-3 py-1 font-mono text-xs uppercase tracking-[0.16em] text-pousse">
+            <span className="size-1.5 rounded-full bg-eclaircie" aria-hidden="true" />
+            Reservoir · Governed GTM &amp; Proof
           </p>
-          <p className="mt-6 max-w-md text-balance text-xl text-white/75">
-            Find, watch and share the work we are proud of.
+          <p className="font-display text-balance text-5xl font-bold leading-[1.06] tracking-tight text-white xl:text-6xl">
+            Your expertise,
+            <br />
+            <span className="text-pousse">kept and raised.</span>
+          </p>
+          <p className="mt-6 max-w-md text-balance text-lg leading-relaxed text-bruine/80">
+            Retain your team&apos;s proven methods in a private Reservoir, run them with
+            approval-gated agents, and prove every outcome.
           </p>
         </div>
 
@@ -302,7 +307,7 @@ export default function SignInPage() {
           {params.get('link') === 'expired' ? (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-3 rounded-2xl border border-warning-text/40 bg-warning-soft px-4 py-3 text-sm text-warning-text"
+              className="mb-4 flex items-start gap-3 rounded-[6px] border border-warning-text/40 bg-warning-soft px-4 py-3 text-sm text-warning-text"
             >
               <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>

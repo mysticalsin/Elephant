@@ -311,7 +311,7 @@ export default function GtmMarketingPage() {
               const res = (await createAbm.mutateAsync({
                 name: abmName.trim(),
                 csv: abmCsv,
-                customer: 'mantu',
+                customer: 'rain',
               })) as { batch: { totalAccounts: number } };
               setAbmName('');
               toast({ title: `Generated ${res.batch.totalAccounts} personalized ABM microsites` });

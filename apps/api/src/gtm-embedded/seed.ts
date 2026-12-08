@@ -26,14 +26,30 @@ import type {
   SkillSummary,
 } from '@vision/gtm-contract';
 import {
+  buildDefaultVoiceProfile,
   computeApprovalHash,
   computeApprovalScopeHash,
   computeFitScore,
   evaluateHumanizer,
   extractRoutingMeta,
   WORKERS_AI_DRAFT_MODEL,
+  type AgentChatMessage,
 } from './ai-engine.js';
-import { appendAudit, nowIso, putRecord, setMeta } from './store.js';
+import {
+  appendAudit,
+  DEFAULT_ELEPHANT_ORIGIN,
+  getRecord,
+  listRecords,
+  nowIso,
+  putRecord,
+  setMeta,
+  type SkillTelemetryEntry,
+} from './store.js';
+
+export type SeededInboxMessageRecord = InboxMessageRecord & {
+  intent_label?: string | null;
+  intent_confidence?: number | null;
+};
 
 export const RAIN_SIGNING_KEY_ID = 'rain-prod-ed25519-2026';
 
@@ -362,13 +378,20 @@ export function toSkillSummary(skill: CachedSkillRecord): SkillSummary {
  *   2 inbox threads + messages, 1 confirmed booking, 1 completed Selix run + traces +
  *   2 memory candidates + 1 security finding + 1 proposal + hash-chained audit entries.
  */
+export function resolveCalBaseUrl(appOrigin?: string | null): string {
+  const normalized = (appOrigin?.trim() || DEFAULT_ELEPHANT_ORIGIN).replace(/\/+$/, '');
+  return `${normalized}/book`;
+}
+
 export async function seedTenantWorkspace(
   d1: D1Database,
   tenantId: string,
   clockMs: number,
+  appOrigin: string = DEFAULT_ELEPHANT_ORIGIN,
 ): Promise<void> {
   const baseTs = (offsetMin: number) => nowIso(clockMs - offsetMin * 60_000);
   const createdAt = baseTs(180);
+  const calBaseUrl = resolveCalBaseUrl(appOrigin);
 
   // -------------------------------------------------------------------------
   // 1. Platform Primitives (isSample: false — kept across clear-sample)
@@ -437,7 +460,7 @@ export async function seedTenantWorkspace(
     tenant_id: tenantId,
     name: 'Elephant Founders Discovery',
     slug: 'founders-discovery',
-    cal_base_url: 'https://cal.diy/elephant',
+    cal_base_url: calBaseUrl,
     duration_minutes: 30,
     member_user_ids_json: [
       'tony.walteur@gmail.com',
@@ -458,15 +481,15 @@ export async function seedTenantWorkspace(
       tenant_id: tenantId,
       provider: 'cal_diy',
       display_name: 'Cal.diy Founders Scheduling',
-      account_label: 'cal.diy/elephant',
+      account_label: 'book/founders-discovery',
       owner_user_id: 'tony.walteur@gmail.com',
-      status: 'active',
+      status: 'connected',
       has_secret: true,
       key_version: 1,
       last_error_class: '',
       last_health_check_at: baseTs(30),
       scopes_json: ['bookings.read', 'bookings.write', 'pools.round_robin'],
-      config_json: { base_url: 'https://cal.diy/elephant', pool_slug: 'founders-discovery' },
+      config_json: { base_url: calBaseUrl, pool_slug: 'founders-discovery' },
       created_at: createdAt,
       updated_at: baseTs(30),
     },
@@ -477,7 +500,7 @@ export async function seedTenantWorkspace(
       display_name: 'Rain Expertise Marketplace',
       account_label: RAIN_SIGNING_KEY_ID,
       owner_user_id: 'tony.walteur@gmail.com',
-      status: 'active',
+      status: 'connected',
       has_secret: true,
       key_version: 1,
       last_error_class: '',
@@ -494,7 +517,7 @@ export async function seedTenantWorkspace(
       display_name: 'Founders Outbound SMTP/IMAP',
       account_label: 'founders@elephant-gtm.io',
       owner_user_id: 'tony.walteur@gmail.com',
-      status: 'active',
+      status: 'connected',
       has_secret: true,
       key_version: 1,
       last_error_class: '',
@@ -568,6 +591,14 @@ export async function seedTenantWorkspace(
   await putRecord(d1, tenantId, 'linkedin_accounts', linkedinAccount.id, linkedinAccount, {
     isSample: false,
     createdAt,
+  });
+
+  // Default Sender Voice Profile (Sellbird email_style + Send Window, preserved across clear-sample)
+  const defaultVoice = buildDefaultVoiceProfile(tenantId, createdAt);
+  await putRecord(d1, tenantId, 'voice_profiles', 'default', defaultVoice, {
+    isSample: false,
+    createdAt,
+    updatedAt: createdAt,
   });
 
   // Enrichment budget baseline metadata
@@ -966,7 +997,7 @@ export async function seedTenantWorkspace(
     });
   }
 
-  const bookingUrl = 'https://cal.diy/elephant/founders-discovery';
+  const bookingUrl = `${calBaseUrl}/founders-discovery`;
   const emailSkill = rainSkills.find((s) => s.skill_id === 'rain.elephant.concise-email-framework')!;
   const liSkill = rainSkills.find((s) => s.skill_id === 'rain.elephant.linkedin-human-etiquette')!;
   const fintechSkill = rainSkills.find((s) => s.skill_id === 'rain.elephant.fintech-vertical-playbook')!;
@@ -1239,7 +1270,7 @@ Tony`;
     });
   }
 
-  const inboxMessages: InboxMessageRecord[] = [
+  const inboxMessages: SeededInboxMessageRecord[] = [
     {
       id: 'im_sample_t1_out',
       tenant_id: tenantId,
@@ -1248,8 +1279,10 @@ Tony`;
       sender_address: 'founders@elephant-gtm.io',
       body_text:
         'Hi Camille, saw Alan is scaling enterprise health benefits across France, Belgium, and Spain. Would a 20 minute walkthrough of our human-approved GTM workspace be relevant for your commercial team?',
-      intent: 'interested',
-      confidence: 1,
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
       injection_detected: false,
       occurred_at: baseTs(95),
     },
@@ -1263,6 +1296,8 @@ Tony`;
         'Hi Tony, looks relevant for our European enterprise team. Can we find 20 minutes next Tuesday afternoon CET? Feel free to send over a calendar link.',
       intent: 'interested',
       confidence: 0.96,
+      intent_label: 'interested',
+      intent_confidence: 0.96,
       injection_detected: false,
       occurred_at: baseTs(35),
     },
@@ -1274,8 +1309,10 @@ Tony`;
       sender_address: 'founders@elephant-gtm.io',
       body_text:
         'Hi Hannah, noticed Payhawk is expanding UK and EU enterprise governance. Happy to share how Elephant enforces cited research and approval-gated outreach.',
-      intent: 'objection',
-      confidence: 1,
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
       injection_detected: false,
       occurred_at: baseTs(75),
     },
@@ -1289,6 +1326,8 @@ Tony`;
         'Before we book anything, our security and legal team will ask about GDPR erasure, data residency, and whether AI can ever send emails without human approval. How do you handle compliance?',
       intent: 'objection',
       confidence: 0.93,
+      intent_label: 'objection',
+      intent_confidence: 0.93,
       injection_detected: false,
       occurred_at: baseTs(20),
     },
@@ -1680,6 +1719,109 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     updatedAt: sampleProposal.created_at,
   });
 
+  // Metered Rain Skill usage & outcome attribution ($18.40 = 1,840,000,000 microcents across 3 skills)
+  const seedTelemetry: SkillTelemetryEntry[] = [
+    {
+      id: 'tel_sample_fintech_draft',
+      skill_id: fintechSkill.skill_id,
+      skill_version: fintechSkill.version,
+      is_real_send_fact: false,
+      royalty_microcents: 420_000_000, // $4.20 verified draft attribution
+      outbox_message_id: draft1.id,
+      outcome_type: 'draft_verified',
+      created_at: baseTs(62),
+    },
+    {
+      id: 'tel_sample_fintech_meeting',
+      skill_id: fintechSkill.skill_id,
+      skill_version: fintechSkill.version,
+      is_real_send_fact: false,
+      royalty_microcents: 460_000_000, // $4.60 Qonto meeting booked attribution
+      outbox_message_id: draft3.id,
+      outcome_type: 'meeting_booked',
+      created_at: baseTs(50),
+    },
+    {
+      id: 'tel_sample_email_draft',
+      skill_id: emailSkill.skill_id,
+      skill_version: emailSkill.version,
+      is_real_send_fact: false,
+      royalty_microcents: 280_000_000, // $2.80 verified email framework draft
+      outbox_message_id: draft3.id,
+      outcome_type: 'draft_verified',
+      created_at: baseTs(54),
+    },
+    {
+      id: 'tel_sample_email_reply',
+      skill_id: emailSkill.skill_id,
+      skill_version: emailSkill.version,
+      is_real_send_fact: false,
+      royalty_microcents: 320_000_000, // $3.20 Alan positive reply attribution
+      outbox_message_id: draft1.id,
+      outcome_type: 'positive_reply',
+      created_at: baseTs(35),
+    },
+    {
+      id: 'tel_sample_objection_reply',
+      skill_id: 'rain.elephant.enterprise-objection-handler',
+      skill_version: '1.0.0',
+      is_real_send_fact: false,
+      royalty_microcents: 360_000_000, // $3.60 Payhawk GDPR objection reply attribution
+      outbox_message_id: draft2.id,
+      outcome_type: 'positive_reply',
+      created_at: baseTs(20),
+    },
+  ];
+  for (const tel of seedTelemetry) {
+    await putRecord(d1, tenantId, 'skill_telemetry', tel.id, tel, {
+      isSample: true,
+      createdAt: tel.created_at,
+      updatedAt: tel.created_at,
+    });
+  }
+
+  // 2 Starter Selix-mode Elephant Chat Messages
+  const starterChat: AgentChatMessage[] = [
+    {
+      id: 'chat_sample_welcome_01',
+      tenant_id: tenantId,
+      role: 'assistant',
+      content:
+        'Welcome to Selix-mode Elephant. Your live EMEA FinTech workspace currently tracks 4 high-fit accounts (Qonto, Alan, Spendesk, Payhawk), 5 verified buyer contacts, $284,000 in active pipeline, 2 drafts awaiting SHA-256 human approval, 2 open inbox threads, and 10 signed Rain playbooks with $18.40 in attributed skill royalties.',
+      language: 'en',
+      actions_taken: [],
+      links: [
+        { label: 'Review Approval Queue', to: '/gtm/outbound', href: '/gtm/outbound' },
+        { label: 'Open Macro CRM', to: '/gtm/crm', href: '/gtm/crm' },
+        { label: 'Live Founders Booking Page', to: '/book/founders-discovery', href: '/book/founders-discovery' },
+      ],
+      model_used: 'elephant-selix-seed',
+      created_at: baseTs(15),
+    },
+    {
+      id: 'chat_sample_welcome_02',
+      tenant_id: tenantId,
+      role: 'assistant',
+      content:
+        'Ask me in plain English or French to query pipeline slices (for example "FinTech companies fit > 80" or "deals in proposal"), route Rain skills for a persona, or draft a cited email or LinkedIn touch in your learned founder voice. Nothing is ever sent without your explicit SHA-256 approval.',
+      language: 'en',
+      actions_taken: [],
+      links: [
+        { label: 'Inspect Rain Skills', to: '/gtm/skills', href: '/gtm/skills' },
+        { label: 'Open Unified Inbox', to: '/gtm/inbox', href: '/gtm/inbox' },
+      ],
+      model_used: 'elephant-selix-seed',
+      created_at: baseTs(14),
+    },
+  ];
+  for (const chatMsg of starterChat) {
+    await putRecord(d1, tenantId, 'agent_chat', chatMsg.id, chatMsg, {
+      isSample: true,
+      createdAt: chatMsg.created_at,
+      updatedAt: chatMsg.created_at,
+    });
+  }
+
   // Hash-chained Audit Log entries (verified chain from seq 1)
   await appendAudit(d1, {
     tenantId,
@@ -1712,3 +1854,220 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     createdAt: baseTs(45),
   });
 }
+
+/**
+ * Non-destructive one-time upgrade for existing v1 tenants:
+ * updates starter pool URL to real /book, sets starter connections to 'connected',
+ * clears bogus intent on seeded outbound inbox messages, and populates default voice profile /
+ * starter chat / Rain royalty attribution if missing. Never modifies the audit chain.
+ */
+export async function upgradeTenantWorkspaceV1ToV2(
+  d1: D1Database,
+  tenantId: string,
+  clockMs: number,
+  appOrigin: string = DEFAULT_ELEPHANT_ORIGIN,
+): Promise<void> {
+  const nowStr = nowIso(clockMs);
+  const calBaseUrl = resolveCalBaseUrl(appOrigin);
+  const bookingUrl = `${calBaseUrl}/founders-discovery`;
+
+  // 1. Update starter pool cal_base_url if still pointing at placeholder cal.diy/elephant
+  const pool = await getRecord<SchedulingPoolRecord>(
+    d1,
+    tenantId,
+    'scheduling_pools',
+    'pool_founders_discovery',
+  );
+  if (pool && pool.cal_base_url === 'https://cal.diy/elephant') {
+    await putRecord(
+      d1,
+      tenantId,
+      'scheduling_pools',
+      pool.id,
+      { ...pool, cal_base_url: calBaseUrl },
+      { isSample: false, createdAt: pool.created_at, updatedAt: nowStr },
+    );
+  }
+
+  // 2. Update starter connections status 'active' -> 'connected'
+  for (const connId of ['conn_cal_diy_founders', 'conn_rain_marketplace', 'conn_smtp_founders']) {
+    const conn = await getRecord<ConnectionView>(d1, tenantId, 'connections', connId);
+    if (conn && conn.status === 'active') {
+      const nextConfig =
+        connId === 'conn_cal_diy_founders'
+          ? { base_url: calBaseUrl, pool_slug: 'founders-discovery' }
+          : conn.config_json;
+      await putRecord(
+        d1,
+        tenantId,
+        'connections',
+        conn.id,
+        { ...conn, status: 'connected', config_json: nextConfig, updated_at: nowStr },
+        { isSample: false, createdAt: conn.created_at, updatedAt: nowStr },
+      );
+    }
+  }
+
+  // 3. Seed default voice profile if absent
+  const existingVoice = await getRecord(d1, tenantId, 'voice_profiles', 'default');
+  if (!existingVoice) {
+    const defaultVoice = buildDefaultVoiceProfile(tenantId, nowStr);
+    await putRecord(d1, tenantId, 'voice_profiles', 'default', defaultVoice, {
+      isSample: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    });
+  }
+
+  // 4. Fix seeded outbound inbox messages intent fields if still present
+  for (const msgId of ['im_sample_t1_out', 'im_sample_t2_out']) {
+    const msg = await getRecord<SeededInboxMessageRecord>(d1, tenantId, 'inbox_messages', msgId);
+    if (msg && msg.direction === 'outbound') {
+      await putRecord(
+        d1,
+        tenantId,
+        'inbox_messages',
+        msg.id,
+        { ...msg, intent: '', confidence: 0, intent_label: null, intent_confidence: null },
+        { isSample: true, createdAt: msg.occurred_at, updatedAt: nowStr },
+      );
+    }
+  }
+
+  // 5. Update seeded outbox drafts booking URL if still using old cal.diy placeholder
+  for (const outId of ['out_sample_qonto_email', 'out_sample_alan_linkedin', 'out_sample_spendesk_email']) {
+    const msg = await getRecord<OutboxMessageRecord>(d1, tenantId, 'outbox', outId);
+    if (msg && msg.booking_url === 'https://cal.diy/elephant/founders-discovery') {
+      const nextBody = msg.body_text.replaceAll('https://cal.diy/elephant/founders-discovery', bookingUrl);
+      const obsIds = Array.isArray(msg.observation_ids_json)
+        ? (msg.observation_ids_json as unknown[]).filter((v): v is string => typeof v === 'string')
+        : [];
+      const nextHash = await computeApprovalHash({
+        channel: msg.channel,
+        recipientCanonical: msg.recipient_canonical,
+        subject: msg.subject,
+        bodyText: nextBody,
+        bookingUrl,
+        observationIds: obsIds,
+      });
+      await putRecord(
+        d1,
+        tenantId,
+        'outbox',
+        msg.id,
+        { ...msg, booking_url: bookingUrl, body_text: nextBody, approval_hash: nextHash },
+        { isSample: true, createdAt: msg.created_at, updatedAt: nowStr },
+      );
+    }
+  }
+
+  // 6. Seed Rain skill telemetry if none exists yet
+  const existingTel = await listRecords<SkillTelemetryEntry>(d1, tenantId, 'skill_telemetry');
+  if (existingTel.length === 0) {
+    const seedTelemetry: SkillTelemetryEntry[] = [
+      {
+        id: 'tel_sample_fintech_draft',
+        skill_id: 'rain.elephant.fintech-vertical-playbook',
+        skill_version: '1.0.0',
+        is_real_send_fact: false,
+        royalty_microcents: 420_000_000,
+        outbox_message_id: 'out_sample_qonto_email',
+        outcome_type: 'draft_verified',
+        created_at: nowStr,
+      },
+      {
+        id: 'tel_sample_fintech_meeting',
+        skill_id: 'rain.elephant.fintech-vertical-playbook',
+        skill_version: '1.0.0',
+        is_real_send_fact: false,
+        royalty_microcents: 460_000_000,
+        outbox_message_id: 'out_sample_spendesk_email',
+        outcome_type: 'meeting_booked',
+        created_at: nowStr,
+      },
+      {
+        id: 'tel_sample_email_draft',
+        skill_id: 'rain.elephant.concise-email-framework',
+        skill_version: '1.0.0',
+        is_real_send_fact: false,
+        royalty_microcents: 280_000_000,
+        outbox_message_id: 'out_sample_spendesk_email',
+        outcome_type: 'draft_verified',
+        created_at: nowStr,
+      },
+      {
+        id: 'tel_sample_email_reply',
+        skill_id: 'rain.elephant.concise-email-framework',
+        skill_version: '1.0.0',
+        is_real_send_fact: false,
+        royalty_microcents: 320_000_000,
+        outbox_message_id: 'out_sample_qonto_email',
+        outcome_type: 'positive_reply',
+        created_at: nowStr,
+      },
+      {
+        id: 'tel_sample_objection_reply',
+        skill_id: 'rain.elephant.enterprise-objection-handler',
+        skill_version: '1.0.0',
+        is_real_send_fact: false,
+        royalty_microcents: 360_000_000,
+        outbox_message_id: 'out_sample_alan_linkedin',
+        outcome_type: 'positive_reply',
+        created_at: nowStr,
+      },
+    ];
+    for (const tel of seedTelemetry) {
+      await putRecord(d1, tenantId, 'skill_telemetry', tel.id, tel, {
+        isSample: true,
+        createdAt: tel.created_at,
+        updatedAt: tel.created_at,
+      });
+    }
+  }
+
+  // 7. Seed starter Selix chat if none exists yet
+  const existingChat = await listRecords<AgentChatMessage>(d1, tenantId, 'agent_chat');
+  if (existingChat.length === 0) {
+    const starterChat: AgentChatMessage[] = [
+      {
+        id: 'chat_sample_welcome_01',
+        tenant_id: tenantId,
+        role: 'assistant',
+        content:
+          'Welcome to Selix-mode Elephant. Your live workspace is connected to ElephantStore SQLite and Cloudflare Workers AI with Rain skills, Macro CRM, and Cal.diy booking links.',
+        language: 'en',
+        actions_taken: [],
+        links: [
+          { label: 'Review Approval Queue', to: '/gtm/outbound', href: '/gtm/outbound' },
+          { label: 'Open Macro CRM', to: '/gtm/crm', href: '/gtm/crm' },
+          { label: 'Live Founders Booking Page', to: '/book/founders-discovery', href: '/book/founders-discovery' },
+        ],
+        model_used: 'elephant-selix-seed',
+        created_at: nowIso(clockMs - 60_000),
+      },
+      {
+        id: 'chat_sample_welcome_02',
+        tenant_id: tenantId,
+        role: 'assistant',
+        content:
+          'Ask me to query accounts or deals, route Rain playbooks, or queue a grounded draft in your founder voice. Every draft requires your SHA-256 approval before dispatch.',
+        language: 'en',
+        actions_taken: [],
+        links: [
+          { label: 'Inspect Rain Skills', to: '/gtm/skills', href: '/gtm/skills' },
+          { label: 'Open Unified Inbox', to: '/gtm/inbox', href: '/gtm/inbox' },
+        ],
+        model_used: 'elephant-selix-seed',
+        created_at: nowStr,
+      },
+    ];
+    for (const chatMsg of starterChat) {
+      await putRecord(d1, tenantId, 'agent_chat', chatMsg.id, chatMsg, {
+        isSample: true,
+        createdAt: chatMsg.created_at,
+        updatedAt: chatMsg.created_at,
+      });
+    }
+  }
+}
+

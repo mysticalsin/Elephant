@@ -157,7 +157,7 @@ export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
 
   function localPage(customer: string) {
     const story = storySource(null).peek(customer);
-    if (!story || (story.slug !== 'amaris' && story.slug !== 'mantu')) notFound();
+    if (!story || story.slug !== 'rain') notFound();
     return story;
   }
 
@@ -307,7 +307,7 @@ export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
       auditFor(deps, c, {
         action: 'landing.model',
         targetType: 'landing_page',
-        targetId: 'mantu',
+        targetId: 'rain',
         metadata: { saved: sealed !== null, provider: sealed !== null ? provider : null },
         at: deps.clock.now(),
       }),
@@ -717,7 +717,7 @@ export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
   return app;
 }
 
-/** Read the supplied Mantu symbol from the site assets. A missing file leaves the document without it. */
+/** Read the supplied Rain mark from the site assets. A missing file leaves the document without it. */
 export async function readLandingMark(
   fetchAsset: (url: string) => Promise<Response>,
 ): Promise<Uint8Array | null> {

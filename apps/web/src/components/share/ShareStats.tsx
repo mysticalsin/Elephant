@@ -36,7 +36,7 @@ function countFigure(n: number): { shown: string; exact: string } {
   return { shown, exact };
 }
 
-/** The six headline numbers of a screening as one dark Mantu band: giant yellow figures on the impact gradient. */
+/** The six headline numbers of a screening as one dark Rain band: large highlight figures on the surface gradient. */
 export function ShareStats({
   totals,
   completion,

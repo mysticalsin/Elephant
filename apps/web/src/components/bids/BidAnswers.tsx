@@ -19,7 +19,7 @@ export function BidAnswers({
     bid: {
       id,
       title: '',
-      company: 'mantu',
+      company: 'rain',
       templateId: 'proposal-v1',
       templateVersion: 1,
       updatedAt: 0,

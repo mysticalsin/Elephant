@@ -329,7 +329,7 @@ export function sendViewerEvent(
 /** The tab title, and a request to search engines to stay away: a screening link is private. */
 export function useViewerDocument(): void {
   useEffect(() => {
-    document.title = 'Vision · Mantu';
+    document.title = 'Elephant · Rain';
     const meta = document.createElement('meta');
     meta.name = 'robots';
     meta.content = 'noindex, nofollow';

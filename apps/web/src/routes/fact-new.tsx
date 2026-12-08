@@ -36,7 +36,7 @@ export default function FactNewPage() {
   const me = useMe();
   const create = useCreateFact();
   const navigate = useNavigate();
-  const [company, setCompany] = useState('mantu');
+  const [company, setCompany] = useState('rain');
   const [kind, setKind] = useState('fact');
   const [subject, setSubject] = useState('');
   const [value, setValue] = useState('');

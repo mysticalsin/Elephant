@@ -22,7 +22,7 @@ import {
 } from './landing.js';
 import {
   LANDING_DOCUMENT_FORMATS,
-  MANTU_MARK,
+  RAIN_MARK,
   canonicalLandingSlug,
   composeLanding,
 } from './landing-pack.js';
@@ -131,17 +131,16 @@ export function landingRecipients(emails: readonly string[]): string[] | null {
   return out.length >= 1 && out.length <= 50 ? out : null;
 }
 
-/** The films staff can pick. Each company page offers more than one. */
+/** The films staff can pick. The Rain page offers more than one. */
 export function landingFilmChoices(slug: string): readonly { src: string; label: string }[] {
-  const mantu = { src: '/landings/mantu.mp4', label: 'Operations review' };
-  const amaris = { src: '/landings/amaris.mp4', label: 'Talk to Data' };
-  if (slug === 'mantu') return [mantu, amaris];
-  if (slug === 'amaris') return [amaris, mantu];
+  const operations = { src: '/landings/rain.mp4', label: 'Operations review' };
+  const data = { src: '/landings/rain-data.mp4', label: 'Talk to Data' };
+  if (slug === 'rain') return [operations, data];
   return [];
 }
 
 /**
- * An operator-picked film: an https address, or a same-origin Vision asset path.
+ * An operator-picked film: an https address, or a same-origin asset path.
  * Anything else is dropped. The local sample film stays on the page either way.
  */
 export function landingStudioChoice(
@@ -196,7 +195,7 @@ export function landingFilmNamesCustomer(film: string, name: string, slug: strin
   const hay = `${film}\n${readableFilm(film)}`.toLowerCase();
   if (hay.trim() === '') return false;
   const tokens = [name, slug];
-  if (name.trim().toLowerCase() === 'mantu' || slug.trim().toLowerCase() === 'mantu') {
+  if (name.trim().toLowerCase() === 'rain' || slug.trim().toLowerCase() === 'rain') {
     tokens.push('montu');
   }
   return tokens.some((token) => {
@@ -298,7 +297,7 @@ export function landingOfficeDocument(
     title,
     companyLabel: company,
     sections,
-    images: page.anonymized || canonicalLandingSlug(page.slug) !== 'mantu' ? [] : [LANDING_MARK],
+    images: page.anonymized || canonicalLandingSlug(page.slug) !== 'rain' ? [] : [LANDING_MARK],
     videos: landingDocumentVideos(page),
     ...(theme ? { theme } : {}),
   };
@@ -307,14 +306,14 @@ export function landingOfficeDocument(
 /** A film that lives on our own page. An outside address is not fetched. */
 export function localLandingFilm(src: string): string | null {
   const value = citedFilmSrc(src);
-  if (!value || !/^\/landings\/(?:amaris|mantu)\.mp4$/.test(value)) return null;
+  if (!value || !/^\/landings\/rain(?:-data)?\.mp4$/.test(value)) return null;
   return value;
 }
 
 /** The still beside a local landing film. An outside address is not a still. */
 export function localLandingStill(src: string): string | null {
   const value = citedFilmSrc(src);
-  if (!value || !/^\/landings\/(?:amaris|mantu)\.jpg$/.test(value)) return null;
+  if (!value || !/^\/landings\/rain(?:-data)?\.jpg$/.test(value)) return null;
   return value;
 }
 
@@ -328,14 +327,14 @@ function landingDocumentVideos(page: ComposedPage): ProposalDocument['videos'] {
   return videos;
 }
 
-/** The supplied Mantu symbol. It is not redrawn. Amaris and an anonymized page do not use it. */
+/** The supplied Rain symbol. It is not redrawn. An anonymized page does not use it. */
 export const LANDING_MARK = {
-  id: 'mantu-mark',
+  id: 'rain-mark',
   kind: 'image' as const,
-  name: MANTU_MARK,
+  name: RAIN_MARK,
 };
 
-/** Named Amaris and Mantu pages wear their pack. An anonymized page does not. */
+/** Named Rain pages wear their pack. An anonymized page does not. */
 function landingDocumentTheme(page: ComposedPage): ProposalDocument['theme'] {
   if (page.anonymized) return undefined;
   const slug = canonicalLandingSlug(page.slug);

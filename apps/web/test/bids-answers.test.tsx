@@ -26,7 +26,7 @@ function draft(extra: {
     bid: {
       id: BID,
       title: 'TEST Harbour bid',
-      company: 'mantu' as const,
+      company: 'rain' as const,
       templateId: 'proposal-v1',
       templateVersion: 1,
       updatedAt: 1,
@@ -287,10 +287,10 @@ describe('bid answers', () => {
     expect(screen.queryByTestId('proposal-page')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
     const story = document.querySelector('.story-page');
-    expect(story).toHaveAttribute('data-customer', 'mantu');
+    expect(story).toHaveAttribute('data-customer', 'rain');
     expect(story?.querySelector('.story-mark-img')).toHaveAttribute(
       'src',
-      '/brand/mantu-white.png',
+      '/brand/elephant-mark.svg',
     );
     expect(screen.getByRole('link', { name: 'PowerPoint' })).toHaveAttribute(
       'href',
@@ -306,7 +306,7 @@ describe('bid answers', () => {
     );
   });
 
-  it('uses the Mantu film when the proposal has no video of its own', async () => {
+  it('uses the Rain film when the proposal has no video of its own', async () => {
     stubApi({
       ...signedInAs(owner),
       '/api/bids': () => json({ bids: [] }),
@@ -323,8 +323,8 @@ describe('bid answers', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'TEST Harbour bid' }),
     ).toBeVisible();
-    expect(document.querySelector('video')).toHaveAttribute('src', '/landings/mantu.mp4');
-    expect(document.querySelector('.story-page')).toHaveAttribute('data-customer', 'mantu');
+    expect(document.querySelector('video')).toHaveAttribute('src', '/landings/rain.mp4');
+    expect(document.querySelector('.story-page')).toHaveAttribute('data-customer', 'rain');
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Sources' })).not.toBeInTheDocument();
     expect(screen.queryByText('Buyer: TEST Harbour')).not.toBeInTheDocument();

@@ -1252,7 +1252,7 @@ export const companyFacts = sqliteTable(
     index('idx_company_facts_owner_due').on(t.ownerSection, t.reviewDueAt),
     index('idx_company_facts_tenant').on(t.tenantId),
     index('idx_company_facts_tenant_due').on(t.tenantId, t.reviewDueAt, t.subject),
-    check('company_facts_company_check', sql`${t.company} IN ('mantu', 'amaris')`),
+    check('company_facts_company_check', sql`${t.company} IN ('rain')`),
     check('company_facts_kind_check', sql`${t.kind} IN ('fact', 'rate_card', 'skill')`),
     check(
       'company_facts_owner_section_check',
@@ -1297,7 +1297,7 @@ export const bids = sqliteTable(
   },
   (t) => [
     index('idx_bids_tenant_updated').on(t.tenantId, t.updatedAt),
-    check('bids_company_check', sql`${t.company} IN ('mantu', 'amaris')`),
+    check('bids_company_check', sql`${t.company} IN ('rain')`),
     check('bids_template_check', sql`${t.templateId} = 'proposal-v1' AND ${t.templateVersion} = 1`),
   ],
 );
@@ -1537,7 +1537,7 @@ export const personalizedLandings = sqliteTable(
     ),
     index('idx_personalized_landings_status_updated').on(t.status, t.updatedAt, t.id),
     index('idx_personalized_landings_customer_updated').on(t.customer, t.updatedAt, t.id),
-    check('personalized_landings_customer_check', sql`${t.customer} IN ('amaris', 'mantu')`),
+    check('personalized_landings_customer_check', sql`${t.customer} IN ('rain')`),
     check(
       'personalized_landings_status_check',
       sql`${t.status} IN ('draft', 'published', 'archived')`,
@@ -1764,7 +1764,7 @@ export const gtmAbmBatches = sqliteTable(
     id: id(),
     campaignId: text('campaign_id').references(() => gtmCampaigns.id, { onDelete: 'set null' }),
     name: text('name').notNull(),
-    customer: text('customer').$type<FactCompany>().notNull().default('mantu'),
+    customer: text('customer').$type<FactCompany>().notNull().default('rain'),
     archetype: text('archetype').notNull().default('cinematic-screening'),
     anonymized: integer('anonymized', { mode: 'boolean' }).notNull().default(false),
     totalAccounts: integer('total_accounts').notNull().default(0),

@@ -23,27 +23,23 @@ import {
 } from './landing.js';
 
 describe('customer stories', () => {
-  it('serves Amaris and Montu from the local sample when Spotlight Rev is not connected', async () => {
+  it('serves Rain from the local sample when Spotlight Rev is not connected', async () => {
     const source = storySource(null);
     expect(source.id).toBe('local-sample');
-    const amaris = await source.landing('amaris');
-    const montu = await source.landing('Mantu');
+    const rain = await source.landing('Rain');
     expect(await source.landing('montu')).toBeNull();
-    expect(amaris?.name).toBe('Amaris');
-    expect(amaris?.story.title).toBe('Customer films stay in the room');
-    expect(amaris?.video.src).toBe('/landings/amaris.mp4');
-    expect(montu?.name).toBe('Mantu');
-    expect(montu?.name).not.toBe('Montu');
-    expect(montu?.story.title).toBe('The operations review, watched before the bid');
-    expect(montu?.video.src).toBe('/landings/mantu.mp4');
-    expect(amaris?.origin).toBe('local-sample');
+    expect(rain?.name).toBe('Rain');
+    expect(rain?.name).not.toBe('Montu');
+    expect(rain?.story.title).toBe('The operations review, watched before the bid');
+    expect(rain?.video.src).toBe('/landings/rain.mp4');
+    expect(rain?.origin).toBe('local-sample');
     expect(await source.landing('other')).toBeNull();
   });
 
   it('uses Spotlight Rev stories when a client is connected', async () => {
     const client: SpotlightRevClient = {
       successStories: (customer) => {
-        expect(customer).toBe('amaris');
+        expect(customer).toBe('rain');
         return Promise.resolve([
           {
             id: 'rev-1',
@@ -58,13 +54,13 @@ describe('customer stories', () => {
     };
     const source = storySource(client);
     expect(source.id).toBe('spotlight-rev');
-    expect(source.peek('amaris')).toBeUndefined();
-    const landing = await source.landing('amaris');
+    expect(source.peek('rain')).toBeUndefined();
+    const landing = await source.landing('rain');
     expect(landing?.origin).toBe('spotlight-rev');
-    expect(landing?.name).toBe('Amaris');
+    expect(landing?.name).toBe('Rain');
     expect(landing?.story.title).toBe('From Spotlight Rev');
     expect(landing?.video.src).toBe('/from-spotlight.mp4');
-    expect(landing?.headline).not.toBe(localSampleSource.peek('amaris')?.headline);
+    expect(landing?.headline).not.toBe(localSampleSource.peek('rain')?.headline);
   });
 
   it('keeps the local film when a client returns no video src', async () => {
@@ -82,11 +78,9 @@ describe('customer stories', () => {
         ]),
     };
     const source = storySource(client);
-    const mantu = await source.landing('mantu');
-    expect(mantu?.origin).toBe('local-sample');
-    expect(mantu?.video.src).toBe('/landings/mantu.mp4');
-    const amaris = await source.landing('Amaris');
-    expect(amaris?.work.join(' ')).toContain('Amaris is part of Mantu');
+    const rain = await source.landing('rain');
+    expect(rain?.origin).toBe('local-sample');
+    expect(rain?.video.src).toBe('/landings/rain.mp4');
     expect(await source.landing('montu')).toBeNull();
     expect(await source.landing('other')).toBeNull();
   });
@@ -95,9 +89,9 @@ describe('customer stories', () => {
 describe('landing cookie gate', () => {
   it('stays pending until a choice, and tracks only after Accept', () => {
     expect(landingChoice('', null)).toBe('pending');
-    expect(landingOpenEvent('amaris', 'pending', 10)).toBeNull();
+    expect(landingOpenEvent('rain', 'pending', 10)).toBeNull();
     expect(landingChoice('', 'refused')).toBe('refused');
-    expect(landingOpenEvent('amaris', 'refused', 10)).toBeNull();
+    expect(landingOpenEvent('rain', 'refused', 10)).toBeNull();
     expect(hasTrackingCookie('')).toBe(false);
 
     const assignment = trackingCookieAssignment(false);
@@ -108,29 +102,29 @@ describe('landing cookie gate', () => {
     const stored = `${LANDING_TRACK_COOKIE}=accepted`;
     expect(hasTrackingCookie(stored)).toBe(true);
     expect(landingChoice(stored, 'refused')).toBe('accepted');
-    expect(landingOpenEvent('Amaris', 'accepted', 22)).toEqual({ customer: 'amaris', at: 22 });
-    expect(landingOpenEvent('Amaris', 'accepted', 22, 'Ada')).toEqual({
-      customer: 'amaris',
+    expect(landingOpenEvent('Rain', 'accepted', 22)).toEqual({ customer: 'rain', at: 22 });
+    expect(landingOpenEvent('Rain', 'accepted', 22, 'Ada')).toEqual({
+      customer: 'rain',
       at: 22,
       label: 'Ada',
     });
     expect(
-      acceptLandingOpen({ choice: 'refused', pageId: 'amaris', label: 'Ada', at: 22 }),
+      acceptLandingOpen({ choice: 'refused', pageId: 'rain', label: 'Ada', at: 22 }),
     ).toBeNull();
     expect(
-      acceptLandingOpen({ choice: 'pending', pageId: 'amaris', label: 'Ada', at: 22 }),
+      acceptLandingOpen({ choice: 'pending', pageId: 'rain', label: 'Ada', at: 22 }),
     ).toBeNull();
     expect(
-      acceptLandingOpen({ choice: 'accepted', pageId: 'amaris', label: 'Ada', at: 22 }),
+      acceptLandingOpen({ choice: 'accepted', pageId: 'rain', label: 'Ada', at: 22 }),
     ).toEqual({
-      pageId: 'amaris',
+      pageId: 'rain',
       label: 'Ada',
       at: 22,
     });
     expect(
-      acceptLandingOpen({ choice: 'accepted', pageId: 'Mantu', label: 'Ada', at: 22 }),
+      acceptLandingOpen({ choice: 'accepted', pageId: 'Rain', label: 'Ada', at: 22 }),
     ).toEqual({
-      pageId: 'mantu',
+      pageId: 'rain',
       label: 'Ada',
       at: 22,
     });
@@ -153,64 +147,57 @@ describe('landing source note', () => {
 });
 
 describe('composePage', () => {
-  it('serves Amaris and Montu from the local sample', () => {
-    const amaris = composePage({ customer: 'Amaris', story: storySource(null) });
-    const montu = composePage({ customer: 'Mantu', story: storySource(null) });
+  it('serves Rain from the local sample', () => {
+    const rain = composePage({ customer: 'Rain', story: storySource(null) });
     expect(composePage({ customer: 'montu', story: storySource(null) })).toBeNull();
-    expect(amaris?.origin).toBe('local-sample');
-    expect(amaris?.name).toBe('Amaris');
-    expect(amaris?.headline).toBe('The film stays in the room.');
-    expect(amaris?.sections.find((section) => section.kind === 'story')?.heading).toBe(
-      'Customer films stay in the room',
-    );
-    expect(amaris?.videos[0]?.src).toBe('/landings/amaris.mp4');
-    expect(montu?.name).toBe('Mantu');
-    expect(montu?.name).not.toBe('Montu');
-    expect(montu?.slug).toBe('mantu');
-    expect(montu?.sections.find((section) => section.kind === 'story')?.heading).toBe(
+    expect(rain?.origin).toBe('local-sample');
+    expect(rain?.name).toBe('Rain');
+    expect(rain?.name).not.toBe('Montu');
+    expect(rain?.slug).toBe('rain');
+    expect(rain?.sections.find((section) => section.kind === 'story')?.heading).toBe(
       'The operations review, watched before the bid',
     );
-    expect(montu?.videos[0]?.src).toBe('/landings/mantu.mp4');
+    expect(rain?.videos[0]?.src).toBe('/landings/rain.mp4');
     expect(composePage({ customer: 'other', story: storySource(null) })).toBeNull();
   });
 
   it('shows the sample film once when the chosen film is the same file', () => {
     const page = composePage({
-      customer: 'mantu',
+      customer: 'rain',
       story: storySource(null),
       videos: [
         {
           kind: 'asset',
-          id: '/landings/mantu.mp4',
+          id: '/landings/rain.mp4',
           title: 'Chosen film',
-          src: '/landings/mantu.mp4',
+          src: '/landings/rain.mp4',
         },
       ],
     });
-    const films = page?.videos.filter((video) => video.src === '/landings/mantu.mp4') ?? [];
+    const films = page?.videos.filter((video) => video.src === '/landings/rain.mp4') ?? [];
     expect(films).toHaveLength(1);
-    expect(films[0]?.title).toBe('Operations review, embedded for Mantu');
-    expect(films[0]?.poster).toBe('/landings/mantu.jpg');
+    expect(films[0]?.title).toBe('Operations review, embedded for Rain');
+    expect(films[0]?.poster).toBe('/landings/rain.jpg');
     const both = composePage({
-      customer: 'mantu',
+      customer: 'rain',
       story: storySource(null),
       videos: [{ kind: 'url', url: 'https://cdn.example/other.mp4', title: 'Other reel' }],
     });
     expect(both?.videos.map((video) => video.src)).toEqual([
-      '/landings/mantu.mp4',
+      '/landings/rain.mp4',
       'https://cdn.example/other.mp4',
     ]);
   });
 
   it('puts a filled bid section on the same document and skips a null meeting and news source', () => {
     const page = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       meeting: null,
       news: null,
       bid: assembleProposal({
         title: 'Harbour',
-        company: 'mantu',
+        company: 'rain',
         fields: [
           { id: 'overview', label: 'Overview', status: 'filled', value: 'A warehouse film.' },
           { id: 'price', label: 'Pricing', status: 'empty', value: '' },
@@ -226,7 +213,7 @@ describe('composePage', () => {
     expect(page?.sections.some((section) => section.kind === 'meeting')).toBe(false);
     expect(page?.sections.some((section) => section.kind === 'news')).toBe(false);
     const connected = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       meeting: { lines: () => null },
       news: { items: () => null },
@@ -237,7 +224,7 @@ describe('composePage', () => {
 
   it('drops the customer name and a named video when the page is anonymized', () => {
     const page = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       anonymized: true,
       videos: [
@@ -258,13 +245,13 @@ describe('composePage', () => {
       ],
       bid: assembleProposal({
         title: 'Harbour',
-        company: 'mantu',
+        company: 'rain',
         fields: [
           {
             id: 'overview',
             label: 'Overview',
             status: 'filled',
-            value: 'Amaris renewed the work.',
+            value: 'Rain renewed the work.',
           },
           { id: 'scope', label: 'Scope', status: 'filled', value: 'One region.' },
           {
@@ -281,13 +268,13 @@ describe('composePage', () => {
     expect(page?.anonymized).toBe(true);
     expect(page?.lede).toBe('');
     expect(
-      page?.sections.some((section) => /amaris/i.test(`${section.heading} ${section.body}`)),
+      page?.sections.some((section) => /rain/i.test(`${section.heading} ${section.body}`)),
     ).toBe(false);
     expect(page?.sections.some((section) => section.id === 'client_claim')).toBe(false);
     expect(page?.sections.find((section) => section.id === 'scope')?.body).toBe('One region.');
     expect(page?.videos.map((video) => video.kind).sort()).toEqual(['library', 'url']);
     expect(page?.videos.some((video) => video.title === 'Walkthrough')).toBe(false);
-    expect(page?.videos.some((video) => video.src === '/landings/amaris.mp4')).toBe(false);
+    expect(page?.videos.some((video) => video.src === '/landings/rain.mp4')).toBe(false);
     expect(playableVideoSrc('javascript:alert(1)')).toBeNull();
     expect(playableVideoSrc('http://cdn.example/film.mp4')).toBeNull();
     expect(playableVideoSrc('https://user:pass@cdn.example/film.mp4')).toBeNull();
@@ -300,7 +287,7 @@ describe('composePage', () => {
     expect(playableVideoSrc('https://cdn.example/chosen.mp4')).toBe(
       'https://cdn.example/chosen.mp4',
     );
-    expect(playableVideoSrc('/landings/amaris.mp4')).toBe('/landings/amaris.mp4');
+    expect(playableVideoSrc('/landings/rain.mp4')).toBe('/landings/rain.mp4');
     expect(playableVideoSrc('/landings/%2e%2e/secret')).toBeNull();
     expect(playableVideoSrc('/landings/%2E%2E/secret')).toBeNull();
     expect(playableVideoSrc('/landings/%252e%252e/secret')).toBeNull();
@@ -309,7 +296,7 @@ describe('composePage', () => {
   it('does not turn a same-origin path into a protocol-relative video address', () => {
     expect(playableVideoSrc('/.//evil.com/film.mp4')).toBeNull();
     expect(playableVideoSrc('/%2e%2e//evil.com/film.mp4')).toBeNull();
-    expect(playableVideoSrc('/landings/amaris.mp4')).toBe('/landings/amaris.mp4');
+    expect(playableVideoSrc('/landings/rain.mp4')).toBe('/landings/rain.mp4');
   });
 
   it('adds nothing from a meeting or news source that is not connected', () => {
@@ -317,22 +304,22 @@ describe('composePage', () => {
     expect(newsSource(null).items()).toBeNull();
     expect(meetingSource({ questions: () => null }).lines()).toBeNull();
     expect(newsSource({ confirmed: () => null }).items()).toBeNull();
-    const plain = composePage({ customer: 'Amaris', story: storySource(null) });
+    const plain = composePage({ customer: 'Rain', story: storySource(null) });
     const page = composePage({
-      customer: 'Amaris',
+      customer: 'Rain',
       story: storySource(null),
       meeting: meetingSource(null),
       news: newsSource(null),
     });
     expect(page?.origin).toBe('local-sample');
-    expect(page?.name).toBe('Amaris');
+    expect(page?.name).toBe('Rain');
     expect(page?.sections).toEqual(plain?.sections);
     expect(page?.videos).toEqual(plain?.videos);
     expect(page?.sections.some((section) => section.kind === 'meeting')).toBe(false);
     expect(page?.sections.some((section) => section.kind === 'news')).toBe(false);
     expect(
       composePage({
-        customer: 'amaris',
+        customer: 'rain',
         meeting: meetingSource({ questions: () => [] }),
         news: newsSource({ confirmed: () => [] }),
       }),
@@ -380,7 +367,7 @@ describe('composePage', () => {
     ];
     const brief = meetingBrief(questions);
     const page = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       meeting: meetingSource({ questions: () => questions }),
       news: newsSource({
@@ -416,7 +403,7 @@ describe('composePage', () => {
       },
     ]);
     const hidden = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       anonymized: true,
       meeting: meetingSource({
@@ -425,7 +412,7 @@ describe('composePage', () => {
             id: 'n',
             askedBy: 'ada@buyer.example',
             videoTitle: null,
-            body: 'Amaris asked for the film',
+            body: 'Rain asked for the film',
             status: 'open',
             answer: null,
             createdAt: 1,
@@ -444,13 +431,13 @@ describe('composePage', () => {
       news: newsSource({
         confirmed: () => [
           {
-            title: 'Amaris in the press',
+            title: 'Rain in the press',
             url: 'https://news.example/press',
             published: '2026-11-01',
           },
           {
             title: 'A public note',
-            url: 'https://news.example/amaris-note',
+            url: 'https://news.example/rain-note',
             published: '2026-11-02',
           },
           {
@@ -464,7 +451,7 @@ describe('composePage', () => {
     expect(hidden?.name).toBe('');
     expect(
       hidden?.sections.some((section) =>
-        /amaris/i.test(`${section.heading} ${section.body} ${section.url ?? ''}`),
+        /rain/i.test(`${section.heading} ${section.body} ${section.url ?? ''}`),
       ),
     ).toBe(false);
     expect(hidden?.sections.find((section) => section.kind === 'meeting')?.body).toBe(
@@ -481,41 +468,31 @@ describe('composePage', () => {
 });
 
 describe('landingFromContext', () => {
-  it('builds Amaris and Mantu from the context and keeps the film', () => {
+  it('builds Rain from the context and keeps the film', () => {
     const note = 'The warehouse lead wants this film before the review.';
-    const mantu = landingFromContext({ customer: 'Mantu', context: note });
-    const amaris = landingFromContext({
-      customer: 'amaris',
-      context: '  Show the Talk to Data film.  ',
-    });
-    expect(mantu?.slug).toBe('mantu');
-    expect(mantu?.name).toBe('Mantu');
-    expect(mantu?.origin).toBe('local-sample');
-    expect(mantu?.videos[0]?.src).toBe('/landings/mantu.mp4');
-    expect(mantu?.sections.find((section) => section.id === 'context_note')).toEqual({
+    const rain = landingFromContext({ customer: 'Rain', context: note });
+    expect(rain?.slug).toBe('rain');
+    expect(rain?.name).toBe('Rain');
+    expect(rain?.origin).toBe('local-sample');
+    expect(rain?.videos[0]?.src).toBe('/landings/rain.mp4');
+    expect(rain?.sections.find((section) => section.id === 'context_note')).toEqual({
       id: 'context_note',
       kind: 'bid',
       heading: 'Context',
       body: note,
     });
-    expect(amaris?.slug).toBe('amaris');
-    expect(amaris?.name).toBe('Amaris');
-    expect(amaris?.videos[0]?.src).toBe('/landings/amaris.mp4');
-    expect(amaris?.sections.find((section) => section.id === 'context_note')?.body).toBe(
-      'Show the Talk to Data film.',
-    );
   });
 
   it('refuses an empty note, a note that is too long, and the older spelling', () => {
-    expect(landingFromContext({ customer: 'mantu', context: '   ' })).toBeNull();
+    expect(landingFromContext({ customer: 'rain', context: '   ' })).toBeNull();
     expect(landingFromContext({ customer: 'montu', context: 'A page for Montu' })).toBeNull();
     expect(landingFromContext({ customer: 'other', context: 'A page' })).toBeNull();
     expect(
-      landingFromContext({ customer: 'mantu', context: 'a'.repeat(LANDING_CONTEXT_LIMIT + 1) }),
+      landingFromContext({ customer: 'rain', context: 'a'.repeat(LANDING_CONTEXT_LIMIT + 1) }),
     ).toBeNull();
     expect(
-      landingFromContext({ customer: 'mantu', context: 'a'.repeat(LANDING_CONTEXT_LIMIT) })?.slug,
-    ).toBe('mantu');
+      landingFromContext({ customer: 'rain', context: 'a'.repeat(LANDING_CONTEXT_LIMIT) })?.slug,
+    ).toBe('rain');
   });
 });
 
@@ -524,7 +501,7 @@ describe('public page addresses and visitor labels', () => {
     expect(
       acceptLandingOpen({
         choice: 'accepted',
-        pageId: 'mantu',
+        pageId: 'rain',
         label: 'Ada\u202EevL',
         at: 1_700_000_000_000,
       })?.label,

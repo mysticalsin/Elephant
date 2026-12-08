@@ -282,16 +282,12 @@ function StoryPage({
           <div className="story-brandline">
             <p className="story-mark" translate="no">
               {wordmark ? (
-                <img
-                  className="story-mark-img story-wordmark"
-                  src={wordmark}
-                  alt={brand === 'amaris' ? 'Amaris Consulting' : 'Mantu'}
-                />
+                <img className="story-mark-img story-wordmark" src={wordmark} alt="Rain" />
               ) : (
-                page.name || 'Vision'
+                page.name || 'Elephant'
               )}
             </p>
-            <p className="story-prepared">Prepared with Vision</p>
+            <p className="story-prepared">Prepared with Elephant</p>
           </div>
           <p className="story-flag">{page.anonymized ? 'Anonymized' : 'Not anonymized'}</p>
         </div>
@@ -300,18 +296,14 @@ function StoryPage({
         <section className="story-hero">
           <div className="story-wrap story-hero-grid">
           <div className="story-copy">
-            {brand === 'amaris' ? (
-              <p className="story-kicker">Part of Mantu</p>
-            ) : page.name ? (
-              <p className="story-kicker">Work with {page.name}</p>
-            ) : null}
+            {page.name ? <p className="story-kicker">Work with {page.name}</p> : null}
             {page.headline ? (
               <h1 className="story-title">
-                {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead ? (
-                  <>{splitAccent(page.headline, brand === 'mantu' ? 2 : 1).lead} </>
+                {splitAccent(page.headline, brand === 'rain' ? 2 : 1).lead ? (
+                  <>{splitAccent(page.headline, brand === 'rain' ? 2 : 1).lead} </>
                 ) : null}
                 <span className="story-title-mark">
-                  {splitAccent(page.headline, brand === 'mantu' ? 2 : 1).last}
+                  {splitAccent(page.headline, brand === 'rain' ? 2 : 1).last}
                 </span>
               </h1>
             ) : null}
@@ -338,7 +330,7 @@ function StoryPage({
               {story || outcome ? <a href="#story-close">The approach</a> : null}
             </nav>
           </div>
-          {brand === 'mantu' && !page.anonymized ? (
+          {brand === 'rain' && !page.anonymized ? (
             <div className="story-orbit" aria-hidden="true">
               <span />
               <span />
@@ -363,17 +355,11 @@ function StoryPage({
               data-region="work"
               aria-labelledby="work-heading"
             >
-              <h2 id="work-heading">
-                {brand === 'amaris'
-                  ? 'Part of Mantu'
-                  : page.name
-                    ? `Work with ${page.name}`
-                    : 'Work'}
-              </h2>
+              <h2 id="work-heading">{page.name ? `Work with ${page.name}` : 'Work'}</h2>
               <ol className="story-work">
                 {work.map((item, index) => (
                   <li key={item.id}>
-                    {page.slug === 'mantu' || brand === 'mantu' ? null : (
+                    {page.slug === 'rain' || brand === 'rain' ? null : (
                       <span className="story-index">{String(index + 1).padStart(2, '0')}</span>
                     )}
                     <p>{item.body}</p>
@@ -419,7 +405,7 @@ function StoryPage({
         ) : null}
         <footer className="story-foot">
           {wordmark ? <img className="story-wordmark" src={wordmark} alt="" /> : null}
-          <p>Prepared with Vision</p>
+          <p>Prepared with Elephant</p>
         </footer>
       </main>
       {choice === 'pending' ? <CookieNotice onAccept={onAccept} onRefuse={onRefuse} /> : null}
@@ -539,7 +525,7 @@ export function CustomerLanding({
     if (!ready) return;
     const previous = document.title;
     const title = ready.origin === 'bid' ? ready.headline || ready.name : ready.name;
-    document.title = title ? `${title} · Vision` : 'Vision';
+    document.title = title ? `${title} · Elephant` : 'Elephant';
     return () => {
       document.title = previous;
     };

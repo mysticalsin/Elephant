@@ -255,7 +255,7 @@ describe('GET /api/public/meta', () => {
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({
-      privacyContactEmail: 'privacy@mantu.com',
+      privacyContactEmail: 'privacy@rain.app',
       authProvider: 'otp',
       retentionMonths: 24,
     });

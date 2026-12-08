@@ -28,7 +28,7 @@ async function createBid(app: ReturnType<typeof testApp>, cookie: string) {
       'rfp.txt',
       {
         title: 'TEST harbour bid',
-        company: 'mantu',
+        company: 'rain',
         context: 'Context: The buyer wants the plan in writing.',
       },
     ),
@@ -104,7 +104,7 @@ describe('bid delete', () => {
       `INSERT INTO bids (
         id, tenant_id, title, company, template_id, template_version, rfp_item_id, rfp_text, context,
         created_by, created_at, updated_at
-      ) VALUES (?, 'other', 'TEST other tenant', 'mantu', 'proposal-v1', 1, NULL, '', '', ?, ?, ?)`,
+      ) VALUES (?, 'other', 'TEST other tenant', 'rain', 'proposal-v1', 1, NULL, '', '', ?, ?, ?)`,
     )
       .bind(OTHER, admin.user.id, NOW, NOW)
       .run();

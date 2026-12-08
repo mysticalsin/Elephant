@@ -164,7 +164,7 @@ export function reconLandingIdentity(
   const flag = page.anonymized ? 'Anonymized' : 'Not anonymized';
   if (line(reading.flag) !== flag)
     findings.push('The flag on the page does not match the landing.');
-  if (line(reading.prepared) !== 'Prepared with Vision') {
+  if (line(reading.prepared) !== 'Prepared with Elephant') {
     findings.push('The prepared line on the page does not match the landing.');
   }
   if (line(reading.source) !== line(landingSourceNote(page.origin))) {

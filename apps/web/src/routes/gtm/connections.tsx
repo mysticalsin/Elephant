@@ -14,6 +14,7 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  Server,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -93,6 +94,15 @@ const INTEGRATION_HUB_ITEMS: readonly IntegrationPreset[] = [
     icon: Globe,
   },
   {
+    id: 'smtp_imap',
+    title: 'SMTP / IMAP Mailbox',
+    subtitle: 'Direct domain mail & DNS health',
+    defaultDisplayName: 'Founders Outbound SMTP/IMAP',
+    defaultAccountLabel: 'founders@elephant-gtm.io',
+    defaultScopes: 'mail.send,mail.read,dns.verify',
+    icon: Server,
+  },
+  {
     id: 'zoom',
     title: 'Zoom',
     subtitle: 'Auto-generated meeting links',
@@ -156,6 +166,10 @@ const INTEGRATION_HUB_ITEMS: readonly IntegrationPreset[] = [
     icon: Bot,
   },
 ];
+
+function isConnectionActive(status: string | null | undefined): boolean {
+  return status === 'connected' || status === 'active';
+}
 
 function parseScopes(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === 'string');
@@ -230,7 +244,7 @@ export default function GtmConnectionsPage() {
   const connectedProviders = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of connectionList) {
-      if (c.status === 'connected') {
+      if (isConnectionActive(c.status)) {
         map.set(c.provider, (map.get(c.provider) ?? 0) + 1);
       }
     }
@@ -440,7 +454,7 @@ export default function GtmConnectionsPage() {
                         : 'border-border bg-card hover:border-primary/40 hover:bg-accent/25',
                     )}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
                       <span
                         className={cn(
                           'inline-flex size-9 shrink-0 items-center justify-center rounded-xl border',
@@ -451,7 +465,7 @@ export default function GtmConnectionsPage() {
                       >
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-sm font-semibold text-heading">{item.title}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</p>
                       </div>
@@ -485,13 +499,13 @@ export default function GtmConnectionsPage() {
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="conn-provider">Provider</Label>
                 <select
                   id="conn-provider"
                   value={provider}
                   onChange={(e) => handleProviderDropdownChange(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-input bg-card px-3 text-sm"
+                  className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm"
                 >
                   {SUPPORTED_PROVIDERS.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -500,7 +514,7 @@ export default function GtmConnectionsPage() {
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="conn-name">Display Name</Label>
                 <Input
                   id="conn-name"
@@ -510,7 +524,7 @@ export default function GtmConnectionsPage() {
                   className="h-11 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="conn-label">Account Label</Label>
                 <Input
                   id="conn-label"
@@ -520,7 +534,7 @@ export default function GtmConnectionsPage() {
                   className="h-11 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="conn-scopes">Scopes (comma-separated)</Label>
                 <Input
                   id="conn-scopes"
@@ -529,7 +543,7 @@ export default function GtmConnectionsPage() {
                   className="h-11 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="conn-secret">Token / Key (write-only)</Label>
                 <Input
                   id="conn-secret"
@@ -559,32 +573,34 @@ export default function GtmConnectionsPage() {
             <EmptyState
               icon={Plug}
               title="No active connections"
-              description="Connect Google Workspace, Microsoft 365, Zoom, Cal.diy, LinkedIn, Slack, Rain, or custom MCP servers above."
+              description="Connect Google Workspace, Microsoft 365, SMTP/IMAP, Zoom, Cal.diy, LinkedIn, Slack, Rain, or custom MCP servers above."
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {connectionList.map((conn) => {
                 const scopes = parseScopes(conn.scopes_json);
-                const healthy = conn.status === 'connected' && !conn.last_error_class;
+                const healthy = isConnectionActive(conn.status) && !conn.last_error_class;
                 return (
                   <article
                     key={conn.id}
-                    className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+                    className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
                             {conn.provider.replace(/_/g, ' ')}
                           </p>
                           <h3 className="text-base font-semibold text-heading">
                             {conn.display_name}
                           </h3>
-                          <p className="text-xs text-muted-foreground">{conn.account_label}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {conn.account_label}
+                          </p>
                         </div>
                         <Badge
                           tone={healthy ? 'success' : 'warning'}
-                          className="rounded-[6px] font-mono"
+                          className="shrink-0 rounded-[6px] font-mono"
                         >
                           {conn.status}
                         </Badge>
@@ -651,7 +667,7 @@ export default function GtmConnectionsPage() {
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <h2 className="text-lg font-semibold text-heading">Create Cal.diy Round-Robin Pool</h2>
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="pool-name">Pool Name</Label>
                 <Input
                   id="pool-name"
@@ -661,7 +677,7 @@ export default function GtmConnectionsPage() {
                   className="h-10 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="pool-slug">Booking Slug</Label>
                 <Input
                   id="pool-slug"
@@ -671,7 +687,7 @@ export default function GtmConnectionsPage() {
                   className="h-10 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="pool-url">Cal.diy Base URL</Label>
                 <Input
                   id="pool-url"
@@ -680,7 +696,7 @@ export default function GtmConnectionsPage() {
                   className="h-10 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="pool-members">Host User IDs (CSV)</Label>
                 <Input
                   id="pool-members"
@@ -689,7 +705,7 @@ export default function GtmConnectionsPage() {
                   className="h-10 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <Label htmlFor="pool-duration">Duration (min)</Label>
                 <div className="flex gap-2">
                   <Input
@@ -697,11 +713,11 @@ export default function GtmConnectionsPage() {
                     type="number"
                     value={poolDuration}
                     onChange={(e) => setPoolDuration(e.target.value)}
-                    className="h-10 w-20 text-sm"
+                    className="h-10 w-20 shrink-0 text-sm"
                   />
                   <Button
                     size="sm"
-                    className="flex-1"
+                    className="min-w-0 flex-1"
                     loading={createPool.isPending}
                     onClick={() => void handleCreatePool()}
                   >
@@ -729,26 +745,32 @@ export default function GtmConnectionsPage() {
           <div className="grid gap-4 md:grid-cols-2">
             {poolList.map((pool) => {
               const members = parseMembers(pool.member_user_ids_json);
-              const bookingUrl = `${pool.cal_base_url.replace(/\/+$/, '')}/${pool.slug}`;
+              const liveBookingPath = `/book/${pool.slug}`;
+              const liveBookingUrl =
+                typeof window !== 'undefined' && window.location?.origin
+                  ? `${window.location.origin}${liveBookingPath}`
+                  : liveBookingPath;
               return (
                 <article
                   key={pool.id}
-                  className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+                  className="min-w-0 space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="text-base font-semibold text-heading">{pool.name}</h3>
-                      <p className="font-mono text-xs text-primary">{bookingUrl}</p>
+                      <p className="mt-0.5 break-all font-mono text-xs text-primary">
+                        {liveBookingUrl}
+                      </p>
                     </div>
                     <Badge
                       tone="neutral"
-                      className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                      className="shrink-0 rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
                     >
                       {pool.duration_minutes} min
                     </Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <Users className="size-3.5" aria-hidden="true" />
+                    <Users className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="inline-flex items-center gap-1.5">
                       <span
                         className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
@@ -759,14 +781,20 @@ export default function GtmConnectionsPage() {
                     <span className="font-mono">· Cursor #{pool.round_robin_cursor}</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                    <Button size="sm" variant="primary" asChild>
+                      <a href={liveBookingPath} target="_blank" rel="noreferrer">
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                        Open Booking Page ↗
+                      </a>
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(bookingUrl);
+                        void navigator.clipboard?.writeText(liveBookingUrl);
                         toast.success({
-                          title: 'Booking link copied',
-                          description: bookingUrl,
+                          title: 'Live booking link copied',
+                          description: liveBookingUrl,
                         });
                       }}
                     >

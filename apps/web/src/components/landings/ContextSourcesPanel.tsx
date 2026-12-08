@@ -426,8 +426,7 @@ export function ContextSourcesPanel({
                               {bid.title}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {bid.company === 'mantu' ? 'Mantu' : 'Amaris'} · {bid.coverage.filled}{' '}
-                              of {bid.coverage.total} sections filled
+                              Rain · {bid.coverage.filled} of {bid.coverage.total} sections filled
                             </p>
                           </div>
                           <span className="shrink-0 rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold text-heading">
@@ -522,7 +521,7 @@ export function ContextSourcesPanel({
                 </label>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {customerFacts.length > 0
-                    ? `${customerFacts.length} confirmed ${customer === 'mantu' ? 'Mantu' : 'Amaris'} ${customerFacts.length === 1 ? 'fact' : 'facts'} ready to ground figures and copy.`
+                    ? `${customerFacts.length} confirmed Rain ${customerFacts.length === 1 ? 'fact' : 'facts'} ready to ground figures and copy.`
                     : 'Automatically pulls verified register facts for the chosen customer when available.'}
                 </p>
               </div>

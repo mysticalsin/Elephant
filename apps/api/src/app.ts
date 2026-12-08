@@ -42,6 +42,7 @@ import { growthRoutes } from './routes/growth.js';
 import { gtmRoutes } from './routes/gtm.js';
 import { gtmV2ProxyRoutes } from './routes/gtm-v2-proxy.js';
 import { intentRoutes } from './routes/intent.js';
+import { publicBookingRoutes } from './routes/public-booking.js';
 import { publicDealRoomRoutes } from './routes/public-deal-rooms.js';
 import { publicDocumentRoutes } from './routes/public-documents.js';
 import { publicGrowthRoutes } from './routes/public-growth.js';
@@ -135,11 +136,22 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.use('/api/admin/*', requireAdmin);
   if (deps.config.auth.privateOnly === true) {
     // Private-only mode: every /api/public/* endpoint (except GET/HEAD /api/public/meta needed by
-    // /sign-in) fails closed with 401 unauthenticated unless a signed-in staff session is present.
+    // /sign-in, and /api/public/book/* when Elephant GTM is active) fails closed with 401
+    // unauthenticated unless a signed-in staff session is present.
+    const gtmBookingPublicEnabled =
+      deps.gtmV2Proxy?.embedded === true || Boolean(deps.gtmV2Proxy?.coreUrl);
     app.use('/api/public/*', (c, next) => {
       if (
         (c.req.method === 'GET' || c.req.method === 'HEAD') &&
         c.req.path === '/api/public/meta'
+      ) {
+        return next();
+      }
+      if (
+        gtmBookingPublicEnabled &&
+        /^\/api\/public\/book\/[^/]+$/.test(c.req.path) &&
+        !c.req.path.includes('..') &&
+        !/%(?:2e|2f|5c)/i.test(new URL(c.req.url).pathname)
       ) {
         return next();
       }
@@ -177,6 +189,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', growthRoutes(deps));
   app.route('/', velocityRoutes(deps));
   app.route('/', platformRoutes(deps));
+  app.route('/', publicBookingRoutes(deps));
   app.route('/', publicDocumentRoutes(deps));
   app.route('/', publicDealRoomRoutes(deps));
   app.route('/', publicGtmRoutes(deps));

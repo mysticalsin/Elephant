@@ -184,7 +184,7 @@ export interface FillInput {
 export type ClaimResult = { ok: true } | { ok: false; reason: string };
 
 export function mentionsCompany(value: string): boolean {
-  return /\b(mantu|amaris)\b/i.test(value);
+  return /\brain\b/i.test(value);
 }
 
 export function templateField(id: string): TemplateField | null {

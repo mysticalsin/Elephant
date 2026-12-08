@@ -2,7 +2,8 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v1';
+export const SEED_VERSION = 'v2';
+export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
   | 'companies'
@@ -26,10 +27,13 @@ export type GtmCollection =
   | 'outbox'
   | 'mailboxes'
   | 'linkedin_accounts'
+  | 'linkedin_bridge'
+  | 'voice_profiles'
   | 'inbox_threads'
   | 'inbox_messages'
   | 'agent_runs'
   | 'agent_traces'
+  | 'agent_chat'
   | 'memory_candidates'
   | 'approved_memories'
   | 'security_findings'
@@ -51,6 +55,7 @@ export interface SkillTelemetryEntry {
   is_real_send_fact: boolean;
   royalty_microcents: number;
   outbox_message_id: string;
+  outcome_type?: string;
   created_at: string;
 }
 
@@ -94,6 +99,32 @@ export function randomHex(byteLength: number): string {
     out += byte.toString(16).padStart(2, '0');
   }
   return out;
+}
+
+/** Cryptographically uniform random string from `alphabet` using `crypto.getRandomValues`. */
+export function randomChars(alphabet: string, length: number): string {
+  const n = alphabet.length;
+  const maxValid = Math.floor(256 / n) * n;
+  const buf = new Uint8Array(Math.max(16, length * 2));
+  let out = '';
+  while (out.length < length) {
+    crypto.getRandomValues(buf);
+    for (const byte of buf) {
+      if (byte < maxValid) {
+        out += alphabet[byte % n]!;
+        if (out.length >= length) break;
+      }
+    }
+  }
+  return out;
+}
+
+export function extractD1Client(db: unknown): D1Database {
+  const client = (db as { $client?: D1Database } | null | undefined)?.$client;
+  if (!client) {
+    throw new Error('Embedded GTM runtime requires a D1-compatible Drizzle $client');
+  }
+  return client;
 }
 
 export function nowIso(clockMs: number): string {
@@ -180,6 +211,7 @@ async function runInitialize(
   d1: D1Database,
   tenantId: string,
   seedFn: () => Promise<void>,
+  upgradeFn?: () => Promise<void>,
 ): Promise<void> {
   let seeded: string | null;
   try {
@@ -194,6 +226,29 @@ async function runInitialize(
   await ensureSchema(d1);
   const recheck = await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
+
+  // Non-destructive one-time upgrade for existing v1 tenants
+  if (recheck === 'v1') {
+    const upgradeLock = await d1
+      .prepare(
+        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v2_lock', '1')",
+      )
+      .bind(tenantId)
+      .run();
+    if ((upgradeLock.meta.changes ?? 0) === 0) return;
+    try {
+      if (upgradeFn) await upgradeFn();
+      await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
+    } catch (err) {
+      await d1
+        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v2_lock'")
+        .bind(tenantId)
+        .run()
+        .catch(() => undefined);
+      throw err;
+    }
+    return;
+  }
 
   // Atomic SQLite-level lock prevents duplicate seeding across concurrent isolates
   const lockRes = await d1
@@ -221,13 +276,14 @@ async function runInitialize(
 }
 
 /**
- * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v1'`).
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v2'`).
  * Coalesces concurrent requests in-isolate and guards cross-isolate races atomically.
  */
 export async function ensureInitialized(
   d1: D1Database,
   tenantId: string,
   seedFn: () => Promise<void>,
+  upgradeFn?: () => Promise<void>,
 ): Promise<void> {
   const inflight = inFlightInitByTenant.get(tenantId);
   if (inflight) {
@@ -235,7 +291,7 @@ export async function ensureInitialized(
     return;
   }
 
-  const task = runInitialize(d1, tenantId, seedFn).finally(() => {
+  const task = runInitialize(d1, tenantId, seedFn, upgradeFn).finally(() => {
     if (inFlightInitByTenant.get(tenantId) === task) {
       inFlightInitByTenant.delete(tenantId);
     }

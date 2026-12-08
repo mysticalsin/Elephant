@@ -25,7 +25,7 @@ export const LANDING_ARCHETYPES = [
 ] as const;
 
 export type LandingArchetype = (typeof LANDING_ARCHETYPES)[number];
-export type LandingCustomer = 'mantu' | 'amaris';
+export type LandingCustomer = 'rain';
 export type LandingMotionProfile = 'restrained' | 'editorial' | 'kinetic' | 'off';
 
 export type ArchetypeHeroLayout =
@@ -452,7 +452,7 @@ function decodeSafe(value: string): string {
 }
 
 function collectSensitivePhrases(values: readonly (string | undefined)[]): string[] {
-  const phrases = new Set<string>(['mantu', 'amaris', 'montu']);
+  const phrases = new Set<string>(['rain', 'montu']);
   for (const raw of values) {
     const cleaned = documentLine(raw ?? '');
     if (cleaned.length < 3) continue;
@@ -522,8 +522,8 @@ function scrubText(
 function slugPart(raw: string): string {
   return normalizeText(raw)
     .replace(/&/g, ' and ')
-    .replace(/\bmontu\b/g, 'mantu')
-    .replace(/montu/g, 'mantu')
+    .replace(/\bmontu\b/g, 'rain')
+    .replace(/montu/g, 'rain')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 }
@@ -538,10 +538,10 @@ export function makeLandingSlug(
 ): string {
   const canonical = canonicalLandingSlug(customer);
   const rawCustomer = canonical ?? slugPart(customer);
-  const customerSegment = rawCustomer.replace(/montu/g, 'mantu');
-  const titleSegment = slugPart(recipientOrTitle).replace(/montu/g, 'mantu');
+  const customerSegment = rawCustomer.replace(/montu/g, 'rain');
+  const titleSegment = slugPart(recipientOrTitle).replace(/montu/g, 'rain');
   const suffixSegment = slugPart(idSuffix ?? '')
-    .replace(/montu/g, 'mantu')
+    .replace(/montu/g, 'rain')
     .slice(0, 16);
 
   const prefix = customerSegment;
@@ -567,7 +567,7 @@ export function makeLandingSlug(
   }
 
   combined = combined
-    .replace(/montu/g, 'mantu')
+    .replace(/montu/g, 'rain')
     .replace(/-{2,}/g, '-')
     .replace(/^-+|-+$/g, '');
   return combined === '' ? 'landing' : combined;
@@ -719,7 +719,7 @@ export function rankVisionVideosForContext(input: RankVisionVideosInput): Ranked
 
     if (!anonymized && customerNorm !== '' && customersNorm.some((c) => c.includes(customerNorm))) {
       score += 6;
-      reasons.push(`Tagged in ${customerNorm === 'mantu' ? 'Mantu' : 'Amaris'} library`);
+      reasons.push('Tagged in Rain library');
     }
 
     if (queryTokens.size > 0) {

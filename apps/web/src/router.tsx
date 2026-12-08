@@ -284,6 +284,12 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/book/:slug',
+    lazy: () => loadDefault(() => import('@/routes/book')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [

@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  Copy,
   Loader2,
   RotateCcw,
   ShieldCheck,
@@ -323,8 +324,9 @@ export function ElephantCommandCenter() {
     let email = 0;
     let linkedin = 0;
     for (const draft of pendingDrafts) {
-      if (draft.channel.toLowerCase() === 'linkedin') linkedin += 1;
-      else email += 1;
+      const channel = draft.channel.toLowerCase();
+      if (channel.includes('linkedin')) linkedin += 1;
+      else if (channel === 'email') email += 1;
     }
     return { email, linkedin };
   }, [pendingDrafts]);
@@ -463,6 +465,24 @@ export function ElephantCommandCenter() {
   }
 
   const libraryHref = canAdminVideos ? '/admin/videos' : '/screenings';
+  const bookingPath = '/book/founders-discovery';
+
+  async function handleCopyBookingLink() {
+    const fullUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}${bookingPath}` : bookingPath;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      toast.success({
+        title: 'Booking link copied',
+        description: fullUrl,
+      });
+    } catch {
+      toast.error({
+        title: 'Could not copy booking link',
+        description: `Open ${bookingPath} directly to test scheduling.`,
+      });
+    }
+  }
 
   return (
     <div className="grid gap-8">
@@ -486,13 +506,30 @@ export function ElephantCommandCenter() {
               CRM, and queue human-reviewed Email and LinkedIn drafts.
             </p>
           </div>
-          <Link
-            to="/gtm/agent"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
-          >
-            <span>Open Agent Lenses</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyBookingLink()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
+            >
+              <Copy className="size-3.5 text-pousse" aria-hidden="true" />
+              <span>Copy Booking Link</span>
+            </button>
+            <Link
+              to={bookingPath}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-pousse/45 bg-pousse/15 px-3.5 text-xs font-semibold text-pousse transition-colors hover:bg-pousse/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
+            >
+              <Calendar className="size-3.5" aria-hidden="true" />
+              <span>Open Booking Page</span>
+            </Link>
+            <Link
+              to="/gtm/agent"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pousse"
+            >
+              <span>Open Agent Lenses</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
         <form onSubmit={(e) => void handleBriefSubmit(e)} className="mt-6 grid gap-4">

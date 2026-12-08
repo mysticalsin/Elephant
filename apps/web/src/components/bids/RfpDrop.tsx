@@ -26,11 +26,11 @@ function plainDropError(message: string): string {
   }
 }
 
-/** Drop an RFP. The title comes from the file name. Company defaults to Mantu. */
+/** Drop an RFP. The title comes from the file name. Company defaults to Rain. */
 export function RfpDrop() {
   const create = useCreateBid();
   const navigate = useNavigate();
-  const [company, setCompany] = useState<(typeof FACT_COMPANIES)[number]>('mantu');
+  const [company, setCompany] = useState<(typeof FACT_COMPANIES)[number]>('rain');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 

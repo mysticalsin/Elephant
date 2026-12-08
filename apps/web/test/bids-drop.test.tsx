@@ -10,7 +10,7 @@ const draft = {
   bid: {
     id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
     title: 'harbour rfp',
-    company: 'mantu',
+    company: 'rain',
     templateId: 'proposal-v1',
     templateVersion: 1,
     updatedAt: 1,
@@ -45,7 +45,7 @@ const draft = {
     origin: 'local-sample',
     note: 'These stories are a local sample. Spotlight Rev is not connected, so nothing was pulled from it.',
     title: 'The operations review, watched before the bid',
-    summary: 'Mantu asked for the warehouse story in the room.',
+    summary: 'Rain asked for the warehouse story in the room.',
     work: ['A short operations film cut for the review.'],
   },
 };
@@ -69,7 +69,7 @@ describe('bid pipeline drop', () => {
           return json({
             user: {
               id: '01B',
-              email: 'ada@mantu.com',
+              email: 'ada@rain.app',
               name: 'Ada',
               role: 'admin',
               sections: ['bid', 'bid.qualify', 'knowledge'],
@@ -88,8 +88,7 @@ describe('bid pipeline drop', () => {
     renderRoutes(createRoutes, ['/bids']);
     const page = await screen.findByTestId('bids-page');
     expect(within(page).queryByRole('option', { name: 'Montu' })).not.toBeInTheDocument();
-    expect(within(page).getByRole('option', { name: 'Mantu' })).toBeInTheDocument();
-    expect(within(page).getByRole('option', { name: 'Amaris' })).toBeInTheDocument();
+    expect(within(page).getByRole('option', { name: 'Rain' })).toBeInTheDocument();
     expect(within(page).queryByLabelText('Provider')).not.toBeInTheDocument();
     expect(within(page).queryByLabelText('Key')).not.toBeInTheDocument();
     expect(within(page).queryByRole('button', { name: 'Save key' })).not.toBeInTheDocument();

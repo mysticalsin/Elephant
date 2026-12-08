@@ -6,7 +6,7 @@ import { json, renderRoutes, stubApi } from '../../test/helpers';
 import DocSharePage from './doc-share';
 
 const page = composePage({
-  customer: 'amaris',
+  customer: 'rain',
   story: storySource(null),
   meeting: meetingSource(null),
   news: newsSource(null),
@@ -20,7 +20,7 @@ describe('shared landing document', () => {
       '/api/public/d/tok': () =>
         json({
           title: 'The film stays in the room.',
-          page: 'amaris',
+          page: 'rain',
           passwordRequired: false,
           signIn: 'otp',
         }),
@@ -52,7 +52,7 @@ describe('shared landing document', () => {
       '/api/public/d/tok': () =>
         json({
           title: 'The film stays in the room.',
-          page: 'amaris',
+          page: 'rain',
           passwordRequired: false,
           signIn: 'cloudflare-access',
         }),
@@ -62,7 +62,7 @@ describe('shared landing document', () => {
     renderRoutes([{ path: '/d/:token', element: <DocSharePage /> }], ['/d/tok']);
     expect(await screen.findByRole('link', { name: 'Landing page' })).toHaveAttribute(
       'href',
-      '/for/amaris',
+      '/for/rain',
     );
   });
 
@@ -71,7 +71,7 @@ describe('shared landing document', () => {
     const region = await screen.findByRole('region', { name: 'Document' });
     expect(within(region).getByRole('heading', { name: 'Anonymized' })).toBeVisible();
     expect(within(region).getByText('No')).toBeVisible();
-    expect(within(region).getByText(/mailing finished explainers/)).toBeVisible();
+    expect(within(region).getByText(/warehouse story in the room/)).toBeVisible();
   });
 
   it('keeps the document files with the document', async () => {
@@ -92,22 +92,22 @@ describe('shared landing document', () => {
   });
 
   it('shows the pictures and films the file contains', async () => {
-    const montu = composePage({
-      customer: 'mantu',
+    const rainPage = composePage({
+      customer: 'rain',
       story: storySource(null),
       meeting: meetingSource(null),
       news: newsSource(null),
     });
-    expect(montu).not.toBeNull();
+    expect(rainPage).not.toBeNull();
     stubApi({
       '/api/public/d/tok': () =>
         json({
           title: 'The film stays in the room.',
-          page: 'mantu',
+          page: 'rain',
           passwordRequired: false,
           signIn: 'otp',
         }),
-      '/api/public/d/tok/view': () => json({ page: montu, download: true, watermark: null }),
+      '/api/public/d/tok/view': () => json({ page: rainPage, download: true, watermark: null }),
     });
     renderRoutes([{ path: '/d/:token', element: <DocSharePage /> }], ['/d/tok']);
     const region = await screen.findByRole('region', { name: 'Document' });
@@ -116,7 +116,7 @@ describe('shared landing document', () => {
     expect(picture).not.toBeNull();
     expect(picture).toHaveAttribute('src', '/brand/symbol-white.png');
     expect(film).not.toBeNull();
-    expect(film).toHaveAttribute('src', '/landings/mantu.mp4');
+    expect(film).toHaveAttribute('src', '/landings/rain.mp4');
   });
 
   it('drops the previous share before the next link loads', async () => {
@@ -125,7 +125,7 @@ describe('shared landing document', () => {
       release = resolve;
     });
     const next = composePage({
-      customer: 'mantu',
+      customer: 'rain',
       story: storySource(null),
       meeting: meetingSource(null),
       news: newsSource(null),
@@ -134,7 +134,7 @@ describe('shared landing document', () => {
       '/api/public/d/tok': () =>
         json({
           title: 'The film stays in the room.',
-          page: 'amaris',
+          page: 'rain',
           passwordRequired: false,
           signIn: 'otp',
         }),
@@ -143,7 +143,7 @@ describe('shared landing document', () => {
         gate.then(() =>
           json({
             title: 'The next room.',
-            page: 'mantu',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           }),
@@ -156,7 +156,7 @@ describe('shared landing document', () => {
     await router.navigate('/d/next');
     await screen.findByText('Loading');
     expect(screen.queryByText('Watermark ada@example.com')).not.toBeInTheDocument();
-    expect(screen.queryByText(/mailing finished explainers/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/warehouse story in the room/)).not.toBeInTheDocument();
     release();
     expect(
       await screen.findByRole('heading', {
@@ -196,7 +196,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -242,7 +242,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -287,7 +287,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -327,7 +327,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: true,
             signIn: 'otp',
           });
@@ -364,7 +364,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: true,
             signIn: 'otp',
           });
@@ -405,7 +405,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -449,7 +449,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -494,7 +494,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });
@@ -537,7 +537,7 @@ describe('shared landing document', () => {
         if (path === '/api/public/d/tok' && method === 'GET') {
           return json({
             title: 'The film stays in the room.',
-            page: 'amaris',
+            page: 'rain',
             passwordRequired: false,
             signIn: 'otp',
           });

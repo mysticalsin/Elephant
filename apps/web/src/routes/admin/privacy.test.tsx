@@ -13,7 +13,7 @@ describe('privacy header', () => {
     expect(screen.getByRole('button', { name: 'Export data' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Erase data' })).toBeInTheDocument();
     expect(
-      screen.getByText('The person who watched a screening, not a Mantu colleague.'),
+      screen.getByText('The person who watched a screening, not a Rain colleague.'),
     ).toBeInTheDocument();
     expect(screen.queryByText(HEADER)).not.toBeInTheDocument();
   });

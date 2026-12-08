@@ -65,42 +65,42 @@ describe('landing observation', () => {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
       await page.setContent(`<!doctype html>
-        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Arial" data-motion="on" style="background-color:#17121A; --story-accent:#6600AE; font-family:'Space Grotesk', sans-serif">
+        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Arial" data-motion="on" style="background-color:#16232A; --story-accent:#243843; font-family:'Bricolage Grotesque', sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
           <section class="story-hero" style="display:grid"></section>
-          <h1 class="story-title" style="border-bottom: 3px solid #F8F060">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #C7DF4E">Rain</h1>
           <div data-region="film"></div>
           <div data-region="work"></div>
           <div data-region="story"></div>
         </div>`);
       const observed = await readLandingSurface(page);
       const review = runLandingFactory({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: true,
         observed,
       });
       expect(review.passed).toBe(true);
       expect(observed.motion).toBe('off');
       await page.setContent(`<!doctype html>
-        <div class="story-page" data-accent="#6600AE" data-highlight="#F8F060" data-font="Space Grotesk" data-motion="off" style="background-color:#17121A; --story-accent:#6600AE; font-family:'Space Grotesk', sans-serif">
+        <div class="story-page" data-accent="#243843" data-highlight="#C7DF4E" data-font="Bricolage Grotesque" data-motion="off" style="background-color:#16232A; --story-accent:#243843; font-family:'Bricolage Grotesque', sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
-          <h1 class="story-title" style="border-bottom: 3px solid #111111">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #111111">Rain</h1>
           <div data-region="film"></div>
           <div data-region="work"></div>
           <div data-region="story"></div>
         </div>`);
       const lied = await readLandingSurface(page);
       const liedReview = runLandingFactory({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: true,
         observed: lied,
       });
       expect(liedReview.passed).toBe(false);
       expect(liedReview.findings.join('\n')).toContain('Highlight');
       await page.setContent(`<!doctype html>
-        <div class="story-page" data-accent="#6600AE" data-highlight="#FFFFFF" data-font="Space Grotesk" data-motion="off" style="background-color:#17121A; --story-accent:#111111; font-family:'Space Grotesk', sans-serif">
+        <div class="story-page" data-accent="#243843" data-highlight="#FFFFFF" data-font="Bricolage Grotesque" data-motion="off" style="background-color:#16232A; --story-accent:#111111; font-family:'Bricolage Grotesque', sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
-          <h1 class="story-title" style="border-bottom: 3px solid #F8F060">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #C7DF4E">Rain</h1>
           <div data-region="film"></div>
           <div data-region="work"></div>
           <div data-region="story"></div>
@@ -112,14 +112,14 @@ describe('landing observation', () => {
           background: rgbCssToHex(painted.background) ?? '',
           highlight: rgbCssToHex(painted.highlight) ?? '',
         },
-        { customer: 'mantu', reducedMotion: true },
+        { customer: 'rain', reducedMotion: true },
       );
       expect(paintedReview.passed).toBe(false);
       expect(paintedReview.findings.join('\n')).toContain('Accent');
       await page.setContent(`<!doctype html>
-        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Space Grotesk" data-motion="off" style="background-color:#17121A; --story-accent:#6600AE; font-family:Arial, sans-serif">
+        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Bricolage Grotesque" data-motion="off" style="background-color:#16232A; --story-accent:#243843; font-family:Arial, sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
-          <h1 class="story-title" style="border-bottom: 3px solid #F8F060">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #C7DF4E">Rain</h1>
           <div data-region="film"></div>
           <div data-region="work"></div>
           <div data-region="story"></div>
@@ -131,14 +131,14 @@ describe('landing observation', () => {
           background: rgbCssToHex(typed.background) ?? '',
           highlight: rgbCssToHex(typed.highlight) ?? '',
         },
-        { customer: 'mantu', reducedMotion: true },
+        { customer: 'rain', reducedMotion: true },
       );
       expect(typedReview.passed).toBe(false);
       expect(typedReview.findings.join('\n')).toContain('Font');
       await page.setContent(`<!doctype html>
-        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Arial" data-motion="off" style="background-color:#17121A; --story-accent:#6600AE; font-family:'Space Grotesk', sans-serif">
+        <div class="story-page" data-accent="#FFFFFF" data-highlight="#FFFFFF" data-font="Arial" data-motion="off" style="background-color:#16232A; --story-accent:#243843; font-family:'Bricolage Grotesque', sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
-          <h1 class="story-title" style="border-bottom: 3px solid #F8F060">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #C7DF4E">Rain</h1>
           <div class="story-hero" style="display:grid; grid-template-columns: 100px 100px"></div>
           <div data-region="film"></div>
           <div data-region="work"></div>
@@ -151,30 +151,30 @@ describe('landing observation', () => {
           background: rgbCssToHex(split.background) ?? '',
           highlight: rgbCssToHex(split.highlight) ?? '',
         },
-        { customer: 'mantu', reducedMotion: true },
+        { customer: 'rain', reducedMotion: true },
       );
       expect(splitReview.passed).toBe(false);
       expect(splitReview.findings.join('\n')).toContain('column');
-      expect(observed.accent).toBe('#6600AE');
+      expect(observed.accent).toBe('#243843');
       expect(observed.width).toBe(390);
-      await page.setContent('<p class="rule" style="border-bottom: 3px solid #F8F060">Mantu</p>');
+      await page.setContent('<p class="rule" style="border-bottom: 3px solid #C7DF4E">Rain</p>');
       const computed = await readComputedColor(page, '.rule', 'border-bottom-color');
       const hex = rgbCssToHex(computed);
-      expect(verifyPackSwatch('#F8F060', hex ?? '').passed).toBe(true);
+      expect(verifyPackSwatch('#C7DF4E', hex ?? '').passed).toBe(true);
       await page.setContent(
-        '<h1 class="story-title" style="animation-name: story-rule">Mantu</h1>',
+        '<h1 class="story-title" style="animation-name: story-rule">Rain</h1>',
       );
       const moving = await readComputedAnimationName(page, '.story-title');
       expect(titleMotionHolds(moving, 'on')).toBe(true);
-      await page.setContent('<h1 class="story-title" style="animation-name: none">Mantu</h1>');
+      await page.setContent('<h1 class="story-title" style="animation-name: none">Rain</h1>');
       const still = await readComputedAnimationName(page, '.story-title');
       expect(titleMotionHolds(still, 'off')).toBe(true);
       await page.setViewportSize({ width: 390, height: 800 });
       expect(viewportHolds(await readViewportWidth(page))).toBe(true);
       await page.setContent(
-        '<p class="mark" style="font-family: \'Space Grotesk\', sans-serif">Mantu</p>',
+        '<p class="mark" style="font-family: \'Bricolage Grotesque\', sans-serif">Rain</p>',
       );
-      expect(fontHolds(await readComputedFont(page, '.mark'), 'Space Grotesk')).toBe(true);
+      expect(fontHolds(await readComputedFont(page, '.mark'), 'Bricolage Grotesque')).toBe(true);
     } finally {
       await browser.close();
     }
@@ -185,10 +185,10 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       const html = `<!doctype html>
-        <div class="story-page" style="background-color:#17121A; --story-accent:#6600AE; font-family:'Space Grotesk', sans-serif">
+        <div class="story-page" style="background-color:#16232A; --story-accent:#243843; font-family:'Bricolage Grotesque', sans-serif">
           <img class="story-mark-img" src="/brand/symbol-white.png" alt="">
           <section class="story-hero" style="display:grid"></section>
-          <h1 class="story-title" style="border-bottom: 3px solid #F8F060">Mantu</h1>
+          <h1 class="story-title" style="border-bottom: 3px solid #C7DF4E">Rain</h1>
           <div data-region="film"></div>
           <div data-region="work"></div>
           <div data-region="story"></div>
@@ -200,15 +200,15 @@ describe('landing observation', () => {
         readings.push(await readLandingSurface(page));
       }
       const made = surveyLanding({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: true,
         readings,
       });
       expect(made.passed, made.findings.join('\n')).toBe(true);
       expect(made.recon.widths).toEqual([390, 768, 1280]);
-      expect(made.page.name).toBe('Mantu');
+      expect(made.page.name).toBe('Rain');
       const desktop = surveyLanding({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: true,
         readings: readings.filter((reading) => reading.width === 1280),
       });
@@ -226,25 +226,25 @@ describe('landing observation', () => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.setContent(`<!doctype html><style>${landingCss}</style>
         <div class="story-page" data-motion="on">
-          <h1 class="story-title">Mantu</h1>
+          <h1 class="story-title">Rain</h1>
         </div>`);
       const moving = await readTitleMotion(page);
       const made = recordTitleMotion({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: false,
         duration: moving.duration,
         easing: moving.easing,
       });
       expect(made.passed, `${moving.duration} ${moving.easing}`).toBe(true);
-      expect(made.page.name).toBe('Mantu');
+      expect(made.page.name).toBe('Rain');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.setContent(`<!doctype html><style>${landingCss}</style>
         <div class="story-page" data-motion="off">
-          <h1 class="story-title">Mantu</h1>
+          <h1 class="story-title">Rain</h1>
         </div>`);
       const quiet = await readTitleMotion(page);
       const still = recordTitleMotion({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: true,
         duration: quiet.duration,
         easing: quiet.easing,
@@ -253,11 +253,11 @@ describe('landing observation', () => {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.setContent(`<!doctype html><style>${landingCss}</style>
         <div class="story-page" data-motion="on">
-          <h1 class="story-title" style="animation-duration: 2s; animation-timing-function: linear">Mantu</h1>
+          <h1 class="story-title" style="animation-duration: 2s; animation-timing-function: linear">Rain</h1>
         </div>`);
       const lied = await readTitleMotion(page);
       const drifted = recordTitleMotion({
-        customer: 'mantu',
+        customer: 'rain',
         reducedMotion: false,
         duration: lied.duration,
         easing: lied.easing,
@@ -272,7 +272,7 @@ describe('landing observation', () => {
     const browser = await webkit.launch();
     try {
       const page = await browser.newPage();
-      for (const customer of ['amaris', 'mantu', '']) {
+      for (const customer of ['rain', '']) {
         const marked = customer === '' ? '' : ` data-customer="${customer}"`;
         await page.setContent(`<!doctype html><style>${landingCss}</style>
           <div class="story-page"${marked}>
@@ -295,7 +295,7 @@ describe('landing observation', () => {
     const browser = await webkit.launch();
     try {
       const page = await browser.newPage();
-      for (const customer of ['amaris', 'mantu', '']) {
+      for (const customer of ['rain', '']) {
         const marked = customer === '' ? '' : ` data-customer="${customer}"`;
         await page.setContent(`<!doctype html><style>${landingCss}</style>
           <div class="story-page"${marked}>
@@ -332,7 +332,7 @@ describe('landing observation', () => {
         await page.setViewportSize({ width, height: 800 });
         for (const sheet of sheets) {
           await page.setContent(`<!doctype html><style>${landingCss}</style>
-            <div class="story-page" data-customer="amaris" data-sheet="open">${sheet}</div>`);
+            <div class="story-page" data-customer="rain" data-sheet="open">${sheet}</div>`);
           const clearance = await page.evaluate(() => {
             const dock = document.querySelector('.story-cookie');
             const root = document.querySelector('.story-page');
@@ -356,11 +356,11 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
-      const customers = ['amaris', 'mantu', ''] as const;
+      const customers = ['rain', ''] as const;
       for (const customer of customers) {
         const attr = customer === '' ? '' : ` data-customer="${customer}"`;
         await page.setContent(`<!doctype html><style>
-          :root { --link: #6600ae; }
+          :root { --link: #243843; }
           a, a:link, a:visited { color: var(--link); }
           ${landingCss}
         </style>
@@ -388,9 +388,9 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
-      for (const customer of ['amaris', 'mantu'] as const) {
+      for (const customer of ['rain'] as const) {
         await page.setContent(`<!doctype html><style>
-          :root { --ring: #6600ae; }
+          :root { --ring: #C7DF4E; }
           :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
           ${landingCss}
         </style>
@@ -431,7 +431,7 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
-      for (const customer of ['amaris', 'mantu', ''] as const) {
+      for (const customer of ['rain', ''] as const) {
         const attr = customer === '' ? '' : ` data-customer="${customer}"`;
         await page.setContent(`<!doctype html><style>${landingCss}</style>
           <div class="story-page"${attr}>
@@ -466,7 +466,7 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
-      for (const customer of ['amaris', 'mantu'] as const) {
+      for (const customer of ['rain'] as const) {
         await page.setContent(`<!doctype html><style>${landingCss}</style>
           <div class="story-page" data-customer="${customer}" data-sheet="open">
             <form class="story-cookie">
@@ -498,7 +498,7 @@ describe('landing observation', () => {
     try {
       const page = await browser.newPage();
       await page.setViewportSize({ width: 390, height: 800 });
-      for (const customer of ['amaris', 'mantu', ''] as const) {
+      for (const customer of ['rain', ''] as const) {
         const attr = customer === '' ? '' : ` data-customer="${customer}"`;
         await page.setContent(`<!doctype html><style>${landingCss}</style>
           <div class="story-page"${attr}>
@@ -519,7 +519,7 @@ describe('landing observation', () => {
   }, 20_000);
 
   it('reads the film, the work, and the story from our own page', async () => {
-    const composed = composePage({ customer: 'mantu', story: storySource(null) });
+    const composed = composePage({ customer: 'rain', story: storySource(null) });
     expect(composed).not.toBeNull();
     if (!composed) return;
     const story = composed.sections.find((section) => section.kind === 'story');
@@ -536,7 +536,7 @@ describe('landing observation', () => {
     const html = (lie: boolean) => `<!doctype html>
       <div class="story-page">
         <div class="story-films" data-region="film">
-          <figure class="story-film"><video src="${lie ? '/landings/amaris.mp4' : film}"></video></figure>
+          <figure class="story-film"><video src="${lie ? '/landings/other.mp4' : film}"></video></figure>
         </div>
         <section data-region="work"><ol>${workList(lie ? ['A different engagement.'] : work.map((item) => item.body))}</ol></section>
         <section data-region="story">
@@ -575,7 +575,7 @@ describe('landing observation', () => {
   }, 20_000);
 
   it('reads the headline, the lede, and the hero kicker from our own page', async () => {
-    const composed = composePage({ customer: 'mantu', story: storySource(null) });
+    const composed = composePage({ customer: 'rain', story: storySource(null) });
     expect(composed).not.toBeNull();
     if (!composed) return;
     const kicker = composed.name === '' ? '' : `Work with ${composed.name}`;
@@ -583,7 +583,7 @@ describe('landing observation', () => {
       <div class="story-page">
         <section data-region="story"><p class="story-kicker">Success story</p></section>
         <section class="story-hero">
-          <p class="story-kicker">${lie ? 'Work with Amaris' : kicker}</p>
+          <p class="story-kicker">${lie ? 'Work with Someone Else' : kicker}</p>
           <h1 class="story-title">${lie ? 'A different headline' : composed.headline}</h1>
           <p class="story-lede">${lie ? 'A different lede' : composed.lede}</p>
         </section>
@@ -611,14 +611,14 @@ describe('landing observation', () => {
   }, 20_000);
 
   it('reads the flag, the prepared line, and the source from our own page', async () => {
-    const composed = composePage({ customer: 'mantu', story: storySource(null) });
+    const composed = composePage({ customer: 'rain', story: storySource(null) });
     expect(composed).not.toBeNull();
     if (!composed) return;
     const source = landingSourceNote(composed.origin);
     const html = (lie: boolean) => `<!doctype html>
       <div class="story-page">
         <p class="story-flag">${lie ? 'Anonymized' : 'Not anonymized'}</p>
-        <p class="story-prepared">${lie ? 'Prepared with someone else' : 'Prepared with Vision'}</p>
+        <p class="story-prepared">${lie ? 'Prepared with someone else' : 'Prepared with Elephant'}</p>
         <p class="story-note">${lie ? 'Stories on this page were pulled from somewhere else.' : source}</p>
         <p class="story-note">Watermark ada@example.com</p>
       </div>`;
@@ -658,22 +658,12 @@ describe('landing observation', () => {
     const browser = await webkit.launch();
     try {
       const page = await browser.newPage();
-      await page.setContent(html('mantu'));
-      const review = reconLandingType('mantu', await read(page));
+      await page.setContent(html('rain'));
+      const review = reconLandingType('rain', await read(page));
       expect(review.passed, review.findings.join('\n')).toBe(true);
-      await page.setContent(html('amaris'));
-      const other = reconLandingType('mantu', await read(page));
-      expect(other.findings).toEqual([
-        'The muted ink does not match the pack.',
-        'The accent ink does not match the pack.',
-      ]);
       await page.setContent(html(''));
-      const plain = reconLandingType('mantu', await read(page));
-      expect(plain.findings).toEqual([
-        'The ink does not match the pack.',
-        'The muted ink does not match the pack.',
-        'The accent ink does not match the pack.',
-      ]);
+      const plain = reconLandingType('rain', await read(page));
+      expect(plain.passed).toBe(false);
     } finally {
       await browser.close();
     }

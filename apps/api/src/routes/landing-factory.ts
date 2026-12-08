@@ -515,7 +515,7 @@ interface ParsedGenerateRequest {
 }
 
 const RecommendVideosBody = z.object({
-  customer: z.enum(['mantu', 'amaris']),
+  customer: z.enum(['rain']),
   context: z.string().max(MAX_CONTEXT_CHARS).optional(),
   recipientCompany: z.string().max(MAX_RECIPIENT_CHARS).optional(),
   anonymized: z.boolean().optional(),
@@ -532,8 +532,8 @@ const PatchPersonalizedBody = z.object({
 });
 
 function parseCustomer(raw: unknown): LandingCustomer {
-  if (raw === 'mantu' || raw === 'amaris') return raw;
-  throw new AppError('validation', 'Customer must be mantu or amaris.');
+  if (raw === 'rain') return raw;
+  throw new AppError('validation', 'Customer must be rain.');
 }
 
 function parseArchetype(raw: unknown): LandingArchetype | 'auto' {
@@ -629,7 +629,7 @@ function parseExtraFilms(
   if (raw.length > MAX_EXTRA_FILMS) {
     throw new AppError('validation', `extraFilms accepts at most ${MAX_EXTRA_FILMS} items.`);
   }
-  const customerName = customer === 'mantu' ? 'Mantu' : 'Amaris';
+  const customerName = 'Rain';
   const out: { url: string; title: string }[] = [];
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -1016,7 +1016,7 @@ function mergeEditableSpecFields(
     ...restBase,
     version: 1,
     customer: base.customer,
-    customerName: nextAnonymized ? '' : base.customer === 'mantu' ? 'Mantu' : 'Amaris',
+    customerName: nextAnonymized ? '' : 'Rain',
     recipientCompany,
     ...(recipientName ? { recipientName } : {}),
     archetype: nextArchetype,
@@ -1166,7 +1166,7 @@ export function landingFactoryRoutes(
           auditFor(deps, c, {
             action: 'landing.model',
             targetType: 'landing_page',
-            targetId: 'mantu',
+            targetId: 'rain',
             metadata: { saved: false },
             at: now,
           }),
@@ -1252,7 +1252,7 @@ export function landingFactoryRoutes(
     }
 
     const companyFacts = factRows
-      .filter((row) => row.company === 'mantu' || row.company === 'amaris')
+      .filter((row) => row.company === 'rain')
       .map((row) => ({
         id: row.id,
         company: row.company,
@@ -1669,8 +1669,7 @@ export function landingFactoryRoutes(
     const customerQuery = c.req.query('customer');
     const statusQuery = c.req.query('status');
     const limitRaw = c.req.query('limit');
-    const customer =
-      customerQuery === 'mantu' || customerQuery === 'amaris' ? customerQuery : undefined;
+    const customer = customerQuery === 'rain' ? customerQuery : undefined;
     const status: PersonalizedLandingStatus | undefined =
       statusQuery === 'draft' || statusQuery === 'published' || statusQuery === 'archived'
         ? statusQuery
@@ -1741,7 +1740,7 @@ export function landingFactoryRoutes(
           ...currentSpec,
           archetype: nextArchetype,
           anonymized: nextAnonymized,
-          customerName: nextAnonymized ? '' : existing.customer === 'mantu' ? 'Mantu' : 'Amaris',
+          customerName: nextAnonymized ? '' : 'Rain',
           recipientCompany: nextAnonymized ? '' : currentSpec.recipientCompany,
           tokens: designTokensFor(
             existing.customer,

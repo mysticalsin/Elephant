@@ -1,22 +1,22 @@
 # Privacy notice (customer-facing)
 
-This is the text a customer sees on the viewer page (`/s/<token>/privacy`, source: `apps/web/src/components/viewer/PrivacyNotice.tsx`), with the short version shown beside the email field. If you change the page, change this file in the same commit. The contact address comes from the `PRIVACY_CONTACT_EMAIL` variable (default `privacy@mantu.com`).
+This is the text a customer sees on the viewer page (`/s/<token>/privacy`, source: `apps/web/src/components/viewer/PrivacyNotice.tsx`), with the short version shown beside the email field. If you change the page, change this file in the same commit. The contact address comes from the `PRIVACY_CONTACT_EMAIL` variable (default `privacy@rain.app`).
 
-Before this text goes live in a customer-facing channel, the Mantu DPO reviews it. This file is not legal advice.
+Before this text goes live in a customer-facing channel, the Rain DPO reviews it. This file is not legal advice.
 
 ---
 
 ## Short version (verify step)
 
-We keep your email address, and what you watch is kept only after you allow it (when you open and play a video, and for how long), so the sender knows the videos were seen, and a shortened IP address to protect access. We keep this for 24 months. Mantu Group is responsible for your data. Read the full privacy notice.
+We keep your email address, and what you watch is kept only after you allow it (when you open and play a video, and for how long), so the sender knows the videos were seen, and a shortened IP address to protect access. We keep this for 24 months. Rain is responsible for your data. Read the full privacy notice.
 
 ## Privacy notice
 
-How Vision handles your data when you watch a Mantu screening.
+How Elephant handles your data when you watch a Rain screening.
 
 ### Who is responsible
 
-Mantu Group is the controller of the personal data described here. Vision is the secure video library Mantu uses to share videos with customers.
+Rain is the controller of the personal data described here. Elephant is the secure video library Rain uses to share videos with customers.
 
 ### What we collect
 
@@ -25,7 +25,7 @@ Mantu Group is the controller of the personal data described here. Vision is the
 - Viewing activity is recorded only after you allow it in the screening. If you withdraw that permission, we erase the viewing activity already stored for you on that screening, the numbers you entered, the mark that you opened the room, and any champion-brief text, and we replace your last visit time with the time you said no. Your choice (allow or no) is kept as a record. We also record that the erasure happened: a one-way hash of the viewer id, how many viewing rows were removed, and the time, without your email address or the viewer id. You can withdraw that permission at any time.
 - A shortened IP address (its last part is removed), for security.
 - Your last visit time, kept with the access and sign-in data. It updates on each sign-in and, if you allow tracking, while you watch.
-- When a separate sign-in provider sends the code, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too. Otherwise Vision sends the code itself.
+- When a separate sign-in provider sends the code, our sign-in provider also sees your email address, your full IP address and your user agent (the details your browser sends about itself), and keeps a log of the attempt. The link you opened is part of that step, so it appears in the log too. Otherwise Elephant sends the code itself.
 - Whether you were invited directly or opened a link that was forwarded to you. If you opened a forwarded link, the person who shared it is told.
 - __Host-vision_session: Staff session. 7 days, or 8 hours idle. __Host-vision_viewer: Viewer session. Until the screening ends, or 7 days. Our sign-in provider's cookie: Sign-in. Kept for as long as our sign-in provider is configured to keep it. That last cookie is listed only when a separate sign-in provider sends the code.
 
@@ -35,11 +35,11 @@ So the person who shared the screening can see that the videos were seen, and by
 
 ### Who sees it
 
-The person who shared the screening, and the Mantu staff who run Vision. Video files are stored in the European Union. A sign-in code is sent by Vision, unless a separate sign-in provider is in use for that step. You can ask us for the agreements that cover people who process data for us. We do not sell your data or use it for advertising.
+The person who shared the screening, and the Rain staff who run Elephant. Video files are stored in the European Union. A sign-in code is sent by Elephant, unless a separate sign-in provider is in use for that step. You can ask us for the agreements that cover people who process data for us. We do not sell your data or use it for advertising.
 
 ### How videos are prepared
 
-When a video is prepared for the library, its speech, its on-screen text and a few frames are sent to our AI provider. Vision stores the transcript, summary and chapters with the video, and stores search embeddings of that text. Vision does not set how long the provider keeps that material, or whether the provider uses it to train a model.
+When a video is prepared for the library, its speech, its on-screen text and a few frames are sent to our AI provider. Elephant stores the transcript, summary and chapters with the video, and stores search embeddings of that text. Elephant does not set how long the provider keeps that material, or whether the provider uses it to train a model.
 
 ### How long we keep it
 
@@ -60,7 +60,7 @@ Nothing is saved in this browser until you click Allow. No, thanks or a withdraw
 
 ### Your rights and how to reach us
 
-You can ask to see, correct or erase your data, or object to how we use it, and you can complain to your data protection authority. Write to the address in `PRIVACY_CONTACT_EMAIL` (default `privacy@mantu.com`).
+You can ask to see, correct or erase your data, or object to how we use it, and you can complain to your data protection authority. Write to the address in `PRIVACY_CONTACT_EMAIL` (default `privacy@rain.app`).
 
 ---
 

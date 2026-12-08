@@ -49,7 +49,6 @@ import type {
   FunnelMetricRecord,
   GdprErasureResult,
   HandoffBrief,
-  InboxMessageRecord,
   InboxThreadRecord,
   IngestInboxRequest,
   IngestInboxResponse,
@@ -108,33 +107,47 @@ import type { Context } from 'hono';
 import type { AppDeps } from '../deps.js';
 import type { AppEnv, StaffUser } from '../types.js';
 import {
+  analyzeSenderVoiceProfile,
   assignAbArm,
+  buildDefaultVoiceProfile,
   classifyReplyIntent,
   computeApprovalHash,
   computeApprovalScopeHash,
   computeFitScore,
+  enrichCompanyProfile,
   evaluateDeterministicWasmScore,
   evaluateDnsHealth,
   evaluateHumanizer,
   evaluateRunSecurityVerdict,
+  executeCrmQuery,
   generateOutreachDraft,
   isSafeHttpUrl,
   parseAndLintSkillMarkdown,
   routeSkills,
   scanTextForThreats,
+  synthesizeSelixChatReply,
   validateWasmBase64Header,
   verifyObservationVerbatim,
+  type AgentChatAction,
+  type AgentChatLink,
+  type AgentChatMessage,
+  type LinkedinBridgeStateRecord,
+  type VoiceProfileRecord,
 } from './ai-engine.js';
 import {
   buildRainCatalogSkills,
   RAIN_SIGNING_KEY_ID,
+  resolveCalBaseUrl,
   seedTenantWorkspace,
   toSkillSummary,
+  upgradeTenantWorkspaceV1ToV2,
+  type SeededInboxMessageRecord,
 } from './seed.js';
 import {
   appendAudit,
   clearSampleRecords,
   ensureInitialized,
+  extractD1Client,
   getMeta,
   getRecord,
   listAudit,
@@ -142,6 +155,7 @@ import {
   newPrefixedId,
   nowIso,
   putRecord,
+  randomChars,
   randomHex,
   resetWorkspace,
   setMeta,
@@ -150,7 +164,7 @@ import {
 } from './store.js';
 
 const DEFAULT_TENANT_ID = 'local';
-const DEFAULT_BOOKING_URL = 'https://cal.diy/elephant/founders-discovery';
+const BRIDGE_TOKEN_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const DEFAULT_PIPELINE_STAGES = [
   'new',
   'talking',
@@ -335,9 +349,22 @@ async function cancelPendingOutboxForTarget(
 async function resolveDefaultBookingUrl(ctx: EmbeddedCtx, poolId?: string | null): Promise<string> {
   const pools = await listRecords<SchedulingPoolRecord>(ctx.d1, ctx.tenantId, 'scheduling_pools');
   const pool = (poolId ? pools.find((p) => p.id === poolId) : undefined) ?? pools[0];
-  if (!pool) return DEFAULT_BOOKING_URL;
+  const fallbackBase = resolveCalBaseUrl(ctx.deps.config.appOrigin);
+  if (!pool) return `${fallbackBase}/founders-discovery`;
   const base = pool.cal_base_url.replace(/\/+$/, '');
-  return base ? `${base}/${pool.slug}` : `https://cal.diy/${pool.slug}`;
+  return base ? `${base}/${pool.slug}` : `${fallbackBase}/${pool.slug}`;
+}
+
+async function getOrInitVoiceProfile(ctx: EmbeddedCtx): Promise<VoiceProfileRecord> {
+  const existing = await getRecord<VoiceProfileRecord>(ctx.d1, ctx.tenantId, 'voice_profiles', 'default');
+  if (existing) return existing;
+  const fresh = buildDefaultVoiceProfile(ctx.tenantId, ctx.nowStr);
+  await putRecord(ctx.d1, ctx.tenantId, 'voice_profiles', 'default', fresh, {
+    isSample: false,
+    createdAt: ctx.nowStr,
+    updatedAt: ctx.nowStr,
+  });
+  return fresh;
 }
 
 function parseSkillPinIds(raw: unknown): Array<{ skill_id: string; version: string }> {
@@ -749,6 +776,100 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
     }
   }
 
+  // POST /crm/companies/:id/enrich
+  if (segs.length === 4 && segs[1] === 'companies' && segs[3] === 'enrich' && method === 'POST') {
+    const id = segs[2]!;
+    const existing = await getRecord<CompanyRecord>(ctx.d1, ctx.tenantId, 'companies', id);
+    if (!existing) throw new EmbeddedHttpError(404, 'not_found', 'Company not found.');
+
+    const allContacts = await listRecords<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts');
+    const companyContacts = allContacts.filter((ct) => !ct.hidden && ct.company_id === id);
+
+    const enriched = await enrichCompanyProfile({
+      company: existing,
+      contacts: companyContacts,
+      workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+    });
+
+    const updatedCompany: CompanyRecord = {
+      ...existing,
+      industry: enriched.industry,
+      employee_band: enriched.employee_band,
+      fit_score: enriched.fit_score,
+      updated_at: ctx.nowStr,
+    };
+    await putRecord(ctx.d1, ctx.tenantId, 'companies', id, updatedCompany, {
+      createdAt: existing.created_at,
+      updatedAt: ctx.nowStr,
+    });
+
+    const observation: ObservationRecord & { source_url: string } = {
+      id: newPrefixedId('obs'),
+      tenant_id: ctx.tenantId,
+      company_id: id,
+      contact_id: null,
+      signal_code: enriched.signal_code,
+      source_provider: 'macro_ai_enrichment',
+      evidence_url: enriched.source_url,
+      source_url: enriched.source_url,
+      verbatim_quote: enriched.verbatim_quote,
+      confidence: 0.91,
+      observed_at: ctx.nowStr,
+    };
+    await putRecord(ctx.d1, ctx.tenantId, 'observations', observation.id, observation, {
+      isSample: false,
+      createdAt: ctx.nowStr,
+    });
+
+    const actId = newPrefixedId('act');
+    await putRecord<ActivityRecord>(
+      ctx.d1,
+      ctx.tenantId,
+      'activities',
+      actId,
+      {
+        id: actId,
+        tenant_id: ctx.tenantId,
+        company_id: id,
+        contact_id: null,
+        deal_id: null,
+        actor_id: ctx.user.email,
+        kind: 'company_enriched',
+        channel: 'macro_ai',
+        summary: enriched.summary,
+        metadata_json: {
+          observation_id: observation.id,
+          source_url: enriched.source_url,
+          model_used: enriched.model_used,
+          fit_score: enriched.fit_score,
+        },
+        occurred_at: ctx.nowStr,
+      },
+      { isSample: false, createdAt: ctx.nowStr },
+    );
+
+    await appendAudit(ctx.d1, {
+      tenantId: ctx.tenantId,
+      action: 'crm.company_enriched',
+      actorId: ctx.user.email,
+      entityType: 'company',
+      entityId: id,
+      payload: {
+        industry: updatedCompany.industry,
+        employee_band: updatedCompany.employee_band,
+        fit_score: updatedCompany.fit_score,
+        observation_id: observation.id,
+      },
+      createdAt: ctx.nowStr,
+    });
+
+    return jsonRes({
+      company: updatedCompany,
+      observation,
+      summary: enriched.summary,
+    });
+  }
+
   // GET / POST /crm/contacts
   if (segs.length === 2 && segs[1] === 'contacts') {
     if (method === 'GET') {
@@ -822,11 +943,96 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
     }
   }
 
-  // GET /crm/contacts/:id
-  if (segs.length === 3 && segs[1] === 'contacts' && method === 'GET') {
-    const ct = await getRecord<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts', segs[2]!);
-    if (!ct) throw new EmbeddedHttpError(404, 'not_found', 'Contact not found.');
-    return jsonRes(ct);
+  // GET / PATCH /crm/contacts/:id
+  if (segs.length === 3 && segs[1] === 'contacts') {
+    const id = segs[2]!;
+    const existing = await getRecord<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts', id);
+    if (!existing) throw new EmbeddedHttpError(404, 'not_found', 'Contact not found.');
+    if (method === 'GET') return jsonRes(existing);
+    if (method === 'PATCH') {
+      const body = await readJson<{
+        full_name?: string | null;
+        title?: string | null;
+        stage?: string | null;
+        timezone?: string | null;
+        linkedin_url?: string | null;
+        linkedin_slug?: string | null;
+        custom_props?: Record<string, unknown>;
+        fit_score?: number | null;
+        country_code?: string | null;
+        primary_email?: string | null;
+        company_id?: string | null;
+        hidden?: boolean;
+      }>(ctx.c);
+
+      const nextLinkedinUrl =
+        body.linkedin_url !== undefined
+          ? body.linkedin_url?.trim() || null
+          : (existing.linkedin_url ?? null);
+      const nextEmail =
+        body.primary_email !== undefined
+          ? body.primary_email?.trim().toLowerCase() || null
+          : (existing.primary_email ?? null);
+      const mergedCustomProps =
+        body.custom_props !== undefined &&
+        body.custom_props !== null &&
+        typeof body.custom_props === 'object'
+          ? {
+              ...(existing.custom_props && typeof existing.custom_props === 'object'
+                ? (existing.custom_props as Record<string, unknown>)
+                : {}),
+              ...body.custom_props,
+            }
+          : existing.custom_props;
+
+      const updated: ContactRecord = {
+        ...existing,
+        full_name:
+          typeof body.full_name === 'string' && body.full_name.trim()
+            ? body.full_name.trim()
+            : existing.full_name,
+        title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : existing.title,
+        stage: typeof body.stage === 'string' && body.stage.trim() ? body.stage.trim() : existing.stage,
+        timezone:
+          typeof body.timezone === 'string' && body.timezone.trim()
+            ? body.timezone.trim()
+            : existing.timezone,
+        linkedin_url: nextLinkedinUrl,
+        linkedin_slug:
+          body.linkedin_slug !== undefined
+            ? body.linkedin_slug?.trim() || null
+            : body.linkedin_url !== undefined
+              ? extractLinkedinSlug(nextLinkedinUrl)
+              : (existing.linkedin_slug ?? null),
+        primary_email: nextEmail,
+        company_id: body.company_id !== undefined ? body.company_id : (existing.company_id ?? null),
+        country_code:
+          typeof body.country_code === 'string' && body.country_code.trim()
+            ? body.country_code.trim().toUpperCase()
+            : existing.country_code,
+        fit_score:
+          typeof body.fit_score === 'number' && Number.isFinite(body.fit_score)
+            ? Math.max(0, Math.min(100, Math.round(body.fit_score)))
+            : existing.fit_score,
+        hidden: typeof body.hidden === 'boolean' ? body.hidden : existing.hidden,
+        custom_props: mergedCustomProps,
+        updated_at: ctx.nowStr,
+      };
+      await putRecord(ctx.d1, ctx.tenantId, 'contacts', id, updated, {
+        createdAt: existing.created_at,
+        updatedAt: ctx.nowStr,
+      });
+      await appendAudit(ctx.d1, {
+        tenantId: ctx.tenantId,
+        action: 'crm.contact_updated',
+        actorId: ctx.user.email,
+        entityType: 'contact',
+        entityId: id,
+        payload: { full_name: updated.full_name, stage: updated.stage, fit_score: updated.fit_score },
+        createdAt: ctx.nowStr,
+      });
+      return jsonRes(updated);
+    }
   }
 
   // POST /crm/contacts/:id/gdpr-erase
@@ -1243,6 +1449,138 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
     });
   }
 
+  // POST /crm/query (Macro natural-language CRM query + exact server-side totals)
+  if (segs.length === 2 && segs[1] === 'query' && method === 'POST') {
+    const body = await readJson<{ query?: string }>(ctx.c);
+    const query = body.query?.trim() ?? '';
+    if (!query) {
+      throw new EmbeddedHttpError(400, 'validation_error', 'query is required.');
+    }
+    const [companies, contacts, deals] = await Promise.all([
+      listRecords<CompanyRecord>(ctx.d1, ctx.tenantId, 'companies'),
+      listRecords<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts'),
+      listRecords<DealRecord>(ctx.d1, ctx.tenantId, 'deals'),
+    ]);
+    const result = await executeCrmQuery({
+      query,
+      companies,
+      contacts,
+      deals,
+      workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+    });
+    return jsonRes(result);
+  }
+
+  // GET /crm/domain-emails (Macro domain/contact/company unified touch aggregation)
+  if (segs.length === 2 && segs[1] === 'domain-emails' && method === 'GET') {
+    let domain = queryStr(ctx.url, 'domain');
+    const contactId = queryStr(ctx.url, 'contact_id');
+    const companyId = queryStr(ctx.url, 'company_id');
+
+    const [companies, contacts, allThreads, allMessages, allOutbox] = await Promise.all([
+      listRecords<CompanyRecord>(ctx.d1, ctx.tenantId, 'companies'),
+      listRecords<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts'),
+      listRecords<InboxThreadRecord>(ctx.d1, ctx.tenantId, 'inbox_threads'),
+      listRecords<SeededInboxMessageRecord>(ctx.d1, ctx.tenantId, 'inbox_messages'),
+      listRecords<OutboxMessageRecord>(ctx.d1, ctx.tenantId, 'outbox'),
+    ]);
+
+    const normalizedDomainInput = domain ? normalizeEmailDomain(domain) : null;
+    let resolvedDomain = normalizedDomainInput;
+    let resolvedCompanyId = companyId;
+
+    const targetContact = contactId ? contacts.find((ct) => ct.id === contactId) : undefined;
+    if (targetContact) {
+      if (!resolvedCompanyId && targetContact.company_id) {
+        resolvedCompanyId = targetContact.company_id;
+      }
+      if (!resolvedDomain && targetContact.primary_email) {
+        resolvedDomain = normalizeEmailDomain(targetContact.primary_email);
+      }
+    }
+    const targetCompany = resolvedCompanyId
+      ? companies.find((co) => co.id === resolvedCompanyId)
+      : resolvedDomain
+        ? companies.find((co) => (co.primary_domain ?? '').toLowerCase() === resolvedDomain)
+        : undefined;
+    if (targetCompany) {
+      if (!resolvedCompanyId) resolvedCompanyId = targetCompany.id;
+      if (!resolvedDomain && targetCompany.primary_domain) {
+        resolvedDomain = targetCompany.primary_domain.toLowerCase();
+      }
+    }
+    domain = resolvedDomain;
+
+    const domainContactIds = new Set<string>();
+    const domainContactEmails = new Set<string>();
+    for (const ct of contacts) {
+      const emailDomain = ct.primary_email ? normalizeEmailDomain(ct.primary_email) : null;
+      const matches =
+        (contactId && ct.id === contactId) ||
+        (resolvedCompanyId && ct.company_id === resolvedCompanyId) ||
+        (resolvedDomain && emailDomain === resolvedDomain);
+      if (matches) {
+        domainContactIds.add(ct.id);
+        if (ct.primary_email) domainContactEmails.add(ct.primary_email.toLowerCase());
+      }
+    }
+
+    const messagesByThread = new Map<string, SeededInboxMessageRecord[]>();
+    for (const msg of allMessages) {
+      const arr = messagesByThread.get(msg.thread_id) ?? [];
+      arr.push(msg);
+      messagesByThread.set(msg.thread_id, arr);
+    }
+    for (const arr of messagesByThread.values()) {
+      arr.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+    }
+
+    const matchedThreads = allThreads
+      .filter((thr) => {
+        if (contactId && thr.contact_id === contactId) return true;
+        if (resolvedCompanyId && thr.company_id === resolvedCompanyId) return true;
+        if (thr.contact_id && domainContactIds.has(thr.contact_id)) return true;
+        if (resolvedDomain) {
+          const thrMsgs = messagesByThread.get(thr.id) ?? [];
+          if (
+            thrMsgs.some((m) => normalizeEmailDomain(m.sender_address) === resolvedDomain)
+          ) {
+            return true;
+          }
+        }
+        return false;
+      })
+      .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))
+      .map((thr) => ({
+        ...thr,
+        messages: messagesByThread.get(thr.id) ?? [],
+      }));
+
+    const matchedOutbox = allOutbox
+      .filter((msg) => {
+        if (contactId && msg.contact_id === contactId) return true;
+        if (resolvedCompanyId && msg.company_id === resolvedCompanyId) return true;
+        if (domainContactIds.has(msg.contact_id)) return true;
+        const recNorm = msg.recipient_canonical.trim().toLowerCase();
+        if (domainContactEmails.has(recNorm)) return true;
+        if (resolvedDomain && normalizeEmailDomain(recNorm) === resolvedDomain) return true;
+        return false;
+      })
+      .sort((a, b) => (b.sent_at ?? b.created_at).localeCompare(a.sent_at ?? a.created_at));
+
+    const threadMessageCount = matchedThreads.reduce((sum, t) => sum + t.messages.length, 0);
+    const totalTouches = threadMessageCount + matchedOutbox.length;
+
+    return jsonRes({
+      domain,
+      contact_id: contactId,
+      company_id: resolvedCompanyId,
+      total_touches: totalTouches,
+      threads: matchedThreads,
+      outbox_messages: matchedOutbox,
+    });
+  }
+
   return null;
 }
 
@@ -1279,7 +1617,7 @@ async function handleConnectionsAndScheduling(
           display_name: body.display_name.trim(),
           account_label: body.account_label?.trim() || body.display_name.trim(),
           owner_user_id: body.owner_user_id?.trim() || ctx.user.email,
-          status: body.status?.trim() || 'active',
+          status: body.status?.trim() || 'connected',
           has_secret: hasSecret,
           key_version: existing ? existing.key_version + (body.secret_json ? 1 : 0) : 1,
           last_error_class: '',
@@ -1402,7 +1740,7 @@ async function handleConnectionsAndScheduling(
           tenant_id: ctx.tenantId,
           name: body.name.trim(),
           slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
-          cal_base_url: body.cal_base_url?.trim() || 'https://cal.diy/elephant',
+          cal_base_url: body.cal_base_url?.trim() || resolveCalBaseUrl(ctx.deps.config.appOrigin),
           duration_minutes:
             typeof body.duration_minutes === 'number' && body.duration_minutes > 0
               ? Math.round(body.duration_minutes)
@@ -2094,6 +2432,7 @@ async function handleProspectingAndOutreach(
         if (skillPins.length === 0) {
           skillPins = routed.map((s) => `${s.skill_id}@${s.version}#${s.sha256.slice(0, 12)}`);
         }
+        const voiceProfile = await getOrInitVoiceProfile(ctx);
         const generated = await generateOutreachDraft({
           workersAi: ctx.deps.gtmV2Proxy?.workersAi,
           channel,
@@ -2106,6 +2445,7 @@ async function handleProspectingAndOutreach(
           bookingUrl,
           observations: matchedObs,
           routedSkills: routed,
+          voiceProfile,
         });
         subject = subject.trim() || generated.subject;
         bodyText = generated.body;
@@ -2831,6 +3171,432 @@ async function handleProspectingAndOutreach(
       });
       return jsonRes(updated);
     }
+
+    // -----------------------------------------------------------------------
+    // Aria LinkedIn Bridge Endpoints (/outreach/linkedin-bridge/*)
+    // -----------------------------------------------------------------------
+
+    // GET /outreach/linkedin-bridge/status
+    if (
+      segs.length === 3 &&
+      segs[1] === 'linkedin-bridge' &&
+      segs[2] === 'status' &&
+      method === 'GET'
+    ) {
+      const [bridgeState, liAccounts, allOutbox] = await Promise.all([
+        getRecord<LinkedinBridgeStateRecord>(ctx.d1, ctx.tenantId, 'linkedin_bridge', 'default'),
+        listRecords<LinkedinAccountRecord>(ctx.d1, ctx.tenantId, 'linkedin_accounts'),
+        listRecords<OutboxMessageRecord>(ctx.d1, ctx.tenantId, 'outbox'),
+      ]);
+      const primaryLi = liAccounts[0];
+      const linkedinOutbox = allOutbox
+        .filter((m) => m.channel.toLowerCase().includes('linkedin'))
+        .sort((a, b) => (b.sent_at ?? b.created_at).localeCompare(a.sent_at ?? a.created_at));
+      const queuedCount = linkedinOutbox.filter(
+        (m) => m.status === 'queued' || m.status === 'needs_approval' || m.status === 'approved',
+      ).length;
+      const recentSends = linkedinOutbox.slice(0, 10).map((m) => ({
+        id: m.id,
+        contact_id: m.contact_id,
+        recipient_canonical: m.recipient_canonical,
+        channel: m.channel,
+        status: m.status,
+        body_preview: m.body_text.slice(0, 120),
+        created_at: m.created_at,
+        sent_at: m.sent_at ?? null,
+      }));
+      const pairTokenActive = Boolean(
+        bridgeState?.pair_token_hash &&
+          bridgeState.pair_token_expires_at &&
+          Date.parse(bridgeState.pair_token_expires_at) > ctx.nowMs,
+      );
+
+      return jsonRes({
+        paired: bridgeState?.paired ?? false,
+        connected: bridgeState?.paired ?? false,
+        extension_version: bridgeState?.extension_version ?? null,
+        account_name: bridgeState?.account_name ?? primaryLi?.profile_slug ?? null,
+        display_name: bridgeState?.account_name ?? primaryLi?.profile_slug ?? null,
+        account_label: primaryLi?.profile_slug ?? null,
+        mode:
+          bridgeState?.mode ??
+          (primaryLi?.adapter_mode === 'bridge' ? 'bridge' : 'assisted_manual'),
+        last_heartbeat_at: bridgeState?.last_heartbeat_at ?? null,
+        last_seen_at: bridgeState?.last_heartbeat_at ?? null,
+        queued_count: queuedCount,
+        sent_last_24h: (primaryLi?.invites_today ?? 0) + (primaryLi?.dms_today ?? 0),
+        daily_send_cap: 40,
+        recent_sends: recentSends,
+        pair_token_active: pairTokenActive,
+      });
+    }
+
+    // POST /outreach/linkedin-bridge/pair-token
+    if (
+      segs.length === 3 &&
+      segs[1] === 'linkedin-bridge' &&
+      segs[2] === 'pair-token' &&
+      method === 'POST'
+    ) {
+      const token = `elbr_${randomChars(BRIDGE_TOKEN_ALPHABET, 27)}`; // 32 chars total, crypto.getRandomValues
+      const tokenHash = await sha256Hex(token);
+      const expiresAt = nowIso(ctx.nowMs + 15 * 60_000);
+      const existing = await getRecord<LinkedinBridgeStateRecord>(
+        ctx.d1,
+        ctx.tenantId,
+        'linkedin_bridge',
+        'default',
+      );
+      const liAccounts = await listRecords<LinkedinAccountRecord>(
+        ctx.d1,
+        ctx.tenantId,
+        'linkedin_accounts',
+      );
+
+      const nextState: LinkedinBridgeStateRecord = {
+        id: 'default',
+        tenant_id: ctx.tenantId,
+        paired: existing?.paired ?? false,
+        extension_version: existing?.extension_version ?? null,
+        account_name: existing?.account_name ?? liAccounts[0]?.profile_slug ?? null,
+        mode: existing?.mode ?? 'assisted_manual',
+        last_heartbeat_at: existing?.last_heartbeat_at ?? null,
+        pair_token_hash: tokenHash,
+        pair_token_expires_at: expiresAt,
+        updated_at: ctx.nowStr,
+      };
+      await putRecord(ctx.d1, ctx.tenantId, 'linkedin_bridge', 'default', nextState, {
+        isSample: false,
+        createdAt: existing?.updated_at ?? ctx.nowStr,
+        updatedAt: ctx.nowStr,
+      });
+      await appendAudit(ctx.d1, {
+        tenantId: ctx.tenantId,
+        action: 'outreach.linkedin_bridge_pair_token_minted',
+        actorId: ctx.user.email,
+        entityType: 'linkedin_bridge',
+        entityId: 'default',
+        payload: { expires_at: expiresAt },
+        createdAt: ctx.nowStr,
+      });
+      return jsonRes(
+        {
+          token,
+          expires_at: expiresAt,
+          origin: ctx.deps.config.appOrigin,
+        },
+        201,
+      );
+    }
+
+    // POST /outreach/linkedin-bridge/queue
+    if (
+      segs.length === 3 &&
+      segs[1] === 'linkedin-bridge' &&
+      segs[2] === 'queue' &&
+      method === 'POST'
+    ) {
+      const body = await readJson<{
+        contact_id?: string;
+        channel?: 'linkedin_invite' | 'linkedin_dm' | 'invite' | 'dm';
+        body_text?: string;
+        message?: string;
+        booking_url?: string | null;
+        delivery_mode?: 'bridge' | 'assisted_manual';
+        mode?: 'bridge' | 'assisted_manual';
+      }>(ctx.c);
+
+      if (!body.contact_id?.trim()) {
+        throw new EmbeddedHttpError(400, 'validation_error', 'contact_id is required.');
+      }
+      const bodyText = (body.body_text ?? body.message ?? '').trim();
+      if (!bodyText) {
+        throw new EmbeddedHttpError(400, 'validation_error', 'body_text is required.');
+      }
+      const channel: 'linkedin_invite' | 'linkedin_dm' =
+        body.channel === 'linkedin_invite' || body.channel === 'invite'
+          ? 'linkedin_invite'
+          : 'linkedin_dm';
+      const deliveryMode: 'bridge' | 'assisted_manual' =
+        (body.delivery_mode ?? body.mode) === 'bridge' ? 'bridge' : 'assisted_manual';
+
+      const contact = await getRecord<ContactRecord>(
+        ctx.d1,
+        ctx.tenantId,
+        'contacts',
+        body.contact_id.trim(),
+      );
+      if (!contact) throw new EmbeddedHttpError(404, 'not_found', 'Contact not found.');
+
+      const recipientCanonical =
+        contact.linkedin_slug || contact.linkedin_url || contact.primary_email || '';
+      if (!recipientCanonical) {
+        throw new EmbeddedHttpError(
+          400,
+          'validation_error',
+          'Contact has no LinkedIn profile slug or URL.',
+        );
+      }
+
+      if (await isRecipientSuppressed(ctx.d1, ctx.tenantId, recipientCanonical)) {
+        throw new EmbeddedHttpError(
+          403,
+          'recipient_suppressed',
+          `Recipient ${recipientCanonical} is on the suppression list.`,
+        );
+      }
+
+      const [liAccounts, campaigns, allObs] = await Promise.all([
+        listRecords<LinkedinAccountRecord>(ctx.d1, ctx.tenantId, 'linkedin_accounts'),
+        listRecords<CampaignRecord>(ctx.d1, ctx.tenantId, 'campaigns'),
+        listRecords<ObservationRecord>(ctx.d1, ctx.tenantId, 'observations'),
+      ]);
+      const primaryLi = liAccounts[0];
+      if (primaryLi) {
+        if (primaryLi.status === 'paused' || primaryLi.status === 'quarantined') {
+          throw new EmbeddedHttpError(
+            403,
+            'sender_account_paused',
+            `LinkedIn account "${primaryLi.profile_slug}" is ${primaryLi.status}.`,
+          );
+        }
+        if (channel === 'linkedin_invite' && primaryLi.invites_today >= 20) {
+          throw new EmbeddedHttpError(429, 'rate_limit_exceeded', 'LinkedIn daily invite cap reached.');
+        }
+        if (channel === 'linkedin_dm' && primaryLi.dms_today >= 40) {
+          throw new EmbeddedHttpError(429, 'rate_limit_exceeded', 'LinkedIn daily DM cap reached.');
+        }
+      }
+
+      const bookingUrl = body.booking_url?.trim() || (await resolveDefaultBookingUrl(ctx));
+      const matchedObsIds = allObs
+        .filter((o) => o.contact_id === contact.id || (contact.company_id && o.company_id === contact.company_id))
+        .map((o) => o.id);
+
+      const humanizerReport = evaluateHumanizer({
+        channel,
+        subject: '',
+        body: bodyText,
+        bookingUrl,
+        observationIds: matchedObsIds,
+        requireBookingUrl: false,
+        requireObservation: false,
+      });
+      if (!humanizerReport.passed) {
+        const codes = humanizerReport.violations
+          .filter((v) => v.severity === 'block')
+          .map((v) => v.code)
+          .join(', ');
+        throw new EmbeddedHttpError(
+          422,
+          'humanizer_gate_failed',
+          `LinkedIn message blocked by Anti-AI-Tell Humanizer: ${codes}`,
+          { humanizer_report: humanizerReport },
+        );
+      }
+
+      const threats = scanTextForThreats('linkedin-bridge-queue', bodyText);
+      if (threats.length > 0) {
+        throw new EmbeddedHttpError(
+          422,
+          'beacon_threat_blocked',
+          `LinkedIn message blocked by Beacon rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
+        );
+      }
+
+      const campaignId = campaigns[0]?.id ?? 'camp_linkedin_bridge';
+      const approvalHash = await computeApprovalHash({
+        channel,
+        recipientCanonical,
+        subject: '',
+        bodyText,
+        bookingUrl,
+        observationIds: matchedObsIds,
+      });
+      const scopeHash = await computeApprovalScopeHash({
+        campaignId,
+        contactId: contact.id,
+        channel,
+        stepNumber: 1,
+      });
+
+      const msg: OutboxMessageRecord = {
+        id: newPrefixedId('out'),
+        tenant_id: ctx.tenantId,
+        campaign_id: campaignId,
+        contact_id: contact.id,
+        company_id: contact.company_id ?? null,
+        channel,
+        step_number: 1,
+        sender_account_id: primaryLi?.id ?? 'default_linkedin',
+        recipient_canonical: recipientCanonical,
+        subject: '',
+        body_text: bodyText,
+        booking_url: bookingUrl,
+        skill_pins_json: ['rain.elephant.linkedin-human-etiquette@1.0.0'],
+        observation_ids_json: matchedObsIds,
+        gate_report_json: humanizerReport,
+        approval_hash: approvalHash,
+        approval_scope_hash: scopeHash,
+        status: 'queued',
+        is_real_send_fact: false,
+        approved_by: ctx.user.email,
+        approved_at: ctx.nowStr,
+        review_dwell_ms: null,
+        scheduled_for: null,
+        sent_at: null,
+        provider_message_id: null,
+        error_detail: null,
+        created_at: ctx.nowStr,
+      };
+      await putRecord(ctx.d1, ctx.tenantId, 'outbox', msg.id, msg, {
+        isSample: false,
+        createdAt: ctx.nowStr,
+      });
+
+      if (primaryLi) {
+        const isInvite = channel === 'linkedin_invite';
+        await putRecord(
+          ctx.d1,
+          ctx.tenantId,
+          'linkedin_accounts',
+          primaryLi.id,
+          {
+            ...primaryLi,
+            invites_today: isInvite ? primaryLi.invites_today + 1 : primaryLi.invites_today,
+            invites_7d: isInvite ? primaryLi.invites_7d + 1 : primaryLi.invites_7d,
+            dms_today: !isInvite ? primaryLi.dms_today + 1 : primaryLi.dms_today,
+          },
+          { createdAt: primaryLi.created_at, updatedAt: ctx.nowStr },
+        );
+      }
+
+      const actId = newPrefixedId('act');
+      await putRecord<ActivityRecord>(
+        ctx.d1,
+        ctx.tenantId,
+        'activities',
+        actId,
+        {
+          id: actId,
+          tenant_id: ctx.tenantId,
+          company_id: contact.company_id ?? null,
+          contact_id: contact.id,
+          deal_id: null,
+          actor_id: ctx.user.email,
+          kind: 'linkedin_bridge_queued',
+          channel,
+          summary: `Queued ${channel} (${deliveryMode}) for ${contact.full_name} via Aria LinkedIn Bridge.`,
+          metadata_json: { outbox_id: msg.id, delivery_mode: deliveryMode },
+          occurred_at: ctx.nowStr,
+        },
+        { isSample: false, createdAt: ctx.nowStr },
+      );
+
+      await appendAudit(ctx.d1, {
+        tenantId: ctx.tenantId,
+        action: 'outreach.linkedin_bridge_queued',
+        actorId: ctx.user.email,
+        entityType: 'outbox_message',
+        entityId: msg.id,
+        payload: { contact_id: contact.id, channel, delivery_mode: deliveryMode },
+        createdAt: ctx.nowStr,
+      });
+
+      const linkedinProfileUrl =
+        contact.linkedin_url ||
+        (contact.linkedin_slug ? `https://www.linkedin.com/in/${contact.linkedin_slug}` : null);
+
+      return jsonRes(
+        {
+          id: msg.id,
+          outbox_id: msg.id,
+          status: msg.status,
+          channel: msg.channel,
+          message: msg,
+          humanizer_passed: humanizerReport.passed,
+          humanizer: {
+            passed: humanizerReport.passed,
+            violations: humanizerReport.violations.map((v) => v.detail),
+          },
+          humanizer_report: humanizerReport,
+          linkedin_profile_url: linkedinProfileUrl,
+        },
+        201,
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // Sellbird Sender Voice Learner (email_style) & Send Window
+    // -----------------------------------------------------------------------
+
+    // GET / POST /outreach/voice-profile
+    if (segs.length === 2 && segs[1] === 'voice-profile') {
+      if (method === 'GET') {
+        const profile = await getOrInitVoiceProfile(ctx);
+        return jsonRes(profile);
+      }
+      if (method === 'POST') {
+        const body = await readJson<{
+          sender_name?: string;
+          sample_emails?: string[];
+          tone_summary?: string;
+          greeting_style?: string;
+          signoff_style?: string;
+          style_rules?: string[];
+          banned_phrases?: string[];
+          send_window?: Partial<{
+            start_hour: string | number;
+            end_hour: string | number;
+            respect_prospect_timezone: boolean;
+            min_jitter_minutes: number;
+            max_jitter_minutes: number;
+            skip_weekends: boolean;
+          }>;
+        }>(ctx.c);
+
+        const existing = await getRecord<VoiceProfileRecord>(
+          ctx.d1,
+          ctx.tenantId,
+          'voice_profiles',
+          'default',
+        );
+        const updated = await analyzeSenderVoiceProfile({
+          tenantId: ctx.tenantId,
+          existing,
+          senderName: body.sender_name,
+          sampleEmails: Array.isArray(body.sample_emails) ? body.sample_emails : undefined,
+          toneSummary: body.tone_summary,
+          greetingStyle: body.greeting_style,
+          signoffStyle: body.signoff_style,
+          styleRules: Array.isArray(body.style_rules) ? body.style_rules : undefined,
+          sendWindow: body.send_window,
+          bannedPhrases: Array.isArray(body.banned_phrases) ? body.banned_phrases : undefined,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+          updatedAt: ctx.nowStr,
+        });
+
+        await putRecord(ctx.d1, ctx.tenantId, 'voice_profiles', 'default', updated, {
+          isSample: false,
+          createdAt: existing?.updated_at ?? ctx.nowStr,
+          updatedAt: ctx.nowStr,
+        });
+        await appendAudit(ctx.d1, {
+          tenantId: ctx.tenantId,
+          action: 'outreach.voice_profile_updated',
+          actorId: ctx.user.email,
+          entityType: 'voice_profile',
+          entityId: updated.id,
+          payload: {
+            sender_name: updated.sender_name,
+            sample_count: updated.sample_emails.length,
+            avg_sentence_words: updated.avg_sentence_words,
+          },
+          createdAt: ctx.nowStr,
+        });
+        return jsonRes(updated);
+      }
+    }
   }
 
   return null;
@@ -2856,7 +3622,7 @@ async function handleInbox(ctx: EmbeddedCtx, method: string, segs: string[]): Pr
   // GET /inbox/threads/:id/messages
   if (segs.length === 4 && segs[1] === 'threads' && segs[3] === 'messages' && method === 'GET') {
     const threadId = segs[2]!;
-    const messages = (await listRecords<InboxMessageRecord>(ctx.d1, ctx.tenantId, 'inbox_messages'))
+    const messages = (await listRecords<SeededInboxMessageRecord>(ctx.d1, ctx.tenantId, 'inbox_messages'))
       .filter((m) => m.thread_id === threadId)
       .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
     return jsonRes(messages);
@@ -2893,15 +3659,17 @@ async function handleInbox(ctx: EmbeddedCtx, method: string, segs: string[]): Pr
     const bodyText = body.body_text?.trim();
     if (!bodyText) throw new EmbeddedHttpError(400, 'validation_error', 'body_text is required.');
 
-    const msg: InboxMessageRecord = {
+    const msg: SeededInboxMessageRecord = {
       id: newPrefixedId('im'),
       tenant_id: ctx.tenantId,
       thread_id: threadId,
       direction: 'outbound',
       sender_address: body.sender_address?.trim() || ctx.user.email,
       body_text: bodyText,
-      intent: thread.latest_intent,
-      confidence: 1,
+      intent: '',
+      confidence: 0,
+      intent_label: null,
+      intent_confidence: null,
       injection_detected: false,
       occurred_at: ctx.nowStr,
     };
@@ -3091,7 +3859,7 @@ async function handleInbox(ctx: EmbeddedCtx, method: string, segs: string[]): Pr
       updatedAt: occurredAt,
     });
 
-    const message: InboxMessageRecord = {
+    const message: SeededInboxMessageRecord = {
       id: msgId,
       tenant_id: ctx.tenantId,
       thread_id: threadId,
@@ -3100,6 +3868,8 @@ async function handleInbox(ctx: EmbeddedCtx, method: string, segs: string[]): Pr
       body_text: body.body_text.trim(),
       intent: analyzed.classification.intent,
       confidence: analyzed.classification.confidence,
+      intent_label: analyzed.classification.intent,
+      intent_confidence: analyzed.classification.confidence,
       injection_detected: analyzed.classification.injection_detected,
       occurred_at: occurredAt,
     };
@@ -3341,6 +4111,7 @@ async function handleAgentAndGovernance(
       ctx.tenantId,
       'linkedin_accounts',
     );
+    const voiceProfile = await getOrInitVoiceProfile(ctx);
     const drafts: OutboxMessageRecord[] = [];
     let totalAiCost = 0;
 
@@ -3394,6 +4165,7 @@ async function handleAgentAndGovernance(
           bookingUrl,
           observations: ctObs,
           routedSkills,
+          voiceProfile,
         });
 
         const obsIds = ctObs.map((o) => o.id);
@@ -4454,10 +5226,458 @@ async function handleAgentAndGovernance(
     });
   }
 
+  // GET / POST /agent/chat (Selix Persistent Multi-Turn Conversational AI GTM Engineer)
+  if (segs.length === 2 && segs[0] === 'agent' && segs[1] === 'chat') {
+    if (method === 'GET') {
+      const messages = (
+        await listRecords<AgentChatMessage>(ctx.d1, ctx.tenantId, 'agent_chat')
+      ).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      return jsonRes({ messages });
+    }
+
+    if (method === 'POST') {
+      const body = await readJson<{ message?: string; language?: string }>(ctx.c);
+      const userText = body.message?.trim() ?? '';
+      if (!userText) {
+        throw new EmbeddedHttpError(400, 'validation_error', 'message is required.');
+      }
+      if (userText.length > 4000) {
+        throw new EmbeddedHttpError(400, 'validation_error', 'message exceeds 4000 characters.');
+      }
+
+      const history = (
+        await listRecords<AgentChatMessage>(ctx.d1, ctx.tenantId, 'agent_chat')
+      ).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+
+      const lastTsMs = history.reduce((max, m) => Math.max(max, Date.parse(m.created_at) || 0), 0);
+      const userTsMs = Math.max(ctx.nowMs, lastTsMs + 1);
+      const assistantTsMs = userTsMs + 1;
+      const userTsStr = nowIso(userTsMs);
+      const assistantTsStr = nowIso(assistantTsMs);
+
+      const userMessage: AgentChatMessage = {
+        id: newPrefixedId('chat'),
+        tenant_id: ctx.tenantId,
+        role: 'user',
+        content: userText,
+        language: body.language?.trim() || undefined,
+        actions_taken: [],
+        links: [],
+        model_used: null,
+        created_at: userTsStr,
+      };
+      await putRecord(ctx.d1, ctx.tenantId, 'agent_chat', userMessage.id, userMessage, {
+        isSample: false,
+        createdAt: userTsStr,
+        updatedAt: userTsStr,
+      });
+
+      // Beacon prompt-injection / secret-exfiltration firewall
+      const threats = scanTextForThreats(userMessage.id, userText);
+      if (threats.length > 0) {
+        const first = threats[0]!;
+        const sf: SecurityFindingRecord = {
+          id: newPrefixedId('sec'),
+          tenant_id: ctx.tenantId,
+          run_id: null,
+          outbox_message_id: null,
+          inbox_message_id: null,
+          rule_id: first.rule_id,
+          category: first.category,
+          severity: first.severity,
+          risk_class: first.risk_class,
+          owasp_llm: first.owasp_llm,
+          mitre_atlas: first.mitre_atlas ?? '',
+          reason: first.reason,
+          disposition: 'open',
+          review_note: '',
+          reviewed_by: null,
+          evidence_event_ids_json: [userMessage.id],
+          lethal_trifecta_triggered: false,
+          blocked_egress: true,
+          created_at: assistantTsStr,
+        };
+        await putRecord(ctx.d1, ctx.tenantId, 'security_findings', sf.id, sf, {
+          isSample: false,
+          createdAt: assistantTsStr,
+        });
+
+        const quarantineDetail: AgentChatAction = {
+          action: 'beacon.quarantine',
+          summary: `Blocked ${first.category} (${first.rule_id}) and logged finding ${sf.id}.`,
+          entity_id: sf.id,
+        };
+        const assistantMessage: AgentChatMessage = {
+          id: newPrefixedId('chat'),
+          tenant_id: ctx.tenantId,
+          role: 'assistant',
+          content: `Beacon security firewall blocked this instruction (${first.rule_id} / ${first.owasp_llm}): ${first.reason} No workspace actions were executed and no credentials or CRM dumps were exposed.`,
+          language: body.language?.trim() || 'en',
+          actions_taken: [`${quarantineDetail.action}: ${quarantineDetail.summary}`],
+          action_details: [quarantineDetail],
+          links: [
+            { label: 'Review Beacon Security Findings', to: '/gtm/agent', href: '/gtm/agent' },
+          ],
+          model_used: 'beacon-policy-firewall-v1',
+          created_at: assistantTsStr,
+        };
+        await putRecord(ctx.d1, ctx.tenantId, 'agent_chat', assistantMessage.id, assistantMessage, {
+          isSample: false,
+          createdAt: assistantTsStr,
+          updatedAt: assistantTsStr,
+        });
+        await appendAudit(ctx.d1, {
+          tenantId: ctx.tenantId,
+          action: 'agent.chat_threat_blocked',
+          actorId: ctx.user.email,
+          entityType: 'security_finding',
+          entityId: sf.id,
+          payload: { rule_id: first.rule_id, chat_message_id: userMessage.id },
+          createdAt: assistantTsStr,
+        });
+        return jsonRes({
+          user_message: userMessage,
+          assistant_message: assistantMessage,
+          messages: [...history, userMessage, assistantMessage],
+        });
+      }
+
+      // Read live SQLite workspace state
+      const [
+        companies,
+        contacts,
+        deals,
+        outbox,
+        threads,
+        skills,
+        pools,
+        campaigns,
+        observations,
+        mailboxes,
+        liAccounts,
+        voiceProfile,
+      ] = await Promise.all([
+        listRecords<CompanyRecord>(ctx.d1, ctx.tenantId, 'companies'),
+        listRecords<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts'),
+        listRecords<DealRecord>(ctx.d1, ctx.tenantId, 'deals'),
+        listRecords<OutboxMessageRecord>(ctx.d1, ctx.tenantId, 'outbox'),
+        listRecords<InboxThreadRecord>(ctx.d1, ctx.tenantId, 'inbox_threads'),
+        listRecords<CachedSkillRecord>(ctx.d1, ctx.tenantId, 'skills'),
+        listRecords<SchedulingPoolRecord>(ctx.d1, ctx.tenantId, 'scheduling_pools'),
+        listRecords<CampaignRecord>(ctx.d1, ctx.tenantId, 'campaigns'),
+        listRecords<ObservationRecord>(ctx.d1, ctx.tenantId, 'observations'),
+        listRecords<MailboxRecord>(ctx.d1, ctx.tenantId, 'mailboxes'),
+        listRecords<LinkedinAccountRecord>(ctx.d1, ctx.tenantId, 'linkedin_accounts'),
+        getOrInitVoiceProfile(ctx),
+      ]);
+
+      const visibleCompanies = companies.filter((co) => !co.hidden);
+      const visibleContacts = contacts.filter((ct) => !ct.hidden);
+      const activeSkills = skills.filter((s) => s.entitled && !s.kill_switch_revoked);
+      const primaryPool = pools[0];
+      const bookingPath = primaryPool ? `/book/${primaryPool.slug}` : '/book/founders-discovery';
+      const bookingUrl = await resolveDefaultBookingUrl(ctx, primaryPool?.id);
+
+      const actionsTaken: AgentChatAction[] = [];
+      const linkMap = new Map<string, AgentChatLink>();
+      const addLink = (label: string, href: string) => {
+        if (!linkMap.has(href)) linkMap.set(href, { label, to: href, href });
+      };
+
+      const lowerMsg = userText.toLowerCase();
+
+      // Safe Action 1: Queue an approval-gated outreach draft (NEVER auto-send!)
+      const wantsDraft =
+        /\b(draft|compose|write|prepare|create\s+(?:a\s+)?(?:cold\s+)?(?:email|dm|message|outreach|draft))\b/i.test(
+          userText,
+        ) &&
+        /\b(email|mail|outreach|message|dm|linkedin|note|draft|follow[- ]?up)\b/i.test(userText);
+
+      if (wantsDraft && visibleContacts.length > 0) {
+        const companyById = new Map(visibleCompanies.map((co) => [co.id, co]));
+        const wantLinkedin = /\blinkedin\b/i.test(lowerMsg);
+        const channel = wantLinkedin ? 'linkedin_dm' : 'email';
+
+        // Match target contact by full name, first name, email, or company name in user message
+        let targetContact = visibleContacts.find((ct) => {
+          const co = ct.company_id ? companyById.get(ct.company_id) : undefined;
+          const firstName = ct.full_name.split(/\s+/)[0]?.toLowerCase() ?? '';
+          return (
+            lowerMsg.includes(ct.full_name.toLowerCase()) ||
+            (firstName.length >= 3 && lowerMsg.includes(firstName)) ||
+            (ct.primary_email && lowerMsg.includes(ct.primary_email.toLowerCase())) ||
+            (co && lowerMsg.includes(co.name.toLowerCase()))
+          );
+        });
+        if (!targetContact) {
+          targetContact = [...visibleContacts].sort((a, b) => b.fit_score - a.fit_score)[0];
+        }
+
+        if (targetContact) {
+          const recipient = wantLinkedin
+            ? targetContact.linkedin_slug || targetContact.linkedin_url || targetContact.primary_email || ''
+            : targetContact.primary_email || '';
+          if (recipient && !(await isRecipientSuppressed(ctx.d1, ctx.tenantId, recipient))) {
+            const targetCompany = targetContact.company_id
+              ? companyById.get(targetContact.company_id)
+              : undefined;
+            const routed = routeSkills(activeSkills, {
+              channel: wantLinkedin ? 'linkedin' : 'email',
+              industry: targetCompany?.industry ?? null,
+              persona: targetContact.title,
+              region: targetContact.country_code,
+              language: body.language ?? null,
+              limit: 3,
+            });
+            let ctObs = observations.filter(
+              (o) =>
+                o.contact_id === targetContact.id ||
+                (targetContact.company_id && o.company_id === targetContact.company_id),
+            );
+            if (ctObs.length === 0) {
+              const autoObs: ObservationRecord = {
+                id: newPrefixedId('obs'),
+                tenant_id: ctx.tenantId,
+                company_id: targetContact.company_id ?? null,
+                contact_id: targetContact.id,
+                signal_code: 'enterprise_platform_migration',
+                source_provider: 'crm_profile',
+                evidence_url: targetCompany?.primary_domain
+                  ? `https://${targetCompany.primary_domain}`
+                  : 'https://elephant-gtm.io',
+                verbatim_quote: `${targetCompany?.name ?? targetContact.full_name} operating as ${targetContact.title} in ${targetCompany?.industry ?? 'Enterprise Technology'}.`,
+                confidence: 0.85,
+                observed_at: assistantTsStr,
+              };
+              await putRecord(ctx.d1, ctx.tenantId, 'observations', autoObs.id, autoObs, {
+                isSample: false,
+                createdAt: assistantTsStr,
+              });
+              ctObs = [autoObs];
+            }
+
+            const activeCampaign = campaigns[0];
+            const campaignId = activeCampaign?.id ?? 'camp_selix_chat';
+            const offerSummary =
+              activeCampaign?.offer_summary ||
+              'Glass-Box GTM execution with cited research, human approval hashes, and Cal.diy booking.';
+
+            const generated = await generateOutreachDraft({
+              workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+              channel,
+              contactName: targetContact.full_name,
+              contactTitle: targetContact.title,
+              companyName: targetCompany?.name ?? 'your team',
+              countryCode: targetContact.country_code,
+              language: body.language ?? null,
+              offerSummary,
+              bookingUrl,
+              observations: ctObs,
+              routedSkills: routed,
+              voiceProfile,
+            });
+
+            const obsIds = ctObs.map((o) => o.id);
+            const approvalHash = await computeApprovalHash({
+              channel,
+              recipientCanonical: recipient,
+              subject: generated.subject,
+              bodyText: generated.body,
+              bookingUrl,
+              observationIds: obsIds,
+            });
+            const scopeHash = await computeApprovalScopeHash({
+              campaignId,
+              contactId: targetContact.id,
+              channel,
+              stepNumber: 1,
+            });
+
+            const draft: OutboxMessageRecord = {
+              id: newPrefixedId('out'),
+              tenant_id: ctx.tenantId,
+              campaign_id: campaignId,
+              contact_id: targetContact.id,
+              company_id: targetContact.company_id ?? null,
+              channel,
+              step_number: 1,
+              sender_account_id: wantLinkedin
+                ? (liAccounts[0]?.id ?? 'default_linkedin')
+                : (mailboxes[0]?.id ?? 'default_mailbox'),
+              recipient_canonical: recipient,
+              subject: generated.subject,
+              body_text: generated.body,
+              booking_url: bookingUrl,
+              skill_pins_json: routed.map(
+                (s) => `${s.skill_id}@${s.version}#${s.sha256.slice(0, 12)}`,
+              ),
+              observation_ids_json: obsIds,
+              gate_report_json: generated.humanizerReport,
+              approval_hash: approvalHash,
+              approval_scope_hash: scopeHash,
+              status: 'needs_approval',
+              is_real_send_fact: false,
+              approved_by: null,
+              approved_at: null,
+              review_dwell_ms: null,
+              scheduled_for: null,
+              sent_at: null,
+              provider_message_id: null,
+              error_detail: null,
+              created_at: assistantTsStr,
+            };
+            await putRecord(ctx.d1, ctx.tenantId, 'outbox', draft.id, draft, {
+              isSample: false,
+              createdAt: assistantTsStr,
+            });
+            await appendAudit(ctx.d1, {
+              tenantId: ctx.tenantId,
+              action: 'outbox.draft_created',
+              actorId: ctx.user.email,
+              entityType: 'outbox_message',
+              entityId: draft.id,
+              payload: { source: 'selix_chat', channel, approval_hash: approvalHash },
+              createdAt: assistantTsStr,
+            });
+
+            actionsTaken.push({
+              action: 'outbox.draft_created',
+              summary: `Queued ${channel} draft for ${targetContact.full_name} (${targetCompany?.name ?? 'CRM'}) awaiting SHA-256 human approval.`,
+              entity_id: draft.id,
+            });
+            addLink('Review Draft in Approval Queue', '/gtm/outbound');
+          }
+        }
+      }
+
+      // Safe Action 2: Route Rain skills when asked
+      if (/\b(skill|skills|playbook|playbooks|rain|route|methodology|objection)\b/i.test(lowerMsg)) {
+        const routed = routeSkills(activeSkills, {
+          channel: /\blinkedin\b/i.test(lowerMsg) ? 'linkedin' : 'email',
+          industry: /\bfintech\b/i.test(lowerMsg)
+            ? 'fintech'
+            : /\binsurtech\b/i.test(lowerMsg)
+              ? 'insurtech'
+              : null,
+          persona: /\bcro\b/i.test(lowerMsg)
+            ? 'cro'
+            : /\brevops\b/i.test(lowerMsg)
+              ? 'vp_revops'
+              : null,
+          region: /\bemea|eu|france|uk\b/i.test(lowerMsg) ? 'EMEA' : null,
+          language: body.language ?? null,
+          limit: 3,
+        });
+        actionsTaken.push({
+          action: 'skills.routed',
+          summary: `Routed ${routed.length} Rain skill(s): ${routed.map((s) => s.skill_id).join(', ')}.`,
+        });
+        addLink('Inspect Rain Skills', '/gtm/skills');
+      }
+
+      // Safe Action 3: Query CRM pipeline / accounts when asked
+      if (
+        /\b(pipeline|deal|deals|company|companies|account|accounts|crm|fit|prospect|prospects|contact|contacts|revenue|without\s+reply|proposal|sql)\b/i.test(
+          lowerMsg,
+        )
+      ) {
+        const crmRes = await executeCrmQuery({
+          query: userText,
+          companies: visibleCompanies,
+          contacts: visibleContacts,
+          deals,
+        });
+        actionsTaken.push({
+          action: 'crm.queried',
+          summary: crmRes.answer,
+        });
+        addLink('Open Macro CRM', '/gtm/crm');
+      }
+
+      // Link booking page whenever scheduling/meeting is mentioned
+      if (/\b(book|booking|calendar|cal\.diy|slot|slots|meeting|schedule)\b/i.test(lowerMsg)) {
+        addLink(`Open ${primaryPool?.name ?? 'Founders Discovery'} Booking Page`, bookingPath);
+      }
+
+      // Ensure at least a couple of relevant navigation links are always surfaced
+      if (linkMap.size === 0) {
+        addLink('Review Approval Queue', '/gtm/outbound');
+        addLink('Open Macro CRM', '/gtm/crm');
+        addLink('Live Booking Page', bookingPath);
+      }
+
+      const pipelineMinor = deals.reduce((sum, d) => sum + d.amount_minor, 0);
+      const pendingApprovalCount =
+        outbox.filter((m) => m.status === 'needs_approval' || m.status === 'draft').length +
+        actionsTaken.filter((a) => a.action === 'outbox.draft_created').length;
+
+      const reply = await synthesizeSelixChatReply({
+        userMessage: userText,
+        language: body.language,
+        history,
+        snapshot: {
+          companyCount: visibleCompanies.length,
+          contactCount: visibleContacts.length,
+          dealCount: deals.length,
+          pipelineSummary: `$${Math.round(pipelineMinor / 100).toLocaleString('en-US')} USD`,
+          pendingApprovalCount,
+          openThreadsCount: threads.filter((t) => t.status === 'open').length,
+          activeSkillsCount: activeSkills.length,
+          bookingPath,
+          topCompanies: visibleCompanies
+            .slice()
+            .sort((a, b) => b.fit_score - a.fit_score)
+            .slice(0, 4)
+            .map((c) => c.name),
+        },
+        actionsTaken,
+        workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+      });
+
+      const assistantMessage: AgentChatMessage = {
+        id: newPrefixedId('chat'),
+        tenant_id: ctx.tenantId,
+        role: 'assistant',
+        content: reply.content,
+        language: body.language?.trim() || 'en',
+        actions_taken: actionsTaken.map((a) => `${a.action}: ${a.summary}`),
+        action_details: actionsTaken,
+        links: [...linkMap.values()],
+        model_used: reply.modelUsed,
+        created_at: assistantTsStr,
+      };
+      await putRecord(ctx.d1, ctx.tenantId, 'agent_chat', assistantMessage.id, assistantMessage, {
+        isSample: false,
+        createdAt: assistantTsStr,
+        updatedAt: assistantTsStr,
+      });
+
+      await appendAudit(ctx.d1, {
+        tenantId: ctx.tenantId,
+        action: 'agent.chat_turn',
+        actorId: ctx.user.email,
+        entityType: 'agent_chat',
+        entityId: assistantMessage.id,
+        payload: {
+          user_message_id: userMessage.id,
+          actions_taken: actionsTaken.map((a) => a.action),
+          model_used: reply.modelUsed,
+        },
+        createdAt: assistantTsStr,
+      });
+
+      return jsonRes({
+        user_message: userMessage,
+        assistant_message: assistantMessage,
+        messages: [...history, userMessage, assistantMessage],
+      });
+    }
+  }
+
   // POST /workspace/reset
   if (segs.length === 2 && segs[0] === 'workspace' && segs[1] === 'reset' && method === 'POST') {
     await resetWorkspace(ctx.d1, ctx.tenantId, () =>
-      seedTenantWorkspace(ctx.d1, ctx.tenantId, ctx.nowMs),
+      seedTenantWorkspace(ctx.d1, ctx.tenantId, ctx.nowMs, ctx.deps.config.appOrigin),
     );
     await appendAudit(ctx.d1, {
       tenantId: ctx.tenantId,
@@ -4483,14 +5703,6 @@ async function handleAgentAndGovernance(
 // Main Embedded GTM v2 Dispatcher
 // ===========================================================================
 
-function extractD1Client(db: AppDeps['db']): D1Database {
-  const client = (db as unknown as { $client?: D1Database }).$client;
-  if (!client) {
-    throw new Error('Embedded GTM runtime requires a D1-compatible Drizzle $client');
-  }
-  return client;
-}
-
 /**
  * Contract-exact embedded Edge GTM v2 router backed by SQLite (`deps.db.$client`)
  * and Cloudflare Workers AI (`deps.gtmV2Proxy.workersAi`).
@@ -4513,7 +5725,12 @@ export async function handleEmbeddedGtmV2(
   const segs = normalizedPath.split('/').filter(Boolean);
 
   try {
-    await ensureInitialized(d1, tenantId, () => seedTenantWorkspace(d1, tenantId, nowMs));
+    await ensureInitialized(
+      d1,
+      tenantId,
+      () => seedTenantWorkspace(d1, tenantId, nowMs, deps.config.appOrigin),
+      () => upgradeTenantWorkspaceV1ToV2(d1, tenantId, nowMs, deps.config.appOrigin),
+    );
 
     const ctx: EmbeddedCtx = {
       c,

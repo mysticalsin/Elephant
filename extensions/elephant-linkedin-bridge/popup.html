@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Elephant LinkedIn Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <img class="mark" src="icons/elephant-mark.svg" alt="" width="34" height="34" />
+      <div class="brand">
+        <div class="wordmark">elephant</div>
+        <div class="product">LinkedIn Bridge · Rain</div>
+      </div>
+      <span id="live" class="live" hidden><span class="pulse"></span>Live</span>
+    </header>
+
+    <main>
+      <section class="checks" aria-live="polite">
+        <div class="check" id="check-linkedin">
+          <span class="state" aria-hidden="true"></span>
+          <div class="text">
+            <div class="label">LinkedIn</div>
+            <div class="value"></div>
+          </div>
+        </div>
+        <div class="check" id="check-elephant">
+          <span class="state" aria-hidden="true"></span>
+          <div class="text">
+            <div class="label">Elephant</div>
+            <div class="value"></div>
+          </div>
+        </div>
+        <div class="check" id="check-sync">
+          <span class="state" aria-hidden="true"></span>
+          <div class="text">
+            <div class="label">Sync</div>
+            <div class="value"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="stats">
+        <div class="stat">
+          <div class="num" id="unread">-</div>
+          <div class="caption">unread replies</div>
+        </div>
+        <div class="stat">
+          <div class="num"><span id="sent">-</span><span class="of" id="cap"></span></div>
+          <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+          <div class="caption">sent in 24 h</div>
+        </div>
+      </section>
+
+      <p id="alert" class="alert" role="status" hidden></p>
+
+      <details id="clip" class="clip" hidden>
+        <summary>
+          <span class="clip-badge" aria-hidden="true">+</span>
+          <span class="clip-head">
+            <span class="clip-title">Add this profile to Elephant</span>
+            <span id="clip-person" class="clip-person"></span>
+          </span>
+          <span class="clip-chev" aria-hidden="true">&rsaquo;</span>
+        </summary>
+        <div class="clip-body">
+          <label for="clip-campaign">Campaign</label>
+          <select id="clip-campaign"></select>
+          <fieldset class="clip-basis">
+            <legend>Legal basis</legend>
+            <label>
+              <input type="radio" name="clip-basis" value="legitimate_interest" checked />
+              <span>Legitimate interest</span>
+            </label>
+            <label>
+              <input type="radio" name="clip-basis" value="consent" />
+              <span>Consent</span>
+            </label>
+          </fieldset>
+          <button id="clip-add" class="primary" type="button">
+            <span class="spinner" hidden></span>
+            <span class="clip-label">Add to campaign</span>
+          </button>
+          <div id="clip-result" class="clip-result" role="status" hidden>
+            <span class="clip-result-text"></span>
+            <button id="clip-open" class="clip-link" type="button" hidden>Open in Elephant</button>
+          </div>
+          <p class="hint">
+            Reads only the page open in this tab, as you see it. No extra request to LinkedIn.
+          </p>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="open" class="primary" type="button">Open Outbound Studio</button>
+        <button id="settings-link" class="secondary" type="button">Open Elephant CRM</button>
+        <button id="sync" class="secondary" type="button">
+          <span class="spinner" hidden></span>
+          <span class="sync-label">Sync now</span>
+        </button>
+      </div>
+
+      <details id="settings">
+        <summary>Bridge Settings</summary>
+        <form id="settings-form">
+          <label for="elephantUrl">Elephant address</label>
+          <input
+            id="elephantUrl"
+            type="text"
+            placeholder="https://elephant.tony-walteur.workers.dev"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <label for="token">Pairing token</label>
+          <input
+            id="token"
+            type="password"
+            placeholder="elph_lnb_..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="hint">
+            Automatic when you click <b>Pair Extension</b> in Elephant Outbound Studio.
+          </p>
+          <label class="toggle">
+            <input id="autoOpenTab" type="checkbox" />
+            Open a pinned LinkedIn tab when Elephant needs one
+          </label>
+          <button class="secondary" type="submit">Save settings</button>
+        </form>
+      </details>
+    </main>
+
+    <footer>
+      Runs in your own LinkedIn session. LinkedIn's terms restrict automation and may limit your
+      account.
+      <span class="version">v<span id="version"></span></span>
+    </footer>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

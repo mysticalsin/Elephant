@@ -1,4 +1,8 @@
-import { playableVideoSrc, type LandingVideoAttachment } from '@vision/core';
+import {
+  playableVideoSrc,
+  type LandingCustomer,
+  type LandingVideoAttachment,
+} from '@vision/core';
 import { Clock, Film, ListVideo, Play } from 'lucide-react';
 import {
   useCallback,
@@ -25,7 +29,7 @@ export interface LandingVideoTheaterProps {
   grantEndpoint?: (videoId: string) => string;
   posterEndpoint?: (videoId: string) => string;
   watermarkText?: string | null;
-  customer?: 'mantu' | 'amaris' | null;
+  customer?: LandingCustomer | null;
 }
 
 function resolvePoster(

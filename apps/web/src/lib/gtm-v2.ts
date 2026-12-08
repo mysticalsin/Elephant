@@ -270,6 +270,8 @@ export const gtmV2Keys = {
     ['gtm-v2', 'mentions', entityType, entityId] as const,
   properties: (entityType?: string) => ['gtm-v2', 'properties', entityType ?? 'all'] as const,
   activities: (params?: Record<string, unknown>) => ['gtm-v2', 'activities', params ?? {}] as const,
+  domainEmails: (params?: Record<string, unknown>) =>
+    ['gtm-v2', 'crm', 'domain-emails', params ?? {}] as const,
   connections: () => ['gtm-v2', 'connections'] as const,
   pools: () => ['gtm-v2', 'scheduling', 'pools'] as const,
   bookings: () => ['gtm-v2', 'scheduling', 'bookings'] as const,
@@ -286,10 +288,12 @@ export const gtmV2Keys = {
     ['gtm-v2', 'outreach', 'outbox', params ?? {}] as const,
   mailboxes: () => ['gtm-v2', 'outreach', 'mailboxes'] as const,
   linkedinAccounts: () => ['gtm-v2', 'outreach', 'linkedin-accounts'] as const,
+  voiceProfile: () => ['gtm-v2', 'outreach', 'voice-profile'] as const,
   inboxThreads: (params?: Record<string, unknown>) =>
     ['gtm-v2', 'inbox', 'threads', params ?? {}] as const,
   inboxMessages: (threadId: string) => ['gtm-v2', 'inbox', 'messages', threadId] as const,
   agentRuns: () => ['gtm-v2', 'agent', 'runs'] as const,
+  agentChat: () => ['gtm-v2', 'agent', 'chat'] as const,
   runLenses: (runId: string) => ['gtm-v2', 'agent', 'lenses', runId] as const,
   runTraces: (runId: string) => ['gtm-v2', 'agent', 'traces', runId] as const,
   runHandoff: (runId: string) => ['gtm-v2', 'agent', 'handoff', runId] as const,
@@ -336,6 +340,91 @@ export function useUpdateGtmCompany() {
   });
 }
 
+export interface EnrichGtmCompanyResponse {
+  company: CompanyRecord;
+  observation: ObservationRecord;
+  summary: string;
+}
+
+export function useEnrichGtmCompany() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      gtmV2Fetch<EnrichGtmCompanyResponse>(`/crm/companies/${encodeURIComponent(id)}/enrich`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'companies'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'prospecting', 'observations'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'activities'] });
+    },
+  });
+}
+
+export interface GtmCrmQueryTotals {
+  company_count: number;
+  contact_count: number;
+  deal_count: number;
+  pipeline_value_minor: number;
+  currency: string;
+}
+
+export interface GtmCrmQueryResponse {
+  query: string;
+  answer: string;
+  companies: CompanyRecord[];
+  contacts: ContactRecord[];
+  deals: DealRecord[];
+  totals: GtmCrmQueryTotals;
+}
+
+export function useQueryGtmCrm() {
+  return useMutation({
+    mutationFn: (input: { query: string }) =>
+      gtmV2Fetch<GtmCrmQueryResponse>('/crm/query', { method: 'POST', body: input }),
+  });
+}
+
+export interface GtmDomainEmailsParams {
+  domain?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+}
+
+export interface GtmDomainEmailsResponse {
+  domain: string | null;
+  contact_id: string | null;
+  total_touches: number;
+  threads: InboxThreadRecord[];
+  outbox_messages: OutboxMessageRecord[];
+}
+
+export function useGtmDomainEmails(params?: GtmDomainEmailsParams, enabled = true) {
+  const hasFilter = Boolean(params?.domain || params?.contact_id || params?.company_id);
+  return useQuery({
+    queryKey: gtmV2Keys.domainEmails(
+      params
+        ? {
+            domain: params.domain ?? null,
+            contact_id: params.contact_id ?? null,
+            company_id: params.company_id ?? null,
+          }
+        : undefined,
+    ),
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<GtmDomainEmailsResponse>(
+        `/crm/domain-emails${buildQuery({
+          domain: params?.domain,
+          contact_id: params?.contact_id,
+          company_id: params?.company_id,
+        })}`,
+        { signal },
+      ),
+    enabled: enabled && hasFilter,
+    retry: shouldRetryGtmQuery,
+  });
+}
+
 export function usePreviewMergeCompanies() {
   return useMutation({
     mutationFn: (input: MergeCompaniesPreviewRequest) =>
@@ -377,6 +466,32 @@ export function useCreateGtmContact() {
   return useMutation({
     mutationFn: (input: CreateContactInput) =>
       gtmV2Fetch<ContactRecord>('/crm/contacts', { method: 'POST', body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2', 'contacts'] }),
+  });
+}
+
+export interface UpdateGtmContactInput {
+  full_name?: string | null;
+  primary_email?: string | null;
+  title?: string | null;
+  company_id?: string | null;
+  linkedin_url?: string | null;
+  linkedin_slug?: string | null;
+  country_code?: string | null;
+  timezone?: string | null;
+  stage?: string | null;
+  fit_score?: number | null;
+  custom_props?: Record<string, unknown>;
+}
+
+export function useUpdateGtmContact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateGtmContactInput }) =>
+      gtmV2Fetch<ContactRecord>(`/crm/contacts/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: input,
+      }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['gtm-v2', 'contacts'] }),
   });
 }
@@ -968,6 +1083,61 @@ export function useQuarantineLinkedinAccount() {
   });
 }
 
+export interface GtmSendWindow {
+  start_hour: number;
+  end_hour: number;
+  respect_prospect_timezone: boolean;
+  min_jitter_minutes: number;
+  max_jitter_minutes: number;
+  skip_weekends: boolean;
+}
+
+export interface GtmVoiceProfile {
+  id: string;
+  sender_name: string;
+  tone_summary: string;
+  avg_sentence_words: number;
+  greeting_style: string;
+  signoff_style: string;
+  banned_phrases: string[];
+  style_rules: string[];
+  sample_emails: string[];
+  send_window: GtmSendWindow;
+  updated_at: string;
+}
+
+export interface SaveGtmVoiceProfileInput {
+  sender_name?: string;
+  sample_emails?: string[];
+  tone_summary?: string;
+  greeting_style?: string;
+  signoff_style?: string;
+  banned_phrases?: string[];
+  style_rules?: string[];
+  send_window?: Partial<GtmSendWindow>;
+}
+
+export function useGtmVoiceProfile(enabled = true) {
+  return useQuery({
+    queryKey: gtmV2Keys.voiceProfile(),
+    queryFn: ({ signal }) => gtmV2Fetch<GtmVoiceProfile>('/outreach/voice-profile', { signal }),
+    enabled,
+    retry: shouldRetryGtmQuery,
+  });
+}
+
+export function useSaveGtmVoiceProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SaveGtmVoiceProfileInput) =>
+      gtmV2Fetch<GtmVoiceProfile>('/outreach/voice-profile', { method: 'POST', body: input }),
+    onSuccess: (profile) => {
+      qc.setQueryData(gtmV2Keys.voiceProfile(), profile);
+      void qc.invalidateQueries({ queryKey: gtmV2Keys.voiceProfile() });
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 5. Unified Inbox Hooks
 // ---------------------------------------------------------------------------
@@ -1046,6 +1216,60 @@ export function useReplyGtmInboxThread() {
 // ---------------------------------------------------------------------------
 // 6. GTM Agent, Lenses, Memory, Security, Analytics & Audit Hooks
 // ---------------------------------------------------------------------------
+
+export interface GtmAgentChatLink {
+  label: string;
+  to: string;
+}
+
+export interface GtmAgentChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+  actions_taken?: string[];
+  links?: GtmAgentChatLink[];
+}
+
+export interface GtmAgentChatResponse {
+  messages: GtmAgentChatMessage[];
+}
+
+export interface SendGtmAgentChatInput {
+  message: string;
+  language?: string;
+}
+
+export interface SendGtmAgentChatResponse {
+  user_message: GtmAgentChatMessage;
+  assistant_message: GtmAgentChatMessage;
+  messages: GtmAgentChatMessage[];
+}
+
+export function useGtmAgentChat(enabled = true) {
+  return useQuery({
+    queryKey: gtmV2Keys.agentChat(),
+    queryFn: ({ signal }) => gtmV2Fetch<GtmAgentChatResponse>('/agent/chat', { signal }),
+    enabled,
+    retry: shouldRetryGtmQuery,
+  });
+}
+
+export function useSendGtmAgentChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SendGtmAgentChatInput) =>
+      gtmV2Fetch<SendGtmAgentChatResponse>('/agent/chat', { method: 'POST', body: input }),
+    onSuccess: (res) => {
+      qc.setQueryData<GtmAgentChatResponse>(gtmV2Keys.agentChat(), {
+        messages: res.messages,
+      });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'outreach', 'outbox'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'companies'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'contacts'] });
+    },
+  });
+}
 
 export function useRunGtmAgentBrief() {
   const qc = useQueryClient();

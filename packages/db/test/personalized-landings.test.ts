@@ -91,7 +91,7 @@ describe('personalizedLandingsRepo', () => {
     const inserted: PersonalizedLandingRow = await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'amaris-acme-2026',
-      customer: 'amaris',
+      customer: 'rain',
       recipientCompany: 'Acme Corp',
       title: 'Amaris x Acme Corp',
       specJson: SAMPLE_SPEC,
@@ -109,7 +109,7 @@ describe('personalizedLandingsRepo', () => {
     expect(inserted).toEqual({
       id: landingId,
       slug: 'amaris-acme-2026',
-      customer: 'amaris',
+      customer: 'rain',
       recipientCompany: 'Acme Corp',
       title: 'Amaris x Acme Corp',
       status: 'draft',
@@ -159,7 +159,7 @@ describe('personalizedLandingsRepo', () => {
     const row = await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'mantu-minimal',
-      customer: 'mantu',
+      customer: 'rain',
       title: 'Mantu Minimal Brief',
       specJson: { sections: [] },
       packJson: {},
@@ -186,7 +186,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'visibility-slug',
-      customer: 'mantu',
+      customer: 'rain',
       title: 'Visibility Check',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -260,7 +260,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'playback-gate',
-      customer: 'amaris',
+      customer: 'rain',
       title: 'Playback Gate Page',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -332,7 +332,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'update-test',
-      customer: 'amaris',
+      customer: 'rain',
       recipientCompany: 'Initial Co',
       title: 'Initial Title',
       specJson: { v: 1 },
@@ -426,8 +426,8 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: id1,
       slug: 'list-1',
-      customer: 'amaris',
-      title: 'Amaris Draft',
+      customer: 'rain',
+      title: 'Rain Draft',
       status: 'draft',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -438,8 +438,8 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: id2,
       slug: 'list-2',
-      customer: 'mantu',
-      title: 'Mantu Published',
+      customer: 'rain',
+      title: 'Rain Published 1',
       status: 'published',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -450,8 +450,8 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: id3,
       slug: 'list-3',
-      customer: 'amaris',
-      title: 'Amaris Published',
+      customer: 'rain',
+      title: 'Rain Published 2',
       status: 'published',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -465,25 +465,25 @@ describe('personalizedLandingsRepo', () => {
 
     // Updating id1 bumps it to the top of desc(updatedAt).
     await personalizedLandingsRepo.updateLanding(db, id1, {
-      title: 'Amaris Draft Updated',
+      title: 'Rain Draft Updated',
       updatedAt: tick(),
     });
     const reordered = await personalizedLandingsRepo.listLandings(db);
     expect(reordered.map((r) => r.id)).toEqual([id1, id3, id2]);
 
-    const amarisOnly = await personalizedLandingsRepo.listLandings(db, { customer: 'amaris' });
-    expect(amarisOnly.map((r) => r.id)).toEqual([id1, id3]);
+    const rainOnly = await personalizedLandingsRepo.listLandings(db, { customer: 'rain' });
+    expect(rainOnly.map((r) => r.id)).toEqual([id1, id3, id2]);
 
     const publishedOnly = await personalizedLandingsRepo.listLandings(db, {
       status: 'published' satisfies PersonalizedLandingStatus,
     });
     expect(publishedOnly.map((r) => r.id)).toEqual([id3, id2]);
 
-    const amarisPublished = await personalizedLandingsRepo.listLandings(db, {
-      customer: 'amaris',
+    const rainPublished = await personalizedLandingsRepo.listLandings(db, {
+      customer: 'rain',
       status: 'published',
     });
-    expect(amarisPublished.map((r) => r.id)).toEqual([id3]);
+    expect(rainPublished.map((r) => r.id)).toEqual([id3, id2]);
 
     const limited = await personalizedLandingsRepo.listLandings(db, { limit: 2 });
     expect(limited.map((r) => r.id)).toEqual([id1, id3]);
@@ -498,7 +498,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'cascade-delete-test',
-      customer: 'mantu',
+      customer: 'rain',
       title: 'Cascade Delete Page',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -536,7 +536,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: landingId,
       slug: 'video-cascade-test',
-      customer: 'amaris',
+      customer: 'rain',
       title: 'Video Cascade Page',
       status: 'published',
       specJson: SAMPLE_SPEC,
@@ -566,7 +566,7 @@ describe('personalizedLandingsRepo', () => {
     await personalizedLandingsRepo.insertLanding(db, {
       id: newId(t1),
       slug: 'unique-slug',
-      customer: 'amaris',
+      customer: 'rain',
       title: 'First',
       specJson: SAMPLE_SPEC,
       packJson: SAMPLE_PACK,
@@ -579,7 +579,7 @@ describe('personalizedLandingsRepo', () => {
       personalizedLandingsRepo.insertLanding(db, {
         id: newId(tick()),
         slug: 'unique-slug',
-        customer: 'mantu',
+        customer: 'rain',
         title: 'Duplicate Slug',
         specJson: SAMPLE_SPEC,
         packJson: SAMPLE_PACK,
@@ -594,7 +594,7 @@ describe('personalizedLandingsRepo', () => {
       personalizedLandingsRepo.insertLanding(db, {
         id: newId(tick()),
         slug: 'bad-author-slug',
-        customer: 'amaris',
+        customer: 'rain',
         title: 'Bad Author',
         specJson: SAMPLE_SPEC,
         packJson: SAMPLE_PACK,
@@ -610,7 +610,7 @@ describe('personalizedLandingsRepo', () => {
       personalizedLandingsRepo.insertLanding(db, {
         id: badVideoLandingId,
         slug: 'bad-video-slug',
-        customer: 'amaris',
+        customer: 'rain',
         title: 'Bad Video',
         specJson: SAMPLE_SPEC,
         packJson: SAMPLE_PACK,

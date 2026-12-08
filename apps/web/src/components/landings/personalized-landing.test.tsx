@@ -57,8 +57,8 @@ const SAMPLE_VIDEO_B: LandingVideoAttachment = {
   id: 'sample-ops-reel',
   kind: 'sample',
   title: 'Field Engineering Briefing Film',
-  src: '/landings/mantu.mp4',
-  poster: '/landings/mantu.jpg',
+  src: '/landings/rain.mp4',
+  poster: '/landings/rain.jpg',
   durationMs: 132_000,
   summary: 'Short companion film capturing field adoption and steering governance.',
   anonymized: false,
@@ -69,14 +69,14 @@ const SAMPLE_VIDEO_B: LandingVideoAttachment = {
 };
 
 function buildSpec(overrides: {
-  customer?: 'mantu' | 'amaris';
+  customer?: 'rain';
   archetype?: LandingArchetype;
   anonymized?: boolean;
   reducedMotion?: boolean;
   videos?: readonly LandingVideoAttachment[];
 }): PersonalizedLandingSpec {
   return synthesizePersonalizedLanding({
-    customer: overrides.customer ?? 'mantu',
+    customer: overrides.customer ?? 'rain',
     recipientCompany: 'Helios Logistics',
     recipientName: 'Claire Moreau',
     archetype: overrides.archetype ?? 'cinematic-screening',
@@ -146,9 +146,9 @@ describe('PersonalizedLanding', () => {
   it.each(LANDING_ARCHETYPES)(
     'renders archetype %s with rich grounded sections and zero internal persona jargon',
     (archetype) => {
-      const spec = buildSpec({ customer: 'mantu', archetype });
+      const spec = buildSpec({ customer: 'rain', archetype });
       const { container } = renderWithProviders(
-        <PersonalizedLanding spec={spec} slug="mantu-helios" mode="public" onTrack={vi.fn()} />,
+        <PersonalizedLanding spec={spec} slug="rain-helios" mode="public" onTrack={vi.fn()} />,
       );
 
       const root = container.querySelector('.plp-page');
@@ -157,7 +157,7 @@ describe('PersonalizedLanding', () => {
       expect(container.querySelector('[data-region="film"]')).not.toBeNull();
       expect(container.querySelector('[data-region="work"]')).not.toBeNull();
       expect(container.querySelector('[data-region="story"]')).not.toBeNull();
-      expect(screen.getByText('Prepared with Vision')).toBeVisible();
+      expect(screen.getByText('Prepared with Elephant')).toBeVisible();
       expect(screen.getByRole('heading', { name: 'Meeting brief & next steps' })).toBeVisible();
 
       const newsLink = screen.getByRole('link', {
@@ -173,48 +173,24 @@ describe('PersonalizedLanding', () => {
     },
   );
 
-  it('enforces Mantu vs Amaris brand tokens, marks, and work list numbering', () => {
-    const mantuSpec = buildSpec({ customer: 'mantu', archetype: 'editorial-dossier' });
-    const mantuView = renderWithProviders(
-      <PersonalizedLanding spec={mantuSpec} slug="mantu-helios" onTrack={vi.fn()} />,
+  it('enforces Rain brand tokens, marks, and work list layout', () => {
+    const rainSpec = buildSpec({ customer: 'rain', archetype: 'editorial-dossier' });
+    const rainView = renderWithProviders(
+      <PersonalizedLanding spec={rainSpec} slug="rain-helios" onTrack={vi.fn()} />,
     );
 
-    const mantuRoot = mantuView.container.querySelector('.plp-page');
-    expect(mantuRoot).toHaveAttribute('data-customer', 'mantu');
-    expect(mantuRoot).toHaveAttribute('data-accent', '#6600AE');
-    expect(mantuRoot).toHaveAttribute('data-highlight', '#F8F060');
-    expect(mantuRoot).toHaveAttribute('data-font', 'Space Grotesk');
+    const rainRoot = rainView.container.querySelector('.plp-page');
+    expect(rainRoot).toHaveAttribute('data-customer', 'rain');
+    expect(rainRoot).toHaveAttribute('data-accent', '#243843');
+    expect(rainRoot).toHaveAttribute('data-highlight', '#C7DF4E');
+    expect(rainRoot).toHaveAttribute('data-font', 'Bricolage Grotesque');
 
-    const mantuMark = mantuView.container.querySelector('.plp-mark-img');
-    expect(mantuMark).not.toBeNull();
-    expect(mantuMark).toHaveAttribute('src', '/brand/mantu-white.png');
+    const rainMark = rainView.container.querySelector('.plp-mark-img');
+    expect(rainMark).not.toBeNull();
+    expect(rainMark).toHaveAttribute('src', '/brand/elephant-mark.svg');
 
-    const mantuWork = mantuView.container.querySelector('[data-region="work"]');
-    expect(mantuWork?.querySelectorAll('.plp-work-index')).toHaveLength(0);
-
-    mantuView.unmount();
-
-    const amarisSpec = buildSpec({ customer: 'amaris', archetype: 'executive-brief' });
-    const amarisView = renderWithProviders(
-      <PersonalizedLanding spec={amarisSpec} slug="amaris-helios" onTrack={vi.fn()} />,
-    );
-
-    const amarisRoot = amarisView.container.querySelector('.plp-page');
-    expect(amarisRoot).toHaveAttribute('data-customer', 'amaris');
-    expect(amarisRoot).toHaveAttribute('data-accent', '#1C2567');
-    expect(amarisRoot).toHaveAttribute('data-highlight', '#FFDD77');
-    expect(amarisRoot).toHaveAttribute('data-font', 'Space Grotesk');
-    expect(amarisView.container.querySelector('.plp-mark-img')).toHaveAttribute(
-      'src',
-      '/brand/amaris-white.png',
-    );
-    expect(screen.getAllByText('Part of Mantu').length).toBeGreaterThan(0);
-
-    const amarisWork = amarisView.container.querySelector('[data-region="work"]');
-    const indices = [...(amarisWork?.querySelectorAll('.plp-work-index') ?? [])].map(
-      (node) => node.textContent,
-    );
-    expect(indices).toEqual(['01', '02', '03']);
+    const rainWork = rainView.container.querySelector('[data-region="work"]');
+    expect(rainWork?.querySelectorAll('.plp-work-index')).toHaveLength(0);
   });
 
   it('mounts VisionPlayer for library videos, requests playback grants, and seeks on chapter jump pills', async () => {
@@ -238,7 +214,7 @@ describe('PersonalizedLanding', () => {
         grantEndpoint={(id) => `/api/landing-pages/studio/videos/${id}/playback-grant`}
         posterEndpoint={(id) => `/api/videos/${id}/poster`}
         watermarkText="claire@helios.example"
-        customer="mantu"
+        customer="rain"
       />,
     );
 
@@ -271,8 +247,8 @@ describe('PersonalizedLanding', () => {
     const { container } = renderWithProviders(
       <LandingVideoTheater
         videos={[LIBRARY_VIDEO_A, SAMPLE_VIDEO_B]}
-        grantEndpoint={(id) => `/api/public/p/mantu-helios/videos/${id}/playback-grant`}
-        customer="mantu"
+        grantEndpoint={(id) => `/api/public/p/rain-helios/videos/${id}/playback-grant`}
+        customer="rain"
       />,
     );
 
@@ -291,19 +267,19 @@ describe('PersonalizedLanding', () => {
       'video[data-offer="film"]',
     ) as HTMLVideoElement | null;
     expect(nativeVideo).not.toBeNull();
-    expect(nativeVideo).toHaveAttribute('src', '/landings/mantu.mp4');
-    expect(nativeVideo).toHaveAttribute('poster', '/landings/mantu.jpg');
+    expect(nativeVideo).toHaveAttribute('src', '/landings/rain.mp4');
+    expect(nativeVideo).toHaveAttribute('poster', '/landings/rain.jpg');
 
     const handoffChapter = screen.getByRole('button', { name: /1:02.*Team handoff/ });
     await user.click(handoffChapter);
     expect(nativeVideo?.currentTime).toBe(62);
   });
 
-  it('hides customer name, recipient company, Mantu mark, and tracking calls in anonymized mode', async () => {
+  it('hides customer name, recipient company, Rain mark, and tracking calls in anonymized mode', async () => {
     const user = userEvent.setup();
     const onTrack = vi.fn();
     const anonSpec = buildSpec({
-      customer: 'mantu',
+      customer: 'rain',
       archetype: 'minimal-atelier',
       anonymized: true,
       videos: [
@@ -327,7 +303,7 @@ describe('PersonalizedLanding', () => {
     expect(root).not.toHaveAttribute('data-customer');
     expect(container.querySelector('.plp-mark-img')).toBeNull();
     expect(screen.getByText('Anonymized')).toBeVisible();
-    expect(container.textContent).not.toContain('Mantu');
+    expect(container.textContent).not.toContain('Rain');
     expect(container.textContent).not.toContain('Helios Logistics');
     expect(container.textContent).not.toContain('Claire Moreau');
 
@@ -366,9 +342,9 @@ describe('PersonalizedLanding', () => {
           },
     );
 
-    const spec = buildSpec({ customer: 'mantu', archetype: 'kinetic-showcase' });
+    const spec = buildSpec({ customer: 'rain', archetype: 'kinetic-showcase' });
     const { container } = renderWithProviders(
-      <PersonalizedLanding spec={spec} slug="mantu-helios" onTrack={vi.fn()} />,
+      <PersonalizedLanding spec={spec} slug="rain-helios" onTrack={vi.fn()} />,
     );
 
     expect(container.querySelector('.plp-page')).toHaveAttribute('data-motion', 'off');
@@ -385,10 +361,10 @@ describe('PersonalizedLanding', () => {
   it('enforces the GDPR cookie gate for Accept, Refuse, and Visitor Name recording', async () => {
     const user = userEvent.setup();
     const onTrack = vi.fn();
-    const spec = buildSpec({ customer: 'amaris', archetype: 'executive-brief' });
+    const spec = buildSpec({ customer: 'rain', archetype: 'executive-brief' });
 
     const first = renderWithProviders(
-      <PersonalizedLanding spec={spec} slug="amaris-helios" mode="public" onTrack={onTrack} />,
+      <PersonalizedLanding spec={spec} slug="rain-helios" mode="public" onTrack={onTrack} />,
     );
 
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
@@ -401,12 +377,12 @@ describe('PersonalizedLanding', () => {
     clearTracking();
 
     renderWithProviders(
-      <PersonalizedLanding spec={spec} slug="amaris-helios" mode="public" onTrack={onTrack} />,
+      <PersonalizedLanding spec={spec} slug="rain-helios" mode="public" onTrack={onTrack} />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Accept' }));
     expect(document.cookie).toContain(`${LANDING_TRACK_COOKIE}=accepted`);
-    expect(onTrack).toHaveBeenCalledWith(expect.objectContaining({ customer: 'amaris-helios' }));
+    expect(onTrack).toHaveBeenCalledWith(expect.objectContaining({ customer: 'rain-helios' }));
 
     const field = screen.getByLabelText('Your name');
     await user.type(field, '   ');
@@ -419,16 +395,16 @@ describe('PersonalizedLanding', () => {
 
     await waitFor(() => {
       expect(onTrack).toHaveBeenLastCalledWith(
-        expect.objectContaining({ customer: 'amaris-helios', label: 'Claire' }),
+        expect.objectContaining({ customer: 'rain-helios', label: 'Claire' }),
       );
       expect(screen.getByText('Recorded.')).toBeVisible();
     });
   });
 
   it('keeps preview mode contained without stealing keyboard focus from Studio inputs', () => {
-    const spec = buildSpec({ customer: 'mantu', archetype: 'cinematic-screening' });
+    const spec = buildSpec({ customer: 'rain', archetype: 'cinematic-screening' });
     const { container } = renderWithProviders(
-      <PersonalizedLanding spec={spec} slug="mantu-helios" mode="preview" onTrack={vi.fn()} />,
+      <PersonalizedLanding spec={spec} slug="rain-helios" mode="preview" onTrack={vi.fn()} />,
     );
 
     expect(container.querySelector('.plp-page')).toHaveAttribute('data-mode', 'preview');

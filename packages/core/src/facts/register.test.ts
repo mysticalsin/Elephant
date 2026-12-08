@@ -3,30 +3,30 @@ import { canActForSection } from '../access/roles.js';
 import { isOverdue, parseFactDraft, parseFactPatch, registerFillBlock } from './register.js';
 
 const draft = {
-  company: 'mantu',
+  company: 'rain',
   kind: 'fact',
   subject: 'legal_name',
-  value: 'TEST Mantu Group',
-  source: 'The legal name is TEST Mantu Group.',
+  value: 'TEST Rain',
+  source: 'The legal name is TEST Rain.',
   ownerSection: 'bid.qualify',
   reviewDueAt: 1_800_000_000_000,
 };
 
 describe('company fact rules', () => {
-  it('accepts a Mantu fact whose source contains the value', () => {
+  it('accepts a Rain fact whose source contains the value', () => {
     expect(parseFactDraft(draft)).toMatchObject({
-      company: 'mantu',
+      company: 'rain',
       kind: 'fact',
-      value: 'TEST Mantu Group',
+      value: 'TEST Rain',
       ownerSection: 'bid.qualify',
     });
   });
 
-  it('accepts an Amaris rate card and a skill', () => {
+  it('accepts a Rain rate card and a skill', () => {
     expect(
       parseFactDraft({
         ...draft,
-        company: 'amaris',
+        company: 'rain',
         kind: 'rate_card',
         subject: 'TEST consultant day',
         value: 'EUR 0',
@@ -53,7 +53,7 @@ describe('company fact rules', () => {
     expect(parseFactDraft({ ...draft, value: '10', source: 'The fee is 10.' }).value).toBe('10');
   });
 
-  it('rejects a value that is not in the source, an empty value, and a third company', () => {
+  it('rejects a value that is not in the source, an empty value, and an unknown company', () => {
     expect(() => parseFactDraft({ ...draft, value: 'TEST Other' })).toThrow(/not in the source/);
     expect(() => parseFactDraft({ ...draft, value: '   ' })).toThrow(/value is required/);
     expect(() => parseFactDraft({ ...draft, company: 'other' })).toThrow(/company/);

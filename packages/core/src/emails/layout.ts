@@ -11,23 +11,22 @@ export interface EmailContent {
 }
 
 const COLOR = {
-  darkPurple: '#2B0058',
-  purple: '#6600AE',
-  black: '#17121A',
-  deepGray: '#3D3C3E',
-  lightBg: '#F4F1F6',
+  averse: '#16232A',
+  averseMid: '#243843',
+  ardoise: '#5B6B70',
+  bruine: '#E9EEEA',
   white: '#FFFFFF',
 } as const;
 
-const FONT = "font-family:'Space Grotesk', Arial, sans-serif";
+const FONT = "font-family:'Bricolage Grotesque', 'Inter', Arial, sans-serif";
 
-export const FOOTER_SENDER = 'Sent by Vision · Mantu Group';
+export const FOOTER_SENDER = 'Sent by Elephant · Rain';
 
 /** One-line privacy notes, by audience. */
 export const PRIVACY_NOTE = {
-  staff: 'Your email address is only used to sign you in to Vision.',
+  staff: 'Your email address is only used to sign you in to Elephant.',
   viewer:
-    'Vision records your email address and viewing activity so the sender can see who watched; viewing data is deleted after 24 months.',
+    'Elephant records your email address and viewing activity so the sender can see who watched; viewing data is deleted after 24 months.',
   internal:
     'This message contains a viewer’s email address; share it only with people who need it.',
 } as const;
@@ -91,26 +90,26 @@ const row = (inner: string, pad = '0 0 16px 0') =>
 export const block = {
   heading: (text: string) =>
     row(
-      `<h1 style="margin:0;${FONT};font-size:24px;line-height:32px;font-weight:700;color:${COLOR.black};">${escapeHtml(text)}</h1>`,
+      `<h1 style="margin:0;${FONT};font-size:24px;line-height:32px;font-weight:700;color:${COLOR.averse};">${escapeHtml(text)}</h1>`,
     ),
   paragraph: (text: string, muted = false) =>
     row(
-      `<p style="margin:0;${FONT};font-size:16px;line-height:24px;color:${muted ? COLOR.deepGray : COLOR.black};">${multiline(text)}</p>`,
+      `<p style="margin:0;${FONT};font-size:16px;line-height:24px;color:${muted ? COLOR.ardoise : COLOR.averse};">${multiline(text)}</p>`,
     ),
   /** The one-time code, large and spaced, in a tinted box. */
   code: (code: string) =>
     row(
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${COLOR.lightBg};border-radius:8px;padding:16px 24px;${FONT};font-size:36px;line-height:44px;font-weight:700;letter-spacing:8px;color:${COLOR.darkPurple};">${escapeHtml(code)}</td></tr></table>`,
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${COLOR.bruine};border-radius:8px;padding:16px 24px;${FONT};font-size:36px;line-height:44px;font-weight:700;letter-spacing:8px;color:${COLOR.averse};">${escapeHtml(code)}</td></tr></table>`,
       '8px 0 24px 0',
     ),
   quote: (text: string) =>
     row(
-      `<div style="border-left:4px solid ${COLOR.purple};padding:4px 0 4px 16px;${FONT};font-size:16px;line-height:24px;color:${COLOR.black};">${multiline(text)}</div>`,
+      `<div style="border-left:4px solid ${COLOR.averseMid};padding:4px 0 4px 16px;${FONT};font-size:16px;line-height:24px;color:${COLOR.averse};">${multiline(text)}</div>`,
     ),
   button: (href: string, label: string) => {
     assertSafeUrl(href, 'link');
     return row(
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${COLOR.purple};border-radius:8px;"><a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 28px;${FONT};font-size:16px;line-height:20px;font-weight:700;color:${COLOR.white};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`,
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${COLOR.averse};border-radius:8px;"><a href="${escapeHtml(href)}" style="display:inline-block;padding:14px 28px;${FONT};font-size:16px;line-height:20px;font-weight:700;color:${COLOR.white};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`,
       '8px 0 24px 0',
     );
   },
@@ -127,27 +126,27 @@ export interface LayoutInput {
 
 export function renderHtml(input: LayoutInput): string {
   assertSafeUrl(input.appOrigin, 'app origin');
-  const logo = `<img src="${escapeHtml(input.appOrigin)}/brand/logo-email.png" alt="Mantu" width="120">`;
+  const logo = `<img src="${escapeHtml(input.appOrigin)}/brand/logo-email.png" alt="Rain" width="120">`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Vision</title>
+<title>Elephant</title>
 </head>
-<body style="margin:0;padding:0;background:${COLOR.lightBg};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${COLOR.lightBg};">${escapeHtml(input.preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${COLOR.lightBg};">
+<body style="margin:0;padding:0;background:${COLOR.bruine};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${COLOR.bruine};">${escapeHtml(input.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${COLOR.bruine};">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
-<tr><td style="background:${COLOR.darkPurple};padding:24px 32px;line-height:0;border-radius:8px 8px 0 0;">${logo}</td></tr>
+<tr><td style="background:${COLOR.averse};padding:24px 32px;line-height:0;border-radius:8px 8px 0 0;">${logo}</td></tr>
 <tr><td style="background:${COLOR.white};padding:32px;border-radius:0 0 8px 8px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 ${input.blocks.join('\n')}
 </table>
 </td></tr>
-<tr><td style="padding:20px 32px 0 32px;${FONT};font-size:13px;line-height:20px;color:${COLOR.deepGray};">
+<tr><td style="padding:20px 32px 0 32px;${FONT};font-size:13px;line-height:20px;color:${COLOR.ardoise};">
 <div style="font-weight:700;">${escapeHtml(FOOTER_SENDER)}</div>
 <div>${escapeHtml(input.privacyNote)}</div>
 </td></tr>

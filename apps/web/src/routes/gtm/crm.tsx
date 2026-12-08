@@ -15,20 +15,24 @@ import {
   ExternalLink,
   GitMerge,
   GripVertical,
+  Inbox,
   Kanban,
   Link2,
   Mail,
   MessageSquarePlus,
   Plus,
+  Save,
+  Search,
   Send,
   SlidersHorizontal,
   Sparkles,
   Table2,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import { type DragEvent, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { type DragEvent, type FormEvent, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { FitRadar } from '@/components/gtm/FitRadar';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
@@ -50,6 +54,7 @@ import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import {
+  type GtmCrmQueryResponse,
   gtmCrmExportCsvUrl,
   useCreateGtmActivity,
   useCreateGtmCompany,
@@ -58,11 +63,13 @@ import {
   useCreateGtmMention,
   useCreateGtmPipeline,
   useCreateGtmProperty,
+  useEnrichGtmCompany,
   useExecuteMergeCompanies,
   useGdprEraseContact,
   useGtmActivities,
   useGtmCompanies,
   useGtmContacts,
+  useGtmDomainEmails,
   useGtmMentions,
   useGtmObservations,
   useGtmPipelineAggregates,
@@ -71,7 +78,16 @@ import {
   useGtmProperties,
   useMoveGtmDeal,
   usePreviewMergeCompanies,
+  useQueryGtmCrm,
+  useUpdateGtmCompany,
+  useUpdateGtmContact,
 } from '@/lib/gtm-v2';
+
+const CRM_QUERY_SUGGESTIONS = [
+  'FinTech companies fit > 80',
+  'Deals in proposal',
+  'Verified VP contacts',
+] as const;
 
 const DEFAULT_STAGES = [
   'new',
@@ -157,12 +173,22 @@ export default function GtmCrmPage() {
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
+  // Macro Natural-Language CRM Query state
+  const [crmQueryText, setCrmQueryText] = useState('');
+  const [crmQueryResult, setCrmQueryResult] = useState<GtmCrmQueryResponse | null>(null);
+
   // Slide-over entity inspector drawer state
   const [inspectedEntity, setInspectedEntity] = useState<InspectedEntity | null>(null);
   const [drawerNoteKind, setDrawerNoteKind] = useState('note');
   const [drawerNoteSummary, setDrawerNoteSummary] = useState('');
   const [drawerMentionTargetType, setDrawerMentionTargetType] = useState('contact');
   const [drawerMentionTargetId, setDrawerMentionTargetId] = useState('');
+  const [enrichmentSummaries, setEnrichmentSummaries] = useState<Record<string, string>>({});
+  const [propDraftsByEntity, setPropDraftsByEntity] = useState<
+    Record<string, Record<string, string>>
+  >({});
+  const [newPropKey, setNewPropKey] = useState('');
+  const [newPropVal, setNewPropVal] = useState('');
 
   const companies = useGtmCompanies(search.trim() ? { search: search.trim() } : undefined);
   const contacts = useGtmContacts(search.trim() ? { search: search.trim() } : undefined);
@@ -182,7 +208,10 @@ export default function GtmCrmPage() {
   const aggregates = useGtmPipelineAggregates(activePipeline?.id ?? null);
 
   const createCompany = useCreateGtmCompany();
+  const updateCompany = useUpdateGtmCompany();
+  const enrichCompany = useEnrichGtmCompany();
   const createContact = useCreateGtmContact();
+  const updateContact = useUpdateGtmContact();
   const createPipeline = useCreateGtmPipeline();
   const createDeal = useCreateGtmDeal();
   const moveDeal = useMoveGtmDeal();
@@ -192,6 +221,7 @@ export default function GtmCrmPage() {
   const createMention = useCreateGtmMention();
   const createProperty = useCreateGtmProperty();
   const createActivity = useCreateGtmActivity();
+  const queryCrm = useQueryGtmCrm();
 
   // Company form
   const [compName, setCompName] = useState('');
@@ -253,6 +283,7 @@ export default function GtmCrmPage() {
     inspectedEntity?.type === 'company' ? (companyById.get(inspectedEntity.id) ?? null) : null;
   const inspectedContact =
     inspectedEntity?.type === 'contact' ? (contactById.get(inspectedEntity.id) ?? null) : null;
+  const inspectedEntityKey = inspectedEntity ? `${inspectedEntity.type}:${inspectedEntity.id}` : '';
 
   const drawerObservationParams = useMemo(() => {
     if (!inspectedEntity) return undefined;
@@ -266,6 +297,21 @@ export default function GtmCrmPage() {
     return { contact_id: inspectedEntity.id, limit: 25 };
   }, [inspectedEntity]);
 
+  const drawerDomainEmailParams = useMemo(() => {
+    if (inspectedCompany) {
+      return {
+        domain: inspectedCompany.primary_domain ?? null,
+        company_id: inspectedCompany.id,
+      };
+    }
+    if (inspectedContact) {
+      return {
+        contact_id: inspectedContact.id,
+      };
+    }
+    return undefined;
+  }, [inspectedCompany, inspectedContact]);
+
   const drawerObservations = useGtmObservations(
     drawerObservationParams,
     canReadOutreach && Boolean(inspectedEntity),
@@ -275,6 +321,10 @@ export default function GtmCrmPage() {
     inspectedEntity?.id ?? null,
   );
   const drawerActivities = useGtmActivities(drawerActivityParams, Boolean(inspectedEntity));
+  const drawerDomainEmails = useGtmDomainEmails(
+    drawerDomainEmailParams,
+    Boolean(inspectedCompany || inspectedContact),
+  );
 
   const stages = useMemo(
     () => parsePipelineStages(activePipeline?.stages_json),
@@ -318,10 +368,114 @@ export default function GtmCrmPage() {
     return (properties.data ?? []).filter((p) => p.entity_type === inspectedEntity.type);
   }, [properties.data, inspectedEntity]);
 
+  const editableCustomProps = useMemo(() => {
+    const base = { ...inspectedCustomProps };
+    const overrides = inspectedEntityKey ? propDraftsByEntity[inspectedEntityKey] : undefined;
+    return overrides ? { ...base, ...overrides } : base;
+  }, [inspectedCustomProps, inspectedEntityKey, propDraftsByEntity]);
+
+  const customPropKeysToRender = useMemo(() => {
+    const keys = new Set<string>();
+    for (const def of inspectedPropertyDefs) keys.add(def.key);
+    for (const key of Object.keys(editableCustomProps)) keys.add(key);
+    return [...keys];
+  }, [inspectedPropertyDefs, editableCustomProps]);
+
   const inspectedFitBreakdown = useMemo(
     () => parseFitBreakdown(inspectedContact?.fit_breakdown_json),
     [inspectedContact?.fit_breakdown_json],
   );
+
+  async function handleRunCrmQuery(rawQuery?: string) {
+    const q = (rawQuery ?? crmQueryText).trim();
+    if (!q) return;
+    if (rawQuery) setCrmQueryText(rawQuery);
+    try {
+      const res = await queryCrm.mutateAsync({ query: q });
+      setCrmQueryResult(res);
+    } catch (err) {
+      toast.error({
+        title: 'CRM query failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  function handleCrmQuerySubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void handleRunCrmQuery();
+  }
+
+  async function handleEnrichCompany(company: CompanyRecord) {
+    try {
+      const res = await enrichCompany.mutateAsync(company.id);
+      setEnrichmentSummaries((prev) => ({ ...prev, [company.id]: res.summary }));
+      toast.success({
+        title: `${res.company.name} enriched with AI`,
+        description: res.summary,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'AI enrichment failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  function handleCustomPropDraftChange(key: string, value: string) {
+    if (!inspectedEntityKey) return;
+    setPropDraftsByEntity((prev) => ({
+      ...prev,
+      [inspectedEntityKey]: {
+        ...(prev[inspectedEntityKey] ?? inspectedCustomProps),
+        [key]: value,
+      },
+    }));
+  }
+
+  function handleAddInlineCustomProp() {
+    const cleanKey = newPropKey.trim().toLowerCase().replace(/\s+/g, '_');
+    if (!cleanKey || !inspectedEntityKey) return;
+    handleCustomPropDraftChange(cleanKey, newPropVal.trim());
+    setNewPropKey('');
+    setNewPropVal('');
+  }
+
+  async function handleSaveCustomProps() {
+    if (!inspectedEntity) return;
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(editableCustomProps)) {
+      const trimmedKey = k.trim();
+      const trimmedVal = v.trim();
+      if (trimmedKey && trimmedVal) {
+        cleaned[trimmedKey] = trimmedVal;
+      }
+    }
+    try {
+      if (inspectedEntity.type === 'company') {
+        await updateCompany.mutateAsync({
+          id: inspectedEntity.id,
+          input: { custom_props: cleaned },
+        });
+      } else {
+        await updateContact.mutateAsync({
+          id: inspectedEntity.id,
+          input: { custom_props: cleaned },
+        });
+      }
+      setPropDraftsByEntity((prev) => {
+        const next = { ...prev };
+        delete next[inspectedEntityKey];
+        return next;
+      });
+      toast.success({ title: 'Custom properties saved' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save custom properties',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
 
   async function handleCreateCompany() {
     if (!compName.trim()) return;
@@ -608,6 +762,183 @@ export default function GtmCrmPage() {
         errors={[companies.error, contacts.error, pipelines.error, properties.error]}
       />
 
+      {/* Macro Natural-Language CRM Query Bar */}
+      <section
+        aria-label="Macro Natural-Language CRM Query"
+        className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              Macro Natural-Language CRM Query
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Ask across companies, contacts, and live deals with server-computed pipeline totals.
+            </p>
+          </div>
+          {crmQueryResult ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={() => {
+                setCrmQueryResult(null);
+                setCrmQueryText('');
+              }}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              Clear Result
+            </Button>
+          ) : null}
+        </div>
+
+        <form onSubmit={handleCrmQuerySubmit} className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="Ask Elephant CRM"
+              placeholder="Ask Elephant CRM: e.g. FinTech companies fit > 80 or deals in proposal"
+              value={crmQueryText}
+              onChange={(e) => setCrmQueryText(e.target.value)}
+              className="h-10 w-full pl-9 text-sm"
+            />
+          </div>
+          <Button
+            type="submit"
+            size="sm"
+            loading={queryCrm.isPending}
+            disabled={!crmQueryText.trim() || queryCrm.isPending}
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            Ask CRM
+          </Button>
+        </form>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[0.7rem] text-muted-foreground">Try:</span>
+          {CRM_QUERY_SUGGESTIONS.map((example) => (
+            <Button
+              key={example}
+              size="sm"
+              variant="secondary"
+              className="h-7 px-2.5 text-xs"
+              disabled={queryCrm.isPending}
+              onClick={() => void handleRunCrmQuery(example)}
+            >
+              {example}
+            </Button>
+          ))}
+        </div>
+
+        {crmQueryResult ? (
+          <div className="space-y-3 rounded-2xl border border-primary/25 bg-background/70 p-4 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="max-w-3xl text-sm font-medium leading-relaxed text-heading">
+                {crmQueryResult.answer}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone="success" className="rounded-[6px] font-mono">
+                  Pipeline:{' '}
+                  {formatMinorMoney(
+                    crmQueryResult.totals.pipeline_value_minor,
+                    crmQueryResult.totals.currency || 'USD',
+                  )}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  {crmQueryResult.totals.company_count} Co · {crmQueryResult.totals.contact_count}{' '}
+                  Contacts · {crmQueryResult.totals.deal_count} Deals
+                </Badge>
+              </div>
+            </div>
+
+            {crmQueryResult.companies.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Matching Companies ({crmQueryResult.companies.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {crmQueryResult.companies.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                    >
+                      <Building2 className="size-3 text-primary" aria-hidden="true" />
+                      <span>{c.name}</span>
+                      <span className="font-mono text-[0.65rem] text-muted-foreground">
+                        Fit {c.fit_score}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {crmQueryResult.contacts.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Matching Contacts ({crmQueryResult.contacts.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {crmQueryResult.contacts.map((person) => (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                    >
+                      <span
+                        className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                        aria-hidden="true"
+                      />
+                      <span>{person.full_name}</span>
+                      <span className="text-muted-foreground">· {person.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {crmQueryResult.deals.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Matching Deals ({crmQueryResult.deals.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {crmQueryResult.deals.map((deal) => (
+                    <button
+                      key={deal.id}
+                      type="button"
+                      onClick={() => {
+                        if (deal.company_id) {
+                          setInspectedEntity({ type: 'company', id: deal.company_id });
+                        } else if (deal.primary_contact_id) {
+                          setInspectedEntity({ type: 'contact', id: deal.primary_contact_id });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                    >
+                      <span>{deal.title}</span>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
+                        {deal.stage}
+                      </Badge>
+                      <span className="font-mono text-primary">
+                        {formatMinorMoney(deal.amount_minor, deal.currency)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
       <Tabs defaultValue="kanban">
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="kanban">
@@ -630,13 +961,13 @@ export default function GtmCrmPage() {
 
         {/* Tab 1: Kanban Pipeline */}
         <TabsContent value="kanban" className="space-y-6">
-          <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) lg:grid-cols-[1fr_2fr]">
-            <div className="space-y-3">
+          <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <div className="min-w-0 space-y-3">
               <Label htmlFor="crm-pipeline-select">Active Pipeline</Label>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <select
                   id="crm-pipeline-select"
-                  className="h-11 flex-1 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                  className="h-11 w-full min-w-0 flex-1 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
                   value={activePipeline?.id ?? ''}
                   onChange={(e) => setSelectedPipelineId(e.target.value)}
                 >
@@ -650,17 +981,18 @@ export default function GtmCrmPage() {
                   ) : null}
                 </select>
               </div>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <Input
                   aria-label="New pipeline name"
                   placeholder="New pipeline name..."
                   value={pipelineName}
                   onChange={(e) => setPipelineName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-10 min-w-0 flex-1 text-sm"
                 />
                 <Button
                   size="sm"
                   variant="secondary"
+                  className="shrink-0"
                   loading={createPipeline.isPending}
                   onClick={() => void handleCreatePipeline()}
                 >
@@ -670,52 +1002,54 @@ export default function GtmCrmPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-4">
-              <div className="sm:col-span-2">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-12">
+              <div className="min-w-0 sm:col-span-5">
                 <Label htmlFor="crm-deal-title">New Deal Title</Label>
                 <Input
                   id="crm-deal-title"
                   placeholder="Enterprise Expansion Q3"
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-10 w-full min-w-0 text-sm"
                 />
               </div>
-              <div>
+              <div className="min-w-0 sm:col-span-2">
                 <Label htmlFor="crm-deal-amount">Amount</Label>
                 <Input
                   id="crm-deal-amount"
                   type="number"
                   value={dealAmount}
                   onChange={(e) => setDealAmount(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-10 w-full min-w-0 text-sm"
                 />
               </div>
-              <div>
-                <Label htmlFor="crm-deal-currency">Currency / Stage</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    id="crm-deal-currency"
-                    aria-label="Deal currency"
-                    value={dealCurrency}
-                    onChange={(e) => setDealCurrency(e.target.value)}
-                    className="h-10 w-20 text-sm uppercase"
-                  />
-                  <select
-                    aria-label="Deal stage"
-                    value={dealStage}
-                    onChange={(e) => setDealStage(e.target.value)}
-                    className="h-10 flex-1 rounded-xl border border-input bg-card px-2 text-xs text-foreground"
-                  >
-                    {stages.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="min-w-0 sm:col-span-2">
+                <Label htmlFor="crm-deal-currency">Currency</Label>
+                <Input
+                  id="crm-deal-currency"
+                  aria-label="Deal currency"
+                  value={dealCurrency}
+                  onChange={(e) => setDealCurrency(e.target.value)}
+                  className="h-10 w-full min-w-0 text-sm uppercase"
+                />
               </div>
-              <div className="flex items-center justify-between gap-2 sm:col-span-4">
+              <div className="min-w-0 sm:col-span-3">
+                <Label htmlFor="crm-deal-stage">Stage</Label>
+                <select
+                  id="crm-deal-stage"
+                  aria-label="Deal stage"
+                  value={dealStage}
+                  onChange={(e) => setDealStage(e.target.value)}
+                  className="h-10 w-full min-w-0 rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                >
+                  {stages.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
                 <span className="font-mono text-[0.7rem] text-muted-foreground">
                   Drag deal cards across stages or use arrow buttons for CAS-verified stage moves.
                 </span>
@@ -1374,6 +1708,15 @@ export default function GtmCrmPage() {
                     <Send aria-hidden="true" />
                     Draft Email / LinkedIn
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={enrichCompany.isPending}
+                    onClick={() => void handleEnrichCompany(inspectedCompany)}
+                  >
+                    <Sparkles aria-hidden="true" />
+                    Enrich with AI
+                  </Button>
                   {inspectedCompany.primary_domain ? (
                     <Button size="sm" variant="secondary" asChild>
                       <a
@@ -1387,6 +1730,19 @@ export default function GtmCrmPage() {
                     </Button>
                   ) : null}
                 </div>
+                {enrichmentSummaries[inspectedCompany.id] ? (
+                  <div
+                    role="status"
+                    className="mt-2 rounded-2xl border border-success-text/30 bg-success-soft/50 p-3 text-xs text-success-text"
+                  >
+                    <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider">
+                      Latest AI Enrichment
+                    </p>
+                    <p className="mt-1 leading-relaxed">
+                      {enrichmentSummaries[inspectedCompany.id]}
+                    </p>
+                  </div>
+                ) : null}
               </div>
 
               {/* Contacts at Company */}
@@ -1509,6 +1865,118 @@ export default function GtmCrmPage() {
 
           {inspectedCompany || inspectedContact ? (
             <div className="mt-6 space-y-6 pr-2">
+              {/* Domain & Contact Emails */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Inbox className="size-3.5 text-primary" aria-hidden="true" />
+                    Domain &amp; Contact Emails ({drawerDomainEmails.data?.total_touches ?? 0})
+                  </h3>
+                  {drawerDomainEmails.data?.domain ? (
+                    <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
+                      @{drawerDomainEmails.data.domain}
+                    </Badge>
+                  ) : null}
+                </div>
+                {(drawerDomainEmails.data?.threads.length ?? 0) === 0 &&
+                (drawerDomainEmails.data?.outbox_messages.length ?? 0) === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    No aggregated Email or LinkedIn touches found for this record yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(drawerDomainEmails.data?.threads ?? []).length > 0 ? (
+                      <div className="space-y-1.5">
+                        <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                          Inbox Threads ({drawerDomainEmails.data?.threads.length ?? 0})
+                        </p>
+                        <ul className="space-y-2">
+                          {(drawerDomainEmails.data?.threads ?? []).map((thread) => (
+                            <li
+                              key={thread.id}
+                              className="rounded-2xl border border-border bg-background/60 p-3 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="font-semibold text-heading">
+                                  {thread.subject || '(No subject)'}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                                    {thread.channel}
+                                  </Badge>
+                                  <Badge
+                                    tone={
+                                      thread.latest_intent === 'interested' ? 'success' : 'neutral'
+                                    }
+                                    className="rounded-[6px] font-mono"
+                                  >
+                                    {thread.latest_intent}
+                                  </Badge>
+                                </div>
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between gap-2 text-[0.7rem] text-muted-foreground">
+                                <span className="font-mono">
+                                  {thread.status} · {thread.last_message_at}
+                                </span>
+                                <Link
+                                  to="/gtm/inbox"
+                                  className="font-medium text-heading underline hover:text-primary"
+                                >
+                                  Open in Inbox
+                                </Link>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {(drawerDomainEmails.data?.outbox_messages ?? []).length > 0 ? (
+                      <div className="space-y-1.5">
+                        <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                          Outbox Touches ({drawerDomainEmails.data?.outbox_messages.length ?? 0})
+                        </p>
+                        <ul className="space-y-2">
+                          {(drawerDomainEmails.data?.outbox_messages ?? []).map((msg) => (
+                            <li
+                              key={msg.id}
+                              className="rounded-2xl border border-border bg-background/60 p-3 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="font-semibold text-heading">
+                                  {msg.subject || msg.recipient_canonical}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                                    {msg.channel}
+                                  </Badge>
+                                  <Badge
+                                    tone={
+                                      msg.status === 'approved' || msg.status === 'sent'
+                                        ? 'success'
+                                        : 'neutral'
+                                    }
+                                    className="rounded-[6px] font-mono"
+                                  >
+                                    {msg.status}
+                                  </Badge>
+                                </div>
+                              </div>
+                              <p className="mt-1 line-clamp-2 text-muted-foreground">
+                                {msg.body_text}
+                              </p>
+                              <p className="mt-1 font-mono text-[0.65rem] text-muted-foreground">
+                                To: {msg.recipient_canonical} · {msg.created_at}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
               {/* Researched Observations */}
               <div className="space-y-2.5">
                 <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1681,33 +2149,83 @@ export default function GtmCrmPage() {
                 )}
               </div>
 
-              {/* Custom Properties */}
-              <div className="space-y-2">
-                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Custom Properties
-                </h3>
-                {inspectedPropertyDefs.length === 0 &&
-                Object.keys(inspectedCustomProps).length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    No custom properties configured for this entity type.
+              {/* Inline Custom Properties Editor */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <SlidersHorizontal className="size-3.5 text-primary" aria-hidden="true" />
+                    Custom Properties
+                  </h3>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={updateCompany.isPending || updateContact.isPending}
+                    onClick={() => void handleSaveCustomProps()}
+                  >
+                    <Save className="size-3.5" aria-hidden="true" />
+                    Save Properties
+                  </Button>
+                </div>
+
+                {customPropKeysToRender.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                    No custom properties set yet. Add a key and value below to store structured
+                    attributes.
                   </p>
                 ) : (
-                  <dl className="grid gap-2 sm:grid-cols-2">
-                    {inspectedPropertyDefs.map((def) => (
-                      <div
-                        key={def.id}
-                        className="rounded-xl border border-border bg-background/60 px-3 py-2 text-xs"
-                      >
-                        <dt className="font-mono text-[0.65rem] uppercase text-muted-foreground">
-                          {def.label}
-                        </dt>
-                        <dd className="mt-0.5 font-medium text-heading">
-                          {inspectedCustomProps[def.key] ?? '-'}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {customPropKeysToRender.map((key) => {
+                      const def = inspectedPropertyDefs.find((p) => p.key === key);
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-xl border border-border bg-background/60 p-2.5 text-xs"
+                        >
+                          <Label
+                            htmlFor={`drawer-prop-${key}`}
+                            className="font-mono text-[0.65rem] uppercase text-muted-foreground"
+                          >
+                            {def?.label ?? key}
+                          </Label>
+                          <Input
+                            id={`drawer-prop-${key}`}
+                            aria-label={`Custom property ${def?.label ?? key}`}
+                            value={editableCustomProps[key] ?? ''}
+                            onChange={(e) => handleCustomPropDraftChange(key, e.target.value)}
+                            placeholder={`Set ${def?.label ?? key}...`}
+                            className="mt-1 h-8 text-xs"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    aria-label="New custom property key"
+                    placeholder="Property key (e.g. arr_band)"
+                    value={newPropKey}
+                    onChange={(e) => setNewPropKey(e.target.value)}
+                    className="h-9 min-w-0 flex-1 font-mono text-xs"
+                  />
+                  <Input
+                    aria-label="New custom property value"
+                    placeholder="Value"
+                    value={newPropVal}
+                    onChange={(e) => setNewPropVal(e.target.value)}
+                    className="h-9 min-w-0 flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!newPropKey.trim()}
+                    onClick={handleAddInlineCustomProp}
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    Add Field
+                  </Button>
+                </div>
               </div>
             </div>
           ) : null}

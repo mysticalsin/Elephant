@@ -52,7 +52,7 @@ export default function BidNewPage() {
   const create = useCreateBid();
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
-  const [company, setCompany] = useState<(typeof FACT_COMPANIES)[number]>('mantu');
+  const [company, setCompany] = useState<(typeof FACT_COMPANIES)[number]>('rain');
   const [context, setContext] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [review, setReview] = useState<ReviewedText | null>(null);

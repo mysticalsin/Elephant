@@ -109,7 +109,7 @@ describe('Elephant Wave 1: Deep Marketing & GTM Engine', () => {
         method: 'POST',
         body: JSON.stringify({
           name: 'Enterprise Wave 1',
-          customer: 'mantu',
+          customer: 'rain',
           csv,
         }),
       },

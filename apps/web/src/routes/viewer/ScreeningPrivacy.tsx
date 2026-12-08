@@ -16,7 +16,7 @@ export default function ScreeningPrivacy() {
         <header className="grid gap-3">
           <h1 className="text-balance text-4xl text-white sm:text-5xl">Privacy notice</h1>
           <p className="text-lg text-white/75">
-            How Vision handles your data when you watch a Mantu screening.
+            How Elephant handles your data when you watch a Rain screening.
           </p>
         </header>
         <PrivacyNoticeFull

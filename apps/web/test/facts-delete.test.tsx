@@ -7,11 +7,11 @@ import { MEMBER, json, renderRoutes, signedInAs, stubApi } from './helpers';
 
 const fact = {
   id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
-  company: 'mantu',
+  company: 'rain',
   kind: 'fact',
   subject: 'TEST legal name',
-  value: 'TEST Mantu Group',
-  source: 'The legal name is TEST Mantu Group.',
+  value: 'TEST Rain Group',
+  source: 'The legal name is TEST Rain Group.',
   ownerSection: 'bid.qualify',
   verifiedAt: null,
   reviewDueAt: 1_600_000_000_000,

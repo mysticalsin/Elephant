@@ -25,16 +25,16 @@ const MP4 = Uint8Array.from([
 
 const FACTS = [
   {
-    company: 'mantu',
+    company: 'rain',
     kind: 'fact',
     subject: 'legal_name',
-    value: 'TEST Mantu Group',
-    source: 'The legal name is TEST Mantu Group.',
+    value: 'TEST Rain Group',
+    source: 'The legal name is TEST Rain Group.',
     ownerSection: 'bid.qualify',
     reviewDueAt: FUTURE,
   },
   {
-    company: 'mantu',
+    company: 'rain',
     kind: 'fact',
     subject: 'overview',
     value: 'A delivery practice for warehouses.',
@@ -43,7 +43,7 @@ const FACTS = [
     reviewDueAt: FUTURE,
   },
   {
-    company: 'mantu',
+    company: 'rain',
     kind: 'fact',
     subject: 'certification',
     value: 'ISO 27001',
@@ -128,7 +128,7 @@ describe('bid answers', () => {
       headers: { ...csrfHeaders, Cookie: admin.cookie },
       body: knowledgeForm(new TextEncoder().encode(SAMPLE_RFP), SAMPLE_RFP_NAME, {
         title: SAMPLE_TITLE,
-        company: 'mantu',
+        company: 'rain',
         context: SAMPLE_CONTEXT,
       }),
     });

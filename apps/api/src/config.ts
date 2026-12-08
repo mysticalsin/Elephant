@@ -41,7 +41,7 @@ const envSchema = z
     PRIVACY_CONTACT_EMAIL: z
       .email()
       .transform((v) => v.toLowerCase())
-      .default('privacy@mantu.com'),
+      .default('privacy@rain.app'),
     PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
     AI_PROVIDER: z.enum(['workers-ai', 'fake']),
     DECISION_PROVIDER: z.enum(['workers-ai', 'kev', 'fake', 'off']).optional(),

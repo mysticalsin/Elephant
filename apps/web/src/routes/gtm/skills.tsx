@@ -479,47 +479,46 @@ export default function GtmSkillsPage() {
                   <article
                     key={skill.id}
                     onClick={() => openCachedSkillDrawer(skill)}
-                    className="cursor-pointer space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) transition-all hover:border-averse/40 hover:shadow-md dark:hover:border-pousse/50"
+                    className="min-w-0 cursor-pointer space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) transition-all hover:border-averse/40 hover:shadow-md dark:hover:border-pousse/50"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openCachedSkillDrawer(skill);
-                          }}
-                          className="text-left font-mono text-sm font-semibold text-heading hover:underline"
-                        >
-                          {skill.skill_id}
-                        </button>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="font-mono">
-                            Drop #{String(idx + 1).padStart(2, '0')} · v{skill.version}
-                          </span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1 text-foreground">
-                            <span
-                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                              aria-hidden="true"
-                            />
-                            by {skill.author_name}
-                          </span>
-                          <span>·</span>
-                          <span>{skill.category}</span>
-                        </p>
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[0.7rem] text-muted-foreground">
+                        Drop #{String(idx + 1).padStart(2, '0')} · v{skill.version}
+                      </span>
                       {skill.kill_switch_revoked ? (
-                        <Badge tone="danger" className="rounded-[6px]">
+                        <Badge tone="danger" className="shrink-0 rounded-[6px]">
                           <ShieldOff aria-hidden="true" />
                           Revoked
                         </Badge>
                       ) : (
-                        <Badge tone="success" className="rounded-[6px]">
+                        <Badge tone="success" className="shrink-0 rounded-[6px]">
                           <ShieldCheck aria-hidden="true" />
                           Ed25519 Verified
                         </Badge>
                       )}
+                    </div>
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCachedSkillDrawer(skill);
+                        }}
+                        className="block w-full text-left font-mono text-sm font-semibold text-heading hover:underline [overflow-wrap:anywhere]"
+                      >
+                        {skill.skill_id}
+                      </button>
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 text-foreground">
+                          <span
+                            className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                            aria-hidden="true"
+                          />
+                          by {skill.author_name}
+                        </span>
+                        <span>·</span>
+                        <span>{skill.category}</span>
+                      </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
                       <Badge
@@ -536,7 +535,7 @@ export default function GtmSkillsPage() {
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <p className="truncate font-mono text-[0.7rem] text-muted-foreground">
+                      <p className="min-w-0 truncate font-mono text-[0.7rem] text-muted-foreground">
                         sig: {skill.ed25519_signature.slice(0, 20)}... · sha:
                         {skill.sha256.slice(0, 12)}
                       </p>
@@ -566,26 +565,29 @@ export default function GtmSkillsPage() {
                   <article
                     key={`${item.skill_id}@${item.latest_version}`}
                     onClick={() => openRainSkillDrawer(item)}
-                    className="cursor-pointer space-y-2 rounded-3xl border border-border bg-card/80 p-5 transition-all hover:border-averse/40 hover:bg-card dark:hover:border-pousse/50"
+                    className="min-w-0 cursor-pointer space-y-2.5 rounded-3xl border border-border bg-card/80 p-5 transition-all hover:border-averse/40 hover:bg-card dark:hover:border-pousse/50"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openRainSkillDrawer(item);
-                        }}
-                        className="text-left font-mono text-sm font-semibold text-heading hover:underline"
-                      >
-                        {item.skill_id}
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <Badge
                         tone="neutral"
-                        className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                        className="shrink-0 rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
                       >
                         Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
                       </Badge>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {formatRoyaltyPercent(item.royalty_bps)}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openRainSkillDrawer(item);
+                      }}
+                      className="block w-full text-left font-mono text-sm font-semibold text-heading hover:underline [overflow-wrap:anywhere]"
+                    >
+                      {item.skill_id}
+                    </button>
                     <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1 text-foreground">
                         <span
@@ -596,8 +598,6 @@ export default function GtmSkillsPage() {
                       </span>
                       <span>·</span>
                       <span>{item.category}</span>
-                      <span>·</span>
-                      <span className="font-mono">{formatRoyaltyPercent(item.royalty_bps)}</span>
                     </p>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex flex-wrap gap-1">
@@ -607,7 +607,7 @@ export default function GtmSkillsPage() {
                           </Badge>
                         ))}
                       </div>
-                      <span className="inline-flex items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
+                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
                         <BookOpen className="size-3" aria-hidden="true" />
                         Inspect
                       </span>

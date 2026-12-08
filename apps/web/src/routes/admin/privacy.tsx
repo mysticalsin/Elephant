@@ -189,7 +189,7 @@ export default function PrivacyPage() {
             >
               {invalid
                 ? 'Enter the identity. It can be at most 1024 characters.'
-                : 'The person who watched a screening, not a Mantu colleague.'}
+                : 'The person who watched a screening, not a Rain colleague.'}
             </p>
           </div>
 

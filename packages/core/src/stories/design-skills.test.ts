@@ -120,7 +120,7 @@ describe('DESIGN_RUNTIME_STACK & DESIGN_LICENSE_EXCLUSIONS', () => {
 describe('buildLandingPrompt & buildCritiquePrompt design rubric integration', () => {
   it('embeds authentic taste, anti-slop, Craft Floor, cognitive-load, contrast, active-voice, and reduced-motion rules', () => {
     const input = {
-      customer: 'mantu' as const,
+      customer: 'rain' as const,
       recipientCompany: 'Helios Aerospace',
       context: 'Digital twin deployment cutting prototype validation cycles by 35%.',
     };

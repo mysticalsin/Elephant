@@ -338,8 +338,8 @@ function DossierCard({
 
 /**
  * Editorial, multi-archetype personalized landing page renderer.
- * Supports 5 archetypes, Mantu / Amaris / Anonymized themes, WebGL ambient canvas,
- * Lenis smooth scrolling, Vision HLS video theater with chapter jump pills, and GDPR tracking.
+ * Supports 5 archetypes, Rain / Anonymized themes, WebGL ambient canvas,
+ * Lenis smooth scrolling, HLS video theater with chapter jump pills, and GDPR tracking.
  */
 export function PersonalizedLanding({
   spec,
@@ -378,9 +378,8 @@ export function PersonalizedLanding({
   const brandCustomer = spec.anonymized ? null : spec.customer;
   const wordmark = spec.anonymized ? null : landingWordmark(spec.customer);
   const heroMediaUrl = spec.heroMedia ? publicHttpsUrl(spec.heroMedia.url) : null;
-  const isAmaris = brandCustomer === 'amaris';
-  const showWorkNumbers = isAmaris;
-  const displayBrandName = spec.anonymized ? 'Vision' : spec.customerName || 'Vision';
+  const showWorkNumbers = false;
+  const displayBrandName = spec.anonymized ? 'Elephant' : spec.customerName || 'Elephant';
   const displayRecipientCompany = spec.anonymized ? '' : spec.recipientCompany.trim();
   const displayRecipientName = spec.anonymized ? '' : (spec.recipientName?.trim() ?? '');
 
@@ -392,7 +391,7 @@ export function PersonalizedLanding({
       : displayRecipientCompany
         ? `${displayBrandName} × ${displayRecipientCompany}`
         : spec.headline || displayBrandName;
-    document.title = `${titleBase} · Vision`;
+    document.title = `${titleBase} · Elephant`;
     return () => {
       document.title = previousTitle;
     };
@@ -667,14 +666,9 @@ export function PersonalizedLanding({
           <div className="plp-wrap plp-bar-inner">
             <div className="plp-lockup" translate="no">
               {wordmark ? (
-                <img
-                  className="plp-mark-img plp-wordmark"
-                  src={wordmark}
-                  alt={isAmaris ? 'Amaris Consulting' : 'Mantu'}
-                />
+                <img className="plp-mark-img plp-wordmark" src={wordmark} alt="Rain" />
               ) : null}
               <span className="plp-brand-name">{displayBrandName}</span>
-              {isAmaris ? <span className="plp-brand-affiliation">Part of Mantu</span> : null}
               {displayRecipientCompany ? (
                 <>
                   <span className="plp-lockup-divider" aria-hidden="true">
@@ -686,7 +680,7 @@ export function PersonalizedLanding({
             </div>
 
             <div className="plp-bar-meta">
-              <p className="plp-prepared">Prepared with Vision</p>
+              <p className="plp-prepared">Prepared with Elephant</p>
               <p className="plp-flag">{spec.anonymized ? 'Anonymized' : 'Not anonymized'}</p>
             </div>
           </div>
@@ -710,23 +704,13 @@ export function PersonalizedLanding({
               >
                 <div className="plp-eyebrow-row">
                   <p className="plp-eyebrow">{spec.eyebrow}</p>
-                  {isAmaris && !spec.eyebrow.toLowerCase().includes('part of mantu') ? (
-                    <span className="plp-eyebrow-sep" aria-hidden="true">
-                      ·
-                    </span>
-                  ) : null}
-                  {isAmaris && !spec.eyebrow.toLowerCase().includes('part of mantu') ? (
-                    <span className="plp-eyebrow-sub">Part of Mantu</span>
-                  ) : null}
                 </div>
 
                 <h1 className="plp-title">
-                  {splitAccent(spec.headline, isAmaris ? 1 : 2).lead ? (
-                    <>{splitAccent(spec.headline, isAmaris ? 1 : 2).lead} </>
+                  {splitAccent(spec.headline, 2).lead ? (
+                    <>{splitAccent(spec.headline, 2).lead} </>
                   ) : null}
-                  <span className="plp-title-mark">
-                    {splitAccent(spec.headline, isAmaris ? 1 : 2).last}
-                  </span>
+                  <span className="plp-title-mark">{splitAccent(spec.headline, 2).last}</span>
                 </h1>
 
                 {spec.lede ? <p className="plp-lede">{spec.lede}</p> : null}
@@ -816,15 +800,11 @@ export function PersonalizedLanding({
               labelledBy={`${idPrefix}-work-heading`}
             >
               <div className="plp-section-head">
-                <p className="plp-section-kicker">
-                  {isAmaris ? 'Part of Mantu' : 'Selected Highlights'}
-                </p>
+                <p className="plp-section-kicker">Selected Highlights</p>
                 <h2 id={`${idPrefix}-work-heading`} className="plp-section-title">
-                  {isAmaris
-                    ? 'Part of Mantu'
-                    : !spec.anonymized && spec.customerName
-                      ? `Work with ${spec.customerName}`
-                      : 'Capability highlights'}
+                  {!spec.anonymized && spec.customerName
+                    ? `Work with ${spec.customerName}`
+                    : 'Capability highlights'}
                 </h2>
               </div>
 

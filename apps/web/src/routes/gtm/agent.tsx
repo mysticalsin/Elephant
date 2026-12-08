@@ -6,6 +6,7 @@ import type {
 } from '@vision/gtm-contract';
 import {
   Activity,
+  ArrowUpRight,
   Bot,
   Brain,
   Check,
@@ -14,13 +15,15 @@ import {
   FileText,
   KeyRound,
   Lock,
+  MessageSquare,
   Rocket,
+  Send,
   ShieldCheck,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { RoiCalculator } from '@/components/gtm/RoiCalculator';
@@ -36,6 +39,7 @@ import {
   isGtmForbidden,
   useCreateGtmMcpKey,
   useDecideGtmProposal,
+  useGtmAgentChat,
   useGtmAgentRuns,
   useGtmAnalyticsOverview,
   useGtmApprovedMemories,
@@ -50,9 +54,16 @@ import {
   useReviewGtmMemoryCandidate,
   useRevokeGtmMcpKey,
   useRunGtmAgentBrief,
+  useSendGtmAgentChat,
   useUpdateGtmFindingDisposition,
   useVerifyGtmAuditChain,
 } from '@/lib/gtm-v2';
+
+const AGENT_CHAT_SUGGESTIONS = [
+  'Summarize our highest-fit FinTech pipeline',
+  'Draft a French LinkedIn opener for Camille with our booking link',
+  'What replies need attention today?',
+] as const;
 
 const PROPOSE_ONLY_MCP_TOOLS = [
   'crm.query_pipeline',
@@ -134,6 +145,10 @@ export default function GtmAgentPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [handoffRequested, setHandoffRequested] = useState(false);
 
+  // Selix multi-turn chat state
+  const [chatInput, setChatInput] = useState('');
+  const [chatLanguage, setChatLanguage] = useState<'en' | 'fr' | 'es' | 'pt'>('en');
+
   // Brief console state
   const [campaignName, setCampaignName] = useState('EMEA FinTech Executive Outreach');
   const [offerSummary, setOfferSummary] = useState(
@@ -157,6 +172,8 @@ export default function GtmAgentPage() {
   const [createdMcpKey, setCreatedMcpKey] = useState<CreatedMcpApiKey | null>(null);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
+  const agentChat = useGtmAgentChat(activeTab === 'console');
+  const sendAgentChat = useSendGtmAgentChat();
   const runs = useGtmAgentRuns();
   const runBrief = useRunGtmAgentBrief();
   const candidates = useGtmMemoryCandidates();
@@ -185,6 +202,30 @@ export default function GtmAgentPage() {
   const lenses = useGtmRunLenses(activeRunId);
   const traces = useGtmRunTraces(activeRunId);
   const handoff = useGtmRunHandoff(activeRunId, handoffRequested);
+
+  const chatMessages = agentChat.data?.messages ?? [];
+
+  async function handleSendChatPrompt(rawPrompt?: string) {
+    const prompt = (rawPrompt ?? chatInput).trim();
+    if (!prompt || sendAgentChat.isPending) return;
+    if (!rawPrompt) setChatInput('');
+    try {
+      await sendAgentChat.mutateAsync({
+        message: prompt,
+        language: chatLanguage,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Selix chat request failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  function handleChatSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void handleSendChatPrompt();
+  }
 
   async function handleLaunchBrief() {
     if (!campaignName.trim() || !offerSummary.trim()) return;
@@ -357,8 +398,192 @@ export default function GtmAgentPage() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Brief Console & 6 Glass-Box Trace Lenses */}
+        {/* Tab 1: Selix Multi-Turn Chat, Brief Console & 6 Glass-Box Trace Lenses */}
         <TabsContent value="console" className="space-y-6">
+          {/* Selix Conversational AI GTM Engineer */}
+          <section
+            aria-label="Selix Conversational AI GTM Engineer"
+            className="space-y-4 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                  <MessageSquare className="size-3.5" aria-hidden="true" />
+                  Selix Conversational AI GTM Engineer
+                </p>
+                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                  Ask, Analyze &amp; Draft Across Your Live GTM Workspace
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Multi-turn GTM copilot grounded in live CRM accounts, verified Rain playbooks,
+                  inbox replies, and Cal.diy booking pools. Every drafted touch stays approval-gated.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Chat response language"
+                  value={chatLanguage}
+                  onChange={(e) => setChatLanguage(e.target.value as 'en' | 'fr' | 'es' | 'pt')}
+                  className="h-8 rounded-xl border border-input bg-background px-2.5 font-mono text-xs text-foreground"
+                >
+                  <option value="en">EN</option>
+                  <option value="fr">FR</option>
+                  <option value="es">ES</option>
+                  <option value="pt">PT</option>
+                </select>
+                <Badge tone="success" className="rounded-[6px] font-mono">
+                  Live Workspace Context
+                </Badge>
+              </div>
+            </div>
+
+            {/* Quick Suggestion Chips */}
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Selix chat prompt suggestions"
+            >
+              {AGENT_CHAT_SUGGESTIONS.map((suggestion) => (
+                <Button
+                  key={suggestion}
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 px-3 text-xs"
+                  disabled={sendAgentChat.isPending}
+                  onClick={() => void handleSendChatPrompt(suggestion)}
+                >
+                  <Sparkles className="size-3" aria-hidden="true" />
+                  {suggestion}
+                </Button>
+              ))}
+            </div>
+
+            {/* Multi-Turn Message History */}
+            <div className="max-h-[380px] space-y-3 overflow-y-auto rounded-2xl border border-border bg-background/60 p-4">
+              {chatMessages.length === 0 ? (
+                <div className="space-y-1.5 py-4 text-center text-xs text-muted-foreground">
+                  <p className="font-medium text-heading">
+                    Start a conversation with Selix AI GTM Engineer
+                  </p>
+                  <p>
+                    Click a suggestion above or ask about pipeline health, inbox replies, or
+                    multilingual email and LinkedIn outreach drafts.
+                  </p>
+                </div>
+              ) : (
+                chatMessages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <article
+                      key={msg.id}
+                      className={
+                        isUser
+                          ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
+                          : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
+                      }
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={
+                            isUser
+                              ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
+                              : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
+                          }
+                        >
+                          {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
+                          {isUser ? 'You' : 'Selix AI GTM Engineer'}
+                        </span>
+                        <span
+                          className={
+                            isUser
+                              ? 'font-mono text-[0.65rem] text-bruine/75'
+                              : 'font-mono text-[0.65rem] text-muted-foreground'
+                          }
+                        >
+                          {msg.created_at}
+                        </span>
+                      </div>
+
+                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+
+                      {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {msg.actions_taken.map((act, idx) => (
+                            <Badge
+                              key={`${msg.id}-act-${idx}`}
+                              tone="neutral"
+                              className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
+                            >
+                              {act}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {!isUser && msg.links && msg.links.length > 0 ? (
+                        <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
+                          {msg.links.map((link, idx) => {
+                            const openExternal =
+                              link.to.startsWith('http://') ||
+                              link.to.startsWith('https://') ||
+                              link.to.startsWith('/book/');
+                            return openExternal ? (
+                              <Button
+                                key={`${msg.id}-lnk-${idx}`}
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2.5 text-xs"
+                                asChild
+                              >
+                                <a href={link.to} target="_blank" rel="noreferrer">
+                                  {link.label}
+                                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                                </a>
+                              </Button>
+                            ) : (
+                              <Button
+                                key={`${msg.id}-lnk-${idx}`}
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2.5 text-xs"
+                                asChild
+                              >
+                                <Link to={link.to}>
+                                  {link.label}
+                                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                                </Link>
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Chat Composer */}
+            <form onSubmit={handleChatSubmit} className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label="Message Selix AI GTM Engineer"
+                placeholder="Ask Selix to inspect pipeline, triage replies, or draft a message with your booking link..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                className="h-10 min-w-0 flex-1 text-sm"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                loading={sendAgentChat.isPending}
+                disabled={!chatInput.trim() || sendAgentChat.isPending}
+              >
+                <Send className="size-3.5" aria-hidden="true" />
+                Send
+              </Button>
+            </form>
+          </section>
+
           <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

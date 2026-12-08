@@ -10,11 +10,11 @@ import {
 
 describe('share page recon', () => {
   it('matches the film and the document links a visitor was offered', () => {
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page).not.toBeNull();
     if (!page) return;
     const offer = shareOffer({ token: 'tok', download: true, videos: page.videos });
-    expect(offer.films).toEqual(['/landings/mantu.mp4']);
+    expect(offer.films).toEqual(['/landings/rain.mp4']);
     expect(offer.documents.map((item) => item.href)).toEqual([
       '/api/public/d/tok/pptx',
       '/api/public/d/tok/docx',
@@ -63,7 +63,7 @@ describe('share page recon', () => {
   });
 
   it('fails when the film, the work, and the story on the page do not match', () => {
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page).not.toBeNull();
     if (!page) return;
     const story = page.sections.find((section) => section.kind === 'story');
@@ -81,7 +81,7 @@ describe('share page recon', () => {
     };
     expect(reconLandingSurfaces(page, reading).passed).toBe(true);
     const lied = reconLandingSurfaces(page, {
-      films: ['/landings/amaris.mp4'],
+      films: ['/landings/rain-data.mp4'],
       work: ['A different engagement.'],
       story: { title: 'Other title', summary: 'Other summary', outcome: 'Other outcome' },
     });
@@ -93,7 +93,7 @@ describe('share page recon', () => {
     ]);
     const filmOnly = reconLandingSurfaces(page, {
       ...reading,
-      films: ['/landings/amaris.mp4'],
+      films: ['/landings/rain-data.mp4'],
     });
     expect(filmOnly.findings).toEqual(['The film on the page does not match the landing.']);
     const empty = reconLandingSurfaces(page, {
@@ -106,7 +106,7 @@ describe('share page recon', () => {
   });
 
   it('fails when the headline, the lede, and the kicker on the page do not match', () => {
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page).not.toBeNull();
     if (!page) return;
     const reading = {
@@ -118,7 +118,7 @@ describe('share page recon', () => {
     const lied = reconLandingHero(page, {
       headline: 'A different headline',
       lede: 'A different lede',
-      kicker: 'Work with Amaris',
+      kicker: 'Work with Northwind',
     });
     expect(lied.passed).toBe(false);
     expect(lied.findings).toEqual([
@@ -134,12 +134,12 @@ describe('share page recon', () => {
   });
 
   it('fails when the flag, the prepared line, and the source on the page do not match', () => {
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page).not.toBeNull();
     if (!page) return;
     const reading = {
       flag: page.anonymized ? 'Anonymized' : 'Not anonymized',
-      prepared: 'Prepared with Vision',
+      prepared: 'Prepared with Elephant',
       source: landingSourceNote(page.origin),
     };
     expect(reading.source).not.toBe('');

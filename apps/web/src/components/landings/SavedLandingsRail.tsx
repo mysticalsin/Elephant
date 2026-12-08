@@ -127,11 +127,7 @@ export function SavedLandingsRail({
             const isBusy = busyId === item.id;
             const isPublished = item.status === 'published';
             const confirmingDelete = confirmDeleteId === item.id;
-            const brandLabel = item.anonymized
-              ? 'Anonymized'
-              : item.customer === 'mantu'
-                ? 'Mantu'
-                : 'Amaris';
+            const brandLabel = item.anonymized ? 'Anonymized' : 'Rain';
             const archetypeLabel = ARCHETYPE_CATALOG[item.archetype]?.label ?? item.archetype;
             const shareUrl =
               item.publicUrl ??

@@ -20,7 +20,7 @@ const excerpt = (text: string) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 80)).trimEnd()}…`;
 };
 
-/** The featured video (the latest published): dark Mantu gradient, poster, summary excerpt and the two main actions. */
+/** The featured video (the latest published): dark Rain gradient, poster, summary excerpt and the two main actions. */
 export function Hero({ video }: { video: VideoCard }) {
   const me = useMe();
   const detail = useVideo(video.id);

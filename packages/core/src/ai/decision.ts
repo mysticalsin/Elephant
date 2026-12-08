@@ -183,7 +183,7 @@ export function buildVideoTriageQuestions(vocab: AnalysisVocab): VideoTriagePlan
     contains_customer_identity: {
       type: 'noul',
       instructions:
-        'Does this video name, show, or visually identify an external client or customer organization (excluding technology vendors, partners, and Mantu Group entities like Mantu, Amaris, Pulsar, LittleBig Connection, or Eleven)?',
+        'Does this video name, show, or visually identify an external client or customer organization (excluding technology vendors, partners, and Rain internal entities like Rain or Elephant)?',
       criteria: {
         true: 'An external client or customer name, logo, or identifiable customer reference appears in speech, on-screen text, or keyframes',
         false:
@@ -248,10 +248,10 @@ export function buildOrgCustomerQuestions(
     orgIndexByQuestionId.set(qid, i);
     questions[qid] = {
       type: 'noul',
-      instructions: `In this video, is "${org.name}" (mentioned in ${org.source}) an external client or customer the work was done for, rather than a technology vendor, software tool, partner, or Mantu Group entity?`,
+      instructions: `In this video, is "${org.name}" (mentioned in ${org.source}) an external client or customer the work was done for, rather than a technology vendor, software tool, partner, or Rain internal entity?`,
       criteria: {
         true: `"${org.name}" is the client or customer receiving the work`,
-        false: `"${org.name}" is a vendor, software platform, partner, internal Mantu brand, or non-customer`,
+        false: `"${org.name}" is a vendor, software platform, partner, internal Rain brand, or non-customer`,
       },
     };
   }

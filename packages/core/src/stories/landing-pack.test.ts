@@ -28,58 +28,55 @@ import {
 describe('landing pack', () => {
   it('wears the company pack on a bid page and none when the page is anonymized', () => {
     const bid = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-    expect(landingBrandSlug({ slug: bid, name: 'Mantu', anonymized: false })).toBe('mantu');
-    expect(landingBrandSlug({ slug: bid, name: 'Amaris', anonymized: false })).toBe('amaris');
-    expect(landingBrandSlug({ slug: 'mantu', name: 'Mantu', anonymized: false })).toBe('mantu');
-    expect(landingBrandSlug({ slug: 'amaris', name: 'Amaris', anonymized: false })).toBe('amaris');
-    expect(landingBrandSlug({ slug: 'mantu', name: 'Mantu', anonymized: true })).toBeNull();
-    expect(landingBrandSlug({ slug: bid, name: 'Mantu', anonymized: true })).toBeNull();
+    expect(landingBrandSlug({ slug: bid, name: 'Rain', anonymized: false })).toBe('rain');
+    expect(landingBrandSlug({ slug: 'rain', name: 'Rain', anonymized: false })).toBe('rain');
+    expect(landingBrandSlug({ slug: 'rain', name: 'Rain', anonymized: true })).toBeNull();
+    expect(landingBrandSlug({ slug: bid, name: 'Rain', anonymized: true })).toBeNull();
     expect(
-      JSON.stringify(composeLanding({ customer: 'mantu', reducedMotion: true })),
+      JSON.stringify(composeLanding({ customer: 'rain', reducedMotion: true })),
     ).not.toContain('Art Director');
   });
 
-  it('does not pass an unknown customer as a Mantu landing', () => {
+  it('does not pass an unknown customer as a Rain landing', () => {
     const pack = composeLanding({ customer: 'other', reducedMotion: true });
     expect(pack.page.name).toBe('other');
     expect(pack.page.slug).toBe('unknown');
     expect(pack.artifacts['qa-report']).toEqual(
       expect.objectContaining({
         passed: false,
-        findings: expect.arrayContaining(['The page is not an Amaris or Mantu landing.']),
+        findings: expect.arrayContaining(['The page is not a Rain landing.']),
       }),
     );
     expect(JSON.stringify(pack)).not.toContain('Art Director');
   });
 
   it('fails review when the asset film is not the film the page plays', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page?.videos.map((video) => ({ src: video.src, poster: video.poster }))).toEqual([
-      { src: '/landings/mantu.mp4', poster: '/landings/mantu.jpg' },
+      { src: '/landings/rain.mp4', poster: '/landings/rain.jpg' },
     ]);
     const assets = pack.artifacts['asset-manifest'] as {
       film: string;
       poster: string;
       logo: string;
     };
-    expect(assets.film).toBe('/landings/mantu.mp4');
+    expect(assets.film).toBe('/landings/rain.mp4');
     const swapped = reviewLandingPack({
       ...pack,
       artifacts: {
         ...pack.artifacts,
-        'asset-manifest': { ...assets, film: '/landings/amaris.mp4' },
+        'asset-manifest': { ...assets, film: '/landings/rain-data.mp4' },
       },
     });
     expect(swapped.passed).toBe(false);
     expect(swapped.findings).toContain('The film does not match the brand.');
   });
 
-  it('rejects navy text on the Amaris paper and keeps gold', () => {
-    expect(contrastHolds('#1C2567', '#0E0E10')).toBe(false);
-    expect(contrastHolds('#FFDD77', '#0E0E10')).toBe(true);
-    expect(contrastHolds('#6600AE', '#17121A')).toBe(false);
-    expect(contrastHolds('rgb(248, 240, 96)', '#17121A')).toBe(true);
+  it('rejects low-contrast dark accent text on Averse paper and keeps Pousse lime', () => {
+    expect(contrastHolds('#243843', '#16232A')).toBe(false);
+    expect(contrastHolds('#C7DF4E', '#16232A')).toBe(true);
+    expect(contrastHolds('rgb(199, 223, 78)', '#16232A')).toBe(true);
     expect(contrastHolds('nope', '#000000')).toBe(false);
   });
 
@@ -90,29 +87,30 @@ describe('landing pack', () => {
     expect(contrastHolds('rgba(0, 0, 0, 1)', '#ffffff')).toBe(true);
   });
 
-  it('names the page Mantu at /for/mantu', () => {
+  it('names the page Rain at /for/rain', () => {
     expect(composeLanding({ customer: 'Montu', reducedMotion: true }).page.slug).toBe('unknown');
-    const pack = composeLanding({ customer: 'Mantu', reducedMotion: true });
-    expect(pack.page.slug).toBe('mantu');
-    expect(pack.page.name).toBe('Mantu');
+    const pack = composeLanding({ customer: 'Rain', reducedMotion: true });
+    expect(pack.page.slug).toBe('rain');
+    expect(pack.page.name).toBe('Rain');
     expect(pack.page.name).not.toBe('Montu');
-    expect(pack.page.createLabel).toBe('Create the Mantu link');
-    expect(pack.page.openLabel).toBe('Open Mantu');
+    expect(pack.page.createLabel).toBe('Create the Rain link');
+    expect(pack.page.openLabel).toBe('Open Rain');
     expect(pack.page.motion).toBe('off');
-    expect(pack.page.accent).toBe('#6600AE');
-    expect(pack.page.highlight).toBe('#F8F060');
-    expect(pack.page.font).toBe('Space Grotesk');
+    expect(pack.page.background).toBe('#16232A');
+    expect(pack.page.accent).toBe('#243843');
+    expect(pack.page.highlight).toBe('#C7DF4E');
+    expect(pack.page.font).toBe('Bricolage Grotesque');
     expect(JSON.stringify(pack)).not.toContain('Art Director');
     expect(reviewLandingPack(pack).passed).toBe(true);
   });
 
   it('fails when the recon report, the design tokens, and the widths do not match the pack', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const lied: LandingPack = {
       ...pack,
       artifacts: {
         ...pack.artifacts,
-        'recon-report': { customer: 'Amaris', address: '/for/amaris', ask: 'no' },
+        'recon-report': { customer: 'Other', address: '/for/other', ask: 'no' },
         'design-tokens': {
           font: 'Arial',
           background: '#000000',
@@ -145,22 +143,20 @@ describe('landing pack', () => {
     expect(tokensOnly.findings).toEqual(['The design tokens do not match the pack.']);
   });
 
-  it('resolves the spoken name Mantu to the same page', () => {
-    const pack = composeLanding({ customer: 'Mantu', reducedMotion: false });
-    expect(pack.page.slug).toBe('mantu');
-    expect(pack.page.name).toBe('Mantu');
+  it('resolves the spoken name Rain to the same page', () => {
+    const pack = composeLanding({ customer: 'Rain', reducedMotion: false });
+    expect(pack.page.slug).toBe('rain');
+    expect(pack.page.name).toBe('Rain');
     expect(pack.page.motion).toBe('on');
   });
 
   it('fails when the ink, the muted ink, and the accent ink do not match', () => {
-    const mantu = landingType('mantu');
-    const amaris = landingType('amaris');
-    expect(mantu).toEqual({ ink: '#FFFFFF', muted: '#D6D6D6', accentInk: '#F8F060' });
-    expect(amaris).toEqual({ ink: '#FFFFFF', muted: '#C5CDD8', accentInk: '#FFDD77' });
+    const rain = landingType('rain');
+    expect(rain).toEqual({ ink: '#FFFFFF', muted: '#C8D3D6', accentInk: '#C7DF4E' });
     expect(landingType('other')).toBeNull();
-    if (!mantu) return;
-    expect(reconLandingType('Mantu', mantu).passed).toBe(true);
-    const lied = reconLandingType('mantu', {
+    if (!rain) return;
+    expect(reconLandingType('Rain', rain).passed).toBe(true);
+    const lied = reconLandingType('rain', {
       ink: '#17241E',
       muted: '#3F5148',
       accentInk: '#F4F1EA',
@@ -171,21 +167,12 @@ describe('landing pack', () => {
       'The muted ink does not match the pack.',
       'The accent ink does not match the pack.',
     ]);
-    const mutedOnly = reconLandingType('mantu', { ...mantu, muted: '#C5CDD8' });
+    const mutedOnly = reconLandingType('rain', { ...rain, muted: '#999999' });
     expect(mutedOnly.findings).toEqual(['The muted ink does not match the pack.']);
   });
 
-  it('keeps Amaris navy and gold', () => {
-    const pack = composeLanding({ customer: 'amaris', reducedMotion: false });
-    expect(pack.page.slug).toBe('amaris');
-    expect(pack.page.name).toBe('Amaris');
-    expect(pack.page.accent).toBe('#1C2567');
-    expect(pack.page.highlight).toBe('#FFDD77');
-    expect(pack.page.createLabel).toBe('Create the Amaris link');
-  });
-
   it('refuses a pack that still says Montu or drops an artifact', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const artifacts = { ...pack.artifacts };
     delete artifacts['motion-spec'];
     const broken: LandingPack = {
@@ -200,7 +187,7 @@ describe('landing pack', () => {
   });
 
   it('accepts a surface that matches the pack and names a drift', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const match = critiqueLandingSurface(
       {
         accent: pack.page.accent,
@@ -212,10 +199,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(match.passed).toBe(true);
     const drift = critiqueLandingSurface(
@@ -229,10 +216,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(drift.passed).toBe(false);
     expect(drift.findings.join('\n')).toContain('Accent');
@@ -241,19 +228,19 @@ describe('landing pack', () => {
   });
 
   it('measures a flat colour swatch against the pack', () => {
-    const same = verifyPackSwatch('#6600AE', '#6600ae');
+    const same = verifyPackSwatch('#243843', '#243843');
     expect(same.passed).toBe(true);
     expect(same.mismatch).toBe(0);
     expect(same.similarity).toBe(1);
-    const other = verifyPackSwatch('#6600AE', '#0c5c4e');
+    const other = verifyPackSwatch('#243843', '#0c5c4e');
     expect(other.passed).toBe(false);
     expect(other.mismatch).toBeGreaterThan(0);
     expect(other.similarity).toBeLessThan(1);
   });
 
   it('turns a computed rgb colour into the pack hex', () => {
-    expect(rgbCssToHex('rgb(248, 240, 96)')).toBe('#F8F060');
-    expect(verifyPackSwatch('#F8F060', rgbCssToHex('rgb(248, 240, 96)') ?? '').passed).toBe(true);
+    expect(rgbCssToHex('rgb(199, 223, 78)')).toBe('#C7DF4E');
+    expect(verifyPackSwatch('#C7DF4E', rgbCssToHex('rgb(199, 223, 78)') ?? '').passed).toBe(true);
     expect(rgbCssToHex('transparent')).toBeNull();
   });
 
@@ -269,26 +256,28 @@ describe('landing pack', () => {
     expect(viewportHolds(768)).toBe(true);
     expect(viewportHolds(1280)).toBe(true);
     expect(viewportHolds(400)).toBe(false);
-    const pack = composeLanding({ customer: 'amaris', reducedMotion: false });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: false });
     const spec = pack.artifacts['responsive-spec'] as { widths: number[] };
     expect(spec.widths).toEqual([390, 768, 1280]);
   });
 
-  it('accepts Space Grotesk only when it is the face that paints', () => {
-    expect(fontHolds('"Space Grotesk", sans-serif', 'Space Grotesk')).toBe(true);
-    expect(fontHolds('Arial, sans-serif', 'Space Grotesk')).toBe(false);
-    expect(fontHolds('Arial, "Space Grotesk", sans-serif', 'Space Grotesk')).toBe(false);
+  it('accepts Bricolage Grotesque only when it is the face that paints', () => {
+    expect(fontHolds('"Bricolage Grotesque", sans-serif', 'Bricolage Grotesque')).toBe(true);
+    expect(fontHolds('Arial, sans-serif', 'Bricolage Grotesque')).toBe(false);
+    expect(fontHolds('Arial, "Bricolage Grotesque", sans-serif', 'Bricolage Grotesque')).toBe(
+      false,
+    );
   });
 
   it('fails when the painted name is not the pack customer', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const wrong = critiqueLandingSurface(
       {
-        name: 'Amaris',
+        name: 'Other',
         accent: pack.page.accent,
         highlight: pack.page.highlight,
         background: pack.page.background,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 1280,
@@ -296,29 +285,29 @@ describe('landing pack', () => {
         mark: '/brand/symbol-white.png',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(wrong.passed).toBe(false);
     expect(wrong.findings.join('\n')).toContain('name');
   });
 
   it('accepts a computed stack that names the pack face', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const stack = critiqueLandingSurface(
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: pack.page.motion,
         animation: 'none',
         width: 390,
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(stack.passed).toBe(true);
     const other = critiqueLandingSurface(
@@ -332,10 +321,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(other.passed).toBe(false);
     expect(other.findings.join('\n')).toContain('Font');
@@ -343,24 +332,24 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: 'Arial, "Space Grotesk", sans-serif',
+        font: 'Arial, "Bricolage Grotesque", sans-serif',
         motion: pack.page.motion,
         animation: 'none',
         width: 390,
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(fallback.passed).toBe(false);
     expect(fallback.findings.join('\n')).toContain('Font');
   });
 
   it('rejects a title rule that disagrees with the pack motion', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const running = critiqueLandingSurface(
       {
         accent: pack.page.accent,
@@ -372,10 +361,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(running.passed).toBe(false);
     expect(running.findings.join('\n')).toContain('Title motion');
@@ -383,17 +372,17 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'on',
         animation: 'none',
         width: 390,
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: false },
+      { customer: 'rain', reducedMotion: false },
     );
     expect(still.passed).toBe(false);
     expect(still.findings.join('\n')).toContain('Title motion');
@@ -401,23 +390,23 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'on',
         animation: 'story-rule',
         width: 390,
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: false },
+      { customer: 'rain', reducedMotion: false },
     );
     expect(held.passed).toBe(true);
   });
 
   it('lists plain text with the other document files on the page map', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const map = pack.artifacts['page-map'] as { document: string[] };
     expect(map.document).toEqual(['PowerPoint', 'Word proposal', 'Plain text']);
     const dropped: LandingPack = {
@@ -433,7 +422,7 @@ describe('landing pack', () => {
   });
 
   it('rejects a viewport that is not a pack width', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const narrow = critiqueLandingSurface(
       {
         accent: pack.page.accent,
@@ -445,10 +434,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(narrow.passed).toBe(false);
     expect(narrow.findings.join('\n')).toContain('Viewport');
@@ -456,23 +445,23 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 768,
         columns: '200px 200px',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(tablet.passed).toBe(true);
   });
 
   it('rejects a paper colour that is not the pack ground', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const other = critiqueLandingSurface(
       {
         accent: pack.page.accent,
@@ -484,10 +473,10 @@ describe('landing pack', () => {
         columns: 'none',
         background: '#0E0E10',
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(other.passed).toBe(false);
     expect(other.findings.join('\n')).toContain('Paper');
@@ -495,85 +484,47 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 390,
         columns: 'none',
-        background: rgbCssToHex('rgb(23, 18, 26)') ?? '',
+        background: rgbCssToHex('rgb(22, 35, 42)') ?? '',
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(held.passed).toBe(true);
   });
 
-  it('keeps the supplied Mantu mark off the Amaris page', () => {
-    const mantu = composeLanding({ customer: 'mantu', reducedMotion: true });
-    const mantuAssets = mantu.artifacts['asset-manifest'] as { logo: string };
-    expect(mantuAssets.logo).toBe('/brand/symbol-white.png');
+  it('requires the supplied Rain mark on the Rain page', () => {
+    const rain = composeLanding({ customer: 'rain', reducedMotion: true });
+    const rainAssets = rain.artifacts['asset-manifest'] as { logo: string };
+    expect(rainAssets.logo).toBe('/brand/symbol-white.png');
     const missing = critiqueLandingSurface(
       {
-        accent: mantu.page.accent,
-        highlight: mantu.page.highlight,
-        font: mantu.page.font,
+        accent: rain.page.accent,
+        highlight: rain.page.highlight,
+        font: rain.page.font,
         motion: 'off',
         animation: 'none',
         width: 390,
         columns: 'none',
-        background: mantu.page.background,
+        background: rain.page.background,
         mark: null,
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(missing.passed).toBe(false);
     expect(missing.findings.join('\n')).toContain('Mark');
-    const amaris = composeLanding({ customer: 'amaris', reducedMotion: true });
-    const amarisAssets = amaris.artifacts['asset-manifest'] as { logo: string };
-    expect(amarisAssets.logo).toBe('');
-    const borrowed = critiqueLandingSurface(
-      {
-        accent: amaris.page.accent,
-        highlight: amaris.page.highlight,
-        font: amaris.page.font,
-        motion: 'off',
-        animation: 'none',
-        width: 390,
-        columns: 'none',
-        background: amaris.page.background,
-        mark: '/brand/symbol-white.png',
-        name: 'Amaris',
-        regions: ['film', 'work', 'story'],
-      },
-      { customer: 'amaris', reducedMotion: true },
-    );
-    expect(borrowed.passed).toBe(false);
-    expect(borrowed.findings.join('\n')).toContain('Mark');
-    const plain = critiqueLandingSurface(
-      {
-        accent: amaris.page.accent,
-        highlight: amaris.page.highlight,
-        font: amaris.page.font,
-        motion: 'off',
-        animation: 'none',
-        width: 390,
-        columns: 'none',
-        background: amaris.page.background,
-        mark: null,
-        name: 'Amaris',
-        regions: ['film', 'work', 'story'],
-      },
-      { customer: 'amaris', reducedMotion: true },
-    );
-    expect(plain.passed).toBe(true);
   });
 
   it('keeps a phone page to one column', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     expect(columnHolds('none')).toBe(true);
     expect(columnHolds('')).toBe(false);
     expect(columnHolds('350px')).toBe(true);
@@ -590,10 +541,10 @@ describe('landing pack', () => {
         columns: 'minmax(0, 0.9fr) minmax(0, 1.1fr)',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(split.passed).toBe(false);
     expect(split.findings.join('\n')).toContain('column');
@@ -601,17 +552,17 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 390,
         columns: '',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(unread.passed).toBe(false);
     expect(unread.findings.join('\n')).toContain('column');
@@ -619,23 +570,23 @@ describe('landing pack', () => {
       {
         accent: pack.page.accent,
         highlight: pack.page.highlight,
-        font: '"Space Grotesk", sans-serif',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 390,
         columns: '350px',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(phone.passed).toBe(true);
   });
 
   it('ignores a motion mark when the title is still', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const still = critiqueLandingSurface(
       {
         accent: pack.page.accent,
@@ -647,16 +598,16 @@ describe('landing pack', () => {
         columns: 'none',
         background: pack.page.background,
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
-      { customer: 'mantu', reducedMotion: true },
+      { customer: 'rain', reducedMotion: true },
     );
     expect(still.passed).toBe(true);
   });
 
   it('names the document files in the send note', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const spec = pack.artifacts['interaction-spec'] as { document: string };
     expect(spec.document).toContain('PowerPoint');
     expect(spec.document).toContain('Word proposal');
@@ -678,34 +629,34 @@ describe('landing pack', () => {
   });
 
   it('verifies a browser reading of the landing without naming the loop', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const observed: ObservedLanding = {
-      accent: 'rgb(102, 0, 174)',
-      highlight: 'rgb(248, 240, 96)',
-      background: 'rgb(23, 18, 26)',
-      font: '"Space Grotesk", sans-serif',
+      accent: 'rgb(36, 56, 67)',
+      highlight: 'rgb(199, 223, 78)',
+      background: 'rgb(22, 35, 42)',
+      font: '"Bricolage Grotesque", sans-serif',
       motion: 'off',
       animation: 'none',
       width: 1280,
       columns: '1000px',
       mark: '/brand/symbol-white.png',
-      name: 'Mantu',
+      name: 'Rain',
       regions: ['film', 'work', 'story'],
     };
     const made = runLandingFactory({
-      customer: 'Mantu',
+      customer: 'Rain',
       reducedMotion: true,
       observed,
     });
     expect(made.passed).toBe(true);
-    expect(made.page.name).toBe('Mantu');
-    expect(made.page.slug).toBe('mantu');
+    expect(made.page.name).toBe('Rain');
+    expect(made.page.slug).toBe('rain');
     const leaked = JSON.stringify(made);
     expect(leaked).not.toContain('Art Director');
     expect(leaked).not.toContain('Visual Critic');
     expect(leaked).not.toContain('MIMIC');
     const drifted = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed: { ...observed, accent: 'rgb(17, 17, 17)' },
     });
@@ -713,23 +664,23 @@ describe('landing pack', () => {
     expect(drifted.findings.join('\n')).toContain('Accent');
     expect(drifted.page).toEqual(pack.page);
     const offered = {
-      films: ['/landings/mantu.mp4'],
+      films: ['/landings/rain.mp4'],
       documents: [{ href: '/api/public/d/tok/pptx' }],
     };
     const files = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed,
       offer: { expected: offered, reading: offered },
     });
     expect(files.passed).toBe(true);
     const wrongFilm = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed,
       offer: {
         expected: offered,
-        reading: { films: ['/landings/amaris.mp4'], documents: offered.documents },
+        reading: { films: ['/landings/rain-data.mp4'], documents: offered.documents },
       },
     });
     expect(wrongFilm.passed).toBe(false);
@@ -737,20 +688,20 @@ describe('landing pack', () => {
       'The film on the page does not match the share.',
     );
     const full = {
-      films: ['/landings/mantu.mp4'],
+      films: ['/landings/rain.mp4'],
       documents: [{ label: 'PowerPoint', href: '/api/public/d/tok/pptx' }],
       watermark: 'Ada at Example',
     };
     const file = full.documents[0] ?? { label: 'PowerPoint', href: '/api/public/d/tok/pptx' };
     const held = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed,
       offer: { expected: full, reading: { ...full, watermark: '  Ada at Example  ' } },
     });
     expect(held.passed, held.findings.join('\n')).toBe(true);
     const liedOffer = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed,
       offer: {
@@ -770,40 +721,40 @@ describe('landing pack', () => {
   });
 
   it('reads a WebKit color(srgb) swatch as the pack colour', () => {
-    expect(verifyPackSwatch('#F8F060', 'color(srgb 0.972549 0.941176 0.376471)').passed).toBe(true);
+    expect(verifyPackSwatch('#C7DF4E', 'color(srgb 0.780392 0.874510 0.305882)').passed).toBe(true);
     const made = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed: {
-        accent: 'color(srgb 0.4 0 0.682353)',
-        highlight: 'color(srgb 0.972549 0.941176 0.376471)',
-        background: 'color(srgb 0.090196 0.070588 0.101961)',
-        font: '"Space Grotesk", sans-serif',
+        accent: 'color(srgb 0.141176 0.219608 0.262745)',
+        highlight: 'color(srgb 0.780392 0.874510 0.305882)',
+        background: 'color(srgb 0.086275 0.137255 0.164706)',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 1280,
         columns: '1000px',
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
     });
     expect(made.passed).toBe(true);
-    expect(made.page.name).toBe('Mantu');
+    expect(made.page.name).toBe('Rain');
     const drifted = runLandingFactory({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       observed: {
         accent: 'color(srgb 0.066667 0.066667 0.066667)',
-        highlight: 'color(srgb 0.972549 0.941176 0.376471)',
-        background: 'color(srgb 0.090196 0.070588 0.101961)',
-        font: '"Space Grotesk", sans-serif',
+        highlight: 'color(srgb 0.780392 0.874510 0.305882)',
+        background: 'color(srgb 0.086275 0.137255 0.164706)',
+        font: '"Bricolage Grotesque", sans-serif',
         motion: 'off',
         animation: 'none',
         width: 1280,
         columns: '1000px',
         mark: '/brand/symbol-white.png',
-        name: 'Mantu',
+        name: 'Rain',
         regions: ['film', 'work', 'story'],
       },
     });
@@ -812,40 +763,40 @@ describe('landing pack', () => {
   });
 
   it('does not finish until the phone, tablet, and desktop have been read', () => {
-    const pack = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const pack = composeLanding({ customer: 'rain', reducedMotion: true });
     const reading = (width: number, columns: string): ObservedLanding => ({
       accent: pack.page.accent,
       highlight: pack.page.highlight,
       background: pack.page.background,
-      font: '"Space Grotesk", sans-serif',
+      font: '"Bricolage Grotesque", sans-serif',
       motion: 'off',
       animation: 'none',
       width,
       columns,
       mark: '/brand/symbol-white.png',
-      name: 'Mantu',
+      name: 'Rain',
       regions: ['film', 'work', 'story'],
     });
     const made = surveyLanding({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       readings: [reading(1280, '1000px'), reading(390, 'none'), reading(768, '1000px')],
     });
     expect(made.passed).toBe(true);
-    expect(made.page.name).toBe('Mantu');
-    expect(made.page.slug).toBe('mantu');
+    expect(made.page.name).toBe('Rain');
+    expect(made.page.slug).toBe('rain');
     expect(made.recon.widths).toEqual([390, 768, 1280]);
     expect(JSON.stringify(made.page)).not.toContain('Art Director');
     expect(JSON.stringify(made.recon)).not.toContain('Art Director');
     const desktop = surveyLanding({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       readings: [reading(1280, '1000px')],
     });
     expect(desktop.passed).toBe(false);
     expect(desktop.findings.join('\n')).toContain('width');
     const split = surveyLanding({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: true,
       readings: [reading(390, '100px 100px'), reading(768, '1000px'), reading(1280, '1000px')],
     });
@@ -854,12 +805,12 @@ describe('landing pack', () => {
   });
 
   it('keeps the title rule at 0.7s ease-out and rejects a different timing', () => {
-    const moving = composeLanding({ customer: 'mantu', reducedMotion: false });
+    const moving = composeLanding({ customer: 'rain', reducedMotion: false });
     const spec = moving.artifacts['motion-spec'] as { duration?: string; easing?: string };
     expect(spec.duration).toBe('0.7s');
     expect(spec.easing).toBe('ease-out');
     expect((moving.artifacts['motion-spec'] as { only?: string }).only).toBe('title-rule');
-    const still = composeLanding({ customer: 'mantu', reducedMotion: true });
+    const still = composeLanding({ customer: 'rain', reducedMotion: true });
     const quiet = still.artifacts['motion-spec'] as { duration?: string };
     expect(quiet.duration).toBe('0s');
     expect(titleTimingHolds('0.7s', 'ease-out', 'on')).toBe(true);
@@ -868,20 +819,20 @@ describe('landing pack', () => {
     expect(titleTimingHolds('0s', 'ease', 'off')).toBe(true);
     expect(titleTimingHolds('0.7s', 'ease-out', 'off')).toBe(false);
     const made = recordTitleMotion({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: false,
       duration: '0.7s',
       easing: 'ease-out',
     });
     expect(made.passed).toBe(true);
-    expect(made.page.name).toBe('Mantu');
-    expect(made.page.slug).toBe('mantu');
+    expect(made.page.name).toBe('Rain');
+    expect(made.page.slug).toBe('rain');
     expect(made.motion.duration).toBe('0.7s');
     expect(made.motion.easing).toBe('ease-out');
     expect(JSON.stringify(made.page)).not.toContain('Art Director');
     expect(JSON.stringify(made.motion)).not.toContain('Art Director');
     const drifted = recordTitleMotion({
-      customer: 'mantu',
+      customer: 'rain',
       reducedMotion: false,
       duration: '2s',
       easing: 'linear',
@@ -892,7 +843,7 @@ describe('landing pack', () => {
   });
 
   it('runs the design loop from the page request and keeps the phases off the page', () => {
-    const request = { customer: 'mantu', reducedMotion: true };
+    const request = { customer: 'rain', reducedMotion: true };
     const shot = (width: number) => ({ observed: landingSurface(request, width), captured: true });
     const made = runDesignFactory({
       ...request,
@@ -902,8 +853,8 @@ describe('landing pack', () => {
       performanceMs: 40,
     });
     expect(made.passed).toBe(true);
-    expect(made.page.name).toBe('Mantu');
-    expect(made.page.slug).toBe('mantu');
+    expect(made.page.name).toBe('Rain');
+    expect(made.page.slug).toBe('rain');
     const leaked = JSON.stringify(made.page);
     expect(leaked).not.toContain('Art Director');
     expect(leaked).not.toContain('UX Architect');

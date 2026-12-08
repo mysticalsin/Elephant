@@ -693,7 +693,7 @@ function DocumentSend({ page }: { page: StudioPage }) {
 
 function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
   // Core briefing inputs
-  const [customer, setCustomer] = useState<LandingCustomer>('mantu');
+  const [customer, setCustomer] = useState<LandingCustomer>('rain');
   const [heroMedia, setHeroMedia] = useState<HeroMedia | null>(null);
   const [recipientCompany, setRecipientCompany] = useState('');
   const [recipientName, setRecipientName] = useState('');
@@ -945,7 +945,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
   }
 
   function resetDraft() {
-    setCustomer('mantu');
+    setCustomer('rain');
     setRecipientCompany('');
     setRecipientName('');
     setContext('');
@@ -1234,7 +1234,7 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
     built !== null && !dirtySinceBuild
       ? built.spec.anonymized
         ? 'Page generated for your confidential briefing.'
-        : `Page generated for ${built.spec.customer === 'mantu' ? 'Mantu' : 'Amaris'}.`
+        : 'Page generated for Rain.'
       : null;
 
   return (
@@ -1244,9 +1244,8 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
           <p className="studio-kicker">Workbench</p>
           <h2 id="studio-generate">Generate a page</h2>
           <p className="studio-lede">
-            Mantu is the company. Amaris is part of Mantu. The stage updates as you write. Attach a
-            film or a source, then build a page you can publish. The standing public page stays
-            /for/mantu. /for/montu is not a page.
+            Rain is the company. The stage updates as you write. Attach a film or a source, then
+            build a page you can publish. The standing public page stays /for/rain.
           </p>
         </div>
 
@@ -1290,14 +1289,13 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
                   value={customer}
                   onChange={(event) => {
                     const value = event.target.value;
-                    if (value === 'amaris' || value === 'mantu') {
+                    if (value === 'rain') {
                       setCustomer(value);
                       markDirty();
                     }
                   }}
                 >
-                  <option value="mantu">Mantu</option>
-                  <option value="amaris">Amaris</option>
+                  <option value="rain">Rain</option>
                 </select>
               </div>
 
@@ -1522,12 +1520,8 @@ function GenerateWorkbench({ fullStage }: { fullStage: boolean }) {
 
 /** Staff open this from the navigator. Context, Vision videos, and sources become one customer page. */
 export function LandingStudio({ fullStage = false }: LandingStudioProps) {
-  const amaris = useStudioPage('amaris', 'Amaris');
-  const mantu = useStudioPage('mantu', 'Mantu');
-  const pages: StudioPage[] = [
-    { slug: 'amaris', name: 'Amaris', ...amaris },
-    { ...mantu, slug: 'mantu', name: 'Mantu' },
-  ];
+  const rain = useStudioPage('rain', 'Rain');
+  const pages: StudioPage[] = [{ ...rain, slug: 'rain', name: 'Rain' }];
 
   return (
     <section className="studio-chapters" aria-label="Landing page studio">
@@ -1536,9 +1530,7 @@ export function LandingStudio({ fullStage = false }: LandingStudioProps) {
       <section className="studio-library" aria-labelledby="studio-landing-pages">
         <div className="studio-library-intro">
           <h2 id="studio-landing-pages">Landing pages</h2>
-          <p>
-            Mantu is the company. Amaris is part of Mantu. A visitor opens a page with no sign-in.
-          </p>
+          <p>Rain is the company. A visitor opens a page with no sign-in.</p>
         </div>
         <div className="grid min-w-0">
           {pages.map((page) => (

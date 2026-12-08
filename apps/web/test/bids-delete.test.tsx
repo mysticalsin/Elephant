@@ -17,7 +17,7 @@ const OTHER = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 const summary = (id: string, title: string) => ({
   id,
   title,
-  company: 'mantu' as const,
+  company: 'rain' as const,
   updatedAt: 1_700_000_000_000,
   coverage: { filled: 0, total: 1 },
 });
@@ -26,7 +26,7 @@ const draft = {
   bid: {
     id: BID,
     title: 'TEST harbour bid',
-    company: 'mantu' as const,
+    company: 'rain' as const,
     templateId: 'proposal-v1',
     templateVersion: 1,
     updatedAt: 1_700_000_000_000,

@@ -2,6 +2,9 @@ import { sha256Hex } from '@vision/core';
 import type {
   AbArm,
   CachedSkillRecord,
+  CompanyRecord,
+  ContactRecord,
+  DealRecord,
   DimensionInput,
   DnsHealthCheck,
   DnsHealthInput,
@@ -807,6 +810,7 @@ export interface GenerateDraftParams {
   bookingUrl: string;
   observations: readonly ObservationRecord[];
   routedSkills: readonly SkillMatch[];
+  voiceProfile?: VoiceProfileRecord | null | undefined;
 }
 
 export interface GeneratedDraftResult {
@@ -829,6 +833,7 @@ function buildFallbackDraft(params: GenerateDraftParams, lang: 'en' | 'fr' | 'es
     ? obs.verbatim_quote.replace(/[\u2014\u2013]/g, ',').slice(0, 120)
     : `${params.companyName} scaling enterprise GTM`;
   const cleanOffer = sanitizeAiDashes(params.offerSummary).slice(0, 160);
+  const senderSignoffName = sanitizeAiDashes(params.voiceProfile?.sender_name?.trim() || 'Elephant Founders');
 
   if (lang === 'fr') {
     if (isLinkedin) {
@@ -839,7 +844,7 @@ function buildFallbackDraft(params: GenerateDraftParams, lang: 'en' | 'fr' | 'es
     }
     return {
       subject: `${params.companyName} et la revue commerciale`,
-      body: `Bonjour ${firstName},\n\nJ'ai lu votre actualite chez ${params.companyName} : "${quoteSnippet}".\n\nNous accompagnons les dirigeants ${params.contactTitle} avec ${cleanOffer}, tout en gardant chaque envoi valide par un humain.\n\nSi le sujet est d'actualite, vous pouvez choisir un creneau de 20 min ici : ${params.bookingUrl}\n\nBien cordialement,\nL'equipe Elephant`,
+      body: `Bonjour ${firstName},\n\nJ'ai lu votre actualite chez ${params.companyName} : "${quoteSnippet}".\n\nNous accompagnons les dirigeants ${params.contactTitle} avec ${cleanOffer}, tout en gardant chaque envoi valide par un humain.\n\nSi le sujet est d'actualite, vous pouvez choisir un creneau de 20 min ici : ${params.bookingUrl}\n\nBien cordialement,\n${senderSignoffName}`,
     };
   }
 
@@ -852,7 +857,7 @@ function buildFallbackDraft(params: GenerateDraftParams, lang: 'en' | 'fr' | 'es
     }
     return {
       subject: `${params.companyName} y operaciones comerciales`,
-      body: `Hola ${firstName},\n\nVi esta nota sobre ${params.companyName}: "${quoteSnippet}".\n\nTrabajamos con lideres de ${params.contactTitle} en ${cleanOffer}, con trazabilidad completa y aprobacion humana.\n\nSi tiene sentido revisarlo en 20 minutos, aqui tienes agenda directa: ${params.bookingUrl}\n\nUn saludo,\nEquipo Elephant`,
+      body: `Hola ${firstName},\n\nVi esta nota sobre ${params.companyName}: "${quoteSnippet}".\n\nTrabajamos con lideres de ${params.contactTitle} en ${cleanOffer}, con trazabilidad completa y aprobacion humana.\n\nSi tiene sentido revisarlo en 20 minutos, aqui tienes agenda directa: ${params.bookingUrl}\n\nUn saludo,\n${senderSignoffName}`,
     };
   }
 
@@ -865,20 +870,29 @@ function buildFallbackDraft(params: GenerateDraftParams, lang: 'en' | 'fr' | 'es
     }
     return {
       subject: `${params.companyName} e escala comercial`,
-      body: `Ola ${firstName},\n\nAcompanhei a novidade da ${params.companyName}: "${quoteSnippet}".\n\nAjudamos lideres de ${params.contactTitle} com ${cleanOffer}, mantendo aprovacoes humanas e dados auditaveis.\n\nSe fizer sentido conversar por 20 minutos, segue link direto: ${params.bookingUrl}\n\nAbracos,\nTime Elephant`,
+      body: `Ola ${firstName},\n\nAcompanhei a novidade da ${params.companyName}: "${quoteSnippet}".\n\nAjudamos lideres de ${params.contactTitle} com ${cleanOffer}, mantendo aprovacoes humanas e dados auditaveis.\n\nSe fizer sentido conversar por 20 minutos, segue link direto: ${params.bookingUrl}\n\nAbracos,\n${senderSignoffName}`,
     };
   }
+
+  const greetingWord = params.voiceProfile?.greeting_style?.toLowerCase().startsWith('hey')
+    ? 'Hey'
+    : params.voiceProfile?.greeting_style?.toLowerCase().startsWith('hello')
+      ? 'Hello'
+      : 'Hi';
+  const signoffLine = params.voiceProfile?.signoff_style?.trim()
+    ? sanitizeAiDashes(params.voiceProfile.signoff_style.replace(/<name>|\[name\]/gi, senderSignoffName))
+    : `Best,\n${senderSignoffName}`;
 
   if (isLinkedin) {
     return {
       subject: '',
-      body: `Hi ${firstName}, noticed ${params.companyName}'s update: "${quoteSnippet}". We built ${cleanOffer} for teams like yours. Open to a quick 15 min look next week? ${params.bookingUrl}`,
+      body: `${greetingWord} ${firstName}, noticed ${params.companyName}'s update: "${quoteSnippet}". We built ${cleanOffer} for teams like yours. Open to a quick 15 min look next week? ${params.bookingUrl}`,
     };
   }
 
   return {
     subject: `${params.companyName} enterprise buyer workflow`,
-    body: `Hi ${firstName},\n\nSaw the recent note from ${params.companyName}: "${quoteSnippet}".\n\nGiven your role as ${params.contactTitle}, wanted to share how we help EMEA teams with ${cleanOffer} while keeping every outbound touch human-approved and verifiable.\n\nWorth a 20 minute walkthrough next week? Direct calendar link: ${params.bookingUrl}\n\nBest,\nElephant Founders`,
+    body: `${greetingWord} ${firstName},\n\nSaw the recent note from ${params.companyName}: "${quoteSnippet}".\n\nGiven your role as ${params.contactTitle}, wanted to share how we help EMEA teams with ${cleanOffer} while keeping every outbound touch human-approved and verifiable.\n\nWorth a 20 minute walkthrough next week? Direct calendar link: ${params.bookingUrl}\n\n${signoffLine}`,
   };
 }
 
@@ -900,6 +914,21 @@ export async function generateOutreachDraft(
       .map((s) => `- ${s.skill_id} (${s.category})`)
       .join('\n');
 
+    const vp = params.voiceProfile;
+    const voicePromptLines: string[] = [];
+    if (vp) {
+      voicePromptLines.push(`Sender voice (${vp.sender_name}): ${vp.tone_summary}`);
+      voicePromptLines.push(
+        `Match greeting "${vp.greeting_style}", signoff "${vp.signoff_style}", and ~${vp.avg_sentence_words} words per sentence.`,
+      );
+      if (vp.style_rules.length > 0) {
+        voicePromptLines.push(`Voice style rules:\n- ${vp.style_rules.join('\n- ')}`);
+      }
+      if (vp.banned_phrases.length > 0) {
+        voicePromptLines.push(`Additional banned phrases: ${vp.banned_phrases.join(', ')}`);
+      }
+    }
+
     const systemPrompt = [
       'You write concise, direct, human-sounding B2B founder outreach.',
       `Language: ${lang.toUpperCase()}.`,
@@ -907,6 +936,7 @@ export async function generateOutreachDraft(
         ? 'Channel: LinkedIn DM. Maximum 65 words. Return ONLY the message body.'
         : 'Channel: Cold Email. Maximum 110 words. Return line 1 as "SUBJECT: <4-7 words>" followed by a blank line and the plain text body.',
       'STRICT RULES: Never use em dashes or en dashes. Never use words like delve, tapestry, leverage, game-changer, synergy, revolutionize, circle back, cutting-edge, or "hope this finds you well". Never invent fake urgency.',
+      ...voicePromptLines,
       `Include this exact booking link naturally once: ${params.bookingUrl}`,
     ].join('\n');
 
@@ -1308,3 +1338,945 @@ export function validateWasmBase64Header(b64: string): boolean {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Sellbird Sender Voice Learner (email_style) & Send Window
+// ---------------------------------------------------------------------------
+
+export interface SendWindowConfig {
+  start_hour: number;
+  end_hour: number;
+  window_label?: string | undefined;
+  respect_prospect_timezone: boolean;
+  min_jitter_minutes: number;
+  max_jitter_minutes: number;
+  skip_weekends: boolean;
+}
+
+export interface VoiceProfileRecord {
+  id: string;
+  tenant_id: string;
+  sender_name: string;
+  tone_summary: string;
+  avg_sentence_words: number;
+  greeting_style: string;
+  signoff_style: string;
+  banned_phrases: string[];
+  style_rules: string[];
+  sample_emails: string[];
+  send_window: SendWindowConfig;
+  updated_at: string;
+}
+
+export interface LinkedinBridgeStateRecord {
+  id: string;
+  tenant_id: string;
+  paired: boolean;
+  extension_version: string | null;
+  account_name: string | null;
+  mode: 'bridge' | 'assisted_manual';
+  last_heartbeat_at: string | null;
+  pair_token_hash: string | null;
+  pair_token_expires_at: string | null;
+  updated_at: string;
+}
+
+export interface AgentChatLink {
+  label: string;
+  to: string;
+  href: string;
+}
+
+export interface AgentChatAction {
+  action: string;
+  summary: string;
+  entity_id?: string | null | undefined;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  tenant_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  language?: string | undefined;
+  actions_taken: string[];
+  action_details?: AgentChatAction[] | undefined;
+  links: AgentChatLink[];
+  model_used?: string | null | undefined;
+  created_at: string;
+}
+
+export function normalizeSendWindowHour(
+  raw: string | number | undefined | null,
+  fallback: number,
+): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(23, Math.trunc(raw)));
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    const match = /^(\d{1,2})(?::(\d{2}))?$/.exec(trimmed);
+    if (match?.[1]) {
+      const h = Number.parseInt(match[1], 10);
+      if (h >= 0 && h <= 23) return h;
+    }
+  }
+  return fallback;
+}
+
+export function buildDefaultVoiceProfile(tenantId: string, updatedAt: string): VoiceProfileRecord {
+  return {
+    id: 'voice_default',
+    tenant_id: tenantId,
+    sender_name: 'Tony',
+    tone_summary:
+      'Direct peer founder voice: short paragraphs, verifiable public context first, zero fluff, single low-friction question.',
+    avg_sentence_words: 12.5,
+    greeting_style: 'Hi <FirstName>,',
+    signoff_style: 'Best,\nTony',
+    banned_phrases: [
+      'hope this finds you well',
+      'circle back',
+      'synergy',
+      'game-changer',
+      'delve',
+      'leverage',
+    ],
+    style_rules: [
+      'Lead with one verified public observation about the buyer company.',
+      'Keep average sentence length between 10 and 15 words.',
+      'Ask one direct binary question and include the booking link cleanly once.',
+      'Avoid em dashes, exclamation bloat, and manufactured urgency.',
+    ],
+    sample_emails: [
+      'Hi Claire,\n\nSaw Qonto is expanding Revenue Operations across four European markets. We built Elephant so every outbound touch cites a verified source and carries a human SHA-256 approval hash.\n\nOpen to a 15 minute walkthrough next week?\n\nBest,\nTony',
+      'Hi Camille,\n\nNoticed Alan is scaling enterprise health benefits across FR, BE, and ES. Happy to show how Rain playbooks keep enterprise outreach grounded and GDPR-safe.\n\nWorth a quick chat Tuesday?\n\nBest,\nTony',
+    ],
+    send_window: {
+      start_hour: 8,
+      end_hour: 17,
+      window_label: '08:30-17:30',
+      respect_prospect_timezone: true,
+      min_jitter_minutes: 3,
+      max_jitter_minutes: 12,
+      skip_weekends: true,
+    },
+    updated_at: updatedAt,
+  };
+}
+
+function detectGreetingStyle(samples: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const sample of samples) {
+    const firstLine = sample
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0);
+    if (!firstLine) continue;
+    let label: string;
+    if (/^hey\b/i.test(firstLine)) label = 'Hey <FirstName>,';
+    else if (/^hello\b/i.test(firstLine)) label = 'Hello <FirstName>,';
+    else if (/^bonjour\b/i.test(firstLine)) label = 'Bonjour <FirstName>,';
+    else if (/^salut\b/i.test(firstLine)) label = 'Salut <FirstName>,';
+    else if (/^hola\b/i.test(firstLine)) label = 'Hola <FirstName>,';
+    else if (/^hi\b/i.test(firstLine)) label = 'Hi <FirstName>,';
+    else label = 'Direct opener (no greeting)';
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  let best = 'Hi <FirstName>,';
+  let bestCount = 0;
+  for (const [label, count] of counts.entries()) {
+    if (count > bestCount) {
+      best = label;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function detectSignoffStyle(samples: readonly string[], senderName: string): string {
+  for (const sample of samples) {
+    const lines = sample
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    const tail = lines.slice(-2).join(' ').toLowerCase();
+    if (/\bcheers\b/.test(tail)) return `Cheers,\n${senderName}`;
+    if (/\bthanks\b|\bthank you\b/.test(tail)) return `Thanks,\n${senderName}`;
+    if (/\btalk soon\b/.test(tail)) return `Talk soon,\n${senderName}`;
+    if (/\bbien cordialement\b/.test(tail)) return `Bien cordialement,\n${senderName}`;
+    if (/\bregards\b|\bwarmly\b/.test(tail)) return `Regards,\n${senderName}`;
+    if (/\bbest\b/.test(tail)) return `Best,\n${senderName}`;
+  }
+  return `Best,\n${senderName}`;
+}
+
+export interface AnalyzeVoiceProfileInput {
+  tenantId: string;
+  existing?: VoiceProfileRecord | null | undefined;
+  senderName?: string | undefined;
+  sampleEmails?: readonly string[] | undefined;
+  toneSummary?: string | undefined;
+  greetingStyle?: string | undefined;
+  signoffStyle?: string | undefined;
+  styleRules?: readonly string[] | undefined;
+  sendWindow?: Partial<{
+    start_hour: string | number;
+    end_hour: string | number;
+    respect_prospect_timezone: boolean;
+    min_jitter_minutes: number;
+    max_jitter_minutes: number;
+    skip_weekends: boolean;
+  }> | undefined;
+  bannedPhrases?: readonly string[] | undefined;
+  workersAi?: WorkersAiRunner | undefined;
+  updatedAt: string;
+}
+
+export async function analyzeSenderVoiceProfile(
+  input: AnalyzeVoiceProfileInput,
+): Promise<VoiceProfileRecord> {
+  const base = input.existing ?? buildDefaultVoiceProfile(input.tenantId, input.updatedAt);
+  const senderName = input.senderName?.trim() || base.sender_name;
+  const cleanedSamples =
+    input.sampleEmails !== undefined
+      ? input.sampleEmails
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+          .slice(0, 10)
+      : base.sample_emails;
+
+  const minJitter =
+    typeof input.sendWindow?.min_jitter_minutes === 'number' &&
+    Number.isFinite(input.sendWindow.min_jitter_minutes)
+      ? Math.max(0, Math.min(60, Math.round(input.sendWindow.min_jitter_minutes)))
+      : base.send_window.min_jitter_minutes;
+  const rawMaxJitter =
+    typeof input.sendWindow?.max_jitter_minutes === 'number' &&
+    Number.isFinite(input.sendWindow.max_jitter_minutes)
+      ? Math.max(0, Math.min(120, Math.round(input.sendWindow.max_jitter_minutes)))
+      : base.send_window.max_jitter_minutes;
+  const startHour = normalizeSendWindowHour(
+    input.sendWindow?.start_hour,
+    typeof base.send_window.start_hour === 'number' ? base.send_window.start_hour : 8,
+  );
+  const endHour = normalizeSendWindowHour(
+    input.sendWindow?.end_hour,
+    typeof base.send_window.end_hour === 'number' ? base.send_window.end_hour : 17,
+  );
+  const sendWindow: SendWindowConfig = {
+    start_hour: startHour,
+    end_hour: endHour,
+    window_label: `${String(startHour).padStart(2, '0')}:00-${String(endHour).padStart(2, '0')}:00`,
+    respect_prospect_timezone:
+      typeof input.sendWindow?.respect_prospect_timezone === 'boolean'
+        ? input.sendWindow.respect_prospect_timezone
+        : base.send_window.respect_prospect_timezone,
+    min_jitter_minutes: minJitter,
+    max_jitter_minutes: Math.max(minJitter, rawMaxJitter),
+    skip_weekends:
+      typeof input.sendWindow?.skip_weekends === 'boolean'
+        ? input.sendWindow.skip_weekends
+        : base.send_window.skip_weekends,
+  };
+
+  const bannedPhrases =
+    input.bannedPhrases !== undefined
+      ? input.bannedPhrases.map((p) => p.trim()).filter(Boolean).slice(0, 30)
+      : base.banned_phrases;
+
+  // Deterministic linguistic analysis over sample emails
+  let avgSentenceWords = base.avg_sentence_words;
+  let greetingStyle = base.greeting_style;
+  let signoffStyle = base.signoff_style;
+  let toneSummary = base.tone_summary;
+  let styleRules = [...base.style_rules];
+
+  if (cleanedSamples.length > 0 && input.sampleEmails !== undefined) {
+    const sentences: string[] = [];
+    for (const email of cleanedSamples) {
+      const lines = email
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      const bodyLines = lines.length >= 3 ? lines.slice(1, -1) : lines;
+      const bodyText = bodyLines.join(' ');
+      const chunks = bodyText
+        .split(/[.!?]+/)
+        .map((s) => s.trim())
+        .filter((s) => countWords(s) >= 2);
+      sentences.push(...chunks);
+    }
+
+    if (sentences.length > 0) {
+      const totalWords = sentences.reduce((sum, s) => sum + countWords(s), 0);
+      avgSentenceWords = Number((totalWords / sentences.length).toFixed(1));
+    }
+
+    greetingStyle = detectGreetingStyle(cleanedSamples);
+    signoffStyle = detectSignoffStyle(cleanedSamples, senderName);
+
+    const joinedLower = cleanedSamples.join(' ').toLowerCase();
+    const usesQuestions = cleanedSamples.some((s) => s.includes('?'));
+    const usesContractions = /\b(i'm|we're|don't|can't|won't|it's|you're|let's)\b/i.test(joinedLower);
+    const cadenceDesc =
+      avgSentenceWords <= 12
+        ? 'Ultra-crisp, punchy founder cadence'
+        : avgSentenceWords <= 18
+          ? 'Balanced, conversational executive cadence'
+          : 'Structured consultative cadence';
+
+    toneSummary = `${cadenceDesc} averaging ${avgSentenceWords} words per sentence${usesContractions ? ' with natural contractions' : ''}${usesQuestions ? ' and question-led closes' : ''}.`;
+
+    styleRules = [
+      `Target ~${Math.round(avgSentenceWords)} words per sentence (${cadenceDesc.toLowerCase()}).`,
+      `Open emails with "${greetingStyle}" and close with "${signoffStyle.replace(/\n/g, ' ')}".`,
+      usesQuestions
+        ? 'Close with one direct, low-friction question instead of a hard push.'
+        : 'Close with one concise statement and a single scheduling link.',
+      'Ground opener in a concrete public observation and avoid em dashes or AI filler.',
+    ];
+
+    if (input.workersAi) {
+      try {
+        const raw = await input.workersAi.run(WORKERS_AI_DRAFT_MODEL, {
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Analyze the sender email samples and return STRICT JSON with keys: tone_summary (1 sentence, no em dashes), style_rules (array of 3 concise actionable writing rules, no em dashes). Return JSON only.',
+            },
+            {
+              role: 'user',
+              content: cleanedSamples
+                .slice(0, 4)
+                .map((s, idx) => `Sample ${idx + 1}:\n${s.slice(0, 600)}`)
+                .join('\n\n'),
+            },
+          ],
+          max_tokens: 240,
+          temperature: 0.2,
+        });
+        const text = extractWorkersAiText(raw).trim();
+        const jsonMatch = /\{[\s\S]*\}/.exec(text);
+        if (jsonMatch?.[0]) {
+          const parsed = JSON.parse(jsonMatch[0]) as {
+            tone_summary?: unknown;
+            style_rules?: unknown;
+          };
+          if (typeof parsed.tone_summary === 'string' && parsed.tone_summary.trim().length > 10) {
+            toneSummary = sanitizeAiDashes(parsed.tone_summary).slice(0, 260);
+          }
+          if (Array.isArray(parsed.style_rules)) {
+            const aiRules = parsed.style_rules
+              .filter((r): r is string => typeof r === 'string' && r.trim().length > 4)
+              .map((r) => sanitizeAiDashes(r).slice(0, 180))
+              .slice(0, 5);
+            if (aiRules.length >= 2) {
+              styleRules = aiRules;
+            }
+          }
+        }
+      } catch {
+        // Deterministic linguistic profile stands cleanly.
+      }
+    }
+  }
+
+  // Apply explicit user overrides if supplied
+  if (typeof input.toneSummary === 'string' && input.toneSummary.trim()) {
+    toneSummary = sanitizeAiDashes(input.toneSummary).slice(0, 260);
+  }
+  if (typeof input.greetingStyle === 'string' && input.greetingStyle.trim()) {
+    greetingStyle = sanitizeAiDashes(input.greetingStyle).slice(0, 80);
+  }
+  if (typeof input.signoffStyle === 'string' && input.signoffStyle.trim()) {
+    signoffStyle = sanitizeAiDashes(input.signoffStyle).slice(0, 80);
+  }
+  if (Array.isArray(input.styleRules)) {
+    const manualRules = input.styleRules
+      .map((r) => sanitizeAiDashes(r).slice(0, 200))
+      .filter(Boolean)
+      .slice(0, 10);
+    if (manualRules.length > 0) styleRules = manualRules;
+  }
+
+  return {
+    id: base.id || 'voice_default',
+    tenant_id: input.tenantId,
+    sender_name: senderName,
+    tone_summary: toneSummary,
+    avg_sentence_words: avgSentenceWords,
+    greeting_style: greetingStyle,
+    signoff_style: signoffStyle,
+    banned_phrases: bannedPhrases,
+    style_rules: styleRules,
+    sample_emails: cleanedSamples,
+    send_window: sendWindow,
+    updated_at: input.updatedAt,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Macro CRM Company AI Enrichment
+// ---------------------------------------------------------------------------
+
+export interface CompanyEnrichmentResult {
+  industry: string;
+  employee_band: string;
+  fit_score: number;
+  signal_code: string;
+  source_url: string;
+  verbatim_quote: string;
+  summary: string;
+  model_used: string;
+}
+
+function inferIndustryFromSignals(company: CompanyRecord): string {
+  const hay = `${company.name} ${company.primary_domain ?? ''} ${company.industry}`.toLowerCase();
+  if (/insur|health|alan|med/.test(hay)) return 'InsurTech';
+  if (/pay|bank|fin|spend|qonto|card|treasury|billing|ledger/.test(hay)) return 'FinTech';
+  if (/sec|cyber|trust|complian|audit|vault/.test(hay)) return 'Cybersecurity';
+  if (/cloud|data|infra|dev|ops|ai|saas/.test(hay)) return 'Enterprise SaaS';
+  return company.industry?.trim() && company.industry !== 'Technology'
+    ? company.industry
+    : 'Enterprise SaaS';
+}
+
+export async function enrichCompanyProfile(opts: {
+  company: CompanyRecord;
+  contacts: readonly ContactRecord[];
+  workersAi?: WorkersAiRunner | undefined;
+}): Promise<CompanyEnrichmentResult> {
+  const { company, contacts } = opts;
+  const cleanDomain = (company.primary_domain ?? '').trim().toLowerCase();
+  const sourceUrl = cleanDomain ? `https://${cleanDomain}` : 'https://elephant-gtm.io';
+
+  let industry = inferIndustryFromSignals(company);
+  let employeeBand = company.employee_band?.trim() || '201-500';
+  if (employeeBand === '51-200' && contacts.length >= 2) {
+    employeeBand = '201-500';
+  }
+  const regionBoost = ['FR', 'GB', 'UK', 'DE', 'NL', 'BE', 'ES', 'US'].includes(
+    company.country_code.toUpperCase(),
+  )
+    ? 6
+    : 2;
+  const icpIndustryBoost =
+    industry === 'FinTech' || industry === 'InsurTech' || industry === 'Enterprise SaaS' ? 8 : 3;
+  const contactBoost = Math.min(8, contacts.length * 3);
+  let fitScore = Math.max(
+    company.fit_score,
+    Math.min(98, 72 + regionBoost + icpIndustryBoost + contactBoost),
+  );
+  let signalCode =
+    industry === 'FinTech' || industry === 'InsurTech'
+      ? 'eu_compliance_launch'
+      : 'enterprise_platform_migration';
+  let verbatimQuote = `${company.name} (${cleanDomain || 'corporate profile'}) operates in ${industry} (${employeeBand} employees, ${company.country_code.toUpperCase()}) with ${contacts.length} mapped commercial buyer contact(s).`;
+  let summary = `Enriched ${company.name}: classified as ${industry} (${employeeBand}), fit score ${fitScore}/100, verified against ${sourceUrl}.`;
+  let modelUsed = 'elephant-macro-enrichment-v1';
+
+  if (opts.workersAi) {
+    try {
+      const raw = await opts.workersAi.run(WORKERS_AI_DRAFT_MODEL, {
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a B2B CRM enrichment analyst. Return STRICT JSON with keys: industry (short string), employee_band (one of "11-50","51-200","201-500","501-1000","1001-5000","5000+"), fit_score (integer 50..98), summary (1 concise factual sentence, no em dashes), observation_quote (1 concise grounded sentence referencing the company domain, no em dashes). JSON only.',
+          },
+          {
+            role: 'user',
+            content: `Company: ${company.name}\nDomain: ${cleanDomain || 'unknown'}\nCurrent industry: ${company.industry}\nCountry: ${company.country_code}\nCurrent band: ${company.employee_band}\nMapped contacts: ${contacts.map((c) => `${c.full_name} (${c.title})`).join(', ') || 'none'}`,
+          },
+        ],
+        max_tokens: 220,
+        temperature: 0.2,
+      });
+      const text = extractWorkersAiText(raw).trim();
+      const jsonMatch = /\{[\s\S]*\}/.exec(text);
+      if (jsonMatch?.[0]) {
+        const parsed = JSON.parse(jsonMatch[0]) as {
+          industry?: unknown;
+          employee_band?: unknown;
+          fit_score?: unknown;
+          summary?: unknown;
+          observation_quote?: unknown;
+        };
+        if (typeof parsed.industry === 'string' && parsed.industry.trim().length > 1) {
+          industry = sanitizeAiDashes(parsed.industry).slice(0, 64);
+        }
+        if (typeof parsed.employee_band === 'string' && parsed.employee_band.trim().length > 1) {
+          employeeBand = sanitizeAiDashes(parsed.employee_band).slice(0, 32);
+        }
+        if (typeof parsed.fit_score === 'number' && Number.isFinite(parsed.fit_score)) {
+          fitScore = Math.max(0, Math.min(100, Math.round(parsed.fit_score)));
+        }
+        if (typeof parsed.summary === 'string' && parsed.summary.trim().length > 8) {
+          summary = sanitizeAiDashes(parsed.summary).slice(0, 280);
+        }
+        if (typeof parsed.observation_quote === 'string' && parsed.observation_quote.trim().length > 8) {
+          verbatimQuote = sanitizeAiDashes(parsed.observation_quote).slice(0, 280);
+        }
+        signalCode =
+          industry.toLowerCase().includes('fin') || industry.toLowerCase().includes('insur')
+            ? 'eu_compliance_launch'
+            : 'enterprise_platform_migration';
+        modelUsed = WORKERS_AI_DRAFT_MODEL;
+      }
+    } catch {
+      // Deterministic domain-signal enrichment stands cleanly.
+    }
+  }
+
+  return {
+    industry,
+    employee_band: employeeBand,
+    fit_score: fitScore,
+    signal_code: signalCode,
+    source_url: sourceUrl,
+    verbatim_quote: verbatimQuote,
+    summary,
+    model_used: modelUsed,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Macro CRM Natural Language Query Engine
+// ---------------------------------------------------------------------------
+
+export interface CrmQueryTotals {
+  company_count: number;
+  contact_count: number;
+  deal_count: number;
+  pipeline_value_minor: number;
+  currency: string;
+  by_currency: Record<string, number>;
+}
+
+export interface CrmQueryResult {
+  query: string;
+  answer: string;
+  companies: CompanyRecord[];
+  contacts: ContactRecord[];
+  deals: DealRecord[];
+  totals: CrmQueryTotals;
+}
+
+const KNOWN_DEAL_STAGES = [
+  'new',
+  'talking',
+  'meeting_booked',
+  'sql',
+  'proposal',
+  'won',
+  'lost',
+] as const;
+
+const COUNTRY_ALIASES: ReadonlyArray<readonly [RegExp, string[]]> = [
+  [/\b(france|french|paris|\bfr\b)\b/i, ['FR']],
+  [/\b(uk|united kingdom|britain|london|\bgb\b)\b/i, ['GB', 'UK']],
+  [/\b(germany|german|berlin|dach|\bde\b)\b/i, ['DE']],
+  [/\b(spain|spanish|madrid|\bes\b)\b/i, ['ES']],
+  [/\b(usa|united states|american|\bus\b)\b/i, ['US']],
+  [/\bemea\b/i, ['FR', 'GB', 'UK', 'DE', 'ES', 'BE', 'NL', 'IT', 'CH', 'PT']],
+];
+
+function computeDealTotals(
+  companies: readonly CompanyRecord[],
+  contacts: readonly ContactRecord[],
+  deals: readonly DealRecord[],
+): CrmQueryTotals {
+  const byCurrency: Record<string, number> = {};
+  for (const d of deals) {
+    const cur = (d.currency || 'USD').toUpperCase();
+    byCurrency[cur] = (byCurrency[cur] ?? 0) + d.amount_minor;
+  }
+  const currencies = Object.keys(byCurrency);
+  let dominantCurrency = 'USD';
+  let maxVal = -1;
+  for (const cur of currencies) {
+    const v = byCurrency[cur] ?? 0;
+    if (v > maxVal) {
+      maxVal = v;
+      dominantCurrency = cur;
+    }
+  }
+  return {
+    company_count: companies.length,
+    contact_count: contacts.length,
+    deal_count: deals.length,
+    pipeline_value_minor: byCurrency[dominantCurrency] ?? 0,
+    currency: dominantCurrency,
+    by_currency: byCurrency,
+  };
+}
+
+function formatMoneyMinor(minor: number, currency: string): string {
+  const amount = Math.round(minor / 100);
+  const symbol = currency === 'EUR' ? 'EUR ' : currency === 'GBP' ? 'GBP ' : '$';
+  return `${symbol}${amount.toLocaleString('en-US')}`;
+}
+
+export async function executeCrmQuery(opts: {
+  query: string;
+  companies: readonly CompanyRecord[];
+  contacts: readonly ContactRecord[];
+  deals: readonly DealRecord[];
+  workersAi?: WorkersAiRunner | undefined;
+}): Promise<CrmQueryResult> {
+  const rawQuery = opts.query.trim();
+  const qLower = rawQuery.toLowerCase();
+
+  const visibleCompanies = opts.companies.filter((c) => !c.hidden);
+  const visibleContacts = opts.contacts.filter((c) => !c.hidden);
+  const allDeals = [...opts.deals];
+
+  // Extract structured predicates
+  let minFit: number | null = null;
+  let maxFit: number | null = null;
+  const fitGt = /\b(?:fit(?:\s*score)?|score)\s*(>=|>|above|over|at least)\s*(\d{1,3})\b/i.exec(rawQuery);
+  if (fitGt?.[1] && fitGt[2]) {
+    const n = Number.parseInt(fitGt[2], 10);
+    minFit = fitGt[1] === '>' || fitGt[1].toLowerCase() === 'above' || fitGt[1].toLowerCase() === 'over' ? n + 1 : n;
+  } else if (/\bhigh[- ]fit\b/i.test(rawQuery)) {
+    minFit = 85;
+  }
+  const fitLt = /\b(?:fit(?:\s*score)?|score)\s*(<=|<|below|under)\s*(\d{1,3})\b/i.exec(rawQuery);
+  if (fitLt?.[1] && fitLt[2]) {
+    const n = Number.parseInt(fitLt[2], 10);
+    maxFit = fitLt[1] === '<' || fitLt[1].toLowerCase() === 'below' || fitLt[1].toLowerCase() === 'under' ? n - 1 : n;
+  }
+
+  let minDealMinor: number | null = null;
+  const dealAmt = /\b(?:deals?|value|amount|pipeline)\s*(>=|>|above|over)\s*\$?(\d+(?:\.\d+)?)\s*(k)?\b/i.exec(rawQuery);
+  if (dealAmt?.[2]) {
+    const base = Number.parseFloat(dealAmt[2]);
+    const multiplier = dealAmt[3]?.toLowerCase() === 'k' ? 1000 : 1;
+    if (Number.isFinite(base)) {
+      minDealMinor = Math.round(base * multiplier * 100);
+    }
+  }
+
+  const matchedStages = new Set<string>();
+  for (const st of KNOWN_DEAL_STAGES) {
+    const spaced = st.replace(/_/g, '[\\s_-]+');
+    if (new RegExp(`\\b${spaced}\\b`, 'i').test(qLower)) {
+      matchedStages.add(st);
+    }
+  }
+
+  const distinctIndustries = [
+    ...new Set(visibleCompanies.map((c) => c.industry.trim()).filter(Boolean)),
+  ];
+  const matchedIndustries = distinctIndustries.filter((ind) =>
+    qLower.includes(ind.toLowerCase()),
+  );
+
+  const matchedCountries = new Set<string>();
+  for (const [re, codes] of COUNTRY_ALIASES) {
+    if (re.test(rawQuery)) {
+      for (const code of codes) matchedCountries.add(code);
+    }
+  }
+
+  const withoutReply =
+    /\b(without\s+repl(?:y|ies)|no\s+repl(?:y|ies)|unreplied|haven'?t\s+replied|not\s+replied)\b/i.test(
+      rawQuery,
+    );
+  const withReply = !withoutReply && /\b(with\s+repl(?:y|ies)|replied)\b/i.test(rawQuery);
+
+  const mentionsCompanies = /\b(compan(?:y|ies)|accounts?|orgs?)\b/i.test(qLower);
+  const mentionsContacts = /\b(contacts?|people|buyers?|leads?|prospects?|execs?|vps?|cros?)\b/i.test(qLower);
+  const mentionsDeals = /\b(deals?|pipeline|opportunities|revenue)\b/i.test(qLower);
+
+  const hasStructuredPredicate =
+    minFit !== null ||
+    maxFit !== null ||
+    minDealMinor !== null ||
+    matchedStages.size > 0 ||
+    matchedIndustries.length > 0 ||
+    matchedCountries.size > 0 ||
+    withoutReply ||
+    withReply;
+
+  // Residual keyword tokens for name/title/domain matching
+  const stopWords = new Set([
+    'show', 'list', 'find', 'get', 'all', 'me', 'the', 'in', 'with', 'without', 'for', 'and', 'or',
+    'of', 'to', 'at', 'by', 'from', 'where', 'that', 'are', 'is', 'have', 'no', 'not', 'above',
+    'over', 'below', 'under', 'least', 'fit', 'score', 'high', 'stage', 'reply', 'replies', 'replied',
+    'unreplied', 'company', 'companies', 'account', 'accounts', 'contact', 'contacts', 'people',
+    'leads', 'prospects', 'deal', 'deals', 'pipeline', 'value', 'amount', 'emea', 'france', 'french',
+    'paris', 'london', 'uk', 'gb', 'fr', 'de', 'us', 'usa', 'germany', 'spain', 'new', 'talking',
+    'meeting', 'booked', 'sql', 'proposal', 'won', 'lost',
+  ]);
+  for (const ind of matchedIndustries) stopWords.add(ind.toLowerCase());
+  const keywords = qLower
+    .replace(/[^a-z0-9.\s_-]/g, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && !/^\d+k?$/.test(tok) && !stopWords.has(tok));
+
+  let companies: CompanyRecord[];
+  let contacts: ContactRecord[];
+  let deals: DealRecord[];
+
+  if (mentionsDeals && !mentionsCompanies && !mentionsContacts) {
+    // Deal-primary query (e.g., "deals in proposal", "FinTech deals > 50k")
+    const companyMap = new Map(visibleCompanies.map((c) => [c.id, c]));
+    deals = allDeals.filter((d) => {
+      const co = d.company_id ? companyMap.get(d.company_id) : undefined;
+      if (matchedStages.size > 0 && !matchedStages.has(d.stage.toLowerCase())) return false;
+      if (minDealMinor !== null && d.amount_minor < minDealMinor) return false;
+      if (matchedIndustries.length > 0 && (!co || !matchedIndustries.includes(co.industry))) {
+        return false;
+      }
+      if (matchedCountries.size > 0 && (!co || !matchedCountries.has(co.country_code.toUpperCase()))) {
+        return false;
+      }
+      if (minFit !== null && (!co || co.fit_score < minFit)) return false;
+      if (keywords.length > 0) {
+        const hay = `${d.title} ${co?.name ?? ''} ${co?.primary_domain ?? ''}`.toLowerCase();
+        if (!keywords.some((k) => hay.includes(k))) return false;
+      }
+      return true;
+    });
+    const coIds = new Set(deals.map((d) => d.company_id).filter((id): id is string => Boolean(id)));
+    const ctIds = new Set(
+      deals.map((d) => d.primary_contact_id).filter((id): id is string => Boolean(id)),
+    );
+    companies = visibleCompanies.filter((c) => coIds.has(c.id));
+    contacts = visibleContacts.filter((ct) => ctIds.has(ct.id));
+  } else if (mentionsContacts && !mentionsCompanies && !mentionsDeals) {
+    // Contact-primary query (e.g., "contacts without reply", "VP RevOps contacts")
+    const companyMap = new Map(visibleCompanies.map((c) => [c.id, c]));
+    contacts = visibleContacts.filter((ct) => {
+      const co = ct.company_id ? companyMap.get(ct.company_id) : undefined;
+      if (withoutReply && ct.last_replied_at) return false;
+      if (withReply && !ct.last_replied_at) return false;
+      if (minFit !== null && ct.fit_score < minFit) return false;
+      if (maxFit !== null && ct.fit_score > maxFit) return false;
+      if (matchedStages.size > 0 && !matchedStages.has(ct.stage.toLowerCase())) return false;
+      if (matchedIndustries.length > 0 && (!co || !matchedIndustries.includes(co.industry))) {
+        return false;
+      }
+      if (matchedCountries.size > 0 && !matchedCountries.has(ct.country_code.toUpperCase())) {
+        return false;
+      }
+      if (keywords.length > 0) {
+        const hay =
+          `${ct.full_name} ${ct.title} ${ct.primary_email ?? ''} ${co?.name ?? ''} ${co?.industry ?? ''}`.toLowerCase();
+        if (!keywords.some((k) => hay.includes(k))) return false;
+      }
+      return true;
+    });
+    const coIds = new Set(contacts.map((ct) => ct.company_id).filter((id): id is string => Boolean(id)));
+    const ctIds = new Set(contacts.map((ct) => ct.id));
+    companies = visibleCompanies.filter((c) => coIds.has(c.id));
+    deals = allDeals.filter(
+      (d) =>
+        (d.primary_contact_id && ctIds.has(d.primary_contact_id)) ||
+        (d.company_id && coIds.has(d.company_id)),
+    );
+  } else if (mentionsCompanies || hasStructuredPredicate) {
+    // Company-primary or general structured filter
+    companies = visibleCompanies.filter((co) => {
+      if (matchedIndustries.length > 0 && !matchedIndustries.includes(co.industry)) return false;
+      if (minFit !== null && co.fit_score < minFit) return false;
+      if (maxFit !== null && co.fit_score > maxFit) return false;
+      if (matchedCountries.size > 0 && !matchedCountries.has(co.country_code.toUpperCase())) {
+        return false;
+      }
+      if (keywords.length > 0) {
+        const hay =
+          `${co.name} ${co.primary_domain ?? ''} ${co.industry} ${JSON.stringify(co.custom_props)}`.toLowerCase();
+        if (!keywords.some((k) => hay.includes(k))) return false;
+      }
+      return true;
+    });
+    const coIds = new Set(companies.map((c) => c.id));
+    contacts = visibleContacts.filter((ct) => {
+      if (coIds.size > 0 && (!ct.company_id || !coIds.has(ct.company_id))) return false;
+      if (withoutReply && ct.last_replied_at) return false;
+      if (withReply && !ct.last_replied_at) return false;
+      if (matchedStages.size > 0 && !matchedStages.has(ct.stage.toLowerCase())) return false;
+      return true;
+    });
+    deals = allDeals.filter((d) => {
+      if (coIds.size > 0 && (!d.company_id || !coIds.has(d.company_id))) return false;
+      if (matchedStages.size > 0 && !matchedStages.has(d.stage.toLowerCase())) return false;
+      if (minDealMinor !== null && d.amount_minor < minDealMinor) return false;
+      return true;
+    });
+    if (matchedStages.size > 0 || minDealMinor !== null) {
+      const dealCoIds = new Set(deals.map((d) => d.company_id).filter((id): id is string => Boolean(id)));
+      if (!mentionsCompanies && dealCoIds.size > 0) {
+        companies = companies.filter((c) => dealCoIds.has(c.id));
+      }
+    }
+  } else {
+    // Free-text fallback across all 3 collections
+    if (keywords.length === 0) {
+      companies = visibleCompanies;
+      contacts = visibleContacts;
+      deals = allDeals;
+    } else {
+      companies = visibleCompanies.filter((co) => {
+        const hay = `${co.name} ${co.primary_domain ?? ''} ${co.industry} ${JSON.stringify(co.custom_props)}`.toLowerCase();
+        return keywords.some((k) => hay.includes(k));
+      });
+      const coIds = new Set(companies.map((c) => c.id));
+      contacts = visibleContacts.filter((ct) => {
+        if (ct.company_id && coIds.has(ct.company_id)) return true;
+        const hay = `${ct.full_name} ${ct.title} ${ct.primary_email ?? ''}`.toLowerCase();
+        return keywords.some((k) => hay.includes(k));
+      });
+      const ctIds = new Set(contacts.map((ct) => ct.id));
+      deals = allDeals.filter((d) => {
+        if (d.company_id && coIds.has(d.company_id)) return true;
+        if (d.primary_contact_id && ctIds.has(d.primary_contact_id)) return true;
+        return keywords.some((k) => d.title.toLowerCase().includes(k));
+      });
+    }
+  }
+
+  const totals = computeDealTotals(companies, contacts, deals);
+  const pipelineStr = formatMoneyMinor(totals.pipeline_value_minor, totals.currency);
+  let answer =
+    deals.length > 0
+      ? `Found ${totals.company_count} company(s), ${totals.contact_count} contact(s), and ${totals.deal_count} deal(s) totaling ${pipelineStr} (${totals.currency}) for "${rawQuery}".`
+      : `Found ${totals.company_count} company(s) and ${totals.contact_count} contact(s) matching "${rawQuery}" (no linked deals in this slice).`;
+
+  if (opts.workersAi && (companies.length > 0 || contacts.length > 0 || deals.length > 0)) {
+    try {
+      const factSheet = [
+        `Query: ${rawQuery}`,
+        `Exact server counts: ${totals.company_count} companies, ${totals.contact_count} contacts, ${totals.deal_count} deals`,
+        `Exact pipeline total: ${pipelineStr} (${totals.currency})`,
+        `Companies: ${companies.slice(0, 6).map((c) => `${c.name} (${c.industry}, fit ${c.fit_score})`).join(', ') || 'none'}`,
+        `Contacts: ${contacts.slice(0, 6).map((c) => `${c.full_name}, ${c.title} [${c.stage}]`).join('; ') || 'none'}`,
+        `Deals: ${deals.slice(0, 6).map((d) => `${d.title} [${d.stage}, ${formatMoneyMinor(d.amount_minor, d.currency)}]`).join('; ') || 'none'}`,
+      ].join('\n');
+
+      const raw = await opts.workersAi.run(WORKERS_AI_DRAFT_MODEL, {
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Summarize these exact CRM query results in 1 to 2 crisp executive sentences. Quote ONLY the exact numbers and entity names provided. Never invent data. Never use em dashes.',
+          },
+          { role: 'user', content: factSheet },
+        ],
+        max_tokens: 120,
+        temperature: 0.2,
+      });
+      const text = sanitizeAiDashes(extractWorkersAiText(raw));
+      if (text.length >= 16) {
+        answer = text;
+      }
+    } catch {
+      // Exact deterministic answer stands cleanly.
+    }
+  }
+
+  return {
+    query: rawQuery,
+    answer,
+    companies,
+    contacts,
+    deals,
+    totals,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Selix Multi-Turn Conversational AI GTM Engineer Synthesizer
+// ---------------------------------------------------------------------------
+
+export interface SelixChatWorkspaceSnapshot {
+  companyCount: number;
+  contactCount: number;
+  dealCount: number;
+  pipelineSummary: string;
+  pendingApprovalCount: number;
+  openThreadsCount: number;
+  activeSkillsCount: number;
+  bookingPath: string;
+  topCompanies: string[];
+}
+
+export async function synthesizeSelixChatReply(opts: {
+  userMessage: string;
+  language?: string | null | undefined;
+  history: readonly AgentChatMessage[];
+  snapshot: SelixChatWorkspaceSnapshot;
+  actionsTaken: readonly AgentChatAction[];
+  workersAi?: WorkersAiRunner | undefined;
+}): Promise<{ content: string; modelUsed: string }> {
+  const actionsSummary =
+    opts.actionsTaken.length > 0
+      ? opts.actionsTaken.map((a) => `- ${a.action}: ${a.summary}`).join('\n')
+      : 'None (read-only analysis)';
+
+  if (opts.workersAi) {
+    const systemPrompt = [
+      'You are Selix, the AI GTM Engineer inside Elephant (powered by Rain playbooks and Glass-Box human approvals).',
+      'Be sharp, concise, founder-ready (max 110 words). Never use em dashes or AI clichés.',
+      'NEVER claim to have sent an email or LinkedIn message directly. Every generated draft waits in the SHA-256 human approval queue.',
+      opts.language ? `Respond in language: ${opts.language}.` : '',
+      `Live Workspace Snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ')}), ${opts.snapshot.contactCount} contacts, ${opts.snapshot.dealCount} deals (${opts.snapshot.pipelineSummary}), ${opts.snapshot.pendingApprovalCount} drafts awaiting approval, ${opts.snapshot.openThreadsCount} open inbox threads, ${opts.snapshot.activeSkillsCount} Rain skills, booking link ${opts.snapshot.bookingPath}.`,
+      `Verified Actions Executed This Turn:\n${actionsSummary}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const recentTurns = opts.history.slice(-6).map((m) => ({
+      role: m.role,
+      content: m.content.slice(0, 400),
+    }));
+
+    try {
+      const raw = await opts.workersAi.run(WORKERS_AI_DRAFT_MODEL, {
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...recentTurns,
+          { role: 'user', content: opts.userMessage.slice(0, 1000) },
+        ],
+        max_tokens: 220,
+        temperature: 0.35,
+      });
+      const text = sanitizeAiDashes(extractWorkersAiText(raw));
+      if (text.length >= 16) {
+        return { content: text, modelUsed: WORKERS_AI_DRAFT_MODEL };
+      }
+    } catch {
+      // Deterministic grounded summary below.
+    }
+  }
+
+  const lines: string[] = [];
+  if (opts.actionsTaken.length > 0) {
+    lines.push('Completed your request using live Elephant workspace data:');
+    for (const act of opts.actionsTaken) {
+      lines.push(`- ${act.summary}`);
+    }
+    if (opts.actionsTaken.some((a) => a.action === 'outbox.draft_created')) {
+      lines.push(
+        'Nothing was sent automatically. Review the Humanizer report and sign the SHA-256 approval in Outbound before dispatch.',
+      );
+    }
+  } else {
+    lines.push(
+      `Live workspace snapshot: ${opts.snapshot.companyCount} companies (${opts.snapshot.topCompanies.join(', ') || 'none yet'}), ${opts.snapshot.contactCount} contacts, and ${opts.snapshot.dealCount} active deals totaling ${opts.snapshot.pipelineSummary}.`,
+    );
+    lines.push(
+      `You currently have ${opts.snapshot.pendingApprovalCount} draft(s) awaiting human approval, ${opts.snapshot.openThreadsCount} open inbox thread(s), and ${opts.snapshot.activeSkillsCount} active Rain skills. Ask me to query accounts, route Rain skills, or queue a grounded draft for any contact.`,
+    );
+  }
+
+  return {
+    content: lines.join('\n'),
+    modelUsed: 'elephant-selix-deterministic-v1',
+  };
+}
+

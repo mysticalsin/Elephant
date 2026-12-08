@@ -1,5 +1,9 @@
 import { canActForSection } from '@vision/core';
-import type { InboxThreadRecord, ReplyIntent } from '@vision/gtm-contract';
+import type {
+  InboxThreadRecord,
+  ReplyIntent,
+  SchedulingPoolRecord,
+} from '@vision/gtm-contract';
 import {
   CalendarCheck2,
   CalendarPlus,
@@ -39,7 +43,17 @@ import {
   useReplyGtmInboxThread,
 } from '@/lib/gtm-v2';
 
-const FALLBACK_BOOKING_URL = 'https://cal.diy/elephant/founders-discovery';
+function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const fallback = origin ? `${origin}/book/founders-discovery` : '/book/founders-discovery';
+  if (!pool) return fallback;
+  const base = pool.cal_base_url.replace(/\/+$/, '');
+  if (!base || base === 'https://cal.diy/elephant') {
+    return origin ? `${origin}/book/${pool.slug}` : `/book/${pool.slug}`;
+  }
+  return `${base}/${pool.slug}`;
+}
 
 const INTENT_META: Record<
   ReplyIntent,
@@ -157,12 +171,7 @@ export default function GtmInboxPage() {
   const createBooking = useCreateGtmBooking();
 
   const poolList = schedulingPools.data ?? [];
-  const defaultBookingUrl = useMemo(() => {
-    const firstPool = poolList[0];
-    if (!firstPool) return FALLBACK_BOOKING_URL;
-    const base = firstPool.cal_base_url.replace(/\/+$/, '');
-    return base ? `${base}/${firstPool.slug}` : FALLBACK_BOOKING_URL;
-  }, [poolList]);
+  const defaultBookingUrl = useMemo(() => resolvePoolBookingUrl(poolList[0]), [poolList]);
 
   const bookingUrl = bookingUrlOverride ?? defaultBookingUrl;
 
@@ -242,9 +251,7 @@ export default function GtmInboxPage() {
   async function handleConfirmBooking() {
     if (!bookAttendeeEmail.trim() || !bookStartAt.trim() || !bookEndAt.trim()) return;
     const selectedPool = poolList.find((p) => p.id === bookPoolId) ?? poolList[0];
-    const meetingUrl = selectedPool
-      ? `${selectedPool.cal_base_url.replace(/\/+$/, '')}/${selectedPool.slug}`
-      : bookingUrl;
+    const meetingUrl = selectedPool ? resolvePoolBookingUrl(selectedPool) : bookingUrl;
     try {
       await createBooking.mutateAsync({
         pool_id: selectedPool?.id ?? null,
@@ -514,13 +521,14 @@ export default function GtmInboxPage() {
                   ) : (
                     messageList.map((msg) => {
                       const msgIntent = intentBadgeInfo(msg.intent);
+                      const isInbound = msg.direction === 'inbound';
                       const isOutbound = msg.direction === 'outbound';
                       return (
                         <article
                           key={msg.id}
                           className={cn(
                             'rounded-2xl border p-4 text-sm',
-                            msg.injection_detected
+                            isInbound && msg.injection_detected
                               ? 'border-danger/40 bg-danger-soft/40'
                               : isOutbound
                                 ? 'border-pousse/60 bg-pousse-soft/20 dark:bg-averse-mid/40'
@@ -539,13 +547,22 @@ export default function GtmInboxPage() {
                               {msg.sender_address} ({msg.direction})
                             </span>
                             <div className="flex items-center gap-1.5">
-                              <Badge
-                                tone={msgIntent.tone}
-                                className={cn('rounded-[6px]', msgIntent.accentClass)}
-                              >
-                                {msgIntent.label} ({Math.round(msg.confidence * 100)}%)
-                              </Badge>
-                              {msg.injection_detected ? (
+                              {isInbound ? (
+                                <Badge
+                                  tone={msgIntent.tone}
+                                  className={cn('rounded-[6px]', msgIntent.accentClass)}
+                                >
+                                  {msgIntent.label} ({Math.round(msg.confidence * 100)}%)
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  tone="neutral"
+                                  className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                                >
+                                  Outbound
+                                </Badge>
+                              )}
+                              {isInbound && msg.injection_detected ? (
                                 <Badge tone="danger" className="rounded-[6px]">
                                   Untrusted Input Isolated
                                 </Badge>

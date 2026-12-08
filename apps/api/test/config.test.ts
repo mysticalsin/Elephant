@@ -24,7 +24,7 @@ describe('loadConfig', () => {
       environment: 'development',
       appOrigin: 'http://localhost:8787',
       playbackGrantTtlSeconds: 300,
-      privacyContactEmail: 'privacy@mantu.com',
+      privacyContactEmail: 'privacy@rain.app',
       aiProvider: 'fake',
       decision: { provider: 'fake' },
       extractionProvider: 'fake',

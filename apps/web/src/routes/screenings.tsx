@@ -42,7 +42,7 @@ export default function ScreeningsPage() {
         title={scope === 'all' ? 'All screenings' : 'My screenings'}
         description={
           scope === 'all'
-            ? 'Every screening created at Mantu, with who has watched.'
+            ? 'Every screening created at Rain, with who has watched.'
             : 'The links you have shared, and who has watched them.'
         }
         actions={

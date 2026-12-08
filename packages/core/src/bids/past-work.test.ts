@@ -18,14 +18,14 @@ const story = {
 };
 
 describe('past work', () => {
-  it('uses the typed Mantu sample when Spotlight Rev is not connected', async () => {
-    const work = await bidPastWork(null, 'mantu');
+  it('uses the typed Rain sample when Spotlight Rev is not connected', async () => {
+    const work = await bidPastWork(null, 'rain');
     expect(work.origin).toBe('local-sample');
     expect(work.note).toBe(
       'These stories are a local sample. Spotlight Rev is not connected, so nothing was pulled from it.',
     );
     expect(work.title).toBe('The operations review, watched before the bid');
-    expect(pastWorkText(work)).toContain('Mantu');
+    expect(pastWorkText(work)).toContain('Rain');
     expect(pastWorkText(work)).not.toContain('Montu');
     expect(pastWorkText(work)).toContain(work.note);
     expect(pastWorkText(work)).not.toContain(
@@ -33,10 +33,10 @@ describe('past work', () => {
     );
   });
 
-  it('uses the typed Amaris sample and refuses the older spelling', async () => {
-    const amaris = await bidPastWork(null, 'Amaris');
-    expect(amaris.title).toBe('Customer films stay in the room');
-    expect(amaris.work.join(' ')).toContain('Amaris is part of Mantu');
+  it('normalizes Rain casing and refuses unknown slugs', async () => {
+    const rain = await bidPastWork(null, 'Rain');
+    expect(rain.title).toBe('The operations review, watched before the bid');
+    expect(rain.work.join(' ')).toContain('operations film');
     const missing = await bidPastWork(null, 'montu');
     expect(missing.origin).toBe('local-sample');
     expect(missing.title).toBe('');
@@ -46,11 +46,11 @@ describe('past work', () => {
   it('uses Spotlight Rev only when the client returns a story', async () => {
     const client: SpotlightRevClient = {
       successStories: (customer) => {
-        expect(customer).toBe('mantu');
+        expect(customer).toBe('rain');
         return Promise.resolve([story]);
       },
     };
-    const work = await bidPastWork(client, 'mantu');
+    const work = await bidPastWork(client, 'rain');
     expect(work.origin).toBe('spotlight-rev');
     expect(work.title).toBe('From Spotlight Rev');
     expect(work.note).toBe('Stories on this page were pulled from Spotlight Rev.');
@@ -63,7 +63,7 @@ describe('past work', () => {
       successStories: () => Promise.reject(new Error('down')),
     };
     for (const client of [empty, broken]) {
-      const work = await bidPastWork(client, 'mantu');
+      const work = await bidPastWork(client, 'rain');
       expect(work.origin).toBe('local-sample');
       expect(work.note).toBe('Nothing was pulled. The proposal uses the local sample.');
       expect(work.title).toBe('The operations review, watched before the bid');
@@ -89,7 +89,7 @@ describe('past work', () => {
   });
 
   it('keeps the local sample when a connection is saved and no client is passed', async () => {
-    const work = await bidPastWork(null, 'mantu', 'unwired');
+    const work = await bidPastWork(null, 'rain', 'unwired');
     expect(work.origin).toBe('local-sample');
     expect(work.note).toBe('Nothing was pulled. The proposal uses the local sample.');
     expect(work.note).not.toContain('Stories on this page were pulled from Spotlight Rev.');
@@ -97,7 +97,7 @@ describe('past work', () => {
   });
 
   it('cites each Spotlight Ref title and description', () => {
-    const work = citedPastWork('mantu', [
+    const work = citedPastWork('rain', [
       { title: 'Warehouse cutover', description: 'One region went live.' },
       { title: 'Second reference', description: null },
     ]);
@@ -109,10 +109,10 @@ describe('past work', () => {
     expect(pastWorkText(work)).not.toContain(
       'Stories on this page were pulled from Spotlight Rev.',
     );
-    const empty = citedPastWork('Amaris', []);
+    const empty = citedPastWork('Rain', []);
     expect(empty.origin).toBe('local-sample');
     expect(empty.note).toBe('Nothing was pulled. The proposal uses the local sample.');
-    expect(empty.work.join(' ')).toContain('Amaris is part of Mantu');
+    expect(empty.work.join(' ')).toContain('operations film');
   });
 });
 

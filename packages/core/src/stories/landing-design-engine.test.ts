@@ -17,36 +17,28 @@ const ULID_VIDEO = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const ULID_ANON_VIDEO = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 
 describe('designTokensFor', () => {
-  it('preserves exact Mantu and Amaris brand swatches and WCAG >= 4.5 contrast across all archetypes', () => {
+  it('preserves exact Rain brand swatches and WCAG >= 4.5 contrast across all archetypes', () => {
     for (const archetype of LANDING_ARCHETYPES) {
-      const mantu = designTokensFor('mantu', archetype, false, false);
-      expect(mantu.font).toBe('Space Grotesk');
-      expect(mantu.background).toBe('#17121A');
-      expect(mantu.accent).toBe('#6600AE');
-      expect(mantu.highlight).toBe('#F8F060');
-      expect(mantu.ink).toBe('#FFFFFF');
-      expect(mantu.accentInk).toBe('#F8F060');
-      expect(mantu.contrastRatio).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(mantu.ink, mantu.background)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(mantu.muted, mantu.background)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(mantu.accentInk, mantu.accent)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(mantu.ink, mantu.surface)).toBeGreaterThanOrEqual(4.5);
+      const rain = designTokensFor('rain', archetype, false, false);
+      expect(rain.font).toBe('Bricolage Grotesque');
+      expect(rain.background).toBe('#16232A');
+      expect(rain.accent).toBe('#243843');
+      expect(rain.highlight).toBe('#C7DF4E');
+      expect(rain.ink).toBe('#FFFFFF');
+      expect(rain.accentInk).toBe('#C7DF4E');
+      expect(rain.contrastRatio).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rain.ink, rain.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rain.muted, rain.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rain.accentInk, rain.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rain.ink, rain.surface)).toBeGreaterThanOrEqual(4.5);
 
-      const amaris = designTokensFor('amaris', archetype, false, true);
-      expect(amaris.font).toBe('Space Grotesk');
-      expect(amaris.background).toBe('#0E0E10');
-      expect(amaris.accent).toBe('#1C2567');
-      expect(amaris.highlight).toBe('#FFDD77');
-      expect(amaris.ink).toBe('#FFFFFF');
-      expect(amaris.accentInk).toBe('#FFDD77');
-      expect(amaris.motionProfile).toBe('off');
-      expect(amaris.contrastRatio).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(amaris.ink, amaris.background)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(amaris.accentInk, amaris.accent)).toBeGreaterThanOrEqual(4.5);
+      const reduced = designTokensFor('rain', archetype, false, true);
+      expect(reduced.motionProfile).toBe('off');
+      expect(reduced.contrastRatio).toBeGreaterThanOrEqual(4.5);
 
-      const anon = designTokensFor('mantu', archetype, true, false);
+      const anon = designTokensFor('rain', archetype, true, false);
       expect(anon.background).toBe('#F5F2EB');
-      expect(anon.accent).not.toBe('#6600AE');
+      expect(anon.accent).not.toBe('#243843');
       expect(anon.contrastRatio).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(anon.ink, anon.background)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(anon.muted, anon.background)).toBeGreaterThanOrEqual(4.5);
@@ -59,7 +51,7 @@ describe('selectArchetype', () => {
   it('selects the strongest archetype automatically and respects explicit overrides', () => {
     expect(
       selectArchetype({
-        customer: 'mantu',
+        customer: 'rain',
         archetype: 'kinetic-showcase',
         anonymized: true,
       }),
@@ -67,7 +59,7 @@ describe('selectArchetype', () => {
 
     expect(
       selectArchetype({
-        customer: 'mantu',
+        customer: 'rain',
         videos: [
           {
             id: ULID_VIDEO,
@@ -90,7 +82,7 @@ describe('selectArchetype', () => {
 
     expect(
       selectArchetype({
-        customer: 'amaris',
+        customer: 'rain',
         proposal: {
           id: 'p1',
           title: 'RFP Cloud Data Platform Response',
@@ -104,7 +96,7 @@ describe('selectArchetype', () => {
 
     expect(
       selectArchetype({
-        customer: 'mantu',
+        customer: 'rain',
         meetingNotes: 'Steering committee follow-up on Q4 rollout timeline.',
         meetingQuestions: ['When does phase 2 start?', 'Who owns security sign-off?'],
       }),
@@ -112,14 +104,14 @@ describe('selectArchetype', () => {
 
     expect(
       selectArchetype({
-        customer: 'amaris',
+        customer: 'rain',
         context: 'Interactive AI platform innovation showcase and product demo launch.',
       }),
     ).toBe('kinetic-showcase');
 
     expect(
       selectArchetype({
-        customer: 'mantu',
+        customer: 'rain',
         context: 'Confidential anonymised capability summary.',
         anonymized: true,
       }),
@@ -129,7 +121,7 @@ describe('selectArchetype', () => {
 
 describe('synthesizePersonalizedLanding', () => {
   const multiSourceInput: SynthesizeLandingInput = {
-    customer: 'mantu',
+    customer: 'rain',
     recipientCompany: 'Nordic Grid Corp',
     recipientName: 'Henrik Lind',
     context:
@@ -206,8 +198,8 @@ describe('synthesizePersonalizedLanding', () => {
     const { spec, page, pack, quality } = result;
 
     expect(spec.version).toBe(1);
-    expect(spec.customer).toBe('mantu');
-    expect(spec.customerName).toBe('Mantu');
+    expect(spec.customer).toBe('rain');
+    expect(spec.customerName).toBe('Rain');
     expect(spec.recipientCompany).toBe('Nordic Grid Corp');
     expect(spec.recipientName).toBe('Henrik Lind');
     expect(spec.archetype).toBe('editorial-dossier');
@@ -263,7 +255,7 @@ describe('synthesizePersonalizedLanding', () => {
 describe('critiqueAndPolishLanding', () => {
   it('repairs bad contrast, overly long headline with HTML, Montu typo, bad motion, and anonymized leaks', () => {
     const { spec: base } = synthesizePersonalizedLanding({
-      customer: 'amaris',
+      customer: 'rain',
       recipientCompany: 'Acme Bio',
       context: 'Clinical data modernization briefing.',
     });
@@ -271,16 +263,16 @@ describe('critiqueAndPolishLanding', () => {
     const broken = {
       ...base,
       anonymized: true,
-      customerName: 'Amaris',
+      customerName: 'Rain',
       recipientCompany: 'Acme Bio',
       headline:
-        '<b>Montu</b> & Amaris presents an extraordinarily verbose and overly complicated headline for Acme Bio that spans way beyond ninety characters with raw markup',
+        '<b>Montu</b> & Rain presents an extraordinarily verbose and overly complicated headline for Acme Bio that spans way beyond ninety characters with raw markup',
       ctaLabel: 'Click here',
       tokens: {
         ...base.tokens,
         font: 'Comic Sans MS',
-        ink: '#1C2567',
-        background: '#0E0E10',
+        ink: '#243843',
+        background: '#16232A',
         contrastRatio: 1.4,
       },
       motionSpec: {
@@ -293,10 +285,10 @@ describe('critiqueAndPolishLanding', () => {
       },
       videos: [
         {
-          id: 'sample:amaris',
+          id: 'sample:rain',
           kind: 'sample' as const,
-          title: 'Amaris Talk to Data for Acme Bio',
-          src: '/landings/amaris.mp4',
+          title: 'Rain Talk to Data for Acme Bio',
+          src: '/landings/rain.mp4',
           anonymized: false,
         },
         {
@@ -324,7 +316,7 @@ describe('critiqueAndPolishLanding', () => {
     expect(quality.repairsApplied.length).toBeGreaterThanOrEqual(3);
 
     // Contrast & font repaired
-    expect(polished.tokens.font).toBe('Space Grotesk');
+    expect(polished.tokens.font).toBe('Bricolage Grotesque');
     expect(polished.tokens.contrastRatio).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(polished.tokens.ink, polished.tokens.background)).toBeGreaterThanOrEqual(
       4.5,
@@ -349,14 +341,14 @@ describe('critiqueAndPolishLanding', () => {
     expect(polished.recipientCompany).toBe('');
     expect(polished.videos.map((v) => v.id)).toEqual([ULID_ANON_VIDEO]);
     expect(polished.videos[0]?.chapters?.map((c) => c.startMs)).toEqual([0, 60_000]);
-    expect(polished.headline.toLowerCase()).not.toContain('amaris');
+    expect(polished.headline.toLowerCase()).not.toContain('rain');
     expect(polished.headline.toLowerCase()).not.toContain('acme');
   });
 });
 
 describe('buildLandingPrompt, buildCritiquePrompt & mergeModelBlueprint', () => {
   const input: SynthesizeLandingInput = {
-    customer: 'mantu',
+    customer: 'rain',
     recipientCompany: 'Vanguard Rail',
     context: 'Predictive maintenance briefing reducing downtime by 28%.',
     news: [
@@ -443,7 +435,7 @@ describe('buildLandingPrompt, buildCritiquePrompt & mergeModelBlueprint', () => 
     expect(merged).not.toBeNull();
     expect(merged?.quality.passed).toBe(true);
     expect(merged?.spec.archetype).toBe('kinetic-showcase');
-    expect(merged?.spec.headline).toBe('Mantu cuts rail downtime by 28%');
+    expect(merged?.spec.headline).toBe('Rain cuts rail downtime by 28%');
     expect(merged?.spec.headline).not.toContain('script');
     expect(merged?.spec.headline).not.toContain('alert');
     expect(merged?.spec.lede).not.toContain('<img');

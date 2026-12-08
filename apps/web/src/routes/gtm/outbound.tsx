@@ -5,15 +5,19 @@ import type {
   FitScoreInput,
   LinkedinAccountRecord,
   OutboxMessageRecord,
+  SchedulingPoolRecord,
 } from '@vision/gtm-contract';
 import {
   AlertTriangle,
+  Briefcase,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Keyboard,
   Mail,
   Megaphone,
+  Mic,
   Plus,
   Radar as RadarIcon,
   Send,
@@ -27,6 +31,7 @@ import { useSearchParams } from 'react-router';
 import { FitRadar } from '@/components/gtm/FitRadar';
 import { GlassBoxPanel } from '@/components/gtm/GlassBoxPanel';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
+import { LinkedInOutreachPanel } from '@/components/gtm/LinkedInOutreachPanel';
 import { RateMeterPanel } from '@/components/gtm/RateMeterPanel';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -38,6 +43,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
 import {
+  type GtmSendWindow,
   useApproveGtmOutbox,
   useCheckMailboxHealth,
   useCreateGtmObservation,
@@ -51,8 +57,10 @@ import {
   useGtmOutbox,
   useGtmSchedulingPools,
   useGtmV2Campaigns,
+  useGtmVoiceProfile,
   useQuarantineLinkedinAccount,
   useRejectGtmOutbox,
+  useSaveGtmVoiceProfile,
   useScoreGtmFit,
   useSignLinkedinConsent,
   useUpdateGtmOutboxDraft,
@@ -60,7 +68,26 @@ import {
   useUpsertGtmMailbox,
 } from '@/lib/gtm-v2';
 
-const FALLBACK_BOOKING_URL = 'https://cal.diy/elephant/founders-discovery';
+const DEFAULT_SEND_WINDOW: GtmSendWindow = {
+  start_hour: 8,
+  end_hour: 18,
+  respect_prospect_timezone: true,
+  min_jitter_minutes: 3,
+  max_jitter_minutes: 14,
+  skip_weekends: true,
+};
+
+function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const fallback = origin ? `${origin}/book/founders-discovery` : '/book/founders-discovery';
+  if (!pool) return fallback;
+  const base = pool.cal_base_url.replace(/\/+$/, '');
+  if (!base || base === 'https://cal.diy/elephant') {
+    return origin ? `${origin}/book/${pool.slug}` : `/book/${pool.slug}`;
+  }
+  return `${base}/${pool.slug}`;
+}
 
 const LINKEDIN_MODES = [
   { id: 'dry_run', label: 'Dry-run (simulated only)' },
@@ -169,6 +196,7 @@ export default function GtmOutboundPage() {
   const canReadCrm = canActForSection(me?.sections ?? [], 'gtm.crm');
   const canReadConnections = canActForSection(me?.sections ?? [], 'gtm.connections');
 
+  const [activeTab, setActiveTab] = useState('approvals');
   const [queueFilter, setQueueFilter] = useState<'needs_approval' | 'approved' | 'all'>(
     'needs_approval',
   );
@@ -183,6 +211,11 @@ export default function GtmOutboundPage() {
   const [composerLanguage, setComposerLanguage] = useState<ComposerLanguage>('en');
   const [composerBookingUrlOverride, setComposerBookingUrlOverride] = useState<string | null>(null);
 
+  // Sender Voice Learner & Send Window overrides
+  const [voiceSenderNameOverride, setVoiceSenderNameOverride] = useState<string | null>(null);
+  const [voiceSamplesOverride, setVoiceSamplesOverride] = useState<string | null>(null);
+  const [sendWindowOverride, setSendWindowOverride] = useState<Partial<GtmSendWindow> | null>(null);
+
   const outbox = useGtmOutbox();
   const campaigns = useGtmV2Campaigns();
   const observations = useGtmObservations();
@@ -190,6 +223,7 @@ export default function GtmOutboundPage() {
   const linkedinAccounts = useGtmLinkedinAccounts();
   const contacts = useGtmContacts(undefined, canReadCrm);
   const schedulingPools = useGtmSchedulingPools(canReadConnections);
+  const voiceProfile = useGtmVoiceProfile(activeTab === 'deliverability');
 
   const draftOutbox = useDraftGtmOutbox();
   const updateOutboxDraft = useUpdateGtmOutboxDraft();
@@ -204,6 +238,7 @@ export default function GtmOutboundPage() {
   const upsertLinkedin = useUpsertGtmLinkedinAccount();
   const signLinkedinConsent = useSignLinkedinConsent();
   const quarantineLinkedin = useQuarantineLinkedinAccount();
+  const saveVoiceProfile = useSaveGtmVoiceProfile();
 
   // Campaign & observation forms
   const [campName, setCampName] = useState('');
@@ -236,14 +271,25 @@ export default function GtmOutboundPage() {
     }
   }, [queryContactId]);
 
-  const activeBookingUrl = useMemo(() => {
-    const firstPool = schedulingPools.data?.[0];
-    if (!firstPool) return FALLBACK_BOOKING_URL;
-    const base = firstPool.cal_base_url.replace(/\/+$/, '');
-    return base ? `${base}/${firstPool.slug}` : FALLBACK_BOOKING_URL;
-  }, [schedulingPools.data]);
+  const activeBookingUrl = useMemo(
+    () => resolvePoolBookingUrl(schedulingPools.data?.[0]),
+    [schedulingPools.data],
+  );
 
   const effectiveComposerBookingUrl = composerBookingUrlOverride ?? activeBookingUrl;
+
+  const effectiveVoiceSenderName =
+    voiceSenderNameOverride ?? voiceProfile.data?.sender_name ?? me?.name ?? '';
+  const effectiveVoiceSamplesText =
+    voiceSamplesOverride ?? (voiceProfile.data?.sample_emails ?? []).join('\n---\n');
+  const effectiveSendWindow: GtmSendWindow = useMemo(
+    () => ({
+      ...DEFAULT_SEND_WINDOW,
+      ...(voiceProfile.data?.send_window ?? {}),
+      ...(sendWindowOverride ?? {}),
+    }),
+    [voiceProfile.data?.send_window, sendWindowOverride],
+  );
 
   const contactList = contacts.data ?? [];
   const campaignList = campaigns.data ?? [];
@@ -251,6 +297,58 @@ export default function GtmOutboundPage() {
 
   const effectiveComposerContactId = composerContactId || contactList[0]?.id || '';
   const effectiveComposerCampaignId = composerCampaignId || campaignList[0]?.id || '';
+
+  async function handleLearnVoiceProfile() {
+    const samples = effectiveVoiceSamplesText
+      .split(/\n\s*---+\s*\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (samples.length === 0) {
+      toast.error({
+        title: 'Paste 1 to 3 real sent emails first',
+        description: 'Separate multiple sample emails with --- on its own line.',
+      });
+      return;
+    }
+    try {
+      await saveVoiceProfile.mutateAsync({
+        sender_name: effectiveVoiceSenderName.trim() || 'Founder',
+        sample_emails: samples.slice(0, 3),
+        send_window: effectiveSendWindow,
+      });
+      setVoiceSenderNameOverride(null);
+      setVoiceSamplesOverride(null);
+      setSendWindowOverride(null);
+      toast.success({
+        title: 'Sender voice learned & saved',
+        description: `Analyzed ${Math.min(samples.length, 3)} sent email sample(s).`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not learn sender voice',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleSaveSendWindow() {
+    try {
+      await saveVoiceProfile.mutateAsync({
+        sender_name: effectiveVoiceSenderName.trim() || voiceProfile.data?.sender_name || 'Founder',
+        send_window: effectiveSendWindow,
+      });
+      setSendWindowOverride(null);
+      toast.success({
+        title: 'Send window & pacing saved',
+        description: `${effectiveSendWindow.start_hour}:00 to ${effectiveSendWindow.end_hour}:00 (${effectiveSendWindow.min_jitter_minutes}-${effectiveSendWindow.max_jitter_minutes}m jitter).`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save send window',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
 
   const composerContact = useMemo(
     () => contactList.find((c) => c.id === effectiveComposerContactId) ?? null,
@@ -618,7 +716,7 @@ export default function GtmOutboundPage() {
         ]}
       />
 
-      <Tabs defaultValue="approvals">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="approvals">
             <ShieldCheck className="mr-1.5 size-4" aria-hidden="true" />
@@ -627,6 +725,10 @@ export default function GtmOutboundPage() {
           <TabsTrigger value="campaigns">
             <Megaphone className="mr-1.5 size-4" aria-hidden="true" />
             Campaigns &amp; FitRadar ({campaignList.length})
+          </TabsTrigger>
+          <TabsTrigger value="linkedin">
+            <Briefcase className="mr-1.5 size-4" aria-hidden="true" />
+            LinkedIn &amp; Bridge
           </TabsTrigger>
           <TabsTrigger value="deliverability">
             <Mail className="mr-1.5 size-4" aria-hidden="true" />
@@ -1167,12 +1269,300 @@ export default function GtmOutboundPage() {
           </section>
         </TabsContent>
 
-        {/* Tab 3: Deliverability & Pacing */}
+        {/* Tab 3: LinkedIn & Bridge Outreach */}
+        <TabsContent value="linkedin" className="space-y-6">
+          <LinkedInOutreachPanel
+            contacts={contactList}
+            bookingUrl={activeBookingUrl}
+            initialContactId={queryContactId || null}
+          />
+        </TabsContent>
+
+        {/* Tab 4: Deliverability & Pacing */}
         <TabsContent value="deliverability" className="space-y-6">
           <RateMeterPanel
             mailboxes={mailboxes.data ?? []}
             linkedinAccounts={linkedinAccounts.data ?? []}
           />
+
+          {/* Sellbird Sender Voice Learner & Humanized Send Window */}
+          <section
+            aria-label="Sender Voice Learner and Send Window"
+            className="space-y-5 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                  <Mic className="size-3.5" aria-hidden="true" />
+                  Sender Voice Learner &amp; Send Window
+                </p>
+                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                  Match Your Authentic Cadence &amp; Humanized Delivery Pacing
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Paste 1 to 3 real sent emails so Elephant mirrors your sentence length, greeting,
+                  and signoff while scheduling deliveries within prospect business hours.
+                </p>
+              </div>
+              {voiceProfile.data ? (
+                <Badge tone="success" className="rounded-[6px] font-mono">
+                  Profile Active · {voiceProfile.data.avg_sentence_words} words/sentence
+                </Badge>
+              ) : (
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  Ready to Train
+                </Badge>
+              )}
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Left: Voice Learner */}
+              <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+                <div className="min-w-0">
+                  <Label htmlFor="voice-sender-name" className="text-xs">
+                    Sender Name
+                  </Label>
+                  <Input
+                    id="voice-sender-name"
+                    placeholder="Tony Walteur"
+                    value={effectiveVoiceSenderName}
+                    onChange={(e) => setVoiceSenderNameOverride(e.target.value)}
+                    className="mt-1 h-10 text-sm"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="voice-sample-emails" className="text-xs">
+                    Real Sent Email Samples (1 to 3 emails, separated by ---)
+                  </Label>
+                  <textarea
+                    id="voice-sample-emails"
+                    rows={6}
+                    value={effectiveVoiceSamplesText}
+                    onChange={(e) => setVoiceSamplesOverride(e.target.value)}
+                    placeholder={
+                      'Hi Camille,\nNoticed Qonto opened 4 new RevOps roles across Paris and Berlin. Happy to share how teams keep outbound 100% cited.\nBest,\nTony\n---\nHi Marc,\nQuick note after seeing your Series C announcement...'
+                    }
+                    className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-xs leading-relaxed text-foreground"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[0.7rem] text-muted-foreground">
+                    Learned rules automatically inform AI Draft Composer &amp; Humanizer checks.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={saveVoiceProfile.isPending}
+                    onClick={() => void handleLearnVoiceProfile()}
+                  >
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                    Learn My Voice with AI
+                  </Button>
+                </div>
+
+                {voiceProfile.data ? (
+                  <div className="space-y-2.5 rounded-2xl border border-pousse/50 bg-pousse-soft/20 p-3.5 text-xs dark:bg-averse-mid/40">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-heading">
+                        Learned Tone · {voiceProfile.data.sender_name}
+                      </span>
+                      <span className="font-mono text-[0.7rem] text-muted-foreground">
+                        Avg {voiceProfile.data.avg_sentence_words} words / sentence
+                      </span>
+                    </div>
+                    <p className="leading-relaxed text-foreground">
+                      {voiceProfile.data.tone_summary}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {voiceProfile.data.greeting_style ? (
+                        <Badge tone="neutral" className="rounded-[6px] font-mono">
+                          Greeting: {voiceProfile.data.greeting_style}
+                        </Badge>
+                      ) : null}
+                      {voiceProfile.data.signoff_style ? (
+                        <Badge tone="neutral" className="rounded-[6px] font-mono">
+                          Signoff: {voiceProfile.data.signoff_style}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {voiceProfile.data.style_rules.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-4 text-foreground">
+                        {voiceProfile.data.style_rules.map((rule, idx) => (
+                          <li key={`voice-rule-${idx}`}>{rule}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {voiceProfile.data.banned_phrases.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
+                        <span className="font-mono text-[0.65rem] uppercase text-muted-foreground">
+                          Avoid:
+                        </span>
+                        {voiceProfile.data.banned_phrases.map((phrase, idx) => (
+                          <Badge
+                            key={`banned-${idx}`}
+                            tone="warning"
+                            className="rounded-[6px] font-mono text-[0.65rem]"
+                          >
+                            {phrase}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Right: Send Window & Humanized Jitter */}
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-background/60 p-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-heading">
+                      <Clock className="size-4 text-primary" aria-hidden="true" />
+                      Send Window &amp; Jitter Guardrails
+                    </h3>
+                    <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      {String(effectiveSendWindow.start_hour).padStart(2, '0')}:00 to{' '}
+                      {String(effectiveSendWindow.end_hour).padStart(2, '0')}:00
+                    </Badge>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="send-window-start" className="text-xs">
+                        Start Hour (0-23)
+                      </Label>
+                      <Input
+                        id="send-window-start"
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={effectiveSendWindow.start_hour}
+                        onChange={(e) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            start_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
+                          }))
+                        }
+                        className="mt-1 h-10 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="send-window-end" className="text-xs">
+                        End Hour (0-23)
+                      </Label>
+                      <Input
+                        id="send-window-end"
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={effectiveSendWindow.end_hour}
+                        onChange={(e) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            end_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
+                          }))
+                        }
+                        className="mt-1 h-10 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="send-window-min-jitter" className="text-xs">
+                        Min Jitter (minutes)
+                      </Label>
+                      <Input
+                        id="send-window-min-jitter"
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={effectiveSendWindow.min_jitter_minutes}
+                        onChange={(e) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            min_jitter_minutes: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="mt-1 h-10 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="send-window-max-jitter" className="text-xs">
+                        Max Jitter (minutes)
+                      </Label>
+                      <Input
+                        id="send-window-max-jitter"
+                        type="number"
+                        min={1}
+                        max={120}
+                        value={effectiveSendWindow.max_jitter_minutes}
+                        onChange={(e) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            max_jitter_minutes: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="mt-1 h-10 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 rounded-xl border border-border bg-card p-3.5 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-heading">Respect Prospect Timezone</p>
+                        <p className="text-muted-foreground">
+                          Shift delivery window to each contact&apos;s local business hours.
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Respect prospect timezone"
+                        checked={effectiveSendWindow.respect_prospect_timezone}
+                        onCheckedChange={(checked) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            respect_prospect_timezone: checked,
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+                      <div>
+                        <p className="font-semibold text-heading">Skip Weekends</p>
+                        <p className="text-muted-foreground">
+                          Hold queued outreach until Monday morning in recipient timezone.
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Skip weekends"
+                        checked={effectiveSendWindow.skip_weekends}
+                        onCheckedChange={(checked) =>
+                          setSendWindowOverride((prev) => ({
+                            ...prev,
+                            skip_weekends: checked,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+                  <span className="font-mono text-[0.7rem] text-muted-foreground">
+                    {voiceProfile.data?.updated_at
+                      ? `Updated ${voiceProfile.data.updated_at}`
+                      : 'Default pacing active'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={saveVoiceProfile.isPending}
+                    onClick={() => void handleSaveSendWindow()}
+                  >
+                    Save Send Window
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Mailboxes */}

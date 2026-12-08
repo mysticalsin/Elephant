@@ -31,28 +31,28 @@ describe('landing opens', () => {
     expect(await count()).toBe(0);
 
     const refused = await call(app, 'POST', '/api/landing-opens', {
-      json: { pageId: 'amaris', at: 22, label: 'Ada' },
+      json: { pageId: 'rain', at: 22, label: 'Ada' },
     });
     expect(refused.status).toBe(403);
     expect(await count()).toBe(0);
 
     const unnamed = await call(app, 'POST', '/api/landing-opens', {
       cookie: COOKIE,
-      json: { pageId: 'amaris', at: 22, label: '   ' },
+      json: { pageId: 'rain', at: 22, label: '   ' },
     });
     expect(unnamed.status).toBe(400);
     expect(await count()).toBe(0);
 
     const created = await call(app, 'POST', '/api/landing-opens', {
       cookie: COOKIE,
-      json: { pageId: 'Amaris', at: 22, label: 'Ada' },
+      json: { pageId: 'Rain', at: 22, label: 'Ada' },
     });
     expect(created.status).toBe(201);
-    expect(await created.json()).toEqual({ open: { name: 'Ada', at: 22, page: 'amaris' } });
+    expect(await created.json()).toEqual({ open: { name: 'Ada', at: 22, page: 'rain' } });
     expect(await count()).toBe(1);
 
     const again = await call(app, 'GET', '/api/landing-opens', { cookie: admin.cookie });
-    expect(await again.json()).toEqual({ opens: [{ name: 'Ada', at: 22, page: 'amaris' }] });
+    expect(await again.json()).toEqual({ opens: [{ name: 'Ada', at: 22, page: 'rain' }] });
     expect(await count()).toBe(1);
 
     const hidden = await call(app, 'GET', '/api/landing-opens', { cookie: member.cookie });
@@ -62,13 +62,13 @@ describe('landing opens', () => {
     expect(await count()).toBe(1);
   });
 
-  it('stores mantu under the montu page', async () => {
+  it('stores rain and rejects unknown page slugs', async () => {
     const created = await call(app, 'POST', '/api/landing-opens', {
       cookie: COOKIE,
-      json: { pageId: 'Mantu', at: 22, label: 'Ada' },
+      json: { pageId: 'Rain', at: 22, label: 'Ada' },
     });
     expect(created.status).toBe(201);
-    expect(await created.json()).toEqual({ open: { name: 'Ada', at: 22, page: 'mantu' } });
+    expect(await created.json()).toEqual({ open: { name: 'Ada', at: 22, page: 'rain' } });
     const old = await call(app, 'POST', '/api/landing-opens', {
       cookie: COOKIE,
       json: { pageId: 'montu', at: 22, label: 'Ada' },

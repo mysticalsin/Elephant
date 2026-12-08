@@ -1,7 +1,7 @@
 /**
  * The landing pack the studio keeps beside a page.
  * The visitor sees `page` only. The artifact names are the side files.
- * Brand colours are the Amaris and Mantu packs Tony supplied. Logos are not redrawn here.
+ * Brand colours use the Rain palette (Averse #16232A / Averse Mid #243843 / Pousse #C7DF4E).
  */
 
 export const LANDING_ARTIFACTS = [
@@ -50,7 +50,7 @@ export interface LandingRequest {
 }
 
 interface Brand {
-  slug: 'amaris' | 'mantu';
+  slug: 'rain';
   name: string;
   font: string;
   background: string;
@@ -58,22 +58,13 @@ interface Brand {
   highlight: string;
 }
 
-const AMARIS: Brand = {
-  slug: 'amaris',
-  name: 'Amaris',
-  font: 'Space Grotesk',
-  background: '#0E0E10',
-  accent: '#1C2567',
-  highlight: '#FFDD77',
-};
-
-const MANTU: Brand = {
-  slug: 'mantu',
-  name: 'Mantu',
-  font: 'Space Grotesk',
-  background: '#17121A',
-  accent: '#6600AE',
-  highlight: '#F8F060',
+const RAIN: Brand = {
+  slug: 'rain',
+  name: 'Rain',
+  font: 'Bricolage Grotesque',
+  background: '#16232A',
+  accent: '#243843',
+  highlight: '#C7DF4E',
 };
 
 /** Body ink, muted ink, and the ink on an accent control. Not the paper or the highlight. */
@@ -83,14 +74,12 @@ export interface LandingType {
   accentInk: string;
 }
 
-const MANTU_TYPE: LandingType = { ink: '#FFFFFF', muted: '#D6D6D6', accentInk: '#F8F060' };
-const AMARIS_TYPE: LandingType = { ink: '#FFFFFF', muted: '#C5CDD8', accentInk: '#FFDD77' };
+const RAIN_TYPE: LandingType = { ink: '#FFFFFF', muted: '#C8D3D6', accentInk: '#C7DF4E' };
 
 /** The type colours a named page paints. An unknown customer has none. */
 export function landingType(customer: string): LandingType | null {
   const slug = canonicalLandingSlug(customer);
-  if (slug === 'mantu') return MANTU_TYPE;
-  if (slug === 'amaris') return AMARIS_TYPE;
+  if (slug === 'rain') return RAIN_TYPE;
   return null;
 }
 
@@ -99,7 +88,7 @@ export function reconLandingType(customer: string, reading: LandingType): Landin
   const expected = landingType(customer);
   const findings: string[] = [];
   if (!expected) {
-    findings.push('The page is not an Amaris or Mantu landing.');
+    findings.push('The page is not a Rain landing.');
     return { passed: false, findings };
   }
   if (!verifyPackSwatch(expected.ink, reading.ink).passed) {
@@ -114,11 +103,10 @@ export function reconLandingType(customer: string, reading: LandingType): Landin
   return { passed: findings.length === 0, findings };
 }
 
-/** `mantu` is the address. The older spelling is not a page. */
-export function canonicalLandingSlug(customer: string): 'amaris' | 'mantu' | null {
+/** `rain` is the canonical standing address. */
+export function canonicalLandingSlug(customer: string): 'rain' | null {
   const key = customer.trim().toLowerCase();
-  if (key === 'amaris') return 'amaris';
-  if (key === 'mantu') return 'mantu';
+  if (key === 'rain') return 'rain';
   return null;
 }
 
@@ -130,15 +118,14 @@ export function landingBrandSlug(page: {
   slug: string;
   name: string;
   anonymized: boolean;
-}): 'amaris' | 'mantu' | null {
+}): 'rain' | null {
   if (page.anonymized) return null;
   return canonicalLandingSlug(page.slug) ?? canonicalLandingSlug(page.name);
 }
 
 function brandFor(customer: string): Brand | null {
   const slug = canonicalLandingSlug(customer);
-  if (slug === 'amaris') return AMARIS;
-  if (slug === 'mantu') return MANTU;
+  if (slug === 'rain') return RAIN;
   return null;
 }
 
@@ -160,7 +147,7 @@ function shown(brand: Brand, reducedMotion: boolean): LandingShown {
   };
 }
 
-/** A name that is neither Amaris nor Mantu stays that name and cannot pass review. */
+/** A name other than Rain stays that name and cannot pass review. */
 function unnamed(customer: string, reducedMotion: boolean): LandingShown {
   const name = customer.trim() || 'Unknown';
   return {
@@ -168,40 +155,35 @@ function unnamed(customer: string, reducedMotion: boolean): LandingShown {
     name,
     createLabel: `Create the ${name} link`,
     openLabel: `Open ${name}`,
-    font: 'Space Grotesk',
-    background: '#f3f0e8',
-    accent: '#0E0E10',
-    highlight: '#0E0E10',
+    font: 'Bricolage Grotesque',
+    background: '#E9EEEA',
+    accent: '#16232A',
+    highlight: '#16232A',
     motion: reducedMotion ? 'off' : 'on',
   };
 }
 
-/** The supplied Mantu symbol. It is not redrawn, and documents still use it. */
-export const MANTU_MARK = '/brand/symbol-white.png';
+/** The supplied Rain mark used in exported documents. */
+export const RAIN_MARK = '/brand/symbol-white.png';
 
-/** Official Mantu wordmark from Merci Second Brain. Dark heroes use the white raster. */
-export const MANTU_WORDMARK = '/brand/mantu-white.png';
-
-/** Official Amaris Consulting lockup. It already includes Part of Mantu. */
-export const AMARIS_WORDMARK = '/brand/amaris-white.png';
+/** Official Elephant/Rain mark rendered on branded landing heroes. */
+export const RAIN_WORDMARK = '/brand/elephant-mark.svg';
 
 /** The wordmark a branded landing shows. Anonymized pages pass null and show none. */
 export function landingWordmark(slug: string | null | undefined): string | null {
-  if (slug === 'mantu') return MANTU_WORDMARK;
-  if (slug === 'amaris') return AMARIS_WORDMARK;
+  if (slug === 'rain') return RAIN_WORDMARK;
   return null;
 }
 
-/** Mantu shows the supplied symbol. Amaris shows no mark. */
+/** Rain shows the supplied mark. */
 export function markHolds(slug: string, src: string | null): boolean {
-  if (slug === 'mantu') return src === MANTU_MARK;
-  if (slug === 'amaris') return src === null || src === '';
+  if (slug === 'rain') return src === RAIN_MARK;
   return false;
 }
 
-/** The sample film and still for a brand. Anything else is not that landing. */
+/** The sample film and still for Rain. Anything else is not that landing. */
 function brandMedia(slug: string): { film: string; poster: string } | null {
-  if (slug !== 'amaris' && slug !== 'mantu') return null;
+  if (slug !== 'rain') return null;
   return { film: `/landings/${slug}.mp4`, poster: `/landings/${slug}.jpg` };
 }
 
@@ -242,7 +224,7 @@ function sideFiles(page: LandingShown): Partial<Record<LandingArtifactName, unkn
     'asset-manifest': {
       film: media?.film ?? `/landings/${page.slug}.mp4`,
       poster: media?.poster ?? `/landings/${page.slug}.jpg`,
-      logo: page.slug === 'mantu' ? MANTU_MARK : '',
+      logo: page.slug === 'rain' ? RAIN_MARK : '',
     },
     'interaction-spec': {
       open: page.openLabel,
@@ -276,15 +258,15 @@ function sideFiles(page: LandingShown): Partial<Record<LandingArtifactName, unkn
 /** What is wrong with a pack. A missing side file or the old customer spelling fails. */
 export function reviewLandingPack(pack: LandingPack): LandingQa {
   const findings: string[] = [];
-  if (pack.page.slug !== 'amaris' && pack.page.slug !== 'mantu') {
-    findings.push('The page is not an Amaris or Mantu landing.');
+  if (pack.page.slug !== 'rain') {
+    findings.push('The page is not a Rain landing.');
   }
   if (
     saysMontu(pack.page.name) ||
     saysMontu(pack.page.createLabel) ||
     saysMontu(pack.page.openLabel)
   ) {
-    findings.push('The customer name is Mantu, not Montu.');
+    findings.push('The customer name is Rain, not Montu.');
   }
   for (const name of LANDING_ARTIFACTS) {
     if (pack.artifacts[name] === undefined) findings.push(`Missing ${name}.`);
@@ -849,7 +831,7 @@ export function landingSurface(request: LandingRequest, width: number): Observed
     animation: pack.page.motion === 'on' ? 'story-rule' : 'none',
     width,
     columns: width === 390 ? 'none' : '1000px',
-    mark: pack.page.slug === 'mantu' ? MANTU_MARK : null,
+    mark: pack.page.slug === 'rain' ? RAIN_MARK : null,
     regions: [...SURFACE_REGIONS],
   };
 }

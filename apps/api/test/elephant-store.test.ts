@@ -351,10 +351,10 @@ beforeEach(async () => {
 // ------------------------------------------------------------------ Migrations bundle & SQL splitter
 
 describe('MIGRATIONS_BUNDLE & splitSqlStatements', () => {
-  it('bundles all 35 migrations in ascending idx order from 0001_init to 0039_gtm_sections', () => {
-    expect(MIGRATIONS_BUNDLE.length).toBe(35);
+  it('bundles all 36 migrations in ascending idx order from 0001_init to 0040_rain_rebrand', () => {
+    expect(MIGRATIONS_BUNDLE.length).toBe(36);
     expect(MIGRATIONS_BUNDLE[0]?.tag).toBe('0001_init');
-    expect(MIGRATIONS_BUNDLE.at(-1)?.tag).toBe('0039_gtm_sections');
+    expect(MIGRATIONS_BUNDLE.at(-1)?.tag).toBe('0040_rain_rebrand');
     for (let i = 1; i < MIGRATIONS_BUNDLE.length; i += 1) {
       expect(MIGRATIONS_BUNDLE[i]!.idx).toBeGreaterThan(MIGRATIONS_BUNDLE[i - 1]!.idx);
     }

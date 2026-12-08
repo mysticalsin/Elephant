@@ -54,8 +54,8 @@ const envSchema = z
     EXTRACTION_PROVIDER: z.enum(['workers-ai', 'fake', 'off']).optional(),
     MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
     MEDIA_PROVIDER: z.enum(['container', 'fake']),
-    /** How staff and viewers receive their sign-in code: our own email OTP, or Cloudflare Access One-time PIN. */
-    AUTH_PROVIDER: z.enum(['otp', 'cloudflare-access']).default('otp'),
+    /** How staff and viewers sign in: email OTP, Cloudflare Access One-time PIN, or private-only passcode. */
+    AUTH_PROVIDER: z.enum(['otp', 'cloudflare-access', 'passcode']).default('otp'),
     /** Zero Trust team domain, e.g. `acme.cloudflareaccess.com`. */
     ACCESS_TEAM_DOMAIN: z
       .string()
@@ -65,6 +65,12 @@ const envSchema = z
     /** Application Audience (AUD) tags of the two Access applications. Not secrets. */
     ACCESS_AUD_STAFF: z.string().min(16).optional(),
     ACCESS_AUD_VIEWER: z.string().min(16).optional(),
+    /** Shared founder access code secret for private-only deployments with `AUTH_PROVIDER=passcode`. */
+    PRIVATE_ACCESS_PASSCODE: z
+      .string()
+      .trim()
+      .min(16, 'must be at least 16 characters')
+      .optional(),
     OTP_PEPPER: secret,
     SESSION_PEPPER: secret,
     PLAYBACK_SECRET: secret,
@@ -125,6 +131,29 @@ const envSchema = z
         }
       }
     }
+    if (v.AUTH_PROVIDER === 'passcode') {
+      if (!v.PRIVATE_ONLY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PRIVATE_ONLY'],
+          message: 'must be true when AUTH_PROVIDER=passcode',
+        });
+      }
+      if (v.ALLOWED_EMAILS.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ALLOWED_EMAILS'],
+          message: 'must contain at least one email when AUTH_PROVIDER=passcode',
+        });
+      }
+      if (v.PRIVATE_ACCESS_PASSCODE === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PRIVATE_ACCESS_PASSCODE'],
+          message: 'is required when AUTH_PROVIDER=passcode',
+        });
+      }
+    }
     // Only the e2e environment may run very short grants (it exercises refresh constantly).
     if (v.ENVIRONMENT !== 'e2e' && v.PLAYBACK_GRANT_TTL_SECONDS < 30) {
       ctx.addIssue({
@@ -153,6 +182,7 @@ export interface AuthLockdownConfig {
 export type AuthConfig = (
   | { provider: 'otp' }
   | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string }
+  | { provider: 'passcode'; passcode: string }
 ) &
   AuthLockdownConfig;
 
@@ -344,12 +374,21 @@ export function loadConfig(source: object): AppConfig {
             adminEmails: v.ADMIN_EMAILS,
             privateOnly: v.PRIVATE_ONLY,
           }
-        : {
-            provider: 'otp',
-            allowedEmails: v.ALLOWED_EMAILS,
-            adminEmails: v.ADMIN_EMAILS,
-            privateOnly: v.PRIVATE_ONLY,
-          },
+        : v.AUTH_PROVIDER === 'passcode'
+          ? {
+              provider: 'passcode',
+              // Present: superRefine refuses AUTH_PROVIDER=passcode without PRIVATE_ACCESS_PASSCODE.
+              passcode: v.PRIVATE_ACCESS_PASSCODE ?? '',
+              allowedEmails: v.ALLOWED_EMAILS,
+              adminEmails: v.ADMIN_EMAILS,
+              privateOnly: v.PRIVATE_ONLY,
+            }
+          : {
+              provider: 'otp',
+              allowedEmails: v.ALLOWED_EMAILS,
+              adminEmails: v.ADMIN_EMAILS,
+              privateOnly: v.PRIVATE_ONLY,
+            },
     directUpload:
       v.R2_ACCOUNT_ID && v.R2_ACCESS_KEY_ID && v.R2_SECRET_ACCESS_KEY
         ? {
@@ -375,6 +414,7 @@ export function loadConfig(source: object): AppConfig {
         v.PLAYBACK_SECRET,
         v.MEDIA_SECRET,
         v.MEDIA_TOKEN_SECRET,
+        ...(v.PRIVATE_ACCESS_PASSCODE ? [v.PRIVATE_ACCESS_PASSCODE] : []),
       ]),
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
       higgsfieldKeyId: presentSecret(v.HIGGSFIELD_KEY_ID),

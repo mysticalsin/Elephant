@@ -20,7 +20,7 @@
   //   Required crypto secrets (>= 32 chars each):
   //     OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, SHARE_LINK_KEY
   //   Required lockdown & admin identity secrets:
-  //     BOOTSTRAP_ADMIN_EMAIL, ALLOWED_EMAILS, ADMIN_EMAILS
+  //     BOOTSTRAP_ADMIN_EMAIL, ALLOWED_EMAILS, ADMIN_EMAILS, PRIVATE_ACCESS_PASSCODE
   //   Optional secrets:
   //     MCP_CREDENTIAL_KEY, GTM_CORE_URL, GTM_EDGE_HMAC_SECRET
   "$schema": "../../node_modules/wrangler/config-schema.json",
@@ -50,7 +50,7 @@
     "ENVIRONMENT": "production",
     "APP_ORIGIN": "https://elephant.tony-walteur.workers.dev",
     "PRIVATE_ONLY": "true",
-    "AUTH_PROVIDER": "otp",
+    "AUTH_PROVIDER": "passcode",
     "MAILER": "disabled",
     "MEDIA_PROVIDER": "fake",
     "AI_PROVIDER": "workers-ai",

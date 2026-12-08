@@ -45,11 +45,13 @@ export interface Env {
   MAILER: string;
   MEDIA_PROVIDER: string;
   PLAYBACK_GRANT_TTL_SECONDS?: string;
-  /** 'otp' (default) or 'cloudflare-access'; the ACCESS_* vars are required for the latter. */
+  /** 'otp' (default), 'cloudflare-access' (requires ACCESS_* vars), or 'passcode' (requires PRIVATE_ONLY=true, ALLOWED_EMAILS, PRIVATE_ACCESS_PASSCODE). */
   AUTH_PROVIDER?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD_STAFF?: string;
   ACCESS_AUD_VIEWER?: string;
+  /** Shared access code secret for private-only deployments with `AUTH_PROVIDER=passcode`. Never committed. */
+  PRIVATE_ACCESS_PASSCODE?: string;
 
   OTP_PEPPER: string;
   SESSION_PEPPER: string;

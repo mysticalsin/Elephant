@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { RequestOtpBody } from '@vision/core';
-import { ArrowLeft, CircleAlert, MailCheck } from 'lucide-react';
+import { RequestOtpBody, VerifyPasscodeBody } from '@vision/core';
+import { ArrowLeft, CircleAlert, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
@@ -23,6 +23,8 @@ const PRIVACY_LINE = 'Your email address is only used to sign you in to Elephant
 
 type EmailForm = z.input<typeof RequestOtpBody>;
 type EmailValues = z.output<typeof RequestOtpBody>;
+type PasscodeForm = z.input<typeof VerifyPasscodeBody>;
+type PasscodeValues = z.output<typeof VerifyPasscodeBody>;
 
 function requestErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -42,6 +44,17 @@ function verifyErrorMessage(err: unknown): string {
       return 'That code is not valid or has expired. Check it, or request a new one.';
   }
   return 'We could not check that code. Try again.';
+}
+
+function passcodeErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'rate_limited')
+      return 'Too many attempts. Wait a few minutes, then try again.';
+    if (err.code === 'network') return err.message;
+    if (err.status === 400)
+      return 'That email or access code is not valid. Check both and try again.';
+  }
+  return 'We could not sign you in. Try again.';
 }
 
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
@@ -240,6 +253,125 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
   );
 }
 
+/** Private-only passcode sign-in: invited email plus shared founder access code. */
+function PasscodeStep() {
+  const client = useQueryClient();
+  const [showCode, setShowCode] = useState(false);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<PasscodeForm, unknown, PasscodeValues>({
+    resolver: zodResolver(VerifyPasscodeBody),
+    defaultValues: { email: '', passcode: '' },
+  });
+  const verify = useMutation({
+    mutationFn: (body: PasscodeValues) =>
+      api<{ user: StaffUser }>('/api/auth/passcode/verify', {
+        method: 'POST',
+        body,
+      }),
+    // Setting the user is the sign-in: the route sees it and redirects to the destination.
+    onSuccess: ({ user }) => client.setQueryData(ME_KEY, { ...user, sections: sectionsOf(user) }),
+  });
+  const submitting = useRef(false);
+  const submit = handleSubmit((values) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    verify.mutate(values, {
+      onSettled: () => {
+        submitting.current = false;
+      },
+    });
+  });
+
+  const emailError = errors.email ? 'Enter a valid email address.' : null;
+  const passcodeError = errors.passcode ? 'Enter your access code.' : null;
+
+  return (
+    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-6">
+      <div>
+        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
+        <p className="mt-2 text-muted-foreground">
+          Enter your invited email and access code.
+        </p>
+      </div>
+      <div>
+        <Label htmlFor="email">Email</Label>
+        <Input
+          id="email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoFocus
+          placeholder="name@gmail.com"
+          aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? 'email-error' : undefined}
+          {...register('email')}
+        />
+        {emailError ? (
+          <p
+            id="email-error"
+            role="alert"
+            className="mt-2 flex items-center gap-2 text-sm text-danger"
+          >
+            <CircleAlert className="size-4 shrink-0" aria-hidden="true" /> {emailError}
+          </p>
+        ) : null}
+      </div>
+      <div>
+        <Label htmlFor="passcode">Access code</Label>
+        <div className="relative">
+          <Input
+            id="passcode"
+            type={showCode ? 'text' : 'password'}
+            autoComplete="current-password"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Enter your access code"
+            className="pr-11"
+            aria-invalid={passcodeError ? true : undefined}
+            aria-describedby={passcodeError ? 'passcode-error' : undefined}
+            {...register('passcode')}
+          />
+          <button
+            type="button"
+            onClick={() => setShowCode((v) => !v)}
+            aria-label={showCode ? 'Hide access code' : 'Show access code'}
+            className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {showCode ? (
+              <EyeOff className="size-4" aria-hidden="true" />
+            ) : (
+              <Eye className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+        {passcodeError ? (
+          <p
+            id="passcode-error"
+            role="alert"
+            className="mt-2 flex items-center gap-2 text-sm text-danger"
+          >
+            <CircleAlert className="size-4 shrink-0" aria-hidden="true" /> {passcodeError}
+          </p>
+        ) : null}
+      </div>
+      {verify.isError ? (
+        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{' '}
+          {passcodeErrorMessage(verify.error)}
+        </p>
+      ) : null}
+      <Button type="submit" size="lg" loading={verify.isPending}>
+        {verify.isPending ? 'Signing in' : 'Sign in'}
+      </Button>
+    </form>
+  );
+}
+
 /** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser back to /auth/staff. */
 function AccessStep({ next, refused }: { next: string; refused: boolean }) {
   return (
@@ -311,8 +443,9 @@ export default function SignInPage() {
             >
               <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>
-                This sign-in link has expired or was already used. Enter your email to get a code
-                instead.
+                {provider === 'passcode'
+                  ? 'This sign-in link has expired or was already used. Sign in with your email and access code below.'
+                  : 'This sign-in link has expired or was already used. Enter your email to get a code instead.'}
               </p>
             </div>
           ) : null}
@@ -328,6 +461,8 @@ export default function SignInPage() {
                 next={safeNext(params.get('next'))}
                 refused={params.get('error') === 'not_allowed'}
               />
+            ) : provider === 'passcode' ? (
+              <PasscodeStep />
             ) : email === null ? (
               <EmailStep onSent={setEmail} />
             ) : (

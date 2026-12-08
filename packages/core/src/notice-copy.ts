@@ -12,7 +12,7 @@ export interface NoticeCookie {
 }
 
 /** How sign-in codes are sent. Only `cloudflare-access` sets a provider cookie. */
-export type NoticeAuthProvider = 'otp' | 'cloudflare-access';
+export type NoticeAuthProvider = 'otp' | 'cloudflare-access' | 'passcode';
 
 const STAFF_COOKIE: NoticeCookie = {
   name: '__Host-vision_session',

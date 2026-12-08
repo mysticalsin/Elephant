@@ -307,6 +307,35 @@ describe('loadConfig: ALLOWED_EMAILS, ADMIN_EMAILS, PRIVATE_ONLY', () => {
     expect(() => loadConfig({ ...elephantProd, MAILER: 'dev-outbox' })).toThrow(/MAILER/);
     expect(() => loadConfig({ ...elephantProd, PRIVATE_ONLY: 'false' })).toThrow(/MEDIA_PROVIDER/);
   });
+
+  it('requires PRIVATE_ONLY=true, non-empty ALLOWED_EMAILS, and >=16 char PRIVATE_ACCESS_PASSCODE for AUTH_PROVIDER=passcode', () => {
+    const passcodeBase = {
+      ...VALID,
+      AUTH_PROVIDER: 'passcode',
+      PRIVATE_ONLY: 'true',
+      ALLOWED_EMAILS: 'tony.walteur@gmail.com',
+      PRIVATE_ACCESS_PASSCODE: 'elephant-founder-code-2026',
+    };
+    const loaded = loadConfig(passcodeBase);
+    expect(loaded.auth).toEqual({
+      provider: 'passcode',
+      passcode: 'elephant-founder-code-2026',
+      allowedEmails: ['tony.walteur@gmail.com'],
+      adminEmails: [],
+      privateOnly: true,
+    });
+    expect(() => loadConfig({ ...passcodeBase, PRIVATE_ONLY: 'false' })).toThrow(/PRIVATE_ONLY/);
+    expect(() => loadConfig({ ...passcodeBase, ALLOWED_EMAILS: '' })).toThrow(/ALLOWED_EMAILS/);
+    const missingPasscode: Record<string, string> = { ...passcodeBase };
+    delete missingPasscode['PRIVATE_ACCESS_PASSCODE'];
+    expect(() => loadConfig(missingPasscode)).toThrow(/PRIVATE_ACCESS_PASSCODE/);
+    expect(() => loadConfig({ ...passcodeBase, PRIVATE_ACCESS_PASSCODE: 'too-short' })).toThrow(
+      /PRIVATE_ACCESS_PASSCODE/,
+    );
+    expect(() => loadConfig({ ...passcodeBase, PRIVATE_ACCESS_PASSCODE: 'too-short' })).not.toThrow(
+      /too-short/,
+    );
+  });
 });
 
 describe('loadConfig: DECISION_PROVIDER', () => {

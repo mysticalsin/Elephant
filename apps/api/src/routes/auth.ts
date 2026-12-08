@@ -5,6 +5,7 @@ import {
   EmailSchema,
   RequestOtpBody,
   VerifyOtpBody,
+  VerifyPasscodeBody,
   constantTimeEqual,
   displayNameFromEmail,
   emailDomain,
@@ -35,6 +36,8 @@ type User = users.User;
 
 /** The one error every failed verification returns: wrong, reused, expired, locked or never issued. */
 const invalidCode = () => new AppError('validation', 'Invalid or expired code');
+/** Single generic error for passcode auth so outsiders cannot enumerate allowlisted addresses. */
+const invalidPasscode = () => new AppError('validation', 'Invalid email or access code');
 
 const LINK_EXPIRED_URL = '/sign-in?link=expired';
 const DEFAULT_ADMIN_LINK_TTL_MINUTES = Math.round(ADMIN_LINK_TTL_MS / 60_000);
@@ -135,7 +138,7 @@ async function recordSignIn(
   c: Context<AppEnv>,
   deps: AppDeps,
   user: User,
-  method: 'otp' | 'access' | 'link',
+  method: 'otp' | 'access' | 'link' | 'passcode',
 ): Promise<void> {
   await recordAudit(deps.db, {
     actorType: 'user',
@@ -149,7 +152,7 @@ async function recordSignIn(
   });
 }
 
-/** Staff sign-in: email OTP, admin sign-in link, sign-out and `GET /api/me`. */
+/** Staff sign-in: email OTP, private passcode, admin sign-in link, sign-out and `GET /api/me`. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -161,11 +164,38 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
 
-  // With Cloudflare Access the code is Cloudflare's: Vision never issues one, so these endpoints must not
-  // answer as if it did (the mailer may be disabled and nothing would arrive).
-  if (deps.config.auth.provider === 'cloudflare-access') {
+  // With Cloudflare Access or private passcode auth, Vision never sends an email OTP, so these
+  // endpoints must not answer as if it did (the mailer may be disabled and nothing would arrive).
+  if (deps.config.auth.provider !== 'otp') {
     app.post('/api/auth/otp/:step{request|verify}', () => {
       throw new AppError('not_found', 'Not found');
+    });
+  }
+
+  if (deps.config.auth.provider === 'passcode') {
+    const expectedPasscode = deps.config.auth.passcode;
+    app.post('/api/auth/passcode/verify', async (c) => {
+      const { email, passcode } = await parseJson(c, VerifyPasscodeBody);
+      // Counts every attempt, whatever the address: bounds brute-force guesses per network.
+      await enforceOtpVerifyLimit(deps.rateLimiter, {
+        scope: 'staff',
+        ip: c.req.header('CF-Connecting-IP'),
+      });
+      const [providedHash, expectedHash, allowed] = await Promise.all([
+        sha256Hex(passcode),
+        sha256Hex(expectedPasscode),
+        isAllowedAddress(deps, email),
+      ]);
+      const passcodeOk = constantTimeEqual(providedHash, expectedHash);
+      if (!passcodeOk || !allowed) throw invalidPasscode();
+
+      const user = await findOrCreateUser(deps, email);
+      if (user.disabledAt !== null) throw invalidPasscode();
+
+      await users.markSignedIn(deps.db, user.id, deps.clock.now());
+      await recordSignIn(c, deps, user, 'passcode');
+      await startSession(c, deps, user.id);
+      return c.json({ user: await presentStaff(deps, user) });
     });
   }
 

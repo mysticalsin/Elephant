@@ -160,8 +160,8 @@ export function useResolveQuestion(token: string) {
   });
 }
 
-/** How sign-in codes are delivered: by Vision itself (`otp`) or by Cloudflare Access One-time PIN. */
-export type AuthProvider = 'otp' | 'cloudflare-access';
+/** How sign-in works: email OTP, an external access provider, or private-only passcode. */
+export type AuthProvider = 'otp' | 'cloudflare-access' | 'passcode';
 
 /**
  * The sign-in method, `undefined` while it is being asked, and `unavailable` when it could not be had. There is no

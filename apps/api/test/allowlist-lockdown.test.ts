@@ -357,3 +357,98 @@ describe('PRIVATE_ONLY=true lockdown on /api/public/*', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('strict exact-email 3-person allowlist lockdown (AUTH_PROVIDER=passcode)', () => {
+  const PASSCODE = 'elephant-test-passcode-99887766';
+  const PASSCODE_LOCKDOWN_VARS = {
+    ...LOCKDOWN_VARS,
+    AUTH_PROVIDER: 'passcode',
+    PRIVATE_ACCESS_PASSCODE: PASSCODE,
+  };
+
+  it('allows Tony, Vincent, and Yanez via POST /api/auth/passcode/verify, disables OTP routes, and exposes authProvider=passcode', async () => {
+    const app = testApp({ clock, config: testConfig(PASSCODE_LOCKDOWN_VARS) });
+
+    const cfg = await get(app, '/api/auth/config');
+    expect(cfg.status).toBe(200);
+    expect(await cfg.json()).toEqual({ authProvider: 'passcode' });
+
+    const meta = await get(app, '/api/public/meta');
+    expect(meta.status).toBe(200);
+    const metaBody = await meta.json();
+    expect(metaBody).toMatchObject({ authProvider: 'passcode' });
+    expect(JSON.stringify(metaBody)).not.toContain(PASSCODE);
+
+    // OTP routes must be disabled (404) so nothing pretends to send an email.
+    expect((await post(app, '/api/auth/otp/request', { email: TONY })).status).toBe(404);
+    expect((await post(app, '/api/auth/otp/verify', { email: TONY, code: '123456' })).status).toBe(
+      404,
+    );
+
+    for (const email of ALLOWED_THREE) {
+      const verifyRes = await post(app, '/api/auth/passcode/verify', {
+        email: ` ${email.toUpperCase()} `,
+        passcode: ` ${PASSCODE} `,
+      });
+      expect(verifyRes.status).toBe(200);
+      const cookie = cookieOf(verifyRes);
+      expect(cookie).toBeTruthy();
+      const body = (await verifyRes.json()) as {
+        user: { email: string; role: string; sections: string[] };
+      };
+      expect(body.user.email).toBe(email);
+      expect(body.user.role).toBe('admin');
+      for (const section of GTM_SECTIONS) {
+        expect(body.user.sections).toContain(section);
+      }
+
+      const meRes = await get(app, '/api/me', { Cookie: cookie! });
+      expect(meRes.status).toBe(200);
+      expect((await meRes.json()) as { user: { email: string } }).toMatchObject({
+        user: { email },
+      });
+    }
+  });
+
+  it('returns identical 400 error for wrong passcode, non-allowlisted email, and disabled account (no enumeration)', async () => {
+    const app = testApp({ clock, config: testConfig(PASSCODE_LOCKDOWN_VARS) });
+
+    const wrongCode = await post(app, '/api/auth/passcode/verify', {
+      email: TONY,
+      passcode: 'wrong-passcode-attempt-0000',
+    });
+    expect(wrongCode.status).toBe(400);
+    expect(wrongCode.headers.get('set-cookie')).toBeNull();
+    const wrongCodeBody = await wrongCode.json();
+
+    const stranger = await post(app, '/api/auth/passcode/verify', {
+      email: 'stranger@gmail.com',
+      passcode: PASSCODE,
+    });
+    expect(stranger.status).toBe(400);
+    expect(stranger.headers.get('set-cookie')).toBeNull();
+    expect(await stranger.json()).toEqual(wrongCodeBody);
+    expect(await users.findByEmail(db, 'stranger@gmail.com')).toBeNull();
+
+    const mantu = await post(app, '/api/auth/passcode/verify', {
+      email: 'employee@mantu.com',
+      passcode: PASSCODE,
+    });
+    expect(mantu.status).toBe(400);
+    expect(await mantu.json()).toEqual(wrongCodeBody);
+    expect(await users.findByEmail(db, 'employee@mantu.com')).toBeNull();
+
+    // Disabled allowlisted account is also refused with the exact same error.
+    const disabled = await users.create(db, { email: YANEZ, role: 'admin', createdAt: START });
+    await env.DB.prepare('UPDATE users SET disabled_at = ? WHERE id = ?')
+      .bind(START + 1, disabled.id)
+      .run();
+    const disabledRes = await post(app, '/api/auth/passcode/verify', {
+      email: YANEZ,
+      passcode: PASSCODE,
+    });
+    expect(disabledRes.status).toBe(400);
+    expect(disabledRes.headers.get('set-cookie')).toBeNull();
+    expect(await disabledRes.json()).toEqual(wrongCodeBody);
+  });
+});

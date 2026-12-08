@@ -1002,8 +1002,8 @@ export default function GtmCrmPage() {
               </div>
             </div>
 
-            <div className="grid min-w-0 gap-3 sm:grid-cols-12">
-              <div className="min-w-0 sm:col-span-5">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[180px] flex-[2_1_220px]">
                 <Label htmlFor="crm-deal-title">New Deal Title</Label>
                 <Input
                   id="crm-deal-title"
@@ -1013,7 +1013,7 @@ export default function GtmCrmPage() {
                   className="h-10 w-full min-w-0 text-sm"
                 />
               </div>
-              <div className="min-w-0 sm:col-span-2">
+              <div className="min-w-[100px] flex-[1_1_110px]">
                 <Label htmlFor="crm-deal-amount">Amount</Label>
                 <Input
                   id="crm-deal-amount"
@@ -1023,7 +1023,7 @@ export default function GtmCrmPage() {
                   className="h-10 w-full min-w-0 text-sm"
                 />
               </div>
-              <div className="min-w-0 sm:col-span-2">
+              <div className="min-w-[84px] flex-[0_1_96px]">
                 <Label htmlFor="crm-deal-currency">Currency</Label>
                 <Input
                   id="crm-deal-currency"
@@ -1033,7 +1033,7 @@ export default function GtmCrmPage() {
                   className="h-10 w-full min-w-0 text-sm uppercase"
                 />
               </div>
-              <div className="min-w-0 sm:col-span-3">
+              <div className="min-w-[130px] flex-[1_1_140px]">
                 <Label htmlFor="crm-deal-stage">Stage</Label>
                 <select
                   id="crm-deal-stage"
@@ -1049,7 +1049,7 @@ export default function GtmCrmPage() {
                   ))}
                 </select>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-12">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[0.7rem] text-muted-foreground">
                   Drag deal cards across stages or use arrow buttons for CAS-verified stage moves.
                 </span>

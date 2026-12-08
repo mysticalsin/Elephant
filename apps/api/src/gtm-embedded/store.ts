@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v2';
+export const SEED_VERSION = 'v3';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -28,6 +28,11 @@ export type GtmCollection =
   | 'mailboxes'
   | 'linkedin_accounts'
   | 'linkedin_bridge'
+  | 'linkedin_tokens'
+  | 'linkedin_conversations'
+  | 'linkedin_messages'
+  | 'linkedin_candidates'
+  | 'linkedin_jobs'
   | 'voice_profiles'
   | 'inbox_threads'
   | 'inbox_messages'
@@ -38,7 +43,15 @@ export type GtmCollection =
   | 'approved_memories'
   | 'security_findings'
   | 'agent_proposals'
-  | 'mcp_keys';
+  | 'mcp_keys'
+  | 'channels'
+  | 'channel_messages'
+  | 'workspace_docs'
+  | 'workspace_tasks'
+  | 'sign_envelopes'
+  | 'sign_events'
+  | 'ai_profiles'
+  | 'studio_landings';
 
 export interface StoredRecordRow<T> {
   id: string;
@@ -227,11 +240,11 @@ async function runInitialize(
   const recheck = await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
-  // Non-destructive one-time upgrade for existing v1 tenants
-  if (recheck === 'v1') {
+  // Non-destructive one-time upgrade for existing v1/v2 tenants
+  if (recheck === 'v1' || recheck === 'v2') {
     const upgradeLock = await d1
       .prepare(
-        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v2_lock', '1')",
+        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v3_lock', '1')",
       )
       .bind(tenantId)
       .run();
@@ -241,7 +254,7 @@ async function runInitialize(
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
     } catch (err) {
       await d1
-        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v2_lock'")
+        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v3_lock'")
         .bind(tenantId)
         .run()
         .catch(() => undefined);

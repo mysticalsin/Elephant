@@ -39,6 +39,7 @@ function lazyGatedComponent(load: () => Promise<{ default: ComponentType }>): Co
 
 /** Pages for `staffRouteGates()`. The section is not stored here; the nav owns it. */
 const STAFF_PAGE: Record<string, () => Promise<{ default: ComponentType }>> = {
+  library: () => import('@/routes/library'),
   'videos/:id': () => import('@/routes/video'),
   customers: () => import('@/routes/customers'),
   'customers/:id': () => import('@/routes/customer'),
@@ -198,6 +199,13 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/esign/:token',
+    caseSensitive: true,
+    lazy: () => loadDefault(() => import('@/routes/sign-public')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     path: '/solutions',
     lazy: () => loadDefault(() => import('@/routes/solutions-hub')),
     HydrateFallback: Splash,
@@ -298,35 +306,29 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
         errorElement: <RouteError />,
         children: [
           ...staffPages(client),
-          {
-            path: 'bids',
-            loader: () => assertSection(client, 'bid'),
+          ...(
+            [
+              { path: 'chat', section: 'gtm.crm', load: () => import('@/routes/macro/chat') },
+              { path: 'docs', section: 'gtm.crm', load: () => import('@/routes/macro/docs') },
+              { path: 'tasks', section: 'gtm.crm', load: () => import('@/routes/macro/tasks') },
+              {
+                path: 'calendar',
+                section: 'gtm.connections',
+                load: () => import('@/routes/macro/calendar'),
+              },
+              { path: 'sign', section: 'shares', load: () => import('@/routes/sign-studio') },
+              {
+                path: 'landings',
+                section: 'gtm.outreach',
+                load: () => import('@/routes/landings'),
+              },
+            ] as const
+          ).map((entry) => ({
+            path: entry.path,
+            loader: () => assertSection(client, entry.section),
             errorElement: <RouteError />,
-            children: (
-              [
-                { index: true, load: () => import('@/routes/bids') },
-                { path: 'studio', load: () => import('@/routes/landing-studio') },
-                { path: 'gtm', load: () => import('@/routes/gtm') },
-                { path: 'intent', load: () => import('@/routes/intent') },
-                { path: 'factory', load: () => import('@/routes/factory') },
-                { path: 'growth', load: () => import('@/routes/growth') },
-                { path: 'velocity', load: () => import('@/routes/velocity') },
-                { path: 'facts', load: () => import('@/routes/facts') },
-                { path: 'facts/new', load: () => import('@/routes/fact-new') },
-                { path: 'facts/:id', load: () => import('@/routes/fact') },
-                { path: 'new', load: () => import('@/routes/bid-new') },
-                { path: ':id/page', load: () => import('@/routes/bid-page') },
-                { path: ':id/slides', load: () => import('@/routes/bid-slides') },
-                { path: ':id/document', load: () => import('@/routes/bid-document') },
-                { path: ':id/review', load: () => import('@/routes/bid-review') },
-                { path: ':id/ready', load: () => import('@/routes/bid-ready') },
-                { path: ':id', load: () => import('@/routes/bid') },
-              ] as const
-            ).map((entry) => ({
-              ...('index' in entry ? { index: true as const } : { path: entry.path }),
-              Component: lazyGatedComponent(entry.load),
-            })),
-          },
+            Component: lazyGatedComponent(entry.load),
+          })),
           {
             path: 'gtm',
             errorElement: <RouteError />,

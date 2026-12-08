@@ -1,0 +1,2459 @@
+import type {
+  BookingRecord,
+  CompanyRecord,
+  ContactRecord,
+  DealRecord,
+  SchedulingPoolRecord,
+} from '@vision/gtm-contract';
+import type { Context } from 'hono';
+import type { WorkersAiRunner } from '../deps.js';
+import type { AppEnv, StaffUser } from '../types.js';
+import { WORKERS_AI_DRAFT_MODEL } from './ai-engine.js';
+import {
+  appendAudit,
+  deleteRecord,
+  getRecord,
+  listRecords,
+  newPrefixedId,
+  nowIso,
+  putRecord,
+} from './store.js';
+
+export type MacroAiRunner = Ai | WorkersAiRunner;
+
+export type MacroMentionKind =
+  | 'company'
+  | 'contact'
+  | 'deal'
+  | 'channel'
+  | 'doc'
+  | 'task'
+  | 'envelope'
+  | 'landing'
+  | 'video'
+  | 'agent';
+
+export interface MacroMention {
+  kind: MacroMentionKind;
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  href: string;
+}
+
+export interface MacroReaction {
+  emoji: string;
+  users: string[];
+}
+
+export interface MacroAttachment {
+  kind: 'link' | 'file' | 'video' | 'envelope' | 'landing';
+  label: string;
+  href: string;
+}
+
+export interface MacroChannel {
+  id: string;
+  tenant_id: string;
+  slug: string;
+  name: string;
+  kind: 'channel' | 'dm';
+  topic: string;
+  member_emails: string[];
+  pinned: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MacroChannelSummary extends MacroChannel {
+  message_count: number;
+  thread_count: number;
+  unread_count: number;
+  latest_message_preview: string | null;
+  latest_message_at: string | null;
+  latest_author: string | null;
+}
+
+export interface MacroChannelMessage {
+  id: string;
+  tenant_id: string;
+  channel_id: string;
+  parent_id: string | null;
+  author_id: string;
+  author_name: string;
+  author_email: string;
+  author_role: 'founder' | 'ai' | 'system';
+  body: string;
+  mentions: MacroMention[];
+  reactions: MacroReaction[];
+  attachments: MacroAttachment[];
+  converted_task_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MacroMessageThread {
+  root: MacroChannelMessage;
+  replies: MacroChannelMessage[];
+}
+
+export interface MacroDoc {
+  id: string;
+  tenant_id: string;
+  title: string;
+  folder: string;
+  tags: string[];
+  content_md: string;
+  mentions: MacroMention[];
+  author_name: string;
+  author_email: string;
+  updated_by: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MacroTaskStatus = 'todo' | 'in_progress' | 'done';
+export type MacroTaskPriority = 'urgent' | 'high' | 'medium' | 'low';
+
+export interface MacroTaskSourceRef {
+  kind: 'chat' | 'deal' | 'doc' | 'envelope' | 'landing';
+  id: string;
+  label: string;
+  href: string;
+}
+
+export interface MacroTaskScheduledSlot {
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+}
+
+export interface MacroTask {
+  id: string;
+  tenant_id: string;
+  title: string;
+  description: string;
+  status: MacroTaskStatus;
+  priority: MacroTaskPriority;
+  assignee_name: string;
+  assignee_email: string;
+  due_date: string | null;
+  scheduled_slot: MacroTaskScheduledSlot | null;
+  source_ref: MacroTaskSourceRef | null;
+  tags: string[];
+  mentions: MacroMention[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MacroCalendarEvent {
+  id: string;
+  kind: 'booking' | 'task';
+  title: string;
+  start_time: string;
+  end_time: string;
+  status: string;
+  owner_label: string;
+  attendee_label?: string | undefined;
+  href: string;
+  source_id: string;
+  priority?: MacroTaskPriority | undefined;
+  meeting_url?: string | undefined;
+  pool_id?: string | null | undefined;
+}
+
+export interface MacroCalendarFeed {
+  events: MacroCalendarEvent[];
+  bookings: BookingRecord[];
+  pools: SchedulingPoolRecord[];
+  scheduled_tasks: MacroTask[];
+}
+
+export interface MacroReferenceItem {
+  source_kind: 'chat' | 'doc' | 'task';
+  source_id: string;
+  title: string;
+  snippet: string;
+  href: string;
+  author_name: string;
+  occurred_at: string;
+}
+
+const FOUNDER_EMAILS = [
+  'tony.walteur@gmail.com',
+  'vincent.maquis@gmail.com',
+  'yanezsondagur@gmail.com',
+];
+
+const FOUNDER_DIRECTORY: Record<string, string> = {
+  'tony.walteur@gmail.com': 'Tony Walteur',
+  'vincent.maquis@gmail.com': 'Vincent Maquis',
+  'yanezsondagur@gmail.com': 'Yanez Sondagur',
+};
+
+function jsonRes(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function errorRes(status: number, code: string, message: string): Response {
+  return jsonRes(
+    {
+      code,
+      error: message,
+      request_id: crypto.randomUUID(),
+    },
+    status,
+  );
+}
+
+async function readJsonBody<T>(c: Context<AppEnv>): Promise<T | null> {
+  const raw = await c.req.text();
+  if (!raw.trim()) return {} as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function displayNameForUser(user: StaffUser): string {
+  if (user.name && user.name.trim()) return user.name.trim();
+  const mapped = FOUNDER_DIRECTORY[user.email.toLowerCase()];
+  if (mapped) return mapped;
+  return user.email.split('@')[0] || user.email;
+}
+
+function slugifyChannelName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^#+/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || 'channel';
+}
+
+function sanitizeMentions(raw: unknown): MacroMention[] {
+  if (!Array.isArray(raw)) return [];
+  const validKinds = new Set<MacroMentionKind>([
+    'company',
+    'contact',
+    'deal',
+    'channel',
+    'doc',
+    'task',
+    'envelope',
+    'landing',
+    'video',
+    'agent',
+  ]);
+  const out: MacroMention[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const kind = typeof rec.kind === 'string' && validKinds.has(rec.kind as MacroMentionKind)
+      ? (rec.kind as MacroMentionKind)
+      : null;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
+    const href = typeof rec.href === 'string' ? rec.href.trim() : '';
+    if (!kind || !id || !label || !href) continue;
+    out.push({
+      kind,
+      id,
+      label,
+      subtitle: typeof rec.subtitle === 'string' ? rec.subtitle.trim() : undefined,
+      href,
+    });
+  }
+  return out;
+}
+
+function sanitizeAttachments(raw: unknown): MacroAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const validKinds = new Set<MacroAttachment['kind']>([
+    'link',
+    'file',
+    'video',
+    'envelope',
+    'landing',
+  ]);
+  const out: MacroAttachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const kind = typeof rec.kind === 'string' && validKinds.has(rec.kind as MacroAttachment['kind'])
+      ? (rec.kind as MacroAttachment['kind'])
+      : 'link';
+    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
+    const href = typeof rec.href === 'string' ? rec.href.trim() : '';
+    if (!label || !href) continue;
+    out.push({ kind, label, href });
+  }
+  return out;
+}
+
+function formatMoneyUsd(amountMinor: number): string {
+  return `$${Math.round(amountMinor / 100).toLocaleString('en-US')}`;
+}
+
+function stripEmDashes(text: string): string {
+  return text.replace(/\u2014/g, ' - ').replace(/\u2013/g, '-');
+}
+
+function extractAiText(raw: unknown): string | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') return raw.trim() || null;
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.response === 'string' && obj.response.trim()) return obj.response.trim();
+    if (typeof obj.result === 'string' && obj.result.trim()) return obj.result.trim();
+    if (Array.isArray(obj.choices)) {
+      const first = obj.choices[0] as Record<string, unknown> | undefined;
+      const msg = first?.message as Record<string, unknown> | undefined;
+      if (typeof msg?.content === 'string' && msg.content.trim()) return msg.content.trim();
+    }
+  }
+  return null;
+}
+
+async function runEdgeAiText(
+  ai: MacroAiRunner | undefined,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<string | null> {
+  if (!ai) return null;
+  try {
+    const runner = ai as WorkersAiRunner;
+    const raw = await runner.run(WORKERS_AI_DRAFT_MODEL, {
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      max_tokens: 420,
+      temperature: 0.35,
+    });
+    const text = extractAiText(raw);
+    return text ? stripEmDashes(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function gatherWorkspaceSnapshot(d1: D1Database, tenantId: string) {
+  const [companies, contacts, deals, envelopes, landings, docs, tasks] = await Promise.all([
+    listRecords<CompanyRecord>(d1, tenantId, 'companies'),
+    listRecords<ContactRecord>(d1, tenantId, 'contacts'),
+    listRecords<DealRecord>(d1, tenantId, 'deals'),
+    listRecords<Record<string, unknown>>(d1, tenantId, 'sign_envelopes'),
+    listRecords<Record<string, unknown>>(d1, tenantId, 'studio_landings'),
+    listRecords<MacroDoc>(d1, tenantId, 'workspace_docs'),
+    listRecords<MacroTask>(d1, tenantId, 'workspace_tasks'),
+  ]);
+  return {
+    companies: companies.filter((c) => !c.hidden),
+    contacts: contacts.filter((c) => !c.hidden),
+    deals,
+    envelopes,
+    landings,
+    docs,
+    tasks,
+  };
+}
+
+function buildGroundedChatReply(
+  prompt: string,
+  channelName: string,
+  snapshot: Awaited<ReturnType<typeof gatherWorkspaceSnapshot>>,
+): { body: string; mentions: MacroMention[] } {
+  const q = prompt.toLowerCase();
+  const totalPipelineMinor = snapshot.deals.reduce((sum, d) => sum + d.amount_minor, 0);
+  const topDeals = [...snapshot.deals]
+    .sort((a, b) => b.amount_minor - a.amount_minor)
+    .slice(0, 3);
+  const matchedDeal = snapshot.deals.find(
+    (d) =>
+      q.includes(d.title.toLowerCase()) ||
+      snapshot.companies.some(
+        (co) => co.id === d.company_id && q.includes(co.name.toLowerCase()),
+      ),
+  );
+
+  const openTasks = snapshot.tasks.filter((t) => t.status !== 'done');
+  const mentions: MacroMention[] = [];
+
+  if (matchedDeal) {
+    const co = snapshot.companies.find((c) => c.id === matchedDeal.company_id);
+    const ct = snapshot.contacts.find((c) => c.id === matchedDeal.primary_contact_id);
+    mentions.push({
+      kind: 'deal',
+      id: matchedDeal.id,
+      label: matchedDeal.title,
+      subtitle: `${formatMoneyUsd(matchedDeal.amount_minor)} | ${matchedDeal.stage}`,
+      href: `/gtm/crm?deal=${encodeURIComponent(matchedDeal.id)}`,
+    });
+    if (co) {
+      mentions.push({
+        kind: 'company',
+        id: co.id,
+        label: co.name,
+        subtitle: `${co.industry} | Fit ${co.fit_score}`,
+        href: `/gtm/crm?company=${encodeURIComponent(co.id)}`,
+      });
+    }
+    const body = [
+      `Grounded deal brief for ${matchedDeal.title} (${formatMoneyUsd(matchedDeal.amount_minor)}, stage: ${matchedDeal.stage}):`,
+      `- Account: ${co ? `${co.name} (${co.industry}, fit ${co.fit_score}/100)` : 'Linked account'}`,
+      `- Champion: ${ct ? `${ct.full_name}, ${ct.title} (${ct.primary_email ?? 'email pending'})` : 'Assign primary contact in CRM'}`,
+      `- Recommended next move: attach a tailored landing page in Landing Studio (/landings), include the Rain Founders Discovery link (/book/founders-discovery), and stage the mutual agreement in DocuSign Studio (/sign).`,
+    ].join('\n');
+    return { body, mentions };
+  }
+
+  for (const deal of topDeals.slice(0, 2)) {
+    mentions.push({
+      kind: 'deal',
+      id: deal.id,
+      label: deal.title,
+      subtitle: `${formatMoneyUsd(deal.amount_minor)} | ${deal.stage}`,
+      href: `/gtm/crm?deal=${encodeURIComponent(deal.id)}`,
+    });
+  }
+
+  const dealBullets =
+    topDeals.length > 0
+      ? topDeals
+          .map((d) => `- ${d.title}: ${formatMoneyUsd(d.amount_minor)} (${d.stage})`)
+          .join('\n')
+      : '- No active deals logged yet. Create a deal via C -> New CRM Deal.';
+
+  const body = [
+    `Selix live synthesis for ${channelName}:`,
+    `Active pipeline stands at ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} deals, with ${openTasks.length} open workspace tasks and ${snapshot.envelopes.length} e-signature envelopes tracked.`,
+    dealBullets,
+    `Suggested action: press \\ to split CRM Pipeline beside this thread, convert key follow-ups into time-blocked tasks, or open Selix Agent (/gtm/agent) to route signed Rain skills for your next sequence.`,
+  ].join('\n');
+
+  return { body, mentions };
+}
+
+function buildGroundedDocBlock(
+  prompt: string,
+  doc: MacroDoc,
+  snapshot: Awaited<ReturnType<typeof gatherWorkspaceSnapshot>>,
+): string {
+  const totalPipelineMinor = snapshot.deals.reduce((sum, d) => sum + d.amount_minor, 0);
+  const topDeals = [...snapshot.deals]
+    .sort((a, b) => b.amount_minor - a.amount_minor)
+    .slice(0, 3);
+  const topContacts = snapshot.contacts.slice(0, 3);
+
+  const lines = [
+    `### Selix Synthesis: ${prompt}`,
+    '',
+    `Grounded in live Elephant workspace state for **${doc.title}**:`,
+    '',
+    `- **Pipeline Coverage:** ${formatMoneyUsd(totalPipelineMinor)} across ${snapshot.deals.length} active deals`,
+    ...topDeals.map(
+      (d) => `- **Priority Deal:** ${d.title} (${formatMoneyUsd(d.amount_minor)}, stage \`${d.stage}\`)`,
+    ),
+    ...(topContacts.length > 0
+      ? [
+          `- **Key Champions:** ${topContacts.map((c) => `${c.full_name} (${c.title})`).join(', ')}`,
+        ]
+      : []),
+    '- **Execution Checklist:**',
+    '  - [ ] Verify latest buyer observation citations before sending outreach',
+    '  - [ ] Attach live booking link (`/book/founders-discovery`) and Vision proof reel',
+    '  - [ ] Prepare mutual agreement in DocuSign Studio (`/sign`) for 1-click closing',
+  ];
+  return lines.join('\n');
+}
+
+function isoAtDayHour(baseMs: number, dayOffset: number, hourUtc: number, minuteUtc = 0): string {
+  const d = new Date(baseMs);
+  d.setUTCDate(d.getUTCDate() + dayOffset);
+  d.setUTCHours(hourUtc, minuteUtc, 0, 0);
+  return d.toISOString();
+}
+
+function dateOnlyAtOffset(baseMs: number, dayOffset: number): string {
+  const d = new Date(baseMs);
+  d.setUTCDate(d.getUTCDate() + dayOffset);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Seeds the collaborative Macro OS workspace (5 channels, 3 founder DMs, threaded messages
+ * with curved-spine replies & structured mentions, 4 rich Macro Docs, and 6 Macro Tasks with
+ * calendar time-blocks). Idempotent: exits immediately when channels already exist.
+ */
+export async function seedMacroWorkspace(
+  d1: D1Database,
+  tenantId: string,
+  nowMs: number,
+): Promise<void> {
+  const existingChannels = await listRecords<MacroChannel>(d1, tenantId, 'channels');
+  if (existingChannels.length > 0) return;
+
+  const ts = (minutesAgo: number) => nowIso(nowMs - minutesAgo * 60_000);
+
+  const channels: MacroChannel[] = [
+    {
+      id: 'chan_general',
+      tenant_id: tenantId,
+      slug: 'general',
+      name: '#general',
+      kind: 'channel',
+      topic: 'Rain founders daily rhythm and product wins',
+      member_emails: FOUNDER_EMAILS,
+      pinned: true,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(420),
+      updated_at: ts(22),
+    },
+    {
+      id: 'chan_outbound',
+      tenant_id: tenantId,
+      slug: 'gtm-outbound',
+      name: '#gtm-outbound',
+      kind: 'channel',
+      topic: 'LinkedIn Aria bridge, sequences, and high-signal outreach',
+      member_emails: FOUNDER_EMAILS,
+      pinned: true,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(415),
+      updated_at: ts(16),
+    },
+    {
+      id: 'chan_deals',
+      tenant_id: tenantId,
+      slug: 'deals',
+      name: '#deals',
+      kind: 'channel',
+      topic: 'Active enterprise pipeline, briefings, and contract reviews',
+      member_emails: FOUNDER_EMAILS,
+      pinned: true,
+      created_by: 'vincent.maquis@gmail.com',
+      created_at: ts(410),
+      updated_at: ts(9),
+    },
+    {
+      id: 'chan_wins',
+      tenant_id: tenantId,
+      slug: 'wins',
+      name: '#wins',
+      kind: 'channel',
+      topic: 'Signed agreements, booked demos, and closed-won celebrations',
+      member_emails: FOUNDER_EMAILS,
+      pinned: false,
+      created_by: 'yanezsondagur@gmail.com',
+      created_at: ts(405),
+      updated_at: ts(30),
+    },
+    {
+      id: 'chan_skills',
+      tenant_id: tenantId,
+      slug: 'rain-skills',
+      name: '#rain-skills',
+      kind: 'channel',
+      topic: 'Signed Rain playbooks and Selix prompt craft',
+      member_emails: FOUNDER_EMAILS,
+      pinned: false,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(400),
+      updated_at: ts(55),
+    },
+    {
+      id: 'dm_tony_vincent',
+      tenant_id: tenantId,
+      slug: 'dm-vincent',
+      name: 'Vincent Maquis',
+      kind: 'dm',
+      topic: 'Direct message',
+      member_emails: ['tony.walteur@gmail.com', 'vincent.maquis@gmail.com'],
+      pinned: false,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(390),
+      updated_at: ts(40),
+    },
+    {
+      id: 'dm_tony_yanez',
+      tenant_id: tenantId,
+      slug: 'dm-yanez',
+      name: 'Yanez Sondagur',
+      kind: 'dm',
+      topic: 'Direct message',
+      member_emails: ['tony.walteur@gmail.com', 'yanezsondagur@gmail.com'],
+      pinned: false,
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(385),
+      updated_at: ts(48),
+    },
+    {
+      id: 'dm_selix',
+      tenant_id: tenantId,
+      slug: 'dm-selix',
+      name: 'Selix AI',
+      kind: 'dm',
+      topic: 'Direct AI copilot thread powered by LM Studio & Edge AI',
+      member_emails: FOUNDER_EMAILS,
+      pinned: true,
+      created_by: 'selix@elephant.rain',
+      created_at: ts(380),
+      updated_at: ts(12),
+    },
+  ];
+
+  for (const ch of channels) {
+    await putRecord(d1, tenantId, 'channels', ch.id, ch, {
+      isSample: true,
+      createdAt: ch.created_at,
+      updatedAt: ch.updated_at,
+    });
+  }
+
+  const messages: MacroChannelMessage[] = [
+    // #deals - active enterprise threads with inline spines
+    {
+      id: 'msg_deals_spendesk_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Thomas Mercier reviewed our security brief for @Spendesk EMEA RevOps & Approval Governance ($96k). Procurement asked for the mutual NDA + MSA bundle today so we can lock Q2 signature.',
+      mentions: [
+        {
+          kind: 'deal',
+          id: 'deal_sample_spendesk',
+          label: 'Spendesk EMEA RevOps & Approval Governance',
+          subtitle: '$96,000 | proposal',
+          href: '/gtm/crm?deal=deal_sample_spendesk',
+        },
+        {
+          kind: 'company',
+          id: 'co_sample_spendesk',
+          label: 'Spendesk',
+          subtitle: 'FinTech | Fit 88',
+          href: '/gtm/crm?company=co_sample_spendesk',
+        },
+        {
+          kind: 'envelope',
+          id: 'env_spendesk_msa',
+          label: 'Spendesk Enterprise MSA + DPA',
+          subtitle: 'DocuSign Studio',
+          href: '/sign',
+        },
+      ],
+      reactions: [
+        { emoji: '🔥', users: ['Tony Walteur', 'Vincent Maquis'] },
+        { emoji: '⚡', users: ['Tony Walteur'] },
+      ],
+      attachments: [
+        {
+          kind: 'envelope',
+          label: 'Open Spendesk Agreement in DocuSign Studio',
+          href: '/sign',
+        },
+      ],
+      converted_task_id: 'task_spendesk_msa',
+      created_at: ts(92),
+      updated_at: ts(92),
+    },
+    {
+      id: 'msg_deals_spendesk_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_spendesk_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Nice momentum. Let us split DocuSign Studio beside this channel, attach the Spendesk bespoke landing page with the compliance reel, and send the signing link before 16:00 CET.',
+      mentions: [
+        {
+          kind: 'landing',
+          id: 'land_spendesk_exec',
+          label: 'Spendesk Executive Briefing Page',
+          subtitle: 'Landing Studio',
+          href: '/landings',
+        },
+      ],
+      reactions: [{ emoji: '✅', users: ['Yanez Sondagur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(84),
+      updated_at: ts(84),
+    },
+    {
+      id: 'msg_deals_spendesk_r2',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_spendesk_root',
+      author_id: 'selix@elephant.rain',
+      author_name: 'Selix AI',
+      author_email: 'selix@elephant.rain',
+      author_role: 'ai',
+      body: 'Checked Spendesk observation log: finance and procurement require verifiable SHA-256 approval trails. Highlighted the audit chain verification and GDPR erasure tombstone section in the Enterprise AI Briefing Template.',
+      mentions: [
+        {
+          kind: 'doc',
+          id: 'doc_enterprise_briefing',
+          label: 'Enterprise AI Briefing Template',
+          subtitle: 'Deal Craft',
+          href: '/docs?doc=doc_enterprise_briefing',
+        },
+      ],
+      reactions: [{ emoji: '👏', users: ['Yanez Sondagur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(79),
+      updated_at: ts(79),
+    },
+    {
+      id: 'msg_deals_alan_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: null,
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Camille Laurent at @Alan replied positively to our Paris enterprise proof workflow. Moving @Alan Multi-Country Commercial Proof Hub ($78k) into discovery prep for Tuesday afternoon CET.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_alan',
+          label: 'Alan',
+          subtitle: 'InsurTech | Fit 91',
+          href: '/gtm/crm?company=co_sample_alan',
+        },
+        {
+          kind: 'deal',
+          id: 'deal_sample_alan',
+          label: 'Alan Multi-Country Commercial Proof Hub',
+          subtitle: '$78,000 | sql',
+          href: '/gtm/crm?deal=deal_sample_alan',
+        },
+      ],
+      reactions: [{ emoji: '🔥', users: ['Tony Walteur', 'Yanez Sondagur'] }],
+      attachments: [],
+      converted_task_id: 'task_alan_landing',
+      created_at: ts(38),
+      updated_at: ts(38),
+    },
+    {
+      id: 'msg_deals_alan_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_deals',
+      parent_id: 'msg_deals_alan_root',
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'I sent Camille our /book/founders-discovery slot link from Unified Inbox and queued a tailored Alan briefing deck in Landing Studio.',
+      mentions: [],
+      reactions: [{ emoji: '⚡', users: ['Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(19),
+      updated_at: ts(19),
+    },
+
+    // #gtm-outbound - Aria bridge + approvals
+    {
+      id: 'msg_outbound_aria_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_outbound',
+      parent_id: null,
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Aria LinkedIn Bridge synced 14 high-fit EMEA FinTech profiles under safe daily warmup pacing. Two drafts for @Qonto (Claire Moreau) are waiting in the approval queue with 100% Humanizer pass.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_qonto',
+          label: 'Qonto',
+          subtitle: 'FinTech | Fit 94',
+          href: '/gtm/crm?company=co_sample_qonto',
+        },
+        {
+          kind: 'doc',
+          id: 'doc_aria_safety',
+          label: 'LinkedIn Aria Bridge Safety Policy',
+          subtitle: 'Guardrails',
+          href: '/docs?doc=doc_aria_safety',
+        },
+      ],
+      reactions: [
+        { emoji: '✅', users: ['Vincent Maquis', 'Yanez Sondagur'] },
+        { emoji: '🔥', users: ['Tony Walteur'] },
+      ],
+      attachments: [],
+      converted_task_id: 'task_approve_qonto_drafts',
+      created_at: ts(65),
+      updated_at: ts(65),
+    },
+    {
+      id: 'msg_outbound_aria_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_outbound',
+      parent_id: 'msg_outbound_aria_root',
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Reviewed the Qonto observation quote on multi-country RevOps hiring. Approving the email step now and keeping LinkedIn DM on assisted-manual cadence.',
+      mentions: [],
+      reactions: [{ emoji: '👏', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(52),
+      updated_at: ts(52),
+    },
+    {
+      id: 'msg_outbound_aria_r2',
+      tenant_id: tenantId,
+      channel_id: 'chan_outbound',
+      parent_id: 'msg_outbound_aria_root',
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Also tagged @Payhawk in the GDPR objection sequence after Hannah asked about tenant SQLite isolation. Let us pair it with the 90-second architecture proof video.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_payhawk',
+          label: 'Payhawk',
+          subtitle: 'FinTech | Fit 86',
+          href: '/gtm/crm?company=co_sample_payhawk',
+        },
+      ],
+      reactions: [{ emoji: '⚡', users: ['Tony Walteur', 'Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(33),
+      updated_at: ts(33),
+    },
+
+    // #general - founders daily rhythm
+    {
+      id: 'msg_general_rhythm_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_general',
+      parent_id: null,
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Morning team. Elephant Macro OS is live across Chat, Docs, Tasks, Calendar, CRM, Landings, and DocuSign. Press \\ anytime to tile two workspaces side by side or C to create anything instantly.',
+      mentions: [
+        {
+          kind: 'doc',
+          id: 'doc_founder_cadence',
+          label: 'Founder Weekly Operating Cadence',
+          subtitle: 'Operations',
+          href: '/docs?doc=doc_founder_cadence',
+        },
+      ],
+      reactions: [
+        { emoji: '🔥', users: ['Tony Walteur', 'Vincent Maquis', 'Yanez Sondagur'] },
+        { emoji: '👏', users: ['Vincent Maquis'] },
+      ],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(140),
+      updated_at: ts(140),
+    },
+    {
+      id: 'msg_general_rhythm_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_general',
+      parent_id: 'msg_general_rhythm_root',
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Having #deals on the left and CRM Pipeline on the right cuts context switching to zero. Ready for our 10:00 founder standup.',
+      mentions: [],
+      reactions: [{ emoji: '✅', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(125),
+      updated_at: ts(125),
+    },
+
+    // #wins - booked meetings & signed deals
+    {
+      id: 'msg_wins_qonto_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_wins',
+      parent_id: null,
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Booked discovery call with Julien Delacroix (Head of Enterprise Sales at @Qonto) through /book/founders-discovery! Deal @Qonto Pan-European Enterprise Outbound ($62k) moved cleanly to meeting_booked.',
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_qonto',
+          label: 'Qonto',
+          subtitle: 'FinTech | Fit 94',
+          href: '/gtm/crm?company=co_sample_qonto',
+        },
+        {
+          kind: 'deal',
+          id: 'deal_sample_qonto',
+          label: 'Qonto Pan-European Enterprise Outbound',
+          subtitle: '$62,000 | meeting_booked',
+          href: '/gtm/crm?deal=deal_sample_qonto',
+        },
+      ],
+      reactions: [
+        { emoji: '🔥', users: ['Tony Walteur', 'Yanez Sondagur'] },
+        { emoji: '👏', users: ['Tony Walteur', 'Vincent Maquis', 'Yanez Sondagur'] },
+      ],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(110),
+      updated_at: ts(110),
+    },
+    {
+      id: 'msg_wins_qonto_r1',
+      tenant_id: tenantId,
+      channel_id: 'chan_wins',
+      parent_id: 'msg_wins_qonto_root',
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Huge win. Let us send Julien the Qonto screening reel right before the call so he sees the proof room live.',
+      mentions: [],
+      reactions: [{ emoji: '⚡', users: ['Vincent Maquis'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(98),
+      updated_at: ts(98),
+    },
+
+    // #rain-skills
+    {
+      id: 'msg_skills_root',
+      tenant_id: tenantId,
+      channel_id: 'chan_skills',
+      parent_id: null,
+      author_id: 'tony.walteur@gmail.com',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      author_role: 'founder',
+      body: 'Pinned `rain.elephant.fintech-vertical-playbook@1.0.0` and `rain.elephant.enterprise-objection-handler@1.0.0` into @Rain Q2 Outbound Playbook. Both pass Ed25519 signature verification and zero-AI-cliche lint.',
+      mentions: [
+        {
+          kind: 'doc',
+          id: 'doc_q2_outbound',
+          label: 'Rain Q2 Outbound Playbook',
+          subtitle: 'GTM Playbooks',
+          href: '/docs?doc=doc_q2_outbound',
+        },
+      ],
+      reactions: [{ emoji: '✅', users: ['Vincent Maquis', 'Yanez Sondagur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(75),
+      updated_at: ts(75),
+    },
+
+    // DMs
+    {
+      id: 'msg_dm_vincent_1',
+      tenant_id: tenantId,
+      channel_id: 'dm_tony_vincent',
+      parent_id: null,
+      author_id: 'vincent.maquis@gmail.com',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      author_role: 'founder',
+      body: 'Can we run a 25-minute review of the Qonto discovery agenda right after lunch? Time-blocked it on the shared calendar.',
+      mentions: [],
+      reactions: [{ emoji: '✅', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(44),
+      updated_at: ts(44),
+    },
+    {
+      id: 'msg_dm_yanez_1',
+      tenant_id: tenantId,
+      channel_id: 'dm_tony_yanez',
+      parent_id: null,
+      author_id: 'yanezsondagur@gmail.com',
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      author_role: 'founder',
+      body: 'Just refreshed the Spendesk redline notes. Ready to push the final MSA envelope in DocuSign Studio once you give thumbs up.',
+      mentions: [],
+      reactions: [{ emoji: '🔥', users: ['Tony Walteur'] }],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(50),
+      updated_at: ts(50),
+    },
+    {
+      id: 'msg_dm_selix_1',
+      tenant_id: tenantId,
+      channel_id: 'dm_selix',
+      parent_id: null,
+      author_id: 'selix@elephant.rain',
+      author_name: 'Selix AI',
+      author_email: 'selix@elephant.rain',
+      author_role: 'ai',
+      body: 'Ready when you are. Ask me anything about live CRM pipeline ($284k across 4 deals), Rain skill routing, meeting prep, or type @Selix inside any channel for a grounded thread reply.',
+      mentions: [
+        {
+          kind: 'agent',
+          id: 'selix',
+          label: 'Selix AI',
+          subtitle: 'Rain GTM Copilot',
+          href: '/gtm/agent',
+        },
+      ],
+      reactions: [],
+      attachments: [],
+      converted_task_id: null,
+      created_at: ts(15),
+      updated_at: ts(15),
+    },
+  ];
+
+  for (const msg of messages) {
+    await putRecord(d1, tenantId, 'channel_messages', msg.id, msg, {
+      isSample: true,
+      createdAt: msg.created_at,
+      updatedAt: msg.updated_at,
+    });
+  }
+
+  const docs: MacroDoc[] = [
+    {
+      id: 'doc_q2_outbound',
+      tenant_id: tenantId,
+      title: 'Rain Q2 Outbound Playbook',
+      folder: 'GTM Playbooks',
+      tags: ['outbound', 'rain-skills', 'emea-fintech'],
+      content_md: `# Rain Q2 Outbound Playbook
+
+## Core Thesis
+Lead every EMEA FinTech and InsurTech conversation with verifiable public account observations, zero AI cliches, and one clear 20-minute booking link (\`/book/founders-discovery\`).
+
+## Pinned Rain Skills
+- \`rain.elephant.fintech-vertical-playbook@1.0.0\`
+- \`rain.elephant.concise-email-framework@1.0.0\`
+- \`rain.elephant.linkedin-human-etiquette@1.0.0\`
+
+## Sequence Cadence
+| Day | Channel | Objective | Guardrail |
+| --- | --- | --- | --- |
+| Day 1 | Email | Cited observation + concise offer | <= 115 words, SHA-256 human approval |
+| Day 3 | LinkedIn | Peer founder note via Aria Bridge | Assisted-manual cap <= 15/day |
+| Day 6 | Email | Tailored Landing Page + Vision proof reel | Personalized \`/p/:slug\` URL |
+
+> Callout: Always attach at least one verbatim observation URL before queuing approval.
+
+/prompt Summarize our highest-fit Q2 FinTech accounts and recommend this week's top 3 outreach actions.`,
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_qonto',
+          label: 'Qonto',
+          subtitle: 'FinTech | Fit 94',
+          href: '/gtm/crm?company=co_sample_qonto',
+        },
+        {
+          kind: 'company',
+          id: 'co_sample_alan',
+          label: 'Alan',
+          subtitle: 'InsurTech | Fit 91',
+          href: '/gtm/crm?company=co_sample_alan',
+        },
+      ],
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      updated_by: 'Tony Walteur',
+      pinned: true,
+      created_at: ts(300),
+      updated_at: ts(45),
+    },
+    {
+      id: 'doc_enterprise_briefing',
+      tenant_id: tenantId,
+      title: 'Enterprise AI Briefing Template',
+      folder: 'Deal Craft',
+      tags: ['enterprise', 'meddpicc', 'closing'],
+      content_md: `# Enterprise AI Briefing Template
+
+## 1. Executive Context
+- **Account:** Target Enterprise Account
+- **Economic Buyer:** CRO / VP Revenue Operations / CISO
+- **Trigger Signal:** Multi-country expansion or procurement governance upgrade
+
+## 2. Glass-Box Security & Sovereignty Proof
+- Tenant-isolated edge SQLite persistence with cryptographic audit hash chain
+- Explicit human approval hashes before any external dispatch
+- Local GPU LM Studio support with seamless edge fallback
+- One-click GDPR erasure with suppression tombstones
+
+## 3. Closing Bundle Checklist
+- [ ] Publish bespoke Landing Page (\`/landings\`) with Vision proof reel
+- [ ] Confirm executive walkthrough via \`/book/founders-discovery\`
+- [ ] Send Mutual NDA + MSA envelope via DocuSign Studio (\`/sign\`)
+
+/prompt Draft a 5-bullet executive briefing tailored for Spendesk procurement and security review.`,
+      mentions: [
+        {
+          kind: 'deal',
+          id: 'deal_sample_spendesk',
+          label: 'Spendesk EMEA RevOps & Approval Governance',
+          subtitle: '$96,000 | proposal',
+          href: '/gtm/crm?deal=deal_sample_spendesk',
+        },
+      ],
+      author_name: 'Yanez Sondagur',
+      author_email: 'yanezsondagur@gmail.com',
+      updated_by: 'Yanez Sondagur',
+      pinned: true,
+      created_at: ts(260),
+      updated_at: ts(60),
+    },
+    {
+      id: 'doc_founder_cadence',
+      tenant_id: tenantId,
+      title: 'Founder Weekly Operating Cadence',
+      folder: 'Operations',
+      tags: ['founders', 'cadence', 'macro-os'],
+      content_md: `# Founder Weekly Operating Cadence
+
+## Daily 15-Minute Command Rhythm (09:30 CET)
+1. **Inbox & Signals:** Clear Unified Inbox interested replies and objections first.
+2. **Approval Queue:** Review and sign pending Email and LinkedIn drafts.
+3. **Pipeline Split View:** Open \`#deals\` on the left and CRM Pipeline on the right (\`\\\`).
+4. **Calendar Blocks:** Time-block top 2 closing tasks directly on the weekly grid.
+
+## Weekly Focus Ownership
+- **Tony Walteur:** Product velocity, Selix AI briefs, enterprise architecture demos.
+- **Vincent Maquis:** FinTech discovery calls, Qonto & Alan expansion, Rain skill curation.
+- **Yanez Sondagur:** Procurement security packets, DocuSign closing, Spendesk MSA.
+
+/prompt Generate today's founder standup priorities from active deals and open tasks.`,
+      mentions: [
+        {
+          kind: 'channel',
+          id: 'chan_general',
+          label: '#general',
+          subtitle: 'Team Chat',
+          href: '/chat?channel=chan_general',
+        },
+      ],
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      updated_by: 'Tony Walteur',
+      pinned: false,
+      created_at: ts(220),
+      updated_at: ts(80),
+    },
+    {
+      id: 'doc_aria_safety',
+      tenant_id: tenantId,
+      title: 'LinkedIn Aria Bridge Safety Policy',
+      folder: 'Guardrails',
+      tags: ['linkedin', 'aria', 'deliverability', 'compliance'],
+      content_md: `# LinkedIn Aria Bridge Safety Policy
+
+## Assisted-Manual Operating Rules
+- Every LinkedIn invite and DM requires explicit founder consent and human approval.
+- Long-lived \`elbr_\` Bearer tokens are stored strictly as SHA-256 hashes server-side.
+- Automatic DM-to-Invite fallback engages whenever a prospect is not yet a 1st-degree connection.
+
+## Daily Velocity Ceilings
+| Warmup Stage | Max Invites / Day | Max DMs / Day | Quarantine Trigger |
+| --- | --- | --- | --- |
+| Days 1 to 7 | 8 | 10 | Any restriction warning |
+| Days 8 to 21 | 15 | 20 | 2+ rate-limit signals |
+| Mature (22+) | 22 | 35 | Immediate manual pause |
+
+> Reminder: Never bypass human review dwell checks or bulk-blast unverified contacts.
+
+/prompt Audit our current outbound policy against EMEA enterprise deliverability best practices.`,
+      mentions: [
+        {
+          kind: 'channel',
+          id: 'chan_outbound',
+          label: '#gtm-outbound',
+          subtitle: 'Team Chat',
+          href: '/chat?channel=chan_outbound',
+        },
+      ],
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      updated_by: 'Tony Walteur',
+      pinned: false,
+      created_at: ts(190),
+      updated_at: ts(110),
+    },
+  ];
+
+  for (const doc of docs) {
+    await putRecord(d1, tenantId, 'workspace_docs', doc.id, doc, {
+      isSample: true,
+      createdAt: doc.created_at,
+      updatedAt: doc.updated_at,
+    });
+  }
+
+  const tasks: MacroTask[] = [
+    {
+      id: 'task_spendesk_msa',
+      tenant_id: tenantId,
+      title: 'Send Spendesk MSA + DPA envelope via DocuSign Studio',
+      description:
+        'Attach mutual NDA + MSA bundle for Thomas Mercier and link bespoke compliance briefing page before 16:00 CET.',
+      status: 'in_progress',
+      priority: 'urgent',
+      assignee_name: 'Yanez Sondagur',
+      assignee_email: 'yanezsondagur@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 0),
+      scheduled_slot: {
+        start_time: isoAtDayHour(nowMs, 0, 14, 0),
+        end_time: isoAtDayHour(nowMs, 0, 15, 0),
+        duration_minutes: 60,
+      },
+      source_ref: {
+        kind: 'chat',
+        id: 'msg_deals_spendesk_root',
+        label: '#deals thread',
+        href: '/chat?channel=chan_deals',
+      },
+      tags: ['closing', 'docusign', 'spendesk'],
+      mentions: [
+        {
+          kind: 'deal',
+          id: 'deal_sample_spendesk',
+          label: 'Spendesk EMEA RevOps & Approval Governance',
+          subtitle: '$96,000 | proposal',
+          href: '/gtm/crm?deal=deal_sample_spendesk',
+        },
+      ],
+      created_by: 'yanezsondagur@gmail.com',
+      created_at: ts(88),
+      updated_at: ts(25),
+    },
+    {
+      id: 'task_alan_landing',
+      tenant_id: tenantId,
+      title: 'Publish personalized Alan executive landing page & proof reel',
+      description:
+        'Tailor Rain Soul theme with InsurTech privacy proof, Vision walkthrough clip, and Camille discovery slot.',
+      status: 'in_progress',
+      priority: 'high',
+      assignee_name: 'Tony Walteur',
+      assignee_email: 'tony.walteur@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 1),
+      scheduled_slot: {
+        start_time: isoAtDayHour(nowMs, 1, 10, 0),
+        end_time: isoAtDayHour(nowMs, 1, 11, 0),
+        duration_minutes: 60,
+      },
+      source_ref: {
+        kind: 'deal',
+        id: 'deal_sample_alan',
+        label: 'Alan Commercial Proof Hub',
+        href: '/gtm/crm?deal=deal_sample_alan',
+      },
+      tags: ['landings', 'alan', 'proof'],
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_alan',
+          label: 'Alan',
+          subtitle: 'InsurTech | Fit 91',
+          href: '/gtm/crm?company=co_sample_alan',
+        },
+      ],
+      created_by: 'vincent.maquis@gmail.com',
+      created_at: ts(36),
+      updated_at: ts(18),
+    },
+    {
+      id: 'task_qonto_discovery_prep',
+      tenant_id: tenantId,
+      title: 'Prep Qonto discovery scorecard & screening reel for Julien',
+      description:
+        'Review pan-European RevOps observations and verify 3-minute Vision customer proof playlist before call.',
+      status: 'todo',
+      priority: 'high',
+      assignee_name: 'Vincent Maquis',
+      assignee_email: 'vincent.maquis@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 1),
+      scheduled_slot: {
+        start_time: isoAtDayHour(nowMs, 1, 15, 0),
+        end_time: isoAtDayHour(nowMs, 1, 15, 45),
+        duration_minutes: 45,
+      },
+      source_ref: {
+        kind: 'deal',
+        id: 'deal_sample_qonto',
+        label: 'Qonto Enterprise Outbound',
+        href: '/gtm/crm?deal=deal_sample_qonto',
+      },
+      tags: ['discovery', 'qonto'],
+      mentions: [
+        {
+          kind: 'deal',
+          id: 'deal_sample_qonto',
+          label: 'Qonto Pan-European Enterprise Outbound',
+          subtitle: '$62,000 | meeting_booked',
+          href: '/gtm/crm?deal=deal_sample_qonto',
+        },
+      ],
+      created_by: 'vincent.maquis@gmail.com',
+      created_at: ts(70),
+      updated_at: ts(35),
+    },
+    {
+      id: 'task_approve_qonto_drafts',
+      tenant_id: tenantId,
+      title: 'Review and approve pending Qonto email & LinkedIn drafts',
+      description:
+        'Check citation links and SHA-256 approval scopes in Outbound Studio before releasing afternoon send window.',
+      status: 'todo',
+      priority: 'medium',
+      assignee_name: 'Tony Walteur',
+      assignee_email: 'tony.walteur@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 0),
+      scheduled_slot: null,
+      source_ref: {
+        kind: 'chat',
+        id: 'msg_outbound_aria_root',
+        label: '#gtm-outbound thread',
+        href: '/chat?channel=chan_outbound',
+      },
+      tags: ['outbound', 'approvals'],
+      mentions: [],
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(60),
+      updated_at: ts(60),
+    },
+    {
+      id: 'task_payhawk_gdpr_packet',
+      tenant_id: tenantId,
+      title: 'Share GDPR isolation architecture brief with Hannah at Payhawk',
+      description:
+        'Send concise response from Unified Inbox detailing tenant-isolated SQLite, audit chain, and one-click erasure.',
+      status: 'todo',
+      priority: 'medium',
+      assignee_name: 'Yanez Sondagur',
+      assignee_email: 'yanezsondagur@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, 2),
+      scheduled_slot: null,
+      source_ref: {
+        kind: 'doc',
+        id: 'doc_enterprise_briefing',
+        label: 'Enterprise AI Briefing Template',
+        href: '/docs?doc=doc_enterprise_briefing',
+      },
+      tags: ['security', 'payhawk'],
+      mentions: [
+        {
+          kind: 'company',
+          id: 'co_sample_payhawk',
+          label: 'Payhawk',
+          subtitle: 'FinTech | Fit 86',
+          href: '/gtm/crm?company=co_sample_payhawk',
+        },
+      ],
+      created_by: 'yanezsondagur@gmail.com',
+      created_at: ts(50),
+      updated_at: ts(50),
+    },
+    {
+      id: 'task_rain_skills_verify',
+      tenant_id: tenantId,
+      title: 'Verify Q2 Rain skill signatures and royalty metering',
+      description:
+        'Confirm all 10 Rain catalog skills pass Ed25519 signature verification and zero-capability WASM scoring checks.',
+      status: 'done',
+      priority: 'low',
+      assignee_name: 'Vincent Maquis',
+      assignee_email: 'vincent.maquis@gmail.com',
+      due_date: dateOnlyAtOffset(nowMs, -1),
+      scheduled_slot: null,
+      source_ref: {
+        kind: 'doc',
+        id: 'doc_q2_outbound',
+        label: 'Rain Q2 Outbound Playbook',
+        href: '/docs?doc=doc_q2_outbound',
+      },
+      tags: ['rain-skills', 'audit'],
+      mentions: [],
+      created_by: 'tony.walteur@gmail.com',
+      created_at: ts(180),
+      updated_at: ts(90),
+    },
+  ];
+
+  for (const task of tasks) {
+    await putRecord(d1, tenantId, 'workspace_tasks', task.id, task, {
+      isSample: true,
+      createdAt: task.created_at,
+      updatedAt: task.updated_at,
+    });
+  }
+}
+
+/**
+ * Handles all `/macro/*` collaborative workspace routes inside the embedded GTM router.
+ * Returns `null` for non-`/macro/` paths so the parent router continues dispatching.
+ */
+export async function handleMacroWorkspaceRoute(opts: {
+  c: Context<AppEnv>;
+  d1: D1Database;
+  tenantId: string;
+  user: StaffUser;
+  method: string;
+  path: string;
+  nowMs: number;
+  ai?: MacroAiRunner | undefined;
+}): Promise<Response | null> {
+  const { c, d1, tenantId, user, method, path, nowMs, ai } = opts;
+  if (!path.startsWith('/macro/')) return null;
+
+  // Guarantee collaborative workspace records exist even for tenants initialized before Macro OS.
+  await seedMacroWorkspace(d1, tenantId, nowMs);
+
+  const nowStr = nowIso(nowMs);
+  const segs = path.split('/').filter(Boolean); // ['macro', ...]
+  const url = new URL(c.req.url);
+  const actorName = displayNameForUser(user);
+
+  // =========================================================================
+  // 1. Channels: GET / POST /macro/channels
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'channels') {
+    if (method === 'GET') {
+      const [channels, allMessages] = await Promise.all([
+        listRecords<MacroChannel>(d1, tenantId, 'channels'),
+        listRecords<MacroChannelMessage>(d1, tenantId, 'channel_messages'),
+      ]);
+
+      const summaries: MacroChannelSummary[] = channels.map((ch) => {
+        const msgs = allMessages
+          .filter((m) => m.channel_id === ch.id)
+          .sort((a, b) => a.created_at.localeCompare(b.created_at));
+        const latest = msgs[msgs.length - 1] ?? null;
+        const threadCount = msgs.filter((m) => m.parent_id !== null).length;
+        const recentThreshold = nowMs - 45 * 60_000;
+        const unreadCount = msgs.filter(
+          (m) =>
+            m.author_email.toLowerCase() !== user.email.toLowerCase() &&
+            Date.parse(m.created_at) >= recentThreshold,
+        ).length;
+
+        return {
+          ...ch,
+          message_count: msgs.length,
+          thread_count: threadCount,
+          unread_count: unreadCount,
+          latest_message_preview: latest ? latest.body.slice(0, 120) : null,
+          latest_message_at: latest?.created_at ?? ch.updated_at,
+          latest_author: latest?.author_name ?? null,
+        };
+      });
+
+      summaries.sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === 'channel' ? -1 : 1;
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+
+      return jsonRes(summaries);
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        name?: string;
+        kind?: 'channel' | 'dm';
+        topic?: string;
+        member_emails?: string[];
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+      const rawName = body.name?.trim() ?? '';
+      if (!rawName) return errorRes(400, 'validation_error', 'Channel name is required.');
+
+      const kind: 'channel' | 'dm' = body.kind === 'dm' ? 'dm' : 'channel';
+      const slug = slugifyChannelName(rawName);
+      const formattedName =
+        kind === 'channel'
+          ? rawName.startsWith('#')
+            ? rawName.toLowerCase().replace(/\s+/g, '-')
+            : `#${slug}`
+          : rawName;
+
+      const channel: MacroChannel = {
+        id: newPrefixedId(kind === 'dm' ? 'dm' : 'chan'),
+        tenant_id: tenantId,
+        slug,
+        name: formattedName,
+        kind,
+        topic: body.topic?.trim() || (kind === 'dm' ? 'Direct message' : 'Team discussion'),
+        member_emails:
+          Array.isArray(body.member_emails) && body.member_emails.length > 0
+            ? body.member_emails
+            : [...FOUNDER_EMAILS],
+        pinned: false,
+        created_by: user.email,
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'channels', channel.id, channel, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'macro.channel_created',
+        actorId: user.email,
+        entityType: 'channel',
+        entityId: channel.id,
+        payload: { name: channel.name, kind: channel.kind },
+        createdAt: nowStr,
+      });
+
+      return jsonRes(channel, 201);
+    }
+  }
+
+  // =========================================================================
+  // 2. Channel Messages: GET / POST /macro/channels/:id/messages
+  // =========================================================================
+  if (segs.length === 4 && segs[1] === 'channels' && segs[3] === 'messages') {
+    const channelId = segs[2]!;
+    const channel = await getRecord<MacroChannel>(d1, tenantId, 'channels', channelId);
+    if (!channel) return errorRes(404, 'not_found', 'Channel not found.');
+
+    if (method === 'GET') {
+      const all = await listRecords<MacroChannelMessage>(d1, tenantId, 'channel_messages');
+      const channelMsgs = all
+        .filter((m) => m.channel_id === channelId)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+      const roots: MacroChannelMessage[] = [];
+      const repliesByParent = new Map<string, MacroChannelMessage[]>();
+      for (const msg of channelMsgs) {
+        if (!msg.parent_id) {
+          roots.push(msg);
+        } else {
+          const list = repliesByParent.get(msg.parent_id) ?? [];
+          list.push(msg);
+          repliesByParent.set(msg.parent_id, list);
+        }
+      }
+
+      const threads: MacroMessageThread[] = roots.map((root) => ({
+        root,
+        replies: repliesByParent.get(root.id) ?? [],
+      }));
+
+      return jsonRes({
+        channel,
+        messages: channelMsgs,
+        threads,
+      });
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        body?: string;
+        parent_id?: string | null;
+        mentions?: unknown;
+        attachments?: unknown;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+      const text = body.body?.trim() ?? '';
+      if (!text) return errorRes(400, 'validation_error', 'Message body is required.');
+
+      let parentId: string | null = body.parent_id?.trim() || null;
+      if (parentId) {
+        const parentMsg = await getRecord<MacroChannelMessage>(
+          d1,
+          tenantId,
+          'channel_messages',
+          parentId,
+        );
+        if (!parentMsg || parentMsg.channel_id !== channelId) {
+          return errorRes(404, 'not_found', 'Parent thread message not found.');
+        }
+        // Keep threads cleanly 1-level deep under the root message for curved spine display
+        parentId = parentMsg.parent_id ?? parentMsg.id;
+      }
+
+      const message: MacroChannelMessage = {
+        id: newPrefixedId('msg'),
+        tenant_id: tenantId,
+        channel_id: channelId,
+        parent_id: parentId,
+        author_id: user.id || user.email,
+        author_name: actorName,
+        author_email: user.email,
+        author_role: 'founder',
+        body: stripEmDashes(text),
+        mentions: sanitizeMentions(body.mentions),
+        reactions: [],
+        attachments: sanitizeAttachments(body.attachments),
+        converted_task_id: null,
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'channel_messages', message.id, message, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await putRecord(
+        d1,
+        tenantId,
+        'channels',
+        channel.id,
+        { ...channel, updated_at: nowStr },
+        { createdAt: channel.created_at, updatedAt: nowStr },
+      );
+
+      // Trigger instant threaded AI reply when @Selix, /brief, /selix, or in dm_selix
+      const lower = text.toLowerCase();
+      const wantsSelix =
+        channelId === 'dm_selix' ||
+        /@selix\b/i.test(text) ||
+        lower.startsWith('/brief') ||
+        lower.startsWith('/selix');
+
+      let aiReply: MacroChannelMessage | null = null;
+      if (wantsSelix) {
+        const snapshot = await gatherWorkspaceSnapshot(d1, tenantId);
+        const grounded = buildGroundedChatReply(text, channel.name, snapshot);
+        const contextLines = [
+          `Channel: ${channel.name} (${channel.topic})`,
+          `Active deals (${snapshot.deals.length}): ${snapshot.deals
+            .slice(0, 5)
+            .map((d) => `${d.title} ${formatMoneyUsd(d.amount_minor)} [${d.stage}]`)
+            .join('; ')}`,
+          `Open tasks (${snapshot.tasks.filter((t) => t.status !== 'done').length}): ${snapshot.tasks
+            .filter((t) => t.status !== 'done')
+            .slice(0, 4)
+            .map((t) => `${t.title} (${t.assignee_name})`)
+            .join('; ')}`,
+          `Envelopes: ${snapshot.envelopes.length}, Landings: ${snapshot.landings.length}`,
+        ].join('\n');
+
+        const aiText = await runEdgeAiText(
+          ai,
+          'You are Selix AI inside Elephant Macro OS for Rain founders (Tony, Vincent, Yanez). Give concise, direct, actionable GTM advice grounded in the provided live CRM data. Never use em dashes or fluff.',
+          `${contextLines}\n\nFounder message from ${actorName}:\n${text}`,
+        );
+
+        const aiTs = nowIso(nowMs + 500);
+        aiReply = {
+          id: newPrefixedId('msg'),
+          tenant_id: tenantId,
+          channel_id: channelId,
+          parent_id: parentId ?? message.id,
+          author_id: 'selix@elephant.rain',
+          author_name: 'Selix AI',
+          author_email: 'selix@elephant.rain',
+          author_role: 'ai',
+          body: aiText ?? grounded.body,
+          mentions: grounded.mentions,
+          reactions: [],
+          attachments: [],
+          converted_task_id: null,
+          created_at: aiTs,
+          updated_at: aiTs,
+        };
+
+        await putRecord(d1, tenantId, 'channel_messages', aiReply.id, aiReply, {
+          isSample: false,
+          createdAt: aiTs,
+          updatedAt: aiTs,
+        });
+      }
+
+      return jsonRes({ message, ai_reply: aiReply }, 201);
+    }
+  }
+
+  // =========================================================================
+  // 3. Message Reactions: POST /macro/messages/:id/react
+  // =========================================================================
+  if (segs.length === 4 && segs[1] === 'messages' && segs[3] === 'react' && method === 'POST') {
+    const msgId = segs[2]!;
+    const msg = await getRecord<MacroChannelMessage>(d1, tenantId, 'channel_messages', msgId);
+    if (!msg) return errorRes(404, 'not_found', 'Message not found.');
+
+    const body = await readJsonBody<{ emoji?: string }>(c);
+    const emoji = body?.emoji?.trim() ?? '';
+    if (!emoji) return errorRes(400, 'validation_error', 'emoji is required.');
+
+    const reactions = msg.reactions.map((r) => ({ ...r, users: [...r.users] }));
+    const existing = reactions.find((r) => r.emoji === emoji);
+    if (existing) {
+      if (existing.users.includes(actorName)) {
+        existing.users = existing.users.filter((u) => u !== actorName);
+      } else {
+        existing.users.push(actorName);
+      }
+    } else {
+      reactions.push({ emoji, users: [actorName] });
+    }
+
+    const cleaned = reactions.filter((r) => r.users.length > 0);
+    const updated: MacroChannelMessage = {
+      ...msg,
+      reactions: cleaned,
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'channel_messages', msg.id, updated, {
+      createdAt: msg.created_at,
+      updatedAt: nowStr,
+    });
+
+    return jsonRes(updated);
+  }
+
+  // =========================================================================
+  // 4. Convert Message to Task: POST /macro/messages/:id/to-task
+  // =========================================================================
+  if (segs.length === 4 && segs[1] === 'messages' && segs[3] === 'to-task' && method === 'POST') {
+    const msgId = segs[2]!;
+    const msg = await getRecord<MacroChannelMessage>(d1, tenantId, 'channel_messages', msgId);
+    if (!msg) return errorRes(404, 'not_found', 'Message not found.');
+
+    const channel = await getRecord<MacroChannel>(d1, tenantId, 'channels', msg.channel_id);
+    const body = await readJsonBody<{
+      title?: string;
+      priority?: MacroTaskPriority;
+      assignee_name?: string;
+      assignee_email?: string;
+      due_date?: string | null;
+    }>(c);
+
+    const firstSentence = msg.body.split(/[\n.!?]/)[0]?.trim() || msg.body.slice(0, 88);
+    const title = (body?.title?.trim() || firstSentence).slice(0, 120);
+    const assigneeEmail = body?.assignee_email?.trim() || user.email;
+    const assigneeName =
+      body?.assignee_name?.trim() ||
+      FOUNDER_DIRECTORY[assigneeEmail.toLowerCase()] ||
+      actorName;
+
+    const task: MacroTask = {
+      id: newPrefixedId('task'),
+      tenant_id: tenantId,
+      title,
+      description: msg.body,
+      status: 'todo',
+      priority: body?.priority ?? 'high',
+      assignee_name: assigneeName,
+      assignee_email: assigneeEmail,
+      due_date: body?.due_date !== undefined ? body.due_date : dateOnlyAtOffset(nowMs, 1),
+      scheduled_slot: null,
+      source_ref: {
+        kind: 'chat',
+        id: msg.id,
+        label: channel ? `${channel.name} thread` : 'Team Chat',
+        href: `/chat?channel=${encodeURIComponent(msg.channel_id)}&msg=${encodeURIComponent(msg.id)}`,
+      },
+      tags: ['from-chat', channel?.slug ?? 'chat'],
+      mentions: [...msg.mentions],
+      created_by: user.email,
+      created_at: nowStr,
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'workspace_tasks', task.id, task, {
+      isSample: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    });
+
+    const updatedMsg: MacroChannelMessage = {
+      ...msg,
+      converted_task_id: task.id,
+      updated_at: nowStr,
+    };
+    await putRecord(d1, tenantId, 'channel_messages', msg.id, updatedMsg, {
+      createdAt: msg.created_at,
+      updatedAt: nowStr,
+    });
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'macro.task_from_message',
+      actorId: user.email,
+      entityType: 'workspace_task',
+      entityId: task.id,
+      payload: { message_id: msg.id, channel_id: msg.channel_id },
+      createdAt: nowStr,
+    });
+
+    return jsonRes({ task, message: updatedMsg }, 201);
+  }
+
+  // =========================================================================
+  // 5. Macro Docs: GET / POST /macro/docs, PATCH / DELETE /macro/docs/:id, POST /macro/docs/:id/prompt
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'docs') {
+    if (method === 'GET') {
+      const docs = await listRecords<MacroDoc>(d1, tenantId, 'workspace_docs');
+      docs.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.updated_at.localeCompare(a.updated_at);
+      });
+      return jsonRes(docs);
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        title?: string;
+        folder?: string;
+        tags?: string[];
+        content_md?: string;
+        mentions?: unknown;
+        pinned?: boolean;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+
+      const title = body.title?.trim() || 'Untitled Macro Doc';
+      const doc: MacroDoc = {
+        id: newPrefixedId('doc'),
+        tenant_id: tenantId,
+        title: stripEmDashes(title),
+        folder: body.folder?.trim() || 'GTM Playbooks',
+        tags: Array.isArray(body.tags)
+          ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+          : ['workspace'],
+        content_md: stripEmDashes(
+          body.content_md ?? `# ${title}\n\nWrite notes, type / for blocks or /prompt to run AI.\n`,
+        ),
+        mentions: sanitizeMentions(body.mentions),
+        author_name: actorName,
+        author_email: user.email,
+        updated_by: actorName,
+        pinned: Boolean(body.pinned),
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'workspace_docs', doc.id, doc, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'macro.doc_created',
+        actorId: user.email,
+        entityType: 'workspace_doc',
+        entityId: doc.id,
+        payload: { title: doc.title, folder: doc.folder },
+        createdAt: nowStr,
+      });
+
+      return jsonRes(doc, 201);
+    }
+  }
+
+  if (segs.length === 3 && segs[1] === 'docs') {
+    const docId = segs[2]!;
+    const existing = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
+    if (!existing) return errorRes(404, 'not_found', 'Document not found.');
+
+    if (method === 'GET') return jsonRes(existing);
+
+    if (method === 'PATCH') {
+      const body = await readJsonBody<{
+        title?: string;
+        folder?: string;
+        tags?: string[];
+        content_md?: string;
+        mentions?: unknown;
+        pinned?: boolean;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+
+      const updated: MacroDoc = {
+        ...existing,
+        title:
+          body.title !== undefined && body.title.trim()
+            ? stripEmDashes(body.title.trim())
+            : existing.title,
+        folder:
+          body.folder !== undefined && body.folder.trim() ? body.folder.trim() : existing.folder,
+        tags: Array.isArray(body.tags)
+          ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+          : existing.tags,
+        content_md:
+          body.content_md !== undefined ? stripEmDashes(body.content_md) : existing.content_md,
+        mentions: body.mentions !== undefined ? sanitizeMentions(body.mentions) : existing.mentions,
+        pinned: typeof body.pinned === 'boolean' ? body.pinned : existing.pinned,
+        updated_by: actorName,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'workspace_docs', docId, updated, {
+        createdAt: existing.created_at,
+        updatedAt: nowStr,
+      });
+      return jsonRes(updated);
+    }
+
+    if (method === 'DELETE') {
+      await deleteRecord(d1, tenantId, 'workspace_docs', docId);
+      await appendAudit(d1, {
+        tenantId,
+        action: 'macro.doc_deleted',
+        actorId: user.email,
+        entityType: 'workspace_doc',
+        entityId: docId,
+        payload: { title: existing.title },
+        createdAt: nowStr,
+      });
+      return jsonRes({ deleted: true, id: docId });
+    }
+  }
+
+  if (segs.length === 4 && segs[1] === 'docs' && segs[3] === 'prompt' && method === 'POST') {
+    const docId = segs[2]!;
+    const doc = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
+    if (!doc) return errorRes(404, 'not_found', 'Document not found.');
+
+    const body = await readJsonBody<{ prompt?: string; append?: boolean }>(c);
+    if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    const prompt = body.prompt?.trim() ?? '';
+    if (!prompt) return errorRes(400, 'validation_error', 'prompt is required.');
+
+    const snapshot = await gatherWorkspaceSnapshot(d1, tenantId);
+    const crmContext = [
+      `Document title: ${doc.title}`,
+      `Document excerpt: ${doc.content_md.slice(0, 600)}`,
+      `Deals: ${snapshot.deals
+        .slice(0, 5)
+        .map((d) => `${d.title} (${formatMoneyUsd(d.amount_minor)}, ${d.stage})`)
+        .join('; ')}`,
+      `Contacts: ${snapshot.contacts
+        .slice(0, 5)
+        .map((ct) => `${ct.full_name} - ${ct.title}`)
+        .join('; ')}`,
+    ].join('\n');
+
+    const aiGenerated = await runEdgeAiText(
+      ai,
+      'You write crisp Markdown blocks inside Elephant Macro Docs for Rain founders. Be concrete, grounded in the provided CRM data, structured with headings or bullet lists, and never use em dashes.',
+      `${crmContext}\n\nRun /prompt instruction:\n${prompt}`,
+    );
+
+    const generatedMd = aiGenerated ?? buildGroundedDocBlock(prompt, doc, snapshot);
+    const shouldAppend = body.append !== false;
+
+    let savedDoc = doc;
+    if (shouldAppend) {
+      const nextContent = `${doc.content_md.trimEnd()}\n\n${generatedMd}\n`;
+      savedDoc = {
+        ...doc,
+        content_md: nextContent,
+        updated_by: actorName,
+        updated_at: nowStr,
+      };
+      await putRecord(d1, tenantId, 'workspace_docs', doc.id, savedDoc, {
+        createdAt: doc.created_at,
+        updatedAt: nowStr,
+      });
+    }
+
+    return jsonRes({
+      generated_md: generatedMd,
+      doc: savedDoc,
+      engine: aiGenerated ? 'edge-ai' : 'grounded-synthesis',
+    });
+  }
+
+  // =========================================================================
+  // 6. Macro Tasks: GET / POST /macro/tasks, PATCH / DELETE /macro/tasks/:id
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'tasks') {
+    if (method === 'GET') {
+      const tasks = await listRecords<MacroTask>(d1, tenantId, 'workspace_tasks');
+      const statusRank: Record<MacroTaskStatus, number> = {
+        in_progress: 0,
+        todo: 1,
+        done: 2,
+      };
+      const priorityRank: Record<MacroTaskPriority, number> = {
+        urgent: 0,
+        high: 1,
+        medium: 2,
+        low: 3,
+      };
+      tasks.sort((a, b) => {
+        if (statusRank[a.status] !== statusRank[b.status]) {
+          return statusRank[a.status] - statusRank[b.status];
+        }
+        if (priorityRank[a.priority] !== priorityRank[b.priority]) {
+          return priorityRank[a.priority] - priorityRank[b.priority];
+        }
+        return b.updated_at.localeCompare(a.updated_at);
+      });
+      return jsonRes(tasks);
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        title?: string;
+        description?: string;
+        status?: MacroTaskStatus;
+        priority?: MacroTaskPriority;
+        assignee_name?: string;
+        assignee_email?: string;
+        due_date?: string | null;
+        scheduled_slot?: MacroTaskScheduledSlot | null;
+        source_ref?: MacroTaskSourceRef | null;
+        tags?: string[];
+        mentions?: unknown;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+      const title = body.title?.trim() ?? '';
+      if (!title) return errorRes(400, 'validation_error', 'Task title is required.');
+
+      const assigneeEmail = body.assignee_email?.trim() || user.email;
+      const assigneeName =
+        body.assignee_name?.trim() ||
+        FOUNDER_DIRECTORY[assigneeEmail.toLowerCase()] ||
+        actorName;
+
+      const task: MacroTask = {
+        id: newPrefixedId('task'),
+        tenant_id: tenantId,
+        title: stripEmDashes(title),
+        description: stripEmDashes(body.description?.trim() ?? ''),
+        status:
+          body.status === 'in_progress' || body.status === 'done' ? body.status : 'todo',
+        priority:
+          body.priority === 'urgent' ||
+          body.priority === 'high' ||
+          body.priority === 'medium' ||
+          body.priority === 'low'
+            ? body.priority
+            : 'medium',
+        assignee_name: assigneeName,
+        assignee_email: assigneeEmail,
+        due_date: body.due_date ?? null,
+        scheduled_slot: body.scheduled_slot ?? null,
+        source_ref: body.source_ref ?? null,
+        tags: Array.isArray(body.tags)
+          ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+          : [],
+        mentions: sanitizeMentions(body.mentions),
+        created_by: user.email,
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'workspace_tasks', task.id, task, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'macro.task_created',
+        actorId: user.email,
+        entityType: 'workspace_task',
+        entityId: task.id,
+        payload: { title: task.title, priority: task.priority },
+        createdAt: nowStr,
+      });
+
+      return jsonRes(task, 201);
+    }
+  }
+
+  if (segs.length === 3 && segs[1] === 'tasks') {
+    const taskId = segs[2]!;
+    const existing = await getRecord<MacroTask>(d1, tenantId, 'workspace_tasks', taskId);
+    if (!existing) return errorRes(404, 'not_found', 'Task not found.');
+
+    if (method === 'GET') return jsonRes(existing);
+
+    if (method === 'PATCH') {
+      const body = await readJsonBody<{
+        title?: string;
+        description?: string;
+        status?: MacroTaskStatus;
+        priority?: MacroTaskPriority;
+        assignee_name?: string;
+        assignee_email?: string;
+        due_date?: string | null;
+        scheduled_slot?: MacroTaskScheduledSlot | null;
+        tags?: string[];
+        mentions?: unknown;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+
+      const nextAssigneeEmail =
+        body.assignee_email !== undefined && body.assignee_email.trim()
+          ? body.assignee_email.trim()
+          : existing.assignee_email;
+      const nextAssigneeName =
+        body.assignee_name !== undefined && body.assignee_name.trim()
+          ? body.assignee_name.trim()
+          : body.assignee_email !== undefined
+            ? FOUNDER_DIRECTORY[nextAssigneeEmail.toLowerCase()] || existing.assignee_name
+            : existing.assignee_name;
+
+      const updated: MacroTask = {
+        ...existing,
+        title:
+          body.title !== undefined && body.title.trim()
+            ? stripEmDashes(body.title.trim())
+            : existing.title,
+        description:
+          body.description !== undefined
+            ? stripEmDashes(body.description)
+            : existing.description,
+        status:
+          body.status === 'todo' || body.status === 'in_progress' || body.status === 'done'
+            ? body.status
+            : existing.status,
+        priority:
+          body.priority === 'urgent' ||
+          body.priority === 'high' ||
+          body.priority === 'medium' ||
+          body.priority === 'low'
+            ? body.priority
+            : existing.priority,
+        assignee_email: nextAssigneeEmail,
+        assignee_name: nextAssigneeName,
+        due_date: body.due_date !== undefined ? body.due_date : existing.due_date,
+        scheduled_slot:
+          body.scheduled_slot !== undefined ? body.scheduled_slot : existing.scheduled_slot,
+        tags: Array.isArray(body.tags)
+          ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+          : existing.tags,
+        mentions: body.mentions !== undefined ? sanitizeMentions(body.mentions) : existing.mentions,
+        updated_at: nowStr,
+      };
+
+      await putRecord(d1, tenantId, 'workspace_tasks', taskId, updated, {
+        createdAt: existing.created_at,
+        updatedAt: nowStr,
+      });
+
+      return jsonRes(updated);
+    }
+
+    if (method === 'DELETE') {
+      await deleteRecord(d1, tenantId, 'workspace_tasks', taskId);
+      return jsonRes({ deleted: true, id: taskId });
+    }
+  }
+
+  // =========================================================================
+  // 7. Unified Calendar: GET /macro/calendar
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'calendar' && method === 'GET') {
+    const [bookings, pools, tasks] = await Promise.all([
+      listRecords<BookingRecord>(d1, tenantId, 'bookings'),
+      listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
+      listRecords<MacroTask>(d1, tenantId, 'workspace_tasks'),
+    ]);
+
+    const scheduledTasks = tasks.filter((t) => Boolean(t.scheduled_slot));
+    const events: MacroCalendarEvent[] = [];
+
+    for (const bk of bookings) {
+      events.push({
+        id: `cal_bk_${bk.id}`,
+        kind: 'booking',
+        title: bk.title,
+        start_time: bk.start_time,
+        end_time: bk.end_time,
+        status: bk.status,
+        owner_label: FOUNDER_DIRECTORY[bk.host_user_id.toLowerCase()] || bk.host_user_id,
+        attendee_label: `${bk.attendee_name} (${bk.attendee_email})`,
+        href: bk.deal_id ? `/gtm/crm?deal=${encodeURIComponent(bk.deal_id)}` : '/gtm/crm',
+        source_id: bk.id,
+        meeting_url: bk.video_url || undefined,
+        pool_id: bk.pool_id,
+      });
+    }
+
+    for (const task of scheduledTasks) {
+      if (!task.scheduled_slot) continue;
+      events.push({
+        id: `cal_task_${task.id}`,
+        kind: 'task',
+        title: task.title,
+        start_time: task.scheduled_slot.start_time,
+        end_time: task.scheduled_slot.end_time,
+        status: task.status,
+        owner_label: task.assignee_name,
+        href: `/tasks?task=${encodeURIComponent(task.id)}`,
+        source_id: task.id,
+        priority: task.priority,
+      });
+    }
+
+    events.sort((a, b) => a.start_time.localeCompare(b.start_time));
+
+    const feed: MacroCalendarFeed = {
+      events,
+      bookings,
+      pools,
+      scheduled_tasks: scheduledTasks,
+    };
+    return jsonRes(feed);
+  }
+
+  // =========================================================================
+  // 8. Global @Mention Search: GET /macro/mentions/search?q=...
+  // =========================================================================
+  if (segs.length === 3 && segs[1] === 'mentions' && segs[2] === 'search' && method === 'GET') {
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const [companies, contacts, deals, channels, docs, tasks, envelopes, landings] =
+      await Promise.all([
+        listRecords<CompanyRecord>(d1, tenantId, 'companies'),
+        listRecords<ContactRecord>(d1, tenantId, 'contacts'),
+        listRecords<DealRecord>(d1, tenantId, 'deals'),
+        listRecords<MacroChannel>(d1, tenantId, 'channels'),
+        listRecords<MacroDoc>(d1, tenantId, 'workspace_docs'),
+        listRecords<MacroTask>(d1, tenantId, 'workspace_tasks'),
+        listRecords<Record<string, unknown>>(d1, tenantId, 'sign_envelopes'),
+        listRecords<Record<string, unknown>>(d1, tenantId, 'studio_landings'),
+      ]);
+
+    const items: MacroMention[] = [
+      {
+        kind: 'agent',
+        id: 'selix',
+        label: 'Selix',
+        subtitle: 'AI GTM Copilot (triggers instant reply)',
+        href: '/gtm/agent',
+      },
+    ];
+
+    for (const co of companies) {
+      if (co.hidden) continue;
+      items.push({
+        kind: 'company',
+        id: co.id,
+        label: co.custom_name || co.name,
+        subtitle: `${co.industry} | Fit ${Math.round(co.fit_score)}`,
+        href: `/gtm/crm?company=${encodeURIComponent(co.id)}`,
+      });
+    }
+
+    for (const ct of contacts) {
+      if (ct.hidden) continue;
+      items.push({
+        kind: 'contact',
+        id: ct.id,
+        label: ct.full_name,
+        subtitle: ct.title || ct.primary_email || ct.stage,
+        href: `/gtm/crm?contact=${encodeURIComponent(ct.id)}`,
+      });
+    }
+
+    for (const deal of deals) {
+      items.push({
+        kind: 'deal',
+        id: deal.id,
+        label: deal.title,
+        subtitle: `${formatMoneyUsd(deal.amount_minor)} | ${deal.stage}`,
+        href: `/gtm/crm?deal=${encodeURIComponent(deal.id)}`,
+      });
+    }
+
+    for (const ch of channels) {
+      items.push({
+        kind: 'channel',
+        id: ch.id,
+        label: ch.name,
+        subtitle: ch.topic,
+        href: `/chat?channel=${encodeURIComponent(ch.id)}`,
+      });
+    }
+
+    for (const doc of docs) {
+      items.push({
+        kind: 'doc',
+        id: doc.id,
+        label: doc.title,
+        subtitle: doc.folder,
+        href: `/docs?doc=${encodeURIComponent(doc.id)}`,
+      });
+    }
+
+    for (const task of tasks) {
+      items.push({
+        kind: 'task',
+        id: task.id,
+        label: task.title,
+        subtitle: `${task.status} | ${task.assignee_name}`,
+        href: `/tasks?task=${encodeURIComponent(task.id)}`,
+      });
+    }
+
+    for (const env of envelopes) {
+      const id = typeof env.id === 'string' ? env.id : '';
+      const label =
+        (typeof env.title === 'string' && env.title) ||
+        (typeof env.subject === 'string' && env.subject) ||
+        (typeof env.name === 'string' && env.name) ||
+        id;
+      const status = typeof env.status === 'string' ? env.status : 'envelope';
+      if (!id || !label) continue;
+      items.push({
+        kind: 'envelope',
+        id,
+        label,
+        subtitle: `DocuSign | ${status}`,
+        href: `/sign?envelope=${encodeURIComponent(id)}`,
+      });
+    }
+
+    for (const landing of landings) {
+      const id = typeof landing.id === 'string' ? landing.id : '';
+      const slug = typeof landing.slug === 'string' ? landing.slug : '';
+      const label =
+        (typeof landing.title === 'string' && landing.title) ||
+        (typeof landing.headline === 'string' && landing.headline) ||
+        (typeof landing.customer_name === 'string' && landing.customer_name) ||
+        slug ||
+        id;
+      if (!id || !label) continue;
+      items.push({
+        kind: 'landing',
+        id,
+        label,
+        subtitle: slug ? `/p/${slug}` : 'Landing Studio',
+        href: slug ? `/landings?slug=${encodeURIComponent(slug)}` : '/landings',
+      });
+    }
+
+    const filtered = q
+      ? items.filter((item) => {
+          const hay = `${item.label} ${item.subtitle ?? ''} ${item.kind}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : items;
+
+    return jsonRes(filtered.slice(0, 24));
+  }
+
+  // =========================================================================
+  // 9. Bidirectional References: GET /macro/references?kind=...&id=...
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'references' && method === 'GET') {
+    const kind = (url.searchParams.get('kind') ?? '').trim();
+    const id = (url.searchParams.get('id') ?? '').trim();
+    if (!id) {
+      return jsonRes({ kind, id, references: [] as MacroReferenceItem[] });
+    }
+
+    const [channels, messages, docs, tasks] = await Promise.all([
+      listRecords<MacroChannel>(d1, tenantId, 'channels'),
+      listRecords<MacroChannelMessage>(d1, tenantId, 'channel_messages'),
+      listRecords<MacroDoc>(d1, tenantId, 'workspace_docs'),
+      listRecords<MacroTask>(d1, tenantId, 'workspace_tasks'),
+    ]);
+
+    const channelMap = new Map(channels.map((ch) => [ch.id, ch]));
+    const references: MacroReferenceItem[] = [];
+
+    const matchesMention = (mentions: readonly MacroMention[]) =>
+      mentions.some((m) => m.id === id && (!kind || m.kind === kind));
+
+    for (const msg of messages) {
+      if (matchesMention(msg.mentions) || msg.body.includes(id)) {
+        const ch = channelMap.get(msg.channel_id);
+        references.push({
+          source_kind: 'chat',
+          source_id: msg.id,
+          title: ch ? `${ch.name} message` : 'Team Chat',
+          snippet: msg.body.slice(0, 140),
+          href: `/chat?channel=${encodeURIComponent(msg.channel_id)}&msg=${encodeURIComponent(msg.id)}`,
+          author_name: msg.author_name,
+          occurred_at: msg.created_at,
+        });
+      }
+    }
+
+    for (const doc of docs) {
+      if (doc.id === id && kind === 'doc') continue;
+      if (matchesMention(doc.mentions) || doc.content_md.includes(id)) {
+        references.push({
+          source_kind: 'doc',
+          source_id: doc.id,
+          title: doc.title,
+          snippet: doc.content_md.replace(/^#+\s*/gm, '').slice(0, 140),
+          href: `/docs?doc=${encodeURIComponent(doc.id)}`,
+          author_name: doc.updated_by,
+          occurred_at: doc.updated_at,
+        });
+      }
+    }
+
+    for (const task of tasks) {
+      if (task.id === id && kind === 'task') continue;
+      const matchesSource = Boolean(
+        task.source_ref && task.source_ref.id === id && (!kind || task.source_ref.kind === kind),
+      );
+      if (matchesSource || matchesMention(task.mentions)) {
+        references.push({
+          source_kind: 'task',
+          source_id: task.id,
+          title: task.title,
+          snippet: `${task.status} | ${task.assignee_name}${task.due_date ? ` | Due ${task.due_date}` : ''}`,
+          href: `/tasks?task=${encodeURIComponent(task.id)}`,
+          author_name: task.assignee_name,
+          occurred_at: task.updated_at,
+        });
+      }
+    }
+
+    references.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+
+    return jsonRes({ kind, id, references });
+  }
+
+  return errorRes(404, 'not_found', `Unknown Macro workspace route: ${method} ${path}`);
+}

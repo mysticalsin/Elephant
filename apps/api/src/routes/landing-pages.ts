@@ -144,14 +144,19 @@ export async function askLandingModel(
 export function landingPageRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
+  const canAccessLandings = (sections: readonly string[]) =>
+    hasSection(sections, 'gtm.outreach') ||
+    hasSection(sections, 'bid') ||
+    hasSection(sections, 'platform.admin');
+
   app.use('/api/landing-pages', requireUser);
   app.use('/api/landing-pages/*', requireUser);
   app.use('/api/landing-pages', async (c, next) => {
-    if (!hasSection(currentUser(c).sections, 'bid')) notFound();
+    if (!canAccessLandings(currentUser(c).sections)) notFound();
     await next();
   });
   app.use('/api/landing-pages/*', async (c, next) => {
-    if (!hasSection(currentUser(c).sections, 'bid')) notFound();
+    if (!canAccessLandings(currentUser(c).sections)) notFound();
     await next();
   });
 

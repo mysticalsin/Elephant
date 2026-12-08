@@ -1098,15 +1098,22 @@ export function landingFactoryRoutes(
 ): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  const requireBidSection = async (c: Context<AppEnv>, next: () => Promise<void>) => {
-    if (!hasSection(currentUser(c).sections, 'bid')) notFound();
+  const requireLandingSection = async (c: Context<AppEnv>, next: () => Promise<void>) => {
+    const sections = currentUser(c).sections;
+    if (
+      !hasSection(sections, 'gtm.outreach') &&
+      !hasSection(sections, 'bid') &&
+      !hasSection(sections, 'platform.admin')
+    ) {
+      notFound();
+    }
     await next();
   };
 
-  app.use('/api/landing-pages/studio/*', requireUser, requireBidSection);
+  app.use('/api/landing-pages/studio/*', requireUser, requireLandingSection);
   registerStudioCraft(app, deps);
-  app.use('/api/landing-pages/personalized', requireUser, requireBidSection);
-  app.use('/api/landing-pages/personalized/*', requireUser, requireBidSection);
+  app.use('/api/landing-pages/personalized', requireUser, requireLandingSection);
+  app.use('/api/landing-pages/personalized/*', requireUser, requireLandingSection);
 
   // ------------------------------------------------------------------ Studio model key
 

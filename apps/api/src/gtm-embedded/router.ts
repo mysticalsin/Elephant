@@ -162,6 +162,10 @@ import {
   verifyAuditChain,
   type SkillTelemetryEntry,
 } from './store.js';
+import { handleAiGatewayRoute } from './ai-gateway.js';
+import { handleDocuSignRoute } from './docusign.js';
+import { handleLinkedinBridgeStaffRoute } from './linkedin-bridge.js';
+import { handleMacroWorkspaceRoute } from './macro-workspace.js';
 
 const DEFAULT_TENANT_ID = 'local';
 const BRIDGE_TOKEN_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -5754,6 +5758,49 @@ export async function handleEmbeddedGtmV2(
       response = await handleSkills(ctx, method, segs);
     } else if (head === 'prospecting' || head === 'outreach') {
       response = await handleProspectingAndOutreach(ctx, method, segs);
+    } else if (head === 'linkedin') {
+      response = await handleLinkedinBridgeStaffRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+      });
+    } else if (head === 'macro') {
+      response = await handleMacroWorkspaceRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+        ai: ctx.deps.gtmV2Proxy?.workersAi,
+      });
+    } else if (head === 'sign') {
+      response = await handleDocuSignRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+        ai: ctx.deps.gtmV2Proxy?.workersAi,
+      });
+    } else if (head === 'ai' || head === 'landings') {
+      response = await handleAiGatewayRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+        ai: ctx.deps.gtmV2Proxy?.workersAi,
+      });
     } else if (head === 'inbox') {
       response = await handleInbox(ctx, method, segs);
     } else if (

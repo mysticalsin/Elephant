@@ -895,22 +895,18 @@ describe('personalized landing page factory', () => {
     expect(fallbackBody.engine).toBe('deterministic');
     expect(JSON.stringify(fallbackBody)).not.toContain(geminiKey);
 
-    // Clear studio key and verify fallback to bid-model-key
+    // Clear studio key and verify clean unset state (Bid routes removed)
     await call(app, 'PUT', '/api/landing-pages/studio/model-key', {
       cookie: admin.cookie,
       json: { key: '' },
     });
-    await call(app, 'PUT', '/api/bids/model-key', {
-      cookie: admin.cookie,
-      json: { provider: 'gemini', key: geminiKey },
-    });
-    const inherited = await call(app, 'GET', '/api/landing-pages/studio/model-key', {
+    const cleared = await call(app, 'GET', '/api/landing-pages/studio/model-key', {
       cookie: admin.cookie,
     });
-    expect(await inherited.json()).toEqual({
-      saved: true,
-      provider: 'gemini',
-      source: 'bid',
+    expect(await cleared.json()).toEqual({
+      saved: false,
+      provider: null,
+      source: null,
     });
   });
 

@@ -1,14 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SECTIONS } from '@vision/core';
 import { navFor } from './nav';
 
-const webSrc = join(dirname(fileURLToPath(import.meta.url)), '../..');
-
 describe('navFor', () => {
-  it('hides the bid pipeline, admin screens and Access from a manager', () => {
+  it('shows Vision library, screenings, documents, and DocuSign to a manager without GTM or admin', () => {
     const nav = navFor(['videos', 'shares']);
     expect(nav.primary.map((item) => item.label)).toEqual([
       'Library',
@@ -18,38 +13,23 @@ describe('navFor', () => {
       'My screenings',
       'Documents',
       'Deal rooms',
+      'DocuSign Studio',
     ]);
     expect(nav.admin).toEqual([]);
   });
 
-  it('shows the bid pipeline only when bid is granted, and nothing else for a reviewer', () => {
-    const nav = navFor(['bid', 'bid.reviews']);
-    expect(
-      nav.primary.map((item) => item.label).filter((label) => label !== 'Company facts'),
-    ).toEqual([
-      'Bid Pipeline',
-      'Landing page studio',
-      'GTM & Marketing',
-      'Intent & RevOps',
-      'Content factory',
-      'Growth loops',
-      'Sales velocity',
-    ]);
-    expect(nav.admin).toEqual([]);
-  });
-
-  it('shows Company facts beside Bid Pipeline when bid is granted', () => {
-    expect(navFor(['bid', 'bid.reviews']).primary.map((item) => item.label)).toEqual([
-      'Bid Pipeline',
-      'Landing page studio',
-      'GTM & Marketing',
-      'Intent & RevOps',
-      'Content factory',
-      'Growth loops',
-      'Sales velocity',
-      'Company facts',
-    ]);
-    expect(navFor(['bid']).primary.map((item) => item.label)).toContain('Company facts');
+  it('never exposes legacy PreSales or Bid Pipeline navigation items for any role', () => {
+    const all = navFor([...SECTIONS]);
+    const labels = [...all.primary, ...all.admin].map((item) => item.label);
+    const paths = [...all.primary, ...all.admin].map((item) => item.to);
+    expect(labels).not.toContain('Bid Pipeline');
+    expect(labels).not.toContain('Company facts');
+    expect(labels).not.toContain('Content factory');
+    expect(paths.some((to) => to.startsWith('/bids'))).toBe(false);
+    expect(labels).toContain('Team Chat');
+    expect(labels).toContain('Landing Studio');
+    expect(labels).toContain('DocuSign Studio');
+    expect(labels).toContain('Calendar & Booking');
   });
 
   it("puts today's admin screens under platform.admin and Access under access.admin", () => {
@@ -62,7 +42,6 @@ describe('navFor', () => {
     expect(access.primary).toEqual([]);
 
     const admin = navFor([...SECTIONS]);
-    expect(admin.primary.map((item) => item.label)).toContain('Bid Pipeline');
     expect(admin.admin.map((item) => item.label)).toEqual([
       'Dashboard',
       'Upload',
@@ -88,30 +67,7 @@ describe('navFor', () => {
 
     expect(navFor(['platform.admin']).admin.map((item) => item.label)).not.toContain('Knowledge');
     expect(navFor(['platform.admin']).primary.map((item) => item.label)).not.toContain('Knowledge');
-    expect(
-      navFor(['bid'])
-        .primary.map((item) => item.label)
-        .filter((label) => label !== 'Company facts'),
-    ).toEqual([
-      'Bid Pipeline',
-      'Landing page studio',
-      'GTM & Marketing',
-      'Intent & RevOps',
-      'Content factory',
-      'Growth loops',
-      'Sales velocity',
-    ]);
     expect(navFor([...SECTIONS]).primary.map((item) => item.label)).toContain('Knowledge');
     expect(navFor([...SECTIONS]).admin.map((item) => item.label)).not.toContain('Knowledge');
-  });
-
-  it('uses the Bid Pipeline label on the page and on each section in the role editor', () => {
-    expect(navFor(['bid']).primary[0]?.label).toBe('Bid Pipeline');
-    const page = readFileSync(join(webSrc, 'routes/bids.tsx'), 'utf8');
-    const editor = readFileSync(join(webSrc, 'routes/admin/access.tsx'), 'utf8');
-    expect(page).toContain('title="Bid Pipeline"');
-    expect(editor).toContain('sectionLabel');
-    expect(editor).not.toContain('>Bid pipeline<');
-    expect(editor).not.toContain('>Bid<');
   });
 });

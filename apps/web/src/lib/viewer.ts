@@ -194,6 +194,11 @@ export interface ViewerMeta {
 }
 
 const GTM_PATH_SECTIONS: readonly [string, string][] = [
+  ['/chat', 'gtm.crm'],
+  ['/docs', 'gtm.crm'],
+  ['/tasks', 'gtm.crm'],
+  ['/calendar', 'gtm.connections'],
+  ['/landings', 'gtm.outreach'],
   ['/gtm/crm', 'gtm.crm'],
   ['/gtm/connections', 'gtm.connections'],
   ['/gtm/skills', 'gtm.skills'],
@@ -202,8 +207,8 @@ const GTM_PATH_SECTIONS: readonly [string, string][] = [
   ['/gtm/agent', 'gtm.agent'],
 ];
 
-const VIDEO_PREFIXES = ['/videos', '/customers', '/anonymised', '/search'] as const;
-const SHARE_PREFIXES = ['/screenings', '/documents', '/deal-rooms'] as const;
+const VIDEO_PREFIXES = ['/library', '/videos', '/customers', '/anonymised', '/search'] as const;
+const SHARE_PREFIXES = ['/screenings', '/documents', '/deal-rooms', '/sign'] as const;
 
 function matchesPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -220,7 +225,6 @@ export function canLoadShellGtmMeta(
 ): boolean {
   if (!sections || !sections.some((section) => section.startsWith('gtm.'))) return false;
   if (pathname === '/') return true;
-  if (matchesPathPrefix(pathname, '/bids')) return hasSection(sections, 'bid');
   if (matchesPathPrefix(pathname, '/knowledge')) return hasSection(sections, 'knowledge');
   if (matchesPathPrefix(pathname, '/admin/access')) return hasSection(sections, 'access.admin');
   if (matchesPathPrefix(pathname, '/admin')) return hasSection(sections, 'platform.admin');

@@ -20,21 +20,21 @@
         <div class="check" id="check-linkedin">
           <span class="state" aria-hidden="true"></span>
           <div class="text">
-            <div class="label">LinkedIn</div>
+            <div class="label">LinkedIn Session</div>
             <div class="value"></div>
           </div>
         </div>
         <div class="check" id="check-elephant">
           <span class="state" aria-hidden="true"></span>
           <div class="text">
-            <div class="label">Elephant</div>
+            <div class="label">Elephant Bridge</div>
             <div class="value"></div>
           </div>
         </div>
         <div class="check" id="check-sync">
           <span class="state" aria-hidden="true"></span>
           <div class="text">
-            <div class="label">Sync</div>
+            <div class="label">Heartbeat</div>
             <div class="value"></div>
           </div>
         </div>
@@ -43,28 +43,28 @@
       <section class="stats">
         <div class="stat">
           <div class="num" id="unread">-</div>
-          <div class="caption">unread replies</div>
+          <div class="caption">unread threads</div>
         </div>
         <div class="stat">
           <div class="num"><span id="sent">-</span><span class="of" id="cap"></span></div>
           <div class="meter" aria-hidden="true"><span id="meter"></span></div>
-          <div class="caption">sent in 24 h</div>
+          <div class="caption" id="quota-caption">DMs sent today</div>
         </div>
       </section>
 
       <p id="alert" class="alert" role="status" hidden></p>
 
-      <details id="clip" class="clip" hidden>
+      <details id="clip" class="clip" open hidden>
         <summary>
           <span class="clip-badge" aria-hidden="true">+</span>
           <span class="clip-head">
-            <span class="clip-title">Add this profile to Elephant</span>
+            <span class="clip-title">Clip Current LinkedIn Profile to Elephant CRM</span>
             <span id="clip-person" class="clip-person"></span>
           </span>
           <span class="clip-chev" aria-hidden="true">&rsaquo;</span>
         </summary>
         <div class="clip-body">
-          <label for="clip-campaign">Campaign</label>
+          <label for="clip-campaign">Target Pipeline / Campaign</label>
           <select id="clip-campaign"></select>
           <fieldset class="clip-basis">
             <legend>Legal basis</legend>
@@ -79,14 +79,14 @@
           </fieldset>
           <button id="clip-add" class="primary" type="button">
             <span class="spinner" hidden></span>
-            <span class="clip-label">Add to campaign</span>
+            <span class="clip-label">Clip Current LinkedIn Profile to Elephant CRM</span>
           </button>
           <div id="clip-result" class="clip-result" role="status" hidden>
             <span class="clip-result-text"></span>
             <button id="clip-open" class="clip-link" type="button" hidden>Open in Elephant</button>
           </div>
           <p class="hint">
-            Reads only the page open in this tab, as you see it. No extra request to LinkedIn.
+            Reads only the open LinkedIn tab on screen. No extra request to LinkedIn.
           </p>
         </div>
       </details>
@@ -101,9 +101,9 @@
       </div>
 
       <details id="settings">
-        <summary>Bridge Settings</summary>
+        <summary>Bridge Settings &amp; elbr_ Token</summary>
         <form id="settings-form">
-          <label for="elephantUrl">Elephant address</label>
+          <label for="elephantUrl">Elephant endpoint URL</label>
           <input
             id="elephantUrl"
             type="text"
@@ -111,29 +111,29 @@
             autocomplete="off"
             spellcheck="false"
           />
-          <label for="token">Pairing token</label>
+          <label for="token">Aria bridge token (elbr_...)</label>
           <input
             id="token"
             type="password"
-            placeholder="elph_lnb_..."
+            placeholder="elbr_..."
             autocomplete="off"
             spellcheck="false"
           />
           <p class="hint">
-            Automatic when you click <b>Pair Extension</b> in Elephant Outbound Studio.
+            Generate a long-lived <b>elbr_</b> token in Elephant Outbound Studio and paste it here,
+            or pair automatically in one click.
           </p>
           <label class="toggle">
             <input id="autoOpenTab" type="checkbox" />
             Open a pinned LinkedIn tab when Elephant needs one
           </label>
-          <button class="secondary" type="submit">Save settings</button>
+          <button class="secondary" type="submit">Save bridge settings</button>
         </form>
       </details>
     </main>
 
     <footer>
-      Runs in your own LinkedIn session. LinkedIn's terms restrict automation and may limit your
-      account.
+      Runs locally in your browser session. LinkedIn cookies never leave Chrome.
       <span class="version">v<span id="version"></span></span>
     </footer>
     <script src="popup.js" type="module"></script>

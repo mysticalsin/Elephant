@@ -9,10 +9,20 @@ import {
   ArrowRight,
   Bot,
   Building2,
+  Calendar,
+  CheckSquare,
   Clapperboard,
+  Columns2,
   Command,
+  Cpu,
+  FilePenLine,
+  FileText,
+  Globe,
+  Hash,
   Inbox,
   Kanban,
+  Maximize2,
+  MessageSquare,
   Plug,
   Search,
   Send,
@@ -31,6 +41,8 @@ import {
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
+import { useMacroMentionSearch } from '@/lib/macro-workspace';
+import { useWorkspace } from './WorkspaceContext';
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -38,29 +50,49 @@ export interface CommandPaletteProps {
   gtmRuntime?: 'core' | 'embedded' | undefined;
 }
 
-type PaletteGroup = 'Quick Actions' | 'Companies' | 'Contacts' | 'Rain Skills';
+type PaletteGroup =
+  | 'AI Assistant'
+  | 'Quick Actions'
+  | 'Companies'
+  | 'Contacts'
+  | 'Channels & Deals'
+  | 'Docs & Tasks'
+  | 'Envelopes & Landings'
+  | 'Rain Skills';
 
 interface PaletteItem {
   id: string;
   group: PaletteGroup;
   label: string;
-  subtitle?: string;
-  badge?: string;
-  keywords?: string;
-  to: string;
+  subtitle?: string | undefined;
+  badge?: string | undefined;
+  keywords?: string | undefined;
+  to?: string | undefined;
+  action?: (() => void) | undefined;
   icon: LucideIcon;
 }
 
 const GROUP_ORDER: readonly PaletteGroup[] = [
+  'AI Assistant',
   'Quick Actions',
   'Companies',
   'Contacts',
+  'Channels & Deals',
+  'Docs & Tasks',
+  'Envelopes & Landings',
   'Rain Skills',
 ];
+
+function isNaturalLanguagePrompt(raw: string): boolean {
+  const q = raw.trim();
+  if (q.length > 24) return true;
+  return /^(?:ask|draft|brief|write|summarize|prep|plan)\s+/i.test(q);
+}
 
 export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPaletteProps) {
   const navigate = useNavigate();
   const { data: user } = useMe();
+  const workspace = useWorkspace();
   const sections = user?.sections ?? [];
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -96,6 +128,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     staleTime: 30_000,
   });
 
+  const mentionsQuery = useMacroMentionSearch(query, liveEnabled && canCrm);
+
   useEffect(() => {
     if (open) {
       setQuery('');
@@ -105,6 +139,31 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
+    const aiActions: PaletteItem[] = [];
+    const trimmed = query.trim();
+    if (trimmed && isNaturalLanguagePrompt(trimmed)) {
+      aiActions.push({
+        id: 'ai-ask-selix',
+        group: 'AI Assistant',
+        label: `Ask Selix: "${trimmed.slice(0, 68)}${trimmed.length > 68 ? '...' : ''}"`,
+        subtitle: 'Open Selix AI Agent with your prompt prefilled and live CRM context',
+        badge: 'Selix AI',
+        keywords: trimmed,
+        to: `/gtm/agent?prompt=${encodeURIComponent(trimmed)}`,
+        icon: Sparkles,
+      });
+      aiActions.push({
+        id: 'ai-open-lm-studio',
+        group: 'AI Assistant',
+        label: 'Run in LM Studio Local GPU / Edge AI',
+        subtitle: 'Open Elephant sovereign model generator directly over this workspace',
+        badge: 'LM Studio',
+        keywords: trimmed,
+        action: () => workspace.openLmStudio(),
+        icon: Cpu,
+      });
+    }
+
     const quickActions: PaletteItem[] = [];
 
     if (gtmRuntime && (hasSection(sections, 'gtm.crm') || hasSection(sections, 'gtm.agent'))) {
@@ -112,10 +171,84 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         id: 'action-command-center',
         group: 'Quick Actions',
         label: 'Elephant Command Center',
-        subtitle: 'Selix brief studio, pipeline metrics, and live approval queue',
-        keywords: 'home overview dashboard command center',
+        subtitle: 'Morning briefing, Selix studio, pipeline metrics, and approvals',
+        keywords: 'home overview dashboard command center briefing',
         to: '/',
         icon: Command,
+      });
+    }
+
+    if (hasSection(sections, 'gtm.crm')) {
+      quickActions.push(
+        {
+          id: 'action-chat',
+          group: 'Quick Actions',
+          label: 'Team Chat & Channels',
+          subtitle: 'Threaded founder channels with inline spines and @Selix',
+          keywords: 'chat channels deals general wins dm slack macro',
+          to: '/chat',
+          icon: MessageSquare,
+        },
+        {
+          id: 'action-docs',
+          group: 'Quick Actions',
+          label: 'Macro Docs & Notes',
+          subtitle: 'Markdown playbooks with runnable /prompt AI blocks and backlinks',
+          keywords: 'docs notes playbooks markdown prompt',
+          to: '/docs',
+          icon: FileText,
+        },
+        {
+          id: 'action-tasks',
+          group: 'Quick Actions',
+          label: 'Macro Tasks',
+          subtitle: 'List, Kanban board, timeline, and calendar time-blocking',
+          keywords: 'tasks kanban board todo timeline',
+          to: '/tasks',
+          icon: CheckSquare,
+        },
+        {
+          id: 'action-calendar',
+          group: 'Quick Actions',
+          label: 'Calendar & Live Scheduling',
+          subtitle: 'Weekly schedule, time-blocked tasks, and /book/:slug pools',
+          keywords: 'calendar schedule bookings meetings cal',
+          to: '/calendar',
+          icon: Calendar,
+        },
+        {
+          id: 'action-crm',
+          group: 'Quick Actions',
+          label: 'Open CRM Pipeline',
+          subtitle: 'Manage companies, contacts, and active deal stages',
+          keywords: 'crm pipeline deals companies contacts',
+          to: '/gtm/crm',
+          icon: Kanban,
+        },
+      );
+    }
+
+    if (hasSection(sections, 'shares')) {
+      quickActions.push({
+        id: 'action-sign',
+        group: 'Quick Actions',
+        label: 'DocuSign E-Signature Studio',
+        subtitle: 'Author NDA/MSA envelopes, place signature fields, and track completions',
+        keywords: 'sign docusign contract nda msa envelope agreement esign',
+        to: '/sign',
+        icon: FilePenLine,
+      });
+    }
+
+    if (hasSection(sections, 'gtm.outreach') || hasSection(sections, 'shares')) {
+      quickActions.push({
+        id: 'action-landings',
+        group: 'Quick Actions',
+        label: 'Landing Page Studio',
+        subtitle: 'Publish bespoke Rain Soul buyer pages with proof reels and booking',
+        keywords: 'landings page studio bespoke microsite rain',
+        to: '/landings',
+        icon: Globe,
       });
     }
 
@@ -135,23 +268,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-outbound',
         group: 'Quick Actions',
-        label: 'Open Approval Queue',
-        subtitle: 'Inspect Email & LinkedIn drafts and Humanizer checks',
-        keywords: 'outbound approvals drafts email linkedin outbox',
+        label: 'Open Approval Queue & LinkedIn Outbound',
+        subtitle: 'Inspect Email & Aria LinkedIn drafts and Humanizer checks',
+        keywords: 'outbound approvals drafts email linkedin aria outbox',
         to: '/gtm/outbound',
         icon: Send,
-      });
-    }
-
-    if (hasSection(sections, 'gtm.crm')) {
-      quickActions.push({
-        id: 'action-crm',
-        group: 'Quick Actions',
-        label: 'Open CRM Pipeline',
-        subtitle: 'Manage companies, contacts, and active deal stages',
-        keywords: 'crm pipeline deals companies contacts',
-        to: '/gtm/crm',
-        icon: Kanban,
       });
     }
 
@@ -171,9 +292,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       quickActions.push({
         id: 'action-connections',
         group: 'Quick Actions',
-        label: 'Connect Calendar, Teams & LinkedIn',
-        subtitle: 'Configure mailboxes, scheduling pools, and channel bridges',
-        keywords: 'connections calendar teams linkedin booking cal',
+        label: 'Connect Calendar, Aria & LinkedIn',
+        subtitle: 'Configure mailboxes, scheduling pools, and Aria Chrome Bridge',
+        keywords: 'connections calendar teams linkedin booking cal aria',
         to: '/gtm/connections',
         icon: Plug,
       });
@@ -191,25 +312,49 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       });
     }
 
-    const libraryDestination = hasSection(sections, 'platform.admin')
-      ? '/admin/videos'
-      : hasSection(sections, 'videos')
-        ? '/'
-        : hasSection(sections, 'shares')
-          ? '/screenings'
-          : null;
-
-    if (libraryDestination) {
+    if (hasSection(sections, 'videos') || hasSection(sections, 'shares')) {
       quickActions.push({
         id: 'action-library',
         group: 'Quick Actions',
         label: 'Proof & Video Library',
         subtitle: 'Open customer proof videos, screenings, and deal rooms',
         keywords: 'proof videos library screenings recordings',
-        to: libraryDestination,
+        to: gtmRuntime ? '/library' : '/',
         icon: Clapperboard,
       });
     }
+
+    quickActions.push(
+      {
+        id: 'action-lm-studio',
+        group: 'Quick Actions',
+        label: 'Open LM Studio Generator',
+        subtitle: 'Local GPU inference with automatic Edge AI fallback',
+        keywords: 'lm studio local gpu ai model generator',
+        action: () => workspace.openLmStudio(),
+        icon: Cpu,
+      },
+      {
+        id: 'action-toggle-split',
+        group: 'Quick Actions',
+        label: workspace.splitRoute ? 'Close Split Pane' : 'Toggle Tiling Split Pane',
+        subtitle: 'View two Elephant workspaces side by side (Shortcut: \\)',
+        keywords: 'split pane tile window side by side',
+        badge: '\\',
+        action: () => workspace.toggleSplit(),
+        icon: Columns2,
+      },
+      {
+        id: 'action-toggle-focus',
+        group: 'Quick Actions',
+        label: workspace.focusMode ? 'Exit Focus Mode' : 'Enter Zen Focus Mode',
+        subtitle: 'Hide rail, sidebar, and inspector (Shortcut: Shift+Esc)',
+        keywords: 'focus mode zen hide chrome fullscreen',
+        badge: 'Shift+Esc',
+        action: () => workspace.toggleFocusMode(),
+        icon: Maximize2,
+      },
+    );
 
     const companyList = companiesQuery.data ?? [];
     const companyNameById = new Map<string, string>();
@@ -227,7 +372,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         subtitle: metaParts.join(' · ') || company.country_code,
         badge: `Fit ${Math.round(company.fit_score)}`,
         keywords: `${displayName} ${company.industry} ${company.primary_domain ?? ''} company`,
-        to: '/gtm/crm',
+        to: `/gtm/crm?company=${encodeURIComponent(company.id)}`,
         icon: Building2,
       };
     });
@@ -242,10 +387,84 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         subtitle: subtitleParts.join(' at ') || contact.primary_email || contact.stage,
         badge: contact.stage,
         keywords: `${contact.full_name} ${contact.title} ${companyName ?? ''} ${contact.primary_email ?? ''} contact`,
-        to: '/gtm/crm',
+        to: `/gtm/crm?contact=${encodeURIComponent(contact.id)}`,
         icon: UserRound,
       };
     });
+
+    const channelDealItems: PaletteItem[] = [];
+    const docTaskItems: PaletteItem[] = [];
+    const envelopeLandingItems: PaletteItem[] = [];
+
+    for (const mention of mentionsQuery.data ?? []) {
+      if (mention.kind === 'channel') {
+        channelDealItems.push({
+          id: `mention-ch-${mention.id}`,
+          group: 'Channels & Deals',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'Channel',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} channel chat`,
+          to: mention.href,
+          icon: Hash,
+        });
+      } else if (mention.kind === 'deal') {
+        channelDealItems.push({
+          id: `mention-deal-${mention.id}`,
+          group: 'Channels & Deals',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'Deal',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} deal pipeline`,
+          to: mention.href,
+          icon: Kanban,
+        });
+      } else if (mention.kind === 'doc') {
+        docTaskItems.push({
+          id: `mention-doc-${mention.id}`,
+          group: 'Docs & Tasks',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'Doc',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} doc note`,
+          to: mention.href,
+          icon: FileText,
+        });
+      } else if (mention.kind === 'task') {
+        docTaskItems.push({
+          id: `mention-task-${mention.id}`,
+          group: 'Docs & Tasks',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'Task',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} task`,
+          to: mention.href,
+          icon: CheckSquare,
+        });
+      } else if (mention.kind === 'envelope') {
+        envelopeLandingItems.push({
+          id: `mention-env-${mention.id}`,
+          group: 'Envelopes & Landings',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'DocuSign',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} envelope docusign`,
+          to: mention.href,
+          icon: FilePenLine,
+        });
+      } else if (mention.kind === 'landing') {
+        envelopeLandingItems.push({
+          id: `mention-land-${mention.id}`,
+          group: 'Envelopes & Landings',
+          label: mention.label,
+          subtitle: mention.subtitle,
+          badge: 'Landing',
+          keywords: `${mention.label} ${mention.subtitle ?? ''} landing page`,
+          to: mention.href,
+          icon: Globe,
+        });
+      }
+    }
 
     const skillItems: PaletteItem[] = [];
     const seenSkills = new Set<string>();
@@ -278,13 +497,32 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       });
     }
 
-    return [...quickActions, ...companyItems, ...contactItems, ...skillItems];
-  }, [companiesQuery.data, contactsQuery.data, gtmRuntime, sections, skillsQuery.data]);
+    return [
+      ...aiActions,
+      ...quickActions,
+      ...companyItems,
+      ...contactItems,
+      ...channelDealItems,
+      ...docTaskItems,
+      ...envelopeLandingItems,
+      ...skillItems,
+    ];
+  }, [
+    companiesQuery.data,
+    contactsQuery.data,
+    gtmRuntime,
+    mentionsQuery.data,
+    query,
+    sections,
+    skillsQuery.data,
+    workspace,
+  ]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
+      if (item.group === 'AI Assistant') return true;
       const haystack = `${item.label} ${item.subtitle ?? ''} ${item.keywords ?? ''} ${item.group}`.toLowerCase();
       return haystack.includes(q);
     });
@@ -308,7 +546,13 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
   const selectItem = (item: PaletteItem) => {
     onOpenChange(false);
-    void navigate(item.to);
+    if (item.action) {
+      item.action();
+      return;
+    }
+    if (item.to) {
+      void navigate(item.to);
+    }
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -328,7 +572,10 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
   const isLoadingRecords =
     liveEnabled &&
-    (companiesQuery.isLoading || contactsQuery.isLoading || skillsQuery.isLoading);
+    (companiesQuery.isLoading ||
+      contactsQuery.isLoading ||
+      skillsQuery.isLoading ||
+      mentionsQuery.isLoading);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -338,7 +585,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to an Elephant workspace, company, contact, or Rain skill.
+          Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, or ask Selix AI.
         </DialogDescription>
 
         <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
@@ -357,7 +604,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
               setActiveIndex(0);
             }}
             onKeyDown={onInputKeyDown}
-            placeholder="Jump to workspace, company, contact, or Rain skill..."
+            placeholder="Jump anywhere, search @entities, or type a prompt for Selix..."
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-ardoise focus:outline-none dark:placeholder:text-muted-foreground"
           />
           <kbd className="rounded-md border border-border bg-bruine/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
@@ -369,11 +616,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           id="elephant-command-list"
           role="listbox"
           aria-label="Command results"
-          className="max-h-[24rem] overflow-y-auto p-2"
+          className="max-h-[26rem] overflow-y-auto p-2"
         >
           {grouped.length === 0 ? (
             <div className="px-4 py-10 text-center text-sm text-ardoise dark:text-muted-foreground">
-              No matching workspaces or records.
+              No matching workspaces or records. Type a longer prompt to ask Selix AI.
             </div>
           ) : (
             <div className="grid gap-3">
@@ -395,7 +642,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
                           onMouseEnter={() => setActiveIndex(index)}
                           onClick={() => selectItem(item)}
                           className={cn(
-                            'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+                            'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors',
                             isActive
                               ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
                               : 'text-foreground hover:bg-bruine/70 dark:hover:bg-muted',
@@ -456,13 +703,13 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border bg-bruine/45 px-4 py-2.5 font-mono text-[11px] text-ardoise dark:bg-muted/40 dark:text-muted-foreground">
+        <div className="flex items-center justify-between border-t border-border bg-bruine/45 px-4 py-2 font-mono text-[11px] text-ardoise dark:bg-muted/40 dark:text-muted-foreground">
           <div className="flex items-center gap-3">
             <span>Up/Down Navigate</span>
             <span>Enter Open</span>
             <span>Esc Close</span>
           </div>
-          {isLoadingRecords ? <span>Syncing records...</span> : <span>{filteredItems.length} results</span>}
+          {isLoadingRecords ? <span>Syncing workspace...</span> : <span>{filteredItems.length} results</span>}
         </div>
       </DialogContent>
     </Dialog>

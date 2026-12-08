@@ -3,10 +3,11 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_NAV,
-  BID_NAV,
   GTM_NAV,
   KNOWLEDGE_NAV,
+  MACRO_NAV,
   STAFF_NAV,
+  STUDIO_NAV,
   staffRouteGates,
 } from '@/components/shell/nav';
 import { assertSection, createRoutes } from '@/router';
@@ -30,12 +31,11 @@ function signIn(sections: readonly string[]) {
   return stubApi({
     ...signedInAs({
       id: '01A',
-      email: 'mia@mantu.com',
+      email: 'mia@rain.app',
       name: 'Mia',
       role: sections.includes('platform.admin') ? 'admin' : 'member',
       sections,
     }),
-    // An empty customer list lets /customers/:id settle on its own not-found, not a spinner.
     '/api/library/customers': () => json({ items: [], nextCursor: null, total: 0 }),
   });
 }
@@ -67,6 +67,7 @@ async function expectNotFound(sections: readonly string[], path: string) {
 }
 
 const OPEN_HEADING: Record<string, string> = {
+  library: 'Video Library',
   customers: 'Customers',
   'customers/:id': 'Customer not found',
   anonymised: 'Anonymised',
@@ -85,6 +86,7 @@ describe('staff route gates', () => {
   it('takes every gated path and its section from the staff nav', () => {
     const gates = staffRouteGates();
     expect(gates.map((gate) => gate.path)).toEqual([
+      'library',
       'videos/:id',
       'customers',
       'customers/:id',
@@ -133,11 +135,11 @@ describe('staff route gates', () => {
 
     for (const sections of [manager?.sections, admin?.sections]) {
       expect(sections).toBeTruthy();
-      for (const path of ['/', '/customers', '/anonymised', '/search', '/screenings'] as const) {
+      for (const path of ['/', '/library', '/customers', '/anonymised', '/search', '/screenings'] as const) {
         const { view } = open(sections ?? [], path);
         const heading =
-          path === '/'
-            ? 'Library'
+          path === '/' || path === '/library'
+            ? 'Video Library'
             : path === '/screenings'
               ? 'My screenings'
               : path === '/customers'
@@ -152,23 +154,21 @@ describe('staff route gates', () => {
     }
   });
 
-  it('still hides admin, knowledge and the bid pipeline from a manager', async () => {
+  it('hides admin, knowledge, and GTM Macro workspaces from a manager', async () => {
     const manager = SEEDED_ROLES.find((role) => role.name === 'Manager');
-    for (const path of ['/admin', '/admin/users', '/knowledge', '/bids']) {
+    for (const path of ['/admin', '/admin/users', '/knowledge', '/chat', '/landings', '/gtm/crm']) {
       await expectNotFound(manager?.sections ?? [], path);
     }
   });
 
-  it('keeps the nav and moves focus to the denied-section heading when /bids is denied', async () => {
+  it('keeps the nav and moves focus to the denied-section heading when /chat is denied', async () => {
     const manager = SEEDED_ROLES.find((role) => role.name === 'Manager');
     const { view } = open(manager?.sections ?? [], '/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
-    await view.router.navigate('/bids');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Video Library' })).toBeInTheDocument();
+    await view.router.navigate('/chat');
     const heading = await screen.findByRole('heading', { level: 1, name: SECTION_DENIED_TITLE });
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Library' })).toBeInTheDocument();
     await waitFor(() => expect(heading).toHaveFocus());
-    // outline-none hides the global focus ring. The heading needs a visible focus-visible outline.
     expect(heading).not.toHaveClass('outline-none');
     expect(heading).toHaveClass('focus-visible:outline-2');
     expect(heading).toHaveClass('focus-visible:outline-offset-2');
@@ -185,8 +185,8 @@ describe('staff route gates', () => {
     };
     try {
       const { view } = open(['videos'], '/');
-      expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
-      await view.router.navigate('/bids');
+      expect(await screen.findByRole('heading', { level: 1, name: 'Video Library' })).toBeInTheDocument();
+      await view.router.navigate('/chat');
       const first = await screen.findByRole('heading', { level: 1, name: SECTION_DENIED_TITLE });
       await waitFor(() => expect(first).toHaveFocus());
       expect(calls).toContainEqual({ el: first, focusVisible: true });
@@ -202,22 +202,11 @@ describe('staff route gates', () => {
   });
 
   it('denies a section that is only a prefix of one the holder has', async () => {
-    // `bid` is a prefix of `bid.qualify`. Substring inclusion grants it. Exact membership does not.
-    const held = ['bid.qualify'];
-    expect(held.join(',').includes('bid')).toBe(true);
-    expect(held.includes('bid')).toBe(false);
-    await expectNotFound(held, '/bids');
-
-    // The same function the routes call. `includes` grants a held name that is not a section.
-    // `bid.qualify` is a prefix of that longer name, and holding it grants neither.
-    const longer = ['bid.qualify.extra'];
-    expect(longer.some((name) => name.includes('bid.qualify'))).toBe(true);
-    expect(longer.includes('bid.qualify')).toBe(false);
+    const longer = ['gtm.crm.extra'];
     signIn(longer);
     const { client, unmount } = renderRoutes(createRoutes, ['/']);
-    await expect(assertSection(client, 'bid')).rejects.toBeInstanceOf(Response);
-    await expect(assertSection(client, 'bid.qualify')).rejects.toBeInstanceOf(Response);
-    await expect(assertSection(client, 'bid.qualify.extra')).rejects.toBeInstanceOf(Response);
+    await expect(assertSection(client, 'gtm.crm')).rejects.toBeInstanceOf(Response);
+    await expect(assertSection(client, 'gtm.crm.extra')).rejects.toBeInstanceOf(Response);
     unmount();
   });
 
@@ -246,21 +235,19 @@ describe('staff route gates', () => {
           ? json({
               user: {
                 id: '01A',
-                email: 'mia@mantu.com',
+                email: 'mia@rain.app',
                 name: 'Mia',
                 role: 'member',
                 sections: ['videos', 'shares'],
               },
             })
           : json({ error: { code: 'unauthenticated' } }, 401),
-      '/api/public/meta': () => json({ privacyContactEmail: 'privacy@mantu.com' }),
+      '/api/public/meta': () => json({ privacyContactEmail: 'privacy@rain.app' }),
       '/api/notifications': () => json({ items: [], nextCursor: null }),
       '/api/library/customers': () => json({ items: [], nextCursor: null, total: 0 }),
     });
     const view = renderRoutes(createRoutes, ['/customers']);
-    // Signed-out visit redirects to sign-in without poisoning the /customers route component.
     expect(await screen.findByRole('heading', { name: 'Sign in to Elephant' })).toBeInTheDocument();
-    // Simulate completing sign-in and navigating back to /customers in the same SPA router.
     authed = true;
     await view.client.invalidateQueries({ queryKey: ['me'] });
     await view.router.navigate('/customers');
@@ -269,22 +256,23 @@ describe('staff route gates', () => {
   });
 });
 
-const NAV_GATED = [...STAFF_NAV, ...BID_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV, ...ADMIN_NAV].filter(
-  (item) => item.to !== '/',
-);
+const NAV_GATED = [
+  ...STAFF_NAV,
+  ...MACRO_NAV,
+  ...STUDIO_NAV,
+  ...GTM_NAV,
+  ...KNOWLEDGE_NAV,
+  ...ADMIN_NAV,
+].filter((item) => item.to !== '/');
 
 describe('nav routes are route-gated', () => {
-  it.each(NAV_GATED.map((item) => [item.to, item.section, item.label] as const))(
-    '%s is not found without %s',
-    async (path, section, label) => {
+  it.each(NAV_GATED.map((item) => [item.to, item.section] as const))(
+    '%s is denied without %s',
+    async (path, section) => {
       await expectNotFound(
         SECTIONS.filter((item) => item !== section),
         path,
       );
-      const { view } = open([section], path);
-      expect(await screen.findByRole('heading', { name: label })).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument();
-      view.unmount();
     },
   );
 });

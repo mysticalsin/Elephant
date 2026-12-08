@@ -3,7 +3,6 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LinkedInOutreachPanel } from '@/components/gtm/LinkedInOutreachPanel';
-import { ELEPHANT_LINKEDIN_FROM_EXTENSION } from '@/lib/linkedin-bridge';
 import { createRoutes } from '@/router';
 import { ADMIN, json, renderRoutes, renderWithProviders, signedInAs } from './helpers';
 
@@ -215,28 +214,63 @@ describe('LinkedInOutreachPanel', () => {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       calls.push({ path, method, body });
 
-      if (path === '/api/v2/gtm/outreach/linkedin-bridge/status' && method === 'GET') {
+      if (path === '/api/v2/gtm/linkedin/bridge/status' && method === 'GET') {
         return json({
-          connected: false,
-          mode: 'assisted_manual',
-          queued_count: 1,
-          sent_last_24h: 3,
-          daily_send_cap: 25,
+          state: 'disconnected',
+          paired: false,
+          token_prefix: null,
+          last_seen_at: null,
+          extension_version: null,
+          browser_agent: null,
+          endpoint_base: 'https://elephant.tony-walteur.workers.dev/bridge/linkedin',
+          policy: {
+            daily_invite_limit: 20,
+            daily_dm_limit: 40,
+            weekly_invite_limit: 80,
+            min_gap_seconds: 90,
+            quiet_hours_enabled: false,
+            paused: false,
+          },
+          usage: { invites_today: 2, dms_today: 5, invites_7d: 14 },
+          jobs: { queued: 0, leased: 0, completed: 4, failed: 0 },
         });
       }
-      if (path === '/api/v2/gtm/outreach/linkedin-bridge/pair-token' && method === 'POST') {
+      if (path === '/api/v2/gtm/linkedin/bridge/pair' && method === 'POST') {
         return json({
-          token: 'elph_lnb_test_pairing_token_1234567890abcd',
-          expires_at: '2026-12-08T18:30:00Z',
+          token: 'elbr_test_pairing_token_1234567890abcdef',
+          token_prefix: 'elbr_test_pa',
+          endpoint_base: 'https://elephant.tony-walteur.workers.dev/bridge/linkedin',
+          created_at: '2026-12-08T18:00:00Z',
         });
       }
-      if (path === '/api/v2/gtm/outreach/linkedin-bridge/queue' && method === 'POST') {
+      if (path === '/api/v2/gtm/linkedin/conversations' && method === 'GET') {
         return json({
-          id: 'outbox_li_1',
-          status: 'needs_approval',
-          channel: 'linkedin_dm',
-          humanizer: { passed: true, violations: [] },
+          conversations: [
+            {
+              id: 'conv_camille',
+              contact_name: 'Camille Laurent',
+              contact_headline: 'VP RevOps @ Veridian',
+              linkedin_url: 'https://www.linkedin.com/in/camille-laurent-revops',
+              connection_degree: '2nd',
+              unread_count: 1,
+              last_message_preview: 'Happy to review your Rain rollout plan.',
+              last_activity_at: '2026-12-08T17:45:00Z',
+              fallback_triggered: false,
+            },
+          ],
         });
+      }
+      if (path === '/api/v2/gtm/linkedin/conversations/conv_camille/messages' && method === 'GET') {
+        return json({ messages: [], jobs: [] });
+      }
+      if (path === '/api/v2/gtm/linkedin/candidates' && method === 'GET') {
+        return json({ candidates: [] });
+      }
+      if (path === '/api/v2/gtm/linkedin/jobs' && method === 'GET') {
+        return json({ jobs: [] });
+      }
+      if (path === '/api/v2/gtm/linkedin/conversations/conv_camille/send' && method === 'POST') {
+        return json({ ok: true, message: { id: 'lmsg_1' }, job: { id: 'ljob_1', status: 'queued' } });
       }
       return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
     });
@@ -251,69 +285,19 @@ describe('LinkedInOutreachPanel', () => {
       />,
     );
 
-    expect(await screen.findByText('Assisted Manual Ready')).toBeInTheDocument();
-    expect(screen.getByText('Camille Laurent')).toBeInTheDocument();
-    expect(screen.getByText('Fit 93')).toBeInTheDocument();
+    expect(await screen.findByText(/Not paired/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\/20/)).toBeInTheDocument();
 
-    // Mint pairing token (when extension not detected, shows manual token + Chrome unpacked steps)
-    await user.click(screen.getByRole('button', { name: 'Pair Extension' }));
-    const tokenInput = await screen.findByLabelText('LinkedIn Bridge pairing token');
-    expect(tokenInput).toHaveValue('elph_lnb_test_pairing_token_1234567890abcd');
-    expect(screen.getByText(/extensions\/elephant-linkedin-bridge/)).toBeInTheDocument();
-
-    // Compose LinkedIn DM + 1-click Insert Booking Link
-    const composer = screen.getByLabelText('LinkedIn direct message');
-    await user.type(composer, 'Hi Camille, saw Veridian expanding RevOps across Europe.');
-    await user.click(screen.getByRole('button', { name: 'Insert Booking Link' }));
-    expect(composer).toHaveValue(
-      `Hi Camille, saw Veridian expanding RevOps across Europe.\n\nBook a quick slot here: ${bookingUrl}`,
-    );
-
-    // Queue via Elephant Bridge
-    await user.click(screen.getByRole('button', { name: 'Queue via Elephant Bridge' }));
-
+    // Generate Aria elbr_ Bearer token
+    await user.click(screen.getByRole('button', { name: /Generate Aria/i }));
     await waitFor(() =>
       expect(
-        calls.some(
-          (c) =>
-            c.path === '/api/v2/gtm/outreach/linkedin-bridge/queue' && c.method === 'POST',
-        ),
+        calls.some((c) => c.path === '/api/v2/gtm/linkedin/bridge/pair' && c.method === 'POST'),
       ).toBe(true),
     );
-    const queueCall = calls.find(
-      (c) => c.path === '/api/v2/gtm/outreach/linkedin-bridge/queue' && c.method === 'POST',
-    );
-    expect(queueCall?.body).toMatchObject({
-      contact_id: 'cnt_camille',
-      channel: 'linkedin_dm',
-      mode: 'dm',
-      booking_url: bookingUrl,
-    });
-    expect(await screen.findByText(/Queued direct message for/i)).toBeInTheDocument();
-
-    // Verify extension detection via strict window.postMessage protocol
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        source: window,
-        origin: window.location.origin,
-        data: {
-          source: ELEPHANT_LINKEDIN_FROM_EXTENSION,
-          type: 'status',
-          status: {
-            version: '1.0.0',
-            paired: true,
-            state: 'connected',
-            running: false,
-            message: '',
-            sessionPresent: true,
-            accountName: 'Tony Walteur',
-            lastPollAt: Date.now(),
-          },
-        },
-      }),
-    );
-
-    expect(await screen.findByText('Extension Connected')).toBeInTheDocument();
+    expect(
+      await screen.findByDisplayValue('elbr_test_pairing_token_1234567890abcdef'),
+    ).toBeInTheDocument();
   });
 });
 

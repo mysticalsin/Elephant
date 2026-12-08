@@ -321,27 +321,23 @@ describe('Elephant Command Center & Global Shell', () => {
     const rainSection = screen.getByRole('region', { name: 'Active Rain Reservoir' });
     expect(within(rainSection).getByText('rain.fintech-cro')).toBeInTheDocument();
 
-    // Sidebar has GTM Engine hero card & collapses secondary sections on /
+    // Sidebar uses Macro OS sections (Workspace, Revenue & GTM, Proof & Closing, collapsed Administration) with zero Bids
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getByText('AI Outbound & Rain Reservoir')).toBeInTheDocument();
-    expect(within(nav).getByRole('button', { name: /Bids & Proof/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    expect(within(nav).getByRole('button', { name: /Proof & Library/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    expect(within(nav).getByRole('link', { name: 'Team Chat' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'DocuSign Studio' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Landing Studio' })).toBeInTheDocument();
+    expect(within(nav).queryByText(/Bids & Proof/i)).not.toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: /Administration/ })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     expect(within(nav).queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
 
-    // Topbar shows Elephant Core status, Brief Agent CTA, and keeps Vision search box intact
-    expect(screen.getByRole('searchbox', { name: 'Search videos and topics' })).toBeInTheDocument();
-    expect(screen.getByText('Elephant Core')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Brief Agent' })).toHaveAttribute('href', '/gtm/agent');
+    // Topbar keeps Vision search box and Macro OS Split / LM Studio / Command triggers
+    const header = screen.getByRole('banner');
+    expect(within(header).getByRole('searchbox', { name: 'Search videos and topics' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: /Split/i })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: /LM Studio/i })).toBeInTheDocument();
 
     // Submit a Selix brief from preset chip
     await user.click(screen.getByRole('button', { name: 'Series B FinTech CROs in Europe' }));

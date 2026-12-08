@@ -55,6 +55,10 @@ function allowsDirectUploadConnect(path: string): boolean {
     lower.startsWith('/go/') ||
     lower === '/room' ||
     lower.startsWith('/room/') ||
+    lower === '/book' ||
+    lower.startsWith('/book/') ||
+    lower === '/esign' ||
+    lower.startsWith('/esign/') ||
     lower === '/auth/s' ||
     lower.startsWith('/auth/s/') ||
     lower === '/api/public' ||
@@ -62,20 +66,33 @@ function allowsDirectUploadConnect(path: string): boolean {
   );
 }
 
+export interface SecurityHeadersOptions {
+  /** Allows browser-direct local LM Studio (`localhost:1234`) on authenticated private staff routes only. */
+  allowLocalLmStudio?: boolean;
+}
+
 /**
  * Tesseract compiles its WebAssembly on the knowledge page, the bid page, and the worker
  * those pages load. `wasm-unsafe-eval` is that allowance. It does not allow JavaScript eval,
  * and it is not a language-data exception. Public share pages and every other response leave it off.
  */
-function contentSecurityPolicy(path: string, directUploadOrigin?: string): string {
+function contentSecurityPolicy(
+  path: string,
+  directUploadOrigin?: string,
+  options?: SecurityHeadersOptions,
+): string {
   const script =
     isKnowledgeShell(path) || isBidShell(path) || isOcrAsset(path)
       ? "script-src 'self' 'wasm-unsafe-eval'"
       : "script-src 'self'";
-  const connect =
-    directUploadOrigin && allowsDirectUploadConnect(path)
-      ? `connect-src 'self' ${directUploadOrigin}`
-      : "connect-src 'self'";
+  const connectSources: string[] = ["'self'"];
+  if (allowsDirectUploadConnect(path)) {
+    if (directUploadOrigin) connectSources.push(directUploadOrigin);
+    if (options?.allowLocalLmStudio) {
+      connectSources.push('http://localhost:1234', 'http://127.0.0.1:1234');
+    }
+  }
+  const connect = `connect-src ${connectSources.join(' ')}`;
   const afterConnect = isWidgetEmbedPath(path)
     ? "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors *"
     : CSP_AFTER_CONNECT;
@@ -129,7 +146,10 @@ function applyCachePolicy(path: string, status: number, headers: Headers): void 
 }
 
 /** Builds security headers middleware, optionally allowing one exact R2 origin for direct uploads on staff pages. */
-export function createSecurityHeaders(directUploadOrigin?: string): MiddlewareHandler<AppEnv> {
+export function createSecurityHeaders(
+  directUploadOrigin?: string,
+  options?: SecurityHeadersOptions,
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     // Assigning first matters: Hono's `c.res` setter copies the previous response's headers over the
@@ -137,7 +157,10 @@ export function createSecurityHeaders(directUploadOrigin?: string): MiddlewareHa
     // The rebuild also makes headers mutable on fetcher (ASSETS) and Response.redirect() responses.
     c.res = new Response(c.res.body, c.res);
     const headers = c.res.headers;
-    headers.set('Content-Security-Policy', contentSecurityPolicy(c.req.path, directUploadOrigin));
+    headers.set(
+      'Content-Security-Policy',
+      contentSecurityPolicy(c.req.path, directUploadOrigin, options),
+    );
     const embed = isWidgetEmbedPath(c.req.path);
     for (const [name, value] of Object.entries(STATIC_HEADERS)) {
       if (embed && name === 'X-Frame-Options') continue;

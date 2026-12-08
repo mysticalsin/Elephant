@@ -1,14 +1,17 @@
 import { hasSection, sectionLabel, type Section } from '@vision/core';
 import {
-  Activity,
   Bot,
   Briefcase,
   Building2,
+  Calendar,
   ChartColumn,
+  CheckSquare,
   Clapperboard,
+  FilePenLine,
   FileText,
   Files,
   Film,
+  Globe,
   HardDrive,
   Inbox,
   Kanban,
@@ -18,11 +21,9 @@ import {
   Library,
   ListChecks,
   Lock,
+  MessageSquare,
   MonitorPlay,
-  PackageCheck,
-  PenLine,
   Plug,
-  Rocket,
   ScrollText,
   Search,
   Send,
@@ -57,7 +58,7 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: Clapperboard,
     section: 'videos',
     end: true,
-    routes: ['videos/:id'],
+    routes: ['library', 'videos/:id'],
   },
   {
     to: '/customers',
@@ -129,15 +130,16 @@ export function screeningsHref(
   return canOpenScreenings(sections) ? href : null;
 }
 
-export const BID_NAV: readonly NavItem[] = [
-  { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid', end: true },
-  { to: '/bids/studio', label: 'Landing page studio', icon: PenLine, section: 'bid' },
-  { to: '/bids/gtm', label: 'GTM & Marketing', icon: Share2, section: 'bid' },
-  { to: '/bids/intent', label: 'Intent & RevOps', icon: Activity, section: 'bid' },
-  { to: '/bids/factory', label: 'Content factory', icon: Sparkles, section: 'bid' },
-  { to: '/bids/growth', label: 'Growth loops', icon: Rocket, section: 'bid' },
-  { to: '/bids/velocity', label: 'Sales velocity', icon: PackageCheck, section: 'bid' },
-  { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
+export const MACRO_NAV: readonly NavItem[] = [
+  { to: '/chat', label: 'Team Chat', icon: MessageSquare, section: 'gtm.crm' },
+  { to: '/calendar', label: 'Calendar & Booking', icon: Calendar, section: 'gtm.connections' },
+  { to: '/docs', label: 'Docs & Notes', icon: FileText, section: 'gtm.crm' },
+  { to: '/tasks', label: 'Tasks', icon: CheckSquare, section: 'gtm.crm' },
+];
+
+export const STUDIO_NAV: readonly NavItem[] = [
+  { to: '/landings', label: 'Landing Studio', icon: Globe, section: 'gtm.outreach' },
+  { to: '/sign', label: 'DocuSign Studio', icon: FilePenLine, section: 'shares' },
 ];
 
 export const GTM_NAV: readonly NavItem[] = [
@@ -151,7 +153,7 @@ export const GTM_NAV: readonly NavItem[] = [
   { to: '/gtm/skills', label: 'Skills & Rain', icon: Sparkles, section: 'gtm.skills' },
   { to: '/gtm/outbound', label: 'Outbound & Approvals', icon: Send, section: 'gtm.outreach' },
   { to: '/gtm/inbox', label: 'Unified Inbox', icon: Inbox, section: 'gtm.inbox' },
-  { to: '/gtm/agent', label: 'GTM Agent & Lenses', icon: Bot, section: 'gtm.agent' },
+  { to: '/gtm/agent', label: 'Selix AI & Lenses', icon: Bot, section: 'gtm.agent' },
 ];
 
 export const KNOWLEDGE_NAV: readonly NavItem[] = [
@@ -183,7 +185,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
 export function navFor(sections: readonly string[]): { primary: NavItem[]; admin: NavItem[] } {
   const allow = (item: NavItem) => hasSection(sections, item.section);
   return {
-    primary: [...STAFF_NAV, ...BID_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV].filter(allow),
+    primary: [...STAFF_NAV, ...MACRO_NAV, ...STUDIO_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV].filter(allow),
     admin: ADMIN_NAV.filter(allow),
   };
 }

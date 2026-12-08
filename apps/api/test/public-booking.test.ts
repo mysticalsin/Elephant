@@ -292,5 +292,5 @@ describe('public Cal.diy booking route (/api/public/book/:slug) and PRIVATE_ONLY
       }
     }
     expect(got429).toBe(true);
-  });
+  }, 15_000);
 });

@@ -1,11 +1,13 @@
-# Elephant LinkedIn Bridge (Chrome Extension)
+# Elephant LinkedIn Bridge (Chrome MV3 Extension)
 
-Connects your Elephant + Rain workspace with your own LinkedIn session in this browser so you can
-pair in one click, send human-approved invitations and direct messages, sync replies, and clip
-active LinkedIn profiles into Elephant campaigns.
+Connects your Elephant + Rain workspace with your own LinkedIn session in Chrome using long-lived
+`elbr_` Bearer tokens so you can send approved invitations and direct messages, sync live threads,
+handle automatic DM-to-Invite fallback, and clip active LinkedIn profiles into Elephant CRM in one
+click.
 
 LinkedIn's User Agreement restricts automated access. Use this bridge only on your own account,
-with human review and daily rate caps enabled in Elephant Outbound Studio.
+with human review, daily safety caps, quiet hours, and the emergency kill-switch enabled in
+Elephant Outbound Studio.
 
 ## Install (Chrome Unpacked)
 
@@ -14,20 +16,25 @@ with human review and daily rate caps enabled in Elephant Outbound Studio.
 3. Click **Load unpacked** and select `extensions/elephant-linkedin-bridge`.
 4. Stay signed in to `https://www.linkedin.com` in the same Chrome profile.
 5. Open Elephant Outbound Studio (`https://elephant.tony-walteur.workers.dev/gtm/outbound` or
-   `http://localhost:5173/gtm/outbound`) and click **Pair Extension**.
+   `http://localhost:5173/gtm/outbound`), open the LinkedIn Bridge panel, and click
+   **Generate Aria `elbr_` Token**.
+6. Paste the `elbr_` token into the extension popup under **Bridge Settings** (or pair in one click
+   when the extension is detected on the page).
 
-## Files
+## Bridge Endpoints (Outside `/api/*`)
 
-- `manifest.json`: Chrome Manifest V3 configuration for `elephant.tony-walteur.workers.dev`,
-  `localhost`, and `www.linkedin.com`.
-- `background.js`: Service worker polling Elephant, executing allowlisted LinkedIn operations inside
-  a local LinkedIn tab, and maintaining the toolbar badge.
-- `allowlist.js`: Strict allowlist of LinkedIn Voyager endpoints the bridge is permitted to call.
-- `queries.js`: Captures current LinkedIn messaging GraphQL query IDs passively.
-- `elephant-page.js`: Origin-verified `window.postMessage` relay (`elephant-linkedin-page` /
-  `elephant-linkedin-extension`) between the Elephant web app and the service worker.
-- `linkedin-page.js`: Passive tab-title observer triggering fast inbox sync on new unread messages.
-- `profile-page.js`: Active-tab LinkedIn profile reader for one-click profile clipping into Elephant.
-- `popup.html`, `popup.css`, `popup.js`: Elephant Soul styled popup showing session checks, 24 h
-  send meter, profile clipper, and bridge settings.
-- `icons/`: Elephant geometric mark icons in Averse, Pousse, and Eclaircie.
+All extension requests authenticate with `Authorization: Bearer elbr_...` and
+`X-Elephant-Extension-Version` against strict `chrome-extension://` CORS endpoints:
+
+- `POST ${baseUrl}/bridge/linkedin/poll`
+- `POST ${baseUrl}/bridge/linkedin/result`
+- `POST ${baseUrl}/bridge/linkedin/profile-read`
+- `POST ${baseUrl}/bridge/linkedin/clip`
+
+## Security Architecture
+
+- **Zero cookie exfiltration**: Your `li_at` and `JSESSIONID` cookies never leave Chrome.
+- **SHA-256 hashed tokens**: Elephant stores only the SHA-256 digest of your `elbr_` token and
+  verifies it in constant time. Tokens can be revoked immediately from Outbound Studio.
+- **Strict Voyager allowlist**: `allowlist.js` permits only approved LinkedIn Voyager paths.
+- **Zero `eval`**: No dynamic code execution anywhere in the extension.

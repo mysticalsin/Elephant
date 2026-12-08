@@ -1,13 +1,11 @@
-// Elephant LinkedIn Bridge - service worker.
+// Elephant LinkedIn Bridge - MV3 service worker.
 //
-// Every minute (and immediately when Elephant nudges): poll Elephant for tasks,
-// execute each allowlisted task inside a www.linkedin.com tab in this browser
-// (the user's own session, IP, and browser), and return LinkedIn's raw response
-// back to Elephant.
+// Polls `${baseUrl}/bridge/linkedin/poll` using the long-lived `elbr_` Bearer token,
+// executes allowlisted LinkedIn Voyager requests inside a local `www.linkedin.com` tab
+// using the user's own session & JSESSIONID CSRF token, and reports outcomes to
+// `/bridge/linkedin/result`, `/bridge/linkedin/profile-read`, and `/bridge/linkedin/clip`.
 //
-// What never leaves this browser: the li_at session cookie and JSESSIONID value.
-// Elephant only learns whether a LinkedIn session is present. Every request
-// Elephant asks for is validated against allowlist.js first.
+// Zero eval. Zero LinkedIn session cookies ever leave this browser.
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
 import { parseCapturedQuery } from "./queries.js";
@@ -29,13 +27,20 @@ const MAX_RESPONSE_CHARS = 3000000;
 const TAB_LOAD_TIMEOUT_MS = 30000;
 const QUERY_NAMES = ["messengerConversations", "messengerMessages"];
 const MAX_QUERIES_PER_NAME = 6;
-const PAIRING_TOKEN = /^[A-Za-z0-9_-]{16,160}$/;
+const BRIDGE_TOKEN_PATTERN = /^elbr_[A-Za-z0-9_-]{20,128}$/;
 /** The Elephant page pings every 15 s while visible; it counts as live for 45 s. */
 const LIVE_WINDOW_MS = 45000;
 const LIVE_POLL_GAP_MS = 12000;
 const ACTIVITY_MIN_GAP_MS = 15000;
 const MIN_CYCLE_GAP_MS = 1500;
 const REMOTE_SCRIPT_ID = "elephant-page-remote";
+
+const BRIDGE_ENDPOINTS = {
+  poll: "/bridge/linkedin/poll",
+  result: "/bridge/linkedin/result",
+  profileRead: "/bridge/linkedin/profile-read",
+  clip: "/bridge/linkedin/clip",
+};
 
 // -- Settings and status -----------------------------------------------------
 
@@ -44,7 +49,7 @@ async function settings() {
   return {
     elephantUrl: String(stored.elephantUrl || DEFAULT_ELEPHANT_URL).replace(/\/+$/, ""),
     hasCustomUrl: Boolean(stored.elephantUrl),
-    token: String(stored.token || ""),
+    token: String(stored.token || "").trim(),
     autoOpenTab: stored.autoOpenTab !== false,
   };
 }
@@ -71,12 +76,12 @@ async function isTrustedElephantOrigin(senderOrigin) {
   return false;
 }
 
-/** What the Elephant page and popup may read: never the pairing token. */
+/** What the Elephant page and popup may read: never the bearer token itself. */
 async function publicStatus() {
   const [{ status = {} }, cfg] = await Promise.all([chrome.storage.local.get("status"), settings()]);
   return {
     version: VERSION,
-    paired: Boolean(cfg.token),
+    paired: BRIDGE_TOKEN_PATTERN.test(cfg.token),
     state: status.state || "idle",
     running: Boolean(status.running),
     message: status.message || "",
@@ -208,7 +213,7 @@ async function linkedInTab(autoOpen) {
   return (await waitForTab(tab.id)) ? tab.id : null;
 }
 
-/** Runs inside the LinkedIn tab (isolated world): a same-origin fetch. */
+/** Runs inside the LinkedIn tab (isolated world): a same-origin Voyager fetch with JSESSIONID CSRF. */
 async function fetchInPage(origin, request, csrf, maxChars) {
   try {
     const response = await fetch(origin + request.path, {
@@ -240,7 +245,7 @@ async function fetchInPage(origin, request, csrf, maxChars) {
 async function runTask(task, session, cfg) {
   const refused = checkLinkedInRequest(task && task.request);
   if (refused) {
-    return { status: 0, body: "", finalUrl: null, error: `Refused by the extension: ${refused}` };
+    return { status: 0, body: "", finalUrl: null, error: `Refused by extension allowlist: ${refused}` };
   }
   if (!session.csrf) {
     return { status: 0, body: "", finalUrl: null, error: "No LinkedIn session in this browser." };
@@ -278,19 +283,19 @@ async function runTask(task, session, cfg) {
   }
 }
 
-// -- Elephant API calls ------------------------------------------------------
+// -- Elephant Public Bridge API calls (/bridge/linkedin/*) -------------------
 
 class ElephantError extends Error {}
 
 async function callElephant(cfg, path, body) {
   let response;
   try {
-    response = await fetch(cfg.elephantUrl + path, {
+    response = await fetch(`${cfg.elephantUrl}${path}`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${cfg.token}`,
-        "x-vision-request": "1",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.token}`,
+        "X-Elephant-Extension-Version": VERSION,
       },
       body: JSON.stringify(body),
     });
@@ -300,7 +305,7 @@ async function callElephant(cfg, path, body) {
   const json = await response.json().catch(() => ({}));
   if (response.status === 401) {
     throw new ElephantError(
-      "Elephant does not recognize this pairing token. Pair again from Outbound Studio.",
+      "Bridge token was rejected or revoked. Generate a fresh elbr_ token in Elephant Outbound Studio.",
     );
   }
   if (!response.ok || json.ok === false) {
@@ -315,18 +320,18 @@ async function callElephant(cfg, path, body) {
   return json;
 }
 
-// -- "Add to Elephant": clip the LinkedIn profile open in the active tab -----
+// -- "Clip Current LinkedIn Profile to Elephant CRM" -------------------------
 
 async function clip(body) {
   const cfg = await settings();
-  if (!cfg.token) {
+  if (!BRIDGE_TOKEN_PATTERN.test(cfg.token)) {
     return {
       ok: false,
-      error: "Pair the extension with Elephant first (Elephant > Outbound Studio > LinkedIn).",
+      error: "Pair the extension with an elbr_ token in Elephant Outbound Studio first.",
     };
   }
   try {
-    return await callElephant(cfg, "/api/v2/gtm/outreach/linkedin-bridge/clip", body);
+    return await callElephant(cfg, BRIDGE_ENDPOINTS.clip, body);
   } catch (err) {
     return {
       ok: false,
@@ -362,8 +367,8 @@ async function addOpenProfile(tabId, campaignId, lawfulBasis) {
   if (!url) return { ok: false, error: "The page is no longer a LinkedIn profile." };
   return clip({
     action: "add",
-    campaignId,
-    lawfulBasis,
+    campaignId: campaignId || "crm_general",
+    lawfulBasis: lawfulBasis === "consent" ? "consent" : "legitimate_interest",
     page: {
       url,
       ...(page.section === "experience" ? { section: "experience" } : {}),
@@ -396,7 +401,7 @@ async function readerTab(url) {
       const tab = await chrome.tabs.update(readerTabId, { url, active: false });
       if (tab) return tab.id;
     } catch {
-      // closed by the user: open another
+      // closed by user: open another
     }
   }
   const tab = await chrome.tabs.create({ url, active: false, pinned: true });
@@ -423,7 +428,7 @@ async function pageLoaded(tabId) {
 
 async function readProfileInBackground(read) {
   if (!read || !isReadablePage(read.url)) {
-    return { error: "Refused by the extension: not a LinkedIn profile page." };
+    return { error: "Refused by extension: not a LinkedIn profile page." };
   }
   try {
     const tabId = await readerTab(read.url);
@@ -484,10 +489,10 @@ async function cycle() {
   lastCycleAt = Date.now();
   try {
     const cfg = await settings();
-    if (!cfg.token) {
+    if (!BRIDGE_TOKEN_PATTERN.test(cfg.token)) {
       await setStatus({
         state: "unpaired",
-        message: "In Elephant, open Outbound Studio and click Pair Extension.",
+        message: "Open Elephant Outbound Studio to generate an elbr_ bridge token.",
       });
       await setBadge("unpaired", 0);
       return;
@@ -497,7 +502,7 @@ async function cycle() {
     let ran = 0;
     let readsThisCycle = 0;
     for (let i = 0; i < MAX_POLLS_PER_CYCLE; i += 1) {
-      const poll = await callElephant(cfg, "/api/v2/gtm/outreach/linkedin-bridge/poll", {
+      const poll = await callElephant(cfg, BRIDGE_ENDPOINTS.poll, {
         extensionVersion: VERSION,
         sessionPresent: session.present,
         live: Date.now() < liveUntil,
@@ -522,8 +527,9 @@ async function cycle() {
       if (!tasks.length && !reads.length) break;
       for (const read of reads) {
         const answer = await readProfileInBackground(read);
-        await callElephant(cfg, "/api/v2/gtm/outreach/linkedin-bridge/profile-read", {
+        await callElephant(cfg, BRIDGE_ENDPOINTS.profileRead, {
           readId: read.id,
+          jobId: read.id,
           ...answer,
         });
         ran += 1;
@@ -538,10 +544,11 @@ async function cycle() {
       let stop = false;
       for (const task of tasks) {
         const answer = await runTask(task, session, cfg);
-        await callElephant(cfg, "/api/v2/gtm/outreach/linkedin-bridge/result", {
+        await callElephant(cfg, BRIDGE_ENDPOINTS.result, {
           taskId: task.id,
           op: task.op,
           ref: task.ref ?? null,
+          leaseId: task.leaseId ?? null,
           ...answer,
         });
         ran += 1;
@@ -592,10 +599,10 @@ async function handleMessage(message, sender) {
       if (!fromElephant) {
         return { ok: false, error: "This page is not an authorized Elephant address." };
       }
-      if (typeof message.token !== "string" || !PAIRING_TOKEN.test(message.token)) {
-        return { ok: false, error: "Invalid pairing token." };
+      if (typeof message.token !== "string" || !BRIDGE_TOKEN_PATTERN.test(message.token.trim())) {
+        return { ok: false, error: "Invalid bridge token. Expected an elbr_... token." };
       }
-      await chrome.storage.local.set({ token: message.token, elephantUrl: senderOrigin });
+      await chrome.storage.local.set({ token: message.token.trim(), elephantUrl: senderOrigin });
       await setStatus({ state: "pairing", message: "", account: null, stats: null });
       requestCycle();
       return { ok: true };
@@ -604,13 +611,14 @@ async function handleMessage(message, sender) {
       return clip({ action: "campaigns" });
     case "clip-add":
       if (fromTab) return { ok: false };
-      if (typeof message.tabId !== "number" || typeof message.campaignId !== "string") {
-        return { ok: false, error: "Choose a campaign." };
+      if (typeof message.tabId !== "number") {
+        return { ok: false, error: "Open a LinkedIn profile tab first." };
       }
-      if (message.lawfulBasis !== "legitimate_interest" && message.lawfulBasis !== "consent") {
-        return { ok: false, error: "Choose a legal basis." };
-      }
-      return addOpenProfile(message.tabId, message.campaignId, message.lawfulBasis);
+      return addOpenProfile(
+        message.tabId,
+        typeof message.campaignId === "string" && message.campaignId ? message.campaignId : "crm_general",
+        message.lawfulBasis === "consent" ? "consent" : "legitimate_interest",
+      );
     case "linkedin-activity":
       if (!fromTab || senderOrigin !== LINKEDIN_ORIGIN) return { ok: false };
       activityPending = true;
@@ -654,7 +662,7 @@ async function syncElephantContentScript() {
       },
     ]);
   } catch {
-    // fallback: paste pairing token manually in popup settings
+    // fallback: paste elbr_ token manually in popup settings
   }
 }
 

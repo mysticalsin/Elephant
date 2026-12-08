@@ -1,5 +1,13 @@
-import { hasSection } from '@vision/core';
-import { Command, LogOut, Menu, Search, Sparkles } from 'lucide-react';
+import {
+  Columns2,
+  Command,
+  Cpu,
+  LogOut,
+  Menu,
+  PanelLeft,
+  PanelRight,
+  Search,
+} from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Avatar } from '@/components/ui/avatar';
@@ -23,6 +31,31 @@ import { canLoadShellGtmMeta, useViewerMeta } from '@/lib/viewer';
 import { CommandPalette } from './CommandPalette';
 import { NotificationsBell } from './NotificationsBell';
 import { ThemeToggle } from './ThemeToggle';
+import { useWorkspace } from './WorkspaceContext';
+
+function breadcrumbForPath(pathname: string): string {
+  if (pathname === '/') return 'Command Center';
+  if (pathname.startsWith('/chat')) return 'Team Chat';
+  if (pathname.startsWith('/docs')) return 'Docs & Notes';
+  if (pathname.startsWith('/tasks')) return 'Tasks';
+  if (pathname.startsWith('/calendar')) return 'Calendar & Booking';
+  if (pathname.startsWith('/sign')) return 'DocuSign Studio';
+  if (pathname.startsWith('/landings')) return 'Landing Studio';
+  if (pathname.startsWith('/library')) return 'Video Library';
+  if (pathname.startsWith('/gtm/crm')) return 'CRM & Pipeline';
+  if (pathname.startsWith('/gtm/outbound')) return 'LinkedIn & Outbound';
+  if (pathname.startsWith('/gtm/inbox')) return 'Unified Inbox';
+  if (pathname.startsWith('/gtm/connections')) return 'Connections & Aria';
+  if (pathname.startsWith('/gtm/skills')) return 'Rain Skills';
+  if (pathname.startsWith('/gtm/agent')) return 'Selix AI';
+  if (pathname.startsWith('/screenings')) return 'Screenings';
+  if (pathname.startsWith('/documents')) return 'Documents';
+  if (pathname.startsWith('/knowledge')) return 'Knowledge';
+  if (pathname.startsWith('/admin')) return 'Administration';
+  if (pathname.startsWith('/customers')) return 'Customers';
+  if (pathname.startsWith('/search')) return 'Search';
+  return 'Workspace';
+}
 
 function SearchBox() {
   const navigate = useNavigate();
@@ -30,21 +63,23 @@ function SearchBox() {
   const [params] = useSearchParams();
   const urlQuery = pathname === '/search' ? (params.get('q') ?? '') : '';
   const [query, setQuery] = useState(urlQuery);
-  // On the search page the box shows the search being run, whoever changed it.
+
   useEffect(() => setQuery(urlQuery), [urlQuery]);
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     const q = query.trim();
     void navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
   };
+
   return (
     <form
       role="search"
       onSubmit={onSubmit}
-      className="relative hidden min-w-0 max-w-md flex-1 sm:block"
+      className="relative hidden min-w-0 max-w-xs flex-1 md:block"
     >
       <Search
-        className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ardoise dark:text-muted-foreground"
         aria-hidden="true"
       />
       <input
@@ -53,7 +88,7 @@ function SearchBox() {
         onChange={(e) => setQuery(e.target.value)}
         placeholder={SEARCH_SCOPE}
         aria-label={SEARCH_SCOPE}
-        className="h-10 w-full rounded-full border border-input bg-card pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground transition-[border-color] focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="h-8 w-full rounded-full border border-border bg-bruine/55 pl-8 pr-3 text-xs text-foreground placeholder:text-ardoise transition-[border-color,background-color] focus-visible:border-averse focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-muted/60 dark:placeholder:text-muted-foreground"
       />
     </form>
   );
@@ -80,11 +115,11 @@ function AccountMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-10 items-center gap-2.5 rounded-full py-1 pl-1 pr-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:pr-3.5"
+          className="flex h-8 items-center gap-2 rounded-full py-0.5 pl-0.5 pr-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:pr-2.5"
         >
           <Avatar initials={initialsOf(user.name, user.email)} />
           <span className="sr-only">Account menu for </span>
-          <span className="sr-only max-w-36 truncate text-sm font-medium sm:not-sr-only sm:block">
+          <span className="sr-only max-w-28 truncate text-xs font-medium sm:not-sr-only sm:block">
             {user.name}
           </span>
         </button>
@@ -104,123 +139,131 @@ function AccountMenu() {
   );
 }
 
-function BidEntry() {
-  const { data: user } = useMe();
-  const { pathname } = useLocation();
-  if (!hasSection(user?.sections ?? [], 'bid')) return null;
-  const onStudio = pathname === '/bids/studio';
-  const here = !onStudio && (pathname === '/bids' || pathname.startsWith('/bids/'));
-  return (
-    <Link
-      to="/bids"
-      aria-current={here ? 'page' : undefined}
-      className={cn(
-        'order-last basis-full rounded-full px-4 py-2 text-center text-sm font-medium sm:order-none sm:basis-auto',
-        here ? 'bg-primary text-primary-foreground' : 'bg-accent text-accent-foreground',
-      )}
-    >
-      Bid Pipeline
-    </Link>
-  );
-}
-
-function StudioEntry() {
-  const { data: user } = useMe();
-  const { pathname } = useLocation();
-  if (!hasSection(user?.sections ?? [], 'bid')) return null;
-  const here = pathname === '/bids/studio';
-  return (
-    <Link
-      to="/bids/studio"
-      aria-current={here ? 'page' : undefined}
-      className={cn(
-        'order-last min-h-11 basis-full rounded-full px-4 py-2 text-center text-sm font-medium sm:order-none sm:basis-auto sm:whitespace-nowrap',
-        here ? 'bg-primary text-primary-foreground' : 'bg-accent text-accent-foreground',
-      )}
-    >
-      Landing page studio
-    </Link>
-  );
-}
-
 export function Topbar() {
   const { data: user } = useMe();
   const { pathname } = useLocation();
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const workspace = useWorkspace();
+  const [localPaletteOpen, setLocalPaletteOpen] = useState(false);
 
-  const sections = user?.sections ?? [];
   const meta = useViewerMeta(canLoadShellGtmMeta(pathname, user?.sections));
   const gtmRuntime = meta.data?.gtmRuntime;
-  const isGtmRuntime = Boolean(gtmRuntime);
-  const canAgent = hasSection(sections, 'gtm.agent');
-  const showBidInTopbar = !isGtmRuntime && hasSection(sections, 'bid');
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  const paletteOpen = workspace.paletteOpen || localPaletteOpen;
+  const setPaletteOpen = (next: boolean) => {
+    workspace.setPaletteOpen(next);
+    setLocalPaletteOpen(next);
+  };
+
+  const breadcrumb = breadcrumbForPath(pathname);
 
   return (
     <>
-      <header
-        className={cn(
-          'sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-border bg-background/90 px-4 py-2 backdrop-blur-md sm:px-6 lg:px-10',
-          showBidInTopbar ? 'min-h-16' : 'h-16',
-        )}
-      >
-        {/* A real trigger, so closing the sheet returns focus to this button. */}
-        <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
-            <Menu aria-hidden="true" />
+      <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur-md sm:px-4">
+        {/* Left: Mobile Drawer, Sidebar Toggle, Workspace Breadcrumb */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8 lg:hidden" aria-label="Open navigation">
+              <Menu className="size-4" aria-hidden="true" />
+            </Button>
+          </SheetTrigger>
+          <button
+            type="button"
+            onClick={workspace.toggleSidebar}
+            title="Toggle sidebar (Cmd+.)"
+            aria-label="Toggle sidebar"
+            aria-pressed={workspace.sidebarOpen}
+            className={cn(
+              'hidden size-8 items-center justify-center rounded-lg text-ardoise transition-colors hover:bg-accent hover:text-heading lg:inline-flex dark:text-muted-foreground',
+              workspace.sidebarOpen && 'text-heading',
+            )}
+          >
+            <PanelLeft className="size-4" aria-hidden="true" />
+          </button>
+          <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-bruine/60 px-2.5 py-1 text-xs font-medium text-heading dark:bg-muted/70">
+            <span className="size-1.5 shrink-0 rounded-full bg-pousse" aria-hidden="true" />
+            <span className="truncate">{breadcrumb}</span>
+          </div>
+        </div>
+
+        {/* Center: SearchBox + Universal Command Pill */}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
+          <SearchBox />
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={paletteOpen}
+            className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-bruine/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
+          >
+            <Command className="size-3.5 text-ardoise dark:text-muted-foreground" aria-hidden="true" />
+            <span>Command</span>
+            <kbd className="rounded border border-border bg-bruine/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
+              ⌘K
+            </kbd>
+          </button>
+        </div>
+
+        {/* Right: Split Pane, LM Studio, Inspector, Notifications, Theme, Account */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => workspace.toggleSplit()}
+            title="Toggle split pane (\)"
+            aria-label="Toggle split pane"
+            aria-pressed={Boolean(workspace.splitRoute)}
+            className={cn(
+              'hidden h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors sm:inline-flex',
+              workspace.splitRoute
+                ? 'border-pousse bg-pousse text-averse'
+                : 'border-border bg-card text-foreground hover:bg-accent',
+            )}
+          >
+            <Columns2 className="size-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">Split</span>
+            <kbd
+              className={cn(
+                'rounded px-1 font-mono text-[10px]',
+                workspace.splitRoute
+                  ? 'bg-averse/15 text-averse'
+                  : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
+              )}
+            >
+              \
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={workspace.openLmStudio}
+            title="Open LM Studio Local GPU & Edge AI"
+            aria-label="Open LM Studio"
+            className="hidden h-8 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/45 sm:inline-flex dark:hover:bg-accent"
+          >
+            <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
+            <span className="hidden xl:inline">LM Studio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={workspace.toggleInfoPanel}
+            title="Toggle inspector panel (])"
+            aria-label="Toggle inspector"
+            aria-pressed={workspace.infoPanelOpen}
+            className={cn(
+              'hidden size-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex',
+              workspace.infoPanelOpen
+                ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
+                : 'border-transparent text-ardoise hover:bg-accent hover:text-heading dark:text-muted-foreground',
+            )}
+          >
+            <PanelRight className="size-4" aria-hidden="true" />
+          </button>
+
+          <Button asChild variant="ghost" size="icon" className="size-8 md:hidden">
+            <Link to="/search" aria-label="Search">
+              <Search className="size-4" aria-hidden="true" />
+            </Link>
           </Button>
-        </SheetTrigger>
-        {showBidInTopbar ? (
-          <>
-            <BidEntry />
-            <StudioEntry />
-          </>
-        ) : null}
-        <SearchBox />
-        <button
-          type="button"
-          onClick={() => setPaletteOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={paletteOpen}
-          className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-sm font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <Command className="size-3.5 text-ardoise dark:text-muted-foreground" aria-hidden="true" />
-          <span>Command</span>
-          <kbd className="rounded-md border border-border bg-bruine/75 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
-            ⌘K
-          </kbd>
-        </button>
-        <Button asChild variant="ghost" size="icon" className="ml-auto sm:hidden">
-          <Link to="/search" aria-label="Search">
-            <Search aria-hidden="true" />
-          </Link>
-        </Button>
-        <div className="flex items-center gap-1.5 sm:ml-auto">
-          {isGtmRuntime && canAgent ? (
-            <>
-              <span className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11px] font-medium text-foreground md:inline-flex">
-                <span aria-hidden="true" className="size-2 rounded-full bg-pousse" />
-                Elephant Core
-              </span>
-              <Link
-                to="/gtm/agent"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pousse px-4 text-sm font-semibold text-averse transition-colors hover:bg-pousse/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>Brief Agent</span>
-              </Link>
-            </>
-          ) : null}
           <NotificationsBell />
           <ThemeToggle />
           <AccountMenu />

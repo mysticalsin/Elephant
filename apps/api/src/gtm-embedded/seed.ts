@@ -45,6 +45,10 @@ import {
   setMeta,
   type SkillTelemetryEntry,
 } from './store.js';
+import { seedAiAndLandingsWorkspace } from './ai-gateway.js';
+import { seedDocuSignWorkspace } from './docusign.js';
+import { seedLinkedinBridgeWorkspace } from './linkedin-bridge.js';
+import { seedMacroWorkspace } from './macro-workspace.js';
 
 export type SeededInboxMessageRecord = InboxMessageRecord & {
   intent_label?: string | null;
@@ -1853,6 +1857,11 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     payload: { approval_hash: draft3.approval_hash, review_dwell_ms: 4800 },
     createdAt: baseTs(45),
   });
+
+  await seedMacroWorkspace(d1, tenantId, clockMs);
+  await seedDocuSignWorkspace(d1, tenantId, clockMs);
+  await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs);
+  await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
 }
 
 /**
@@ -2069,5 +2078,11 @@ export async function upgradeTenantWorkspaceV1ToV2(
       });
     }
   }
+
+  // 8. Seed Macro OS Chat/Docs/Tasks, DocuSign Envelopes, Aria LinkedIn Threads, and Studio Landings (idempotent v2 -> v3)
+  await seedMacroWorkspace(d1, tenantId, clockMs);
+  await seedDocuSignWorkspace(d1, tenantId, clockMs);
+  await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs);
+  await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
 }
 

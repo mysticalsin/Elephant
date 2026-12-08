@@ -2,7 +2,6 @@ import {
   Bot,
   CheckSquare,
   Columns2,
-  Cpu,
   FilePenLine,
   FileText,
   Globe,
@@ -31,7 +30,6 @@ interface CreateCardSpec {
   icon: LucideIcon;
   to?: string;
   splitRoute?: string;
-  action?: 'lm-studio';
   accent?: 'pousse' | 'eclaircie' | 'averse';
 }
 
@@ -114,15 +112,11 @@ const CREATE_CARDS: readonly CreateCardSpec[] = [
 ];
 
 export function CreateLauncher() {
-  const { createOpen, setCreateOpen, openSplit, openLmStudio } = useWorkspace();
+  const { createOpen, setCreateOpen, openSplit } = useWorkspace();
   const navigate = useNavigate();
 
   const launchCard = (card: CreateCardSpec, inSplit = false) => {
     setCreateOpen(false);
-    if (card.action === 'lm-studio') {
-      openLmStudio();
-      return;
-    }
     if (inSplit && card.splitRoute) {
       openSplit(card.splitRoute);
       return;
@@ -224,17 +218,6 @@ export function CreateLauncher() {
             <span>Shift + 1-9: Split View</span>
             <span>Esc: Close</span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setCreateOpen(false);
-              openLmStudio();
-            }}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-heading transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/45 dark:hover:bg-accent"
-          >
-            <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
-            <span>Configure Local GPU (LM Studio)</span>
-          </button>
         </div>
       </DialogContent>
     </Dialog>

@@ -20,7 +20,6 @@ import {
   Clapperboard,
   Columns2,
   Copy,
-  Cpu,
   ExternalLink,
   FilePenLine,
   Globe,
@@ -345,7 +344,7 @@ function safeArrayCount(raw: unknown): number {
 export function ElephantCommandCenter() {
   const qc = useQueryClient();
   const { data: user } = useMe();
-  const { openSplit, openLmStudio } = useWorkspace();
+  const { openSplit } = useWorkspace();
   const sections = user?.sections ?? [];
   const mountedAtRef = useRef(Date.now());
 
@@ -960,14 +959,6 @@ export function ElephantCommandCenter() {
             <Copy className="size-3.5 text-pousse" aria-hidden="true" />
             <span>Copy Booking Link</span>
           </button>
-          <button
-            type="button"
-            onClick={openLmStudio}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-eclaircie/45 bg-eclaircie/15 px-3.5 text-xs font-semibold text-eclaircie transition-colors hover:bg-eclaircie/25"
-          >
-            <Cpu className="size-3.5" aria-hidden="true" />
-            <span>Local AI (LM Studio)</span>
-          </button>
         </div>
 
         {lastBriefResult ? (
@@ -1170,24 +1161,23 @@ export function ElephantCommandCenter() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openLmStudio}
-          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/20 dark:hover:bg-muted/40"
+        <Link
+          to="/sign"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
         >
           <div className="flex min-w-0 items-center gap-3">
             <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-eclaircie-soft text-averse">
-              <Cpu className="size-4" aria-hidden="true" />
+              <FilePenLine className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-heading">Local GPU (LM Studio)</p>
+              <p className="truncate text-xs font-semibold text-heading">Elephant Sign</p>
               <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                Local model or Edge AI
+                Agreements &amp; SHA-256 signing rooms
               </p>
             </div>
           </div>
           <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
-        </button>
+        </Link>
 
         <Link
           to="/gtm/connections"

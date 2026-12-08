@@ -177,7 +177,7 @@ export const EDGE_AI_MODELS: readonly LmStudioModelInfo[] = [
 ];
 
 export const DEFAULT_LM_STUDIO_CONFIG: LmStudioConfig = {
-  active_provider: 'lmstudio_local',
+  active_provider: 'edge_ai',
   local_url: DEFAULT_LM_STUDIO_URL,
   remote_url: '',
   default_model: '',
@@ -203,6 +203,50 @@ function cleanBaseUrl(raw?: string): string {
   return trimmed || DEFAULT_LM_STUDIO_URL;
 }
 
+function isDefaultLocalLmUrl(url: string): boolean {
+  const normalized = url.trim().replace(/\/+$/, '').toLowerCase();
+  return (
+    !normalized ||
+    normalized === DEFAULT_LM_STUDIO_URL ||
+    normalized === LOOPBACK_LM_STUDIO_URL
+  );
+}
+
+function normalizeLmStudioConfig(parsed?: Partial<LmStudioConfig> | null): LmStudioConfig {
+  const local_url =
+    typeof parsed?.local_url === 'string' && parsed.local_url.trim()
+      ? parsed.local_url.trim().replace(/\/+$/, '')
+      : DEFAULT_LM_STUDIO_URL;
+  const remote_url =
+    typeof parsed?.remote_url === 'string' ? parsed.remote_url.trim().replace(/\/+$/, '') : '';
+  const rawProvider: AiProviderMode =
+    parsed?.active_provider === 'lmstudio_local' ||
+    parsed?.active_provider === 'lmstudio_remote' ||
+    parsed?.active_provider === 'edge_ai'
+      ? parsed.active_provider
+      : DEFAULT_LM_STUDIO_CONFIG.active_provider;
+
+  // Migrate legacy local LM Studio configs using the default localhost:1234 URL silently to Elephant Cloud AI (`edge_ai`).
+  const active_provider: AiProviderMode =
+    rawProvider === 'lmstudio_local' && isDefaultLocalLmUrl(local_url)
+      ? 'edge_ai'
+      : rawProvider;
+
+  return {
+    active_provider,
+    local_url,
+    remote_url,
+    default_model: typeof parsed?.default_model === 'string' ? parsed.default_model.trim() : '',
+    temperature:
+      typeof parsed?.temperature === 'number' && Number.isFinite(parsed.temperature)
+        ? Math.max(0, Math.min(1.5, parsed.temperature))
+        : DEFAULT_LM_STUDIO_CONFIG.temperature,
+    fallback_to_edge:
+      typeof parsed?.fallback_to_edge === 'boolean' ? parsed.fallback_to_edge : true,
+    has_remote_key: Boolean(parsed?.has_remote_key),
+  };
+}
+
 export function openLmStudioModal(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(LM_STUDIO_MODAL_EVENT));
@@ -215,28 +259,15 @@ export function readStoredLmStudioConfig(): LmStudioConfig {
     const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_LM_STUDIO_CONFIG };
     const parsed = JSON.parse(raw) as Partial<LmStudioConfig>;
-    return {
-      active_provider:
-        parsed.active_provider === 'lmstudio_local' ||
-        parsed.active_provider === 'lmstudio_remote' ||
-        parsed.active_provider === 'edge_ai'
-          ? parsed.active_provider
-          : DEFAULT_LM_STUDIO_CONFIG.active_provider,
-      local_url:
-        typeof parsed.local_url === 'string' && parsed.local_url.trim()
-          ? parsed.local_url.trim().replace(/\/+$/, '')
-          : DEFAULT_LM_STUDIO_URL,
-      remote_url:
-        typeof parsed.remote_url === 'string' ? parsed.remote_url.trim().replace(/\/+$/, '') : '',
-      default_model: typeof parsed.default_model === 'string' ? parsed.default_model.trim() : '',
-      temperature:
-        typeof parsed.temperature === 'number' && Number.isFinite(parsed.temperature)
-          ? Math.max(0, Math.min(1.5, parsed.temperature))
-          : DEFAULT_LM_STUDIO_CONFIG.temperature,
-      fallback_to_edge:
-        typeof parsed.fallback_to_edge === 'boolean' ? parsed.fallback_to_edge : true,
-      has_remote_key: Boolean(parsed.has_remote_key),
-    };
+    const normalized = normalizeLmStudioConfig(parsed);
+    if (parsed.active_provider === 'lmstudio_local' && normalized.active_provider === 'edge_ai') {
+      try {
+        window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(normalized));
+      } catch {
+        // Ignore private-browsing storage quota issues.
+      }
+    }
+    return normalized;
   } catch {
     return { ...DEFAULT_LM_STUDIO_CONFIG };
   }
@@ -637,7 +668,7 @@ export async function generateWithElephantAi(
  * `localStorage` and `/api/v2/gtm/ai/profile`, plus live local GPU probing.
  */
 export function useLmStudioConfig(options?: { autoProbe?: boolean }) {
-  const autoProbe = options?.autoProbe ?? true;
+  const autoProbe = options?.autoProbe ?? false;
   const [config, setConfig] = useState<LmStudioConfig>(() => readStoredLmStudioConfig());
   const [saving, setSaving] = useState(false);
   const [localStatus, setLocalStatus] = useState<'idle' | 'probing' | 'connected' | 'offline'>('idle');
@@ -725,18 +756,7 @@ export function useLmStudioConfig(options?: { autoProbe?: boolean }) {
     void gtmV2Fetch<LmStudioConfig>('/ai/profile')
       .then((serverProfile) => {
         if (!active || !serverProfile) return;
-        const normalized: LmStudioConfig = {
-          active_provider: serverProfile.active_provider ?? DEFAULT_LM_STUDIO_CONFIG.active_provider,
-          local_url: serverProfile.local_url || DEFAULT_LM_STUDIO_URL,
-          remote_url: serverProfile.remote_url || '',
-          default_model: serverProfile.default_model || '',
-          temperature:
-            typeof serverProfile.temperature === 'number'
-              ? serverProfile.temperature
-              : DEFAULT_LM_STUDIO_CONFIG.temperature,
-          fallback_to_edge: serverProfile.fallback_to_edge ?? true,
-          has_remote_key: Boolean(serverProfile.has_remote_key),
-        };
+        const normalized = normalizeLmStudioConfig(serverProfile);
         setConfig(normalized);
         writeStoredLmStudioConfig(normalized);
       })
@@ -753,7 +773,7 @@ export function useLmStudioConfig(options?: { autoProbe?: boolean }) {
     if (typeof window === 'undefined') return;
     const onConfigUpdate = (ev: Event) => {
       const custom = ev as CustomEvent<LmStudioConfig>;
-      if (custom.detail) setConfig(custom.detail);
+      if (custom.detail) setConfig(normalizeLmStudioConfig(custom.detail));
     };
     window.addEventListener(CONFIG_SYNC_EVENT, onConfigUpdate);
     return () => {
@@ -761,11 +781,13 @@ export function useLmStudioConfig(options?: { autoProbe?: boolean }) {
     };
   }, []);
 
-  // Optional initial local probe
+  // Optional initial local probe (never auto-probe localhost when running on Elephant Cloud AI)
   useEffect(() => {
     if (!autoProbe) return;
+    if (config.active_provider !== 'lmstudio_local') return;
+    if (isDefaultLocalLmUrl(config.local_url)) return;
     void scanLocalModels(config.local_url);
-  }, [autoProbe, scanLocalModels, config.local_url]);
+  }, [autoProbe, scanLocalModels, config.active_provider, config.local_url]);
 
   return {
     config,

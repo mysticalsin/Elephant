@@ -3,7 +3,6 @@ import {
   Calendar,
   CheckSquare,
   Clapperboard,
-  Cpu,
   FilePenLine,
   FileText,
   Globe,
@@ -22,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Suspense, lazy as reactLazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Logo } from '@/components/brand/Logo';
 import { ReelTray } from '@/components/share/ReelTray';
@@ -38,10 +37,6 @@ import { Sidebar, SidebarContent } from './Sidebar';
 import { SplitPaneView } from './SplitPaneView';
 import { Topbar } from './Topbar';
 import { useWorkspace, WorkspaceProvider } from './WorkspaceContext';
-
-const LazyLmStudioModal = reactLazy(() =>
-  import('@/components/ai/LmStudioModal').then((mod) => ({ default: mod.LmStudioModal })),
-);
 
 export function PageSkeleton() {
   return (
@@ -87,7 +82,7 @@ const QUICK_SPLIT_DESTINATIONS = [
 function OuterIconRail() {
   const { data: user } = useMe();
   const queryClient = useQueryClient();
-  const { setCreateOpen, setPaletteOpen, openLmStudio, focusMode } = useWorkspace();
+  const { setCreateOpen, setPaletteOpen, focusMode } = useWorkspace();
   const sections = user?.sections ?? [];
   const hasGtmCrm = sections.includes('gtm.crm');
   const cachedChannels = queryClient.getQueryData<MacroChannelSummary[]>(macroKeys.channels());
@@ -215,17 +210,8 @@ function OuterIconRail() {
         ))}
       </nav>
 
-      {/* Bottom Controls: Local AI (LM Studio) + Integrations / Settings */}
+      {/* Bottom Controls: Integrations / Settings */}
       <div className="mt-2 grid gap-1.5 border-t border-white/15 pt-2.5">
-        <button
-          type="button"
-          onClick={openLmStudio}
-          title="Local AI (LM Studio)"
-          aria-label="Rail: Local AI (LM Studio)"
-          className="inline-flex size-8 items-center justify-center rounded-lg bg-eclaircie/18 text-eclaircie transition-colors hover:bg-eclaircie hover:text-averse"
-        >
-          <Cpu className="size-4" aria-hidden="true" />
-        </button>
         <Link
           to={settingsHref}
           title="Integrations / Settings"
@@ -248,7 +234,6 @@ function FloatingInspectorPanel() {
     splitRoute,
     inspectorTarget,
     setInspectorTarget,
-    openLmStudio,
   } = useWorkspace();
   const { pathname } = useLocation();
   const { data: user } = useMe();
@@ -377,26 +362,6 @@ function FloatingInspectorPanel() {
           )}
         </section>
 
-        {/* Local AI Trigger */}
-        <section className="rounded-xl border border-border bg-bruine/50 p-3 dark:bg-muted/45">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-heading">Local AI Engine</p>
-              <p className="text-[11px] text-ardoise dark:text-muted-foreground">
-                Local GPU (LM Studio) or Edge AI
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openLmStudio}
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-averse px-3 text-[11px] font-semibold text-white hover:bg-averse-mid dark:bg-pousse dark:text-averse"
-            >
-              <Cpu className="size-3" aria-hidden="true" />
-              <span>Launch</span>
-            </button>
-          </div>
-        </section>
-
         {/* Keyboard Cheatsheet */}
         <section className="space-y-2">
           <h2 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
@@ -509,14 +474,6 @@ function AppShellInner() {
     },
     [setSplitRatio],
   );
-
-  const [lmStudioOpen, setLmStudioOpen] = useState(false);
-
-  useEffect(() => {
-    const onOpenLm = () => setLmStudioOpen(true);
-    window.addEventListener('elephant:open-lm-studio', onOpenLm);
-    return () => window.removeEventListener('elephant:open-lm-studio', onOpenLm);
-  }, []);
 
   const stagePaddingClass = focusMode
     ? 'lg:pl-0'
@@ -636,11 +593,6 @@ function AppShellInner() {
 
       <FloatingInspectorPanel />
       <CreateLauncher />
-      {lmStudioOpen ? (
-        <Suspense fallback={null}>
-          <LazyLmStudioModal open={lmStudioOpen} onOpenChange={setLmStudioOpen} />
-        </Suspense>
-      ) : null}
 
       {focusMode ? (
         <button

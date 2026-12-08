@@ -8,9 +8,9 @@ import {
   Briefcase,
   Calendar,
   CalendarCheck2,
+  Check,
   CheckCircle2,
   Copy,
-  Cpu,
   Download,
   ExternalLink,
   Globe,
@@ -23,13 +23,14 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Trash2,
   Users,
   Video,
   Webhook,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -62,7 +63,6 @@ import {
   useUpsertGtmConnection,
 } from '@/lib/gtm-v2';
 import { useBridgeStatus } from '@/lib/linkedin-bridge';
-import { readStoredLmStudioConfig, type LmStudioConfig } from '@/lib/lm-studio';
 
 const SUPPORTED_PROVIDERS = [
   { id: 'google_workspace', label: 'Google Workspace (Gmail & Calendar)' },
@@ -228,9 +228,60 @@ function resolveDefaultBookingBaseUrl(): string {
   return '/book';
 }
 
+type ConnectionsTab = 'channels' | 'scheduling' | 'api';
+
+function resolveConnectionsTab(raw: string | null): ConnectionsTab {
+  if (raw === 'scheduling' || raw === 'api' || raw === 'channels') {
+    return raw;
+  }
+  return 'channels';
+}
+
+const SELF_HOSTED_CLI_COMMANDS = [
+  {
+    id: 'run-local',
+    step: '1. Run Elephant locally',
+    command: 'git clone https://github.com/mysticalsin/Elephant.git && npm install && npm run dev',
+  },
+  {
+    id: 'local-cli-model',
+    step: '2. Optional local CLI model (Ollama / OpenAI-compatible CLI)',
+    command:
+      'ELEPHANT_AI_BASE_URL=http://127.0.0.1:11434/v1 ELEPHANT_AI_MODEL=llama3.3 npm run dev',
+  },
+] as const;
+
 export default function GtmConnectionsPage() {
-  const [activeTab, setActiveTab] = useState('channels');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<ConnectionsTab>(() =>
+    resolveConnectionsTab(queryTab),
+  );
+  const [copiedCliId, setCopiedCliId] = useState<string | null>(null);
   const connectFormRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (queryTab) {
+      setActiveTab(resolveConnectionsTab(queryTab));
+    }
+  }, [queryTab]);
+
+  function handleTabChange(next: string) {
+    const valid = resolveConnectionsTab(next);
+    setActiveTab(valid);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', valid);
+    setSearchParams(nextParams, { replace: true, preventScrollReset: true });
+  }
+
+  function handleCopyCliCommand(id: string, command: string) {
+    void navigator.clipboard?.writeText(command);
+    setCopiedCliId(id);
+    toast.success({ title: 'CLI command copied' });
+    window.setTimeout(() => {
+      setCopiedCliId((current) => (current === id ? null : current));
+    }, 2000);
+  }
 
   const connections = useGtmConnections();
   const pools = useGtmSchedulingPools();
@@ -245,18 +296,6 @@ export default function GtmConnectionsPage() {
   const createBooking = useCreateGtmBooking();
   const createMcpKey = useCreateGtmMcpKey();
   const revokeMcpKey = useRevokeGtmMcpKey();
-
-  // Live Local AI config synced from localStorage + LM Studio modal events
-  const [lmConfig, setLmConfig] = useState<LmStudioConfig>(() => readStoredLmStudioConfig());
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onConfigUpdate = (ev: Event) => {
-      const custom = ev as CustomEvent<LmStudioConfig>;
-      setLmConfig(custom.detail ?? readStoredLmStudioConfig());
-    };
-    window.addEventListener('elephant:lm-studio-config-updated', onConfigUpdate);
-    return () => window.removeEventListener('elephant:lm-studio-config-updated', onConfigUpdate);
-  }, []);
 
   // Connect form
   const [provider, setProvider] = useState<string>('google_workspace');
@@ -326,15 +365,8 @@ export default function GtmConnectionsPage() {
     typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const quickBookingUrl = origin ? `${origin}${quickBookingPath}` : quickBookingPath;
 
-  const localAiBadgeLabel =
-    lmConfig.active_provider === 'lmstudio_local'
-      ? 'LM Studio Local'
-      : lmConfig.active_provider === 'lmstudio_remote'
-        ? 'Remote GPU'
-        : 'Elephant AI';
-
   function handleSelectHubPreset(preset: IntegrationPreset, scrollToForm = false) {
-    setActiveTab('channels');
+    handleTabChange('channels');
     setProvider(preset.id);
     setScopesCsv(preset.defaultScopes);
     setDisplayName(preset.defaultDisplayName);
@@ -359,10 +391,6 @@ export default function GtmConnectionsPage() {
     if (preset) {
       setScopesCsv(preset.defaultScopes);
     }
-  }
-
-  function handleOpenLocalAiModal() {
-    window.dispatchEvent(new CustomEvent('elephant:open-lm-studio'));
   }
 
   async function handleConnect() {
@@ -544,7 +572,7 @@ export default function GtmConnectionsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Integrations & Channels"
-        description="Connect your LinkedIn browser sync, email accounts, booking links, and local AI in a few clicks."
+        description="Connect your LinkedIn browser sync, email accounts, booking links, and Elephant AI in a few clicks."
       />
 
       <GtmCoreStatusBanner errors={[connections.error, pools.error, bookings.error]} />
@@ -733,43 +761,38 @@ export default function GtmConnectionsPage() {
           </div>
         </article>
 
-        {/* Card 4: Local AI (LM Studio) */}
+        {/* Card 4: Elephant AI */}
         <article className="flex flex-col justify-between gap-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-white">
-                <Cpu className="size-5 text-pousse" aria-hidden="true" />
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-pousse">
+                <Sparkles className="size-5" aria-hidden="true" />
               </span>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
-              >
-                {localAiBadgeLabel}
+              <Badge tone="success" className="rounded-[6px] font-mono text-[0.65rem]">
+                <CheckCircle2 className="size-3" aria-hidden="true" />
+                Ready
               </Badge>
             </div>
             <div>
-              <h2 className="text-base font-semibold text-heading">Local AI (LM Studio)</h2>
+              <h2 className="text-base font-semibold text-heading">Elephant AI</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Run private models directly on your GPU with LM Studio, or use Elephant AI
-                automatically.
+                Built-in cloud AI powers outreach drafts, landing pages, contract edits, and Copilot
+                chat automatically with zero setup.
               </p>
             </div>
           </div>
           <div className="border-t border-border pt-3">
-            <Button
-              size="sm"
-              variant="primary"
-              className="w-full"
-              onClick={handleOpenLocalAiModal}
-            >
-              <Sparkles className="size-3.5" aria-hidden="true" />
-              Open Local GPU Setup
+            <Button size="sm" variant="primary" className="w-full" asChild>
+              <Link to="/gtm/agent">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                Open Elephant AI
+              </Link>
             </Button>
           </div>
         </article>
       </section>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="channels">
             <Plug className="mr-1.5 size-4" aria-hidden="true" />
@@ -781,7 +804,7 @@ export default function GtmConnectionsPage() {
           </TabsTrigger>
           <TabsTrigger value="api">
             <Webhook className="mr-1.5 size-4" aria-hidden="true" />
-            API Keys &amp; Webhooks
+            API Keys &amp; Self-Hosted CLI
           </TabsTrigger>
         </TabsList>
 
@@ -1435,6 +1458,68 @@ export default function GtmConnectionsPage() {
                   <p className="text-muted-foreground">{ep.detail}</p>
                 </div>
               ))}
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="self-hosted-cli-title"
+            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card) lg:col-span-2"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2
+                  id="self-hosted-cli-title"
+                  className="inline-flex items-center gap-2 text-lg font-semibold text-heading"
+                >
+                  <Terminal className="size-5 text-primary" aria-hidden="true" />
+                  Self-Hosted CLI (Optional)
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Elephant runs 100% in the cloud out of the box. If you ever want to host Elephant
+                  on your own machine and attach a local CLI model, use the commands below.
+                </p>
+              </div>
+              <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
+                Optional
+              </Badge>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {SELF_HOSTED_CLI_COMMANDS.map((item) => {
+                const isCopied = copiedCliId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-heading">{item.step}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => handleCopyCliCommand(item.id, item.command)}
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="size-3" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3" aria-hidden="true" />
+                            Copy
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg bg-muted px-2.5 py-2 font-mono text-[0.7rem] text-foreground">
+                      <code>{item.command}</code>
+                    </pre>
+                  </div>
+                );
+              })}
             </div>
           </section>
         </TabsContent>

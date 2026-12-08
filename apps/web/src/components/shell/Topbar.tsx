@@ -1,7 +1,6 @@
 import {
   Columns2,
   Command,
-  Cpu,
   LogOut,
   Menu,
   PanelLeft,
@@ -206,7 +205,7 @@ export function Topbar() {
           </button>
         </div>
 
-        {/* Right: Split View, Local AI, Integrations, Inspector, Notifications, Theme, Account */}
+        {/* Right: Split View, Integrations, Inspector, Notifications, Theme, Account */}
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
@@ -233,17 +232,6 @@ export function Topbar() {
             >
               \
             </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={workspace.openLmStudio}
-            title="Local AI (LM Studio)"
-            aria-label="Local AI (LM Studio)"
-            className="hidden h-8 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-eclaircie hover:bg-eclaircie-soft/45 sm:inline-flex dark:hover:bg-accent"
-          >
-            <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
-            <span className="hidden xl:inline">Local AI</span>
           </button>
 
           {canConnections ? (

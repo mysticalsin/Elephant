@@ -85,12 +85,12 @@ const ERRORS: Record<PlayerErrorKind, { title: string; text: string; retry: stri
   },
   media: {
     title: 'This video could not be played',
-    text: 'Try again. If it keeps happening, tell the Vision team.',
+    text: 'Try again. If it keeps happening, tell the Elephant team.',
     retry: 'Try again',
   },
   unsupported: {
     title: 'This browser cannot play the video',
-    text: 'Open Vision in a current version of Safari, Chrome, Edge or Firefox.',
+    text: 'Open Elephant in a current version of Safari, Chrome, Edge or Firefox.',
     retry: null,
   },
 };

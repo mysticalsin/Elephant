@@ -14,6 +14,7 @@ import {
   Copy,
   FileText,
   KeyRound,
+  Loader2,
   Lock,
   MessageSquare,
   Rocket,
@@ -250,13 +251,21 @@ export default function GtmAgentPage() {
   const handoff = useGtmRunHandoff(activeRunId, handoffRequested);
 
   const chatMessages = agentChat.data?.messages ?? [];
+  const pendingUserMessage = sendAgentChat.isPending
+    ? (sendAgentChat.variables?.message?.trim() ?? null)
+    : null;
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const thinkingBubbleRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (activeTab === 'copilot' && chatScrollRef.current && chatMessages.length > 0) {
+    if (activeTab !== 'copilot') return;
+    if (chatScrollRef.current && (chatMessages.length > 0 || sendAgentChat.isPending)) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [chatMessages.length, activeTab]);
+    if (sendAgentChat.isPending) {
+      thinkingBubbleRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [chatMessages.length, sendAgentChat.isPending, activeTab]);
 
   async function handleSendChatPrompt(rawPrompt?: string) {
     const prompt = (rawPrompt ?? chatInput).trim();
@@ -521,7 +530,7 @@ export default function GtmAgentPage() {
                 ref={chatScrollRef}
                 className="max-h-[460px] min-h-[220px] space-y-3 overflow-y-auto p-4"
               >
-                {chatMessages.length === 0 ? (
+                {chatMessages.length === 0 && !sendAgentChat.isPending ? (
                   <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
                     <p className="text-sm font-semibold text-heading">
                       Start a conversation with Elephant AI
@@ -532,97 +541,139 @@ export default function GtmAgentPage() {
                     </p>
                   </div>
                 ) : (
-                  chatMessages.map((msg) => {
-                    const isUser = msg.role === 'user';
-                    return (
+                  <>
+                    {chatMessages.map((msg) => {
+                      const isUser = msg.role === 'user';
+                      return (
+                        <article
+                          key={msg.id}
+                          className={
+                            isUser
+                              ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
+                              : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
+                          }
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              className={
+                                isUser
+                                  ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
+                                  : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
+                              }
+                            >
+                              {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
+                              {isUser ? 'You' : 'Elephant AI'}
+                            </span>
+                            <time
+                              dateTime={msg.created_at}
+                              title={msg.created_at}
+                              className={
+                                isUser
+                                  ? 'font-mono text-[0.65rem] text-bruine/75'
+                                  : 'font-mono text-[0.65rem] text-muted-foreground'
+                              }
+                            >
+                              {formatHumanTimestamp(msg.created_at)}
+                            </time>
+                          </div>
+
+                          <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+
+                          {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {msg.actions_taken.map((act, idx) => (
+                                <Badge
+                                  key={`${msg.id}-act-${idx}`}
+                                  tone="neutral"
+                                  className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
+                                >
+                                  {act}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {!isUser && msg.links && msg.links.length > 0 ? (
+                            <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
+                              {msg.links.map((link, idx) => {
+                                const openExternal =
+                                  link.to.startsWith('http://') ||
+                                  link.to.startsWith('https://') ||
+                                  link.to.startsWith('/book/');
+                                return openExternal ? (
+                                  <Button
+                                    key={`${msg.id}-lnk-${idx}`}
+                                    size="sm"
+                                    variant="secondary"
+                                    className="h-7 px-2.5 text-xs"
+                                    asChild
+                                  >
+                                    <a href={link.to} target="_blank" rel="noreferrer">
+                                      {link.label}
+                                      <ArrowUpRight className="size-3" aria-hidden="true" />
+                                    </a>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    key={`${msg.id}-lnk-${idx}`}
+                                    size="sm"
+                                    variant="secondary"
+                                    className="h-7 px-2.5 text-xs"
+                                    asChild
+                                  >
+                                    <Link to={link.to}>
+                                      {link.label}
+                                      <ArrowUpRight className="size-3" aria-hidden="true" />
+                                    </Link>
+                                  </Button>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+
+                    {sendAgentChat.isPending && pendingUserMessage ? (
+                      <article className="ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse">
+                            You
+                          </span>
+                          <span className="font-mono text-[0.65rem] text-bruine/75">Just now</span>
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">{pendingUserMessage}</p>
+                      </article>
+                    ) : null}
+
+                    {sendAgentChat.isPending ? (
                       <article
-                        key={msg.id}
-                        className={
-                          isUser
-                            ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
-                            : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
-                        }
+                        ref={thinkingBubbleRef}
+                        role="status"
+                        aria-live="polite"
+                        className="mr-auto max-w-[92%] space-y-2 rounded-2xl border border-averse/20 bg-card p-3.5 text-xs text-foreground shadow-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className={
-                              isUser
-                                ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
-                                : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
-                            }
-                          >
-                            {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
-                            {isUser ? 'You' : 'Elephant AI'}
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
+                            <Bot className="size-3" aria-hidden="true" />
+                            Elephant AI
                           </span>
-                          <time
-                            dateTime={msg.created_at}
-                            title={msg.created_at}
-                            className={
-                              isUser
-                                ? 'font-mono text-[0.65rem] text-bruine/75'
-                                : 'font-mono text-[0.65rem] text-muted-foreground'
-                            }
-                          >
-                            {formatHumanTimestamp(msg.created_at)}
-                          </time>
+                          <span className="font-mono text-[0.65rem] text-muted-foreground">
+                            Thinking
+                          </span>
                         </div>
-
-                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-
-                        {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {msg.actions_taken.map((act, idx) => (
-                              <Badge
-                                key={`${msg.id}-act-${idx}`}
-                                tone="neutral"
-                                className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
-                              >
-                                {act}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {!isUser && msg.links && msg.links.length > 0 ? (
-                          <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
-                            {msg.links.map((link, idx) => {
-                              const openExternal =
-                                link.to.startsWith('http://') ||
-                                link.to.startsWith('https://') ||
-                                link.to.startsWith('/book/');
-                              return openExternal ? (
-                                <Button
-                                  key={`${msg.id}-lnk-${idx}`}
-                                  size="sm"
-                                  variant="secondary"
-                                  className="h-7 px-2.5 text-xs"
-                                  asChild
-                                >
-                                  <a href={link.to} target="_blank" rel="noreferrer">
-                                    {link.label}
-                                    <ArrowUpRight className="size-3" aria-hidden="true" />
-                                  </a>
-                                </Button>
-                              ) : (
-                                <Button
-                                  key={`${msg.id}-lnk-${idx}`}
-                                  size="sm"
-                                  variant="secondary"
-                                  className="h-7 px-2.5 text-xs"
-                                  asChild
-                                >
-                                  <Link to={link.to}>
-                                    {link.label}
-                                    <ArrowUpRight className="size-3" aria-hidden="true" />
-                                  </Link>
-                                </Button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                          <Loader2
+                            className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                          <span className="animate-pulse font-medium text-heading motion-reduce:animate-none">
+                            Elephant AI is thinking...
+                          </span>
+                        </div>
                       </article>
-                    );
-                  })
+                    ) : null}
+                  </>
                 )}
               </div>
 

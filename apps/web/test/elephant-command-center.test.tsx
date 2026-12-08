@@ -333,11 +333,11 @@ describe('Elephant Command Center & Global Shell', () => {
     );
     expect(within(nav).queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
 
-    // Topbar keeps Vision search box and Elephant Split / Local AI / Command triggers
+    // Topbar keeps Vision search box and Elephant Split / Command triggers without Local AI clutter
     const header = screen.getByRole('banner');
     expect(within(header).getByRole('searchbox', { name: 'Search videos and topics' })).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: /Split/i })).toBeInTheDocument();
-    expect(within(header).getByRole('button', { name: /Local AI/i })).toBeInTheDocument();
+    expect(within(header).queryByRole('button', { name: /Local AI/i })).not.toBeInTheDocument();
 
     // Submit an Elephant AI brief from preset chip
     await user.click(screen.getByRole('button', { name: 'Launch LinkedIn outreach to FinTech CROs' }));
@@ -406,7 +406,9 @@ describe('Elephant Command Center & Global Shell', () => {
         calls.some((c) => c.path === '/api/v2/gtm/workspace/reset' && c.method === 'POST'),
       ).toBe(true),
     );
-  });
+
+    expect(calls.some((c) => c.path.includes('localhost:1234'))).toBe(false);
+  }, 15_000);
 
   it('keeps exact Vision empty library state on / when /api/public/meta omits gtmRuntime', async () => {
     stubApi({

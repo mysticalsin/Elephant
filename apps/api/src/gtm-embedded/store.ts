@@ -220,7 +220,28 @@ export async function setMeta(
     .run();
 }
 
-const inFlightInitByTenant = new Map<string, Promise<void>>();
+async function waitForSeedCompletion(
+  d1: D1Database,
+  tenantId: string,
+  lockKey: string,
+): Promise<void> {
+  // Sleep first and poll with progressive backoff strictly inside the current request context
+  // so no Promise is shared across requests and the active seeder is not starved by tight polling.
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    const rows = await d1
+      .prepare('SELECT key, value FROM _gtm_edge_meta WHERE tenant_id = ? AND key IN (?, ?)')
+      .bind(tenantId, '_seeded', lockKey)
+      .all<{ key: string; value: string }>()
+      .then((res) => res.results)
+      .catch(() => null);
+    if (!rows) continue;
+    const seeded = rows.find((r) => r.key === '_seeded')?.value;
+    if (seeded === SEED_VERSION) return;
+    const lock = rows.find((r) => r.key === lockKey)?.value;
+    if (lock === undefined) return;
+  }
+}
 
 async function runInitialize(
   d1: D1Database,
@@ -228,18 +249,22 @@ async function runInitialize(
   seedFn: () => Promise<void>,
   upgradeFn?: () => Promise<void>,
 ): Promise<void> {
+  let schemaEnsured = false;
   let seeded: string | null;
   try {
     seeded = await getMeta(d1, tenantId, '_seeded');
   } catch {
     await ensureSchema(d1);
+    schemaEnsured = true;
     seeded = await getMeta(d1, tenantId, '_seeded');
   }
 
   if (seeded === SEED_VERSION) return;
 
-  await ensureSchema(d1);
-  const recheck = await getMeta(d1, tenantId, '_seeded');
+  if (!schemaEnsured) {
+    await ensureSchema(d1);
+  }
+  const recheck = schemaEnsured ? seeded : await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
   // Non-destructive one-time upgrade for existing v1/v2/v3/v4 tenants
@@ -250,7 +275,10 @@ async function runInitialize(
       )
       .bind(tenantId)
       .run();
-    if ((upgradeLock.meta.changes ?? 0) === 0) return;
+    if ((upgradeLock.meta.changes ?? 0) === 0) {
+      await waitForSeedCompletion(d1, tenantId, '_upgrade_v5_lock');
+      return;
+    }
     try {
       if (upgradeFn) await upgradeFn();
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
@@ -265,7 +293,7 @@ async function runInitialize(
     return;
   }
 
-  // Atomic SQLite-level lock prevents duplicate seeding across concurrent isolates
+  // Atomic SQLite-level lock prevents duplicate seeding across concurrent requests and isolates
   const lockRes = await d1
     .prepare(
       "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_seed_lock', '1')",
@@ -274,6 +302,7 @@ async function runInitialize(
     .run();
 
   if ((lockRes.meta.changes ?? 0) === 0) {
+    await waitForSeedCompletion(d1, tenantId, '_seed_lock');
     return;
   }
 
@@ -292,7 +321,7 @@ async function runInitialize(
 
 /**
  * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v5'`).
- * Coalesces concurrent requests in-isolate and guards cross-isolate races atomically.
+ * Runs entirely within the current request context with atomic SQLite locking so no Promise is shared across requests.
  */
 export async function ensureInitialized(
   d1: D1Database,
@@ -300,19 +329,7 @@ export async function ensureInitialized(
   seedFn: () => Promise<void>,
   upgradeFn?: () => Promise<void>,
 ): Promise<void> {
-  const inflight = inFlightInitByTenant.get(tenantId);
-  if (inflight) {
-    await inflight;
-    return;
-  }
-
-  const task = runInitialize(d1, tenantId, seedFn, upgradeFn).finally(() => {
-    if (inFlightInitByTenant.get(tenantId) === task) {
-      inFlightInitByTenant.delete(tenantId);
-    }
-  });
-  inFlightInitByTenant.set(tenantId, task);
-  await task;
+  await runInitialize(d1, tenantId, seedFn, upgradeFn);
 }
 
 export async function listRecordsWithMeta<T>(
@@ -454,8 +471,6 @@ function rowToAuditRecord(row: RawAuditRow): AuditLogRecord {
   };
 }
 
-const auditQueueByTenant = new Map<string, Promise<unknown>>();
-
 async function insertAuditWithRetry(
   d1: D1Database,
   input: {
@@ -470,7 +485,7 @@ async function insertAuditWithRetry(
   },
 ): Promise<AuditLogRecord> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
     const latest = await d1
       .prepare(
         'SELECT seq, entry_hash FROM _gtm_edge_audit WHERE tenant_id = ? ORDER BY seq DESC LIMIT 1',
@@ -536,8 +551,15 @@ async function insertAuditWithRetry(
       };
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : '';
-      if (!msg.toLowerCase().includes('unique')) throw err;
+      const errCause =
+        err instanceof Error && 'cause' in err ? (err as { cause?: unknown }).cause : undefined;
+      const msg = [
+        err instanceof Error ? err.message : String(err),
+        errCause instanceof Error ? errCause.message : errCause ? String(errCause) : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!msg.includes('unique')) throw err;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Failed to append audit entry');
@@ -556,15 +578,7 @@ export async function appendAudit(
     createdAt: string;
   },
 ): Promise<AuditLogRecord> {
-  const prev = auditQueueByTenant.get(input.tenantId) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(() => insertAuditWithRetry(d1, input));
-  const tracked = next.finally(() => {
-    if (auditQueueByTenant.get(input.tenantId) === tracked) {
-      auditQueueByTenant.delete(input.tenantId);
-    }
-  });
-  auditQueueByTenant.set(input.tenantId, tracked);
-  return next;
+  return insertAuditWithRetry(d1, input);
 }
 
 export async function listAudit(

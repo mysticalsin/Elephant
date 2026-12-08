@@ -3,7 +3,6 @@ import {
   Bold,
   CheckSquare,
   Columns2,
-  Cpu,
   Eye,
   FilePlus2,
   FileText,
@@ -331,7 +330,7 @@ function SafeMarkdownPreview({
 export default function MacroDocsPage() {
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
-  const { openSplit, openLmStudio, inspectEntity } = useWorkspace();
+  const { openSplit, inspectEntity } = useWorkspace();
 
   useEffect(() => {
     if (!pathname.startsWith('/docs')) return;
@@ -765,15 +764,6 @@ export default function MacroDocsPage() {
                 >
                   <AtSign className="size-3.5" aria-hidden="true" />
                   <span>@Mention</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openLmStudio}
-                  title="Local AI (LM Studio)"
-                  className="ml-auto inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground hover:border-eclaircie"
-                >
-                  <Cpu className="size-3.5 text-eclaircie" aria-hidden="true" />
-                  <span>Local AI</span>
                 </button>
 
                 {/* @Mention Popover */}

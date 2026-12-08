@@ -293,18 +293,58 @@ function isSafeLocalEndpointUrl(raw: string): boolean {
   }
 }
 
+interface StoredAiProfileRecord extends AiProfileRecord {
+  /** True once a user explicitly saves AI settings via PUT /ai/profile. */
+  user_configured?: boolean;
+}
+
 function defaultAiProfile(nowStr: string): AiProfileRecord {
   return {
     id: 'default',
-    active_provider: 'lmstudio_local',
+    active_provider: 'edge_ai',
     local_url: 'http://localhost:1234/v1',
     remote_url: '',
-    default_model: '',
+    default_model: EDGE_AI_PRIMARY_MODEL,
     temperature: 0.4,
     fallback_to_edge: true,
     has_remote_key: false,
     updated_at: nowStr,
   };
+}
+
+/**
+ * Normalizes stored AI profiles so untouched legacy records seeded with `'lmstudio_local'`
+ * (without a custom remote URL or explicit user configuration) automatically upgrade to `'edge_ai'`.
+ */
+function normalizeAiProfile(record: StoredAiProfileRecord): AiProfileRecord {
+  if (
+    !record.user_configured &&
+    record.active_provider === 'lmstudio_local' &&
+    !record.remote_url &&
+    !record.default_model
+  ) {
+    return {
+      ...record,
+      active_provider: 'edge_ai',
+      default_model: EDGE_AI_PRIMARY_MODEL,
+    };
+  }
+  if (record.active_provider === 'edge_ai' && !record.default_model) {
+    return {
+      ...record,
+      default_model: EDGE_AI_PRIMARY_MODEL,
+    };
+  }
+  return record;
+}
+
+async function getOrInitAiProfile(
+  d1: D1Database,
+  tenantId: string,
+  nowStr: string,
+): Promise<AiProfileRecord> {
+  const stored = await getRecord<StoredAiProfileRecord>(d1, tenantId, 'ai_profiles', 'default');
+  return normalizeAiProfile(stored ?? defaultAiProfile(nowStr));
 }
 
 function toPublicAiProfile(record: AiProfileRecord): AiProfileRecord {
@@ -861,21 +901,27 @@ async function runEdgeAiModel(
     model && model.startsWith('@cf/') ? model : EDGE_AI_PRIMARY_MODEL;
 
   if (ai && typeof (ai as { run?: unknown }).run === 'function') {
-    try {
-      const runner = ai as {
-        run: (modelName: string, input: Record<string, unknown>) => Promise<unknown>;
-      };
-      const raw = await runner.run(selectedModel, {
-        messages,
-        temperature,
-        max_tokens: maxTokens,
-      });
-      const text = sanitizeCopy(extractWorkersAiText(raw));
-      if (text) {
-        return { content: text, model: selectedModel };
+    const runner = ai as {
+      run: (modelName: string, input: Record<string, unknown>) => Promise<unknown>;
+    };
+    const candidates =
+      selectedModel === EDGE_AI_COMPACT_MODEL
+        ? [selectedModel]
+        : [selectedModel, EDGE_AI_COMPACT_MODEL];
+    for (const candidateModel of candidates) {
+      try {
+        const raw = await runner.run(candidateModel, {
+          messages,
+          temperature,
+          max_tokens: maxTokens,
+        });
+        const text = sanitizeCopy(extractWorkersAiText(raw));
+        if (text) {
+          return { content: text, model: candidateModel };
+        }
+      } catch {
+        // Try compact edge model or fall through cleanly to deterministic Rain synthesis
       }
-    } catch {
-      // Fall through cleanly to deterministic Rain synthesis
     }
   }
 
@@ -1235,9 +1281,7 @@ export async function handleAiGatewayRoute(opts: {
   if (head === 'ai') {
     // GET /ai/profile
     if (segs.length === 2 && segs[1] === 'profile' && method === 'GET') {
-      const profile =
-        (await getRecord<AiProfileRecord>(d1, tenantId, 'ai_profiles', 'default')) ??
-        defaultAiProfile(nowStr);
+      const profile = await getOrInitAiProfile(d1, tenantId, nowStr);
       return jsonRes(toPublicAiProfile(profile));
     }
 
@@ -1246,9 +1290,7 @@ export async function handleAiGatewayRoute(opts: {
       const body = await readBodyJson(c);
       if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
 
-      const existing =
-        (await getRecord<AiProfileRecord>(d1, tenantId, 'ai_profiles', 'default')) ??
-        defaultAiProfile(nowStr);
+      const existing = await getOrInitAiProfile(d1, tenantId, nowStr);
 
       let activeProvider = existing.active_provider;
       if (typeof body.active_provider === 'string') {
@@ -1308,16 +1350,18 @@ export async function handleAiGatewayRoute(opts: {
         hasRemoteKey = body.has_remote_key;
       }
 
-      const updated: AiProfileRecord = {
+      const updated: StoredAiProfileRecord = {
         id: 'default',
         active_provider: activeProvider,
         local_url: localUrl,
         remote_url: remoteUrl,
-        default_model: defaultModel,
+        default_model:
+          activeProvider === 'edge_ai' && !defaultModel ? EDGE_AI_PRIMARY_MODEL : defaultModel,
         temperature,
         fallback_to_edge: fallbackToEdge,
         has_remote_key: hasRemoteKey,
         updated_at: nowStr,
+        user_configured: true,
       };
 
       await putRecord(d1, tenantId, 'ai_profiles', 'default', updated, {
@@ -1348,9 +1392,7 @@ export async function handleAiGatewayRoute(opts: {
       const body = await readBodyJson(c);
       if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
 
-      const profile =
-        (await getRecord<AiProfileRecord>(d1, tenantId, 'ai_profiles', 'default')) ??
-        defaultAiProfile(nowStr);
+      const profile = await getOrInitAiProfile(d1, tenantId, nowStr);
 
       const candidateRemote =
         typeof body.remote_url === 'string' && body.remote_url.trim()
@@ -1415,14 +1457,12 @@ export async function handleAiGatewayRoute(opts: {
       });
     }
 
-    // POST /ai/complete
-    if (segs.length === 2 && segs[1] === 'complete' && method === 'POST') {
+    // POST /ai/complete and alias POST /ai/generate
+    if (segs.length === 2 && (segs[1] === 'complete' || segs[1] === 'generate') && method === 'POST') {
       const body = await readBodyJson(c);
       if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
 
-      const profile =
-        (await getRecord<AiProfileRecord>(d1, tenantId, 'ai_profiles', 'default')) ??
-        defaultAiProfile(nowStr);
+      const profile = await getOrInitAiProfile(d1, tenantId, nowStr);
 
       const requestedProvider: 'lmstudio_remote' | 'edge_ai' =
         body.provider === 'lmstudio_remote' ? 'lmstudio_remote' : 'edge_ai';
@@ -1528,7 +1568,9 @@ export async function handleAiGatewayRoute(opts: {
       const edgeModel =
         typeof body.model === 'string' && body.model.startsWith('@cf/')
           ? body.model
-          : EDGE_AI_PRIMARY_MODEL;
+          : profile.default_model.startsWith('@cf/')
+            ? profile.default_model
+            : EDGE_AI_PRIMARY_MODEL;
 
       const edgeResult = await runEdgeAiModel(ai, edgeModel, messages, temperature, maxTokens);
       const latencyMs = Math.max(1, Date.now() - startedAt);
@@ -1631,6 +1673,10 @@ export async function handleAiGatewayRoute(opts: {
         }
       }
     } else {
+      const profile = await getOrInitAiProfile(d1, tenantId, nowStr);
+      const edgeModel = profile.default_model.startsWith('@cf/')
+        ? profile.default_model
+        : EDGE_AI_PRIMARY_MODEL;
       const sys = [
         'You are the Rain executive editorial architect inside Elephant.',
         'Generate crisp, authoritative B2B landing page copy in strict JSON only.',
@@ -1647,7 +1693,7 @@ export async function handleAiGatewayRoute(opts: {
 
       const aiRes = await runEdgeAiModel(
         ai,
-        EDGE_AI_PRIMARY_MODEL,
+        edgeModel,
         [
           { role: 'system', content: sys },
           { role: 'user', content: prompt },

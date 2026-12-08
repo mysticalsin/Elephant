@@ -20,7 +20,13 @@ import {
   WorkersAiDecisionModel,
   WorkersAiExtractionModel,
 } from '@vision/cf';
-import { RetentionAuditError, retentionPurgeMode, retentionSkipReason } from '@vision/core';
+import {
+  failPipeline,
+  RetentionAuditError,
+  retentionPurgeMode,
+  retentionSkipReason,
+  runPipeline,
+} from '@vision/core';
 import type {
   Ai,
   Clock,
@@ -30,6 +36,7 @@ import type {
   MediaJobs,
   PipelineDeps,
   SearchIndex,
+  StepRunner,
   Storage,
   Workflow as VideoWorkflow,
 } from '@vision/core';
@@ -129,37 +136,82 @@ function createSearch(env: WorkerEnv, config: AppConfig): SearchIndex {
   return memorySearchIndex;
 }
 
-const noopWorkflow: VideoWorkflow = {
-  async start(_versionId: string, instanceId: string): Promise<string> {
-    return instanceId;
-  },
-  async notify(): Promise<void> {},
-};
+function createPipelineDeps(env: WorkerEnv, runId?: string): PipelineDeps {
+  const { config, db, clock, storage } = createPlatform(env);
+  const decision = createDecision(env, config);
+  const extraction = createExtraction(env, config);
+  return {
+    clock,
+    storage,
+    media: createMedia(env, config, storage, clock),
+    ai: createAi(env, config),
+    ...(decision ? { decision } : {}),
+    ...(extraction ? { extraction } : {}),
+    search: createSearch(env, config),
+    store: createPipelineStore(db),
+    mediaProvider: config.mediaProvider,
+    ...(runId !== undefined ? { runId } : {}),
+    log: (event, data) => console.error(event, JSON.stringify(data)),
+  };
+}
+
+function createDirectStepRunner(): StepRunner {
+  return {
+    do: <T>(_name: string, fn: () => Promise<T>) => fn(),
+    sleep: (_name: string, ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, Math.min(Math.max(0, ms), 5_000))),
+  };
+}
+
+/**
+ * In-process video pipeline workflow for single-Worker deployments without a `PROCESS_VIDEO` binding.
+ * Builds fresh request-local pipeline dependencies on each `start()` call so no I/O handles cross requests.
+ */
+export function createDirectPipelineWorkflow(env: WorkerEnv): VideoWorkflow {
+  return {
+    async start(versionId: string, instanceId: string): Promise<string> {
+      const deps = createPipelineDeps(env, instanceId);
+      const runner = createDirectStepRunner();
+      try {
+        await runPipeline(deps, versionId, runner);
+      } catch (error) {
+        console.error(
+          'pipeline.direct_failed',
+          JSON.stringify({
+            versionId,
+            instanceId,
+            error: error instanceof Error ? error.name : 'Error',
+          }),
+        );
+        try {
+          await failPipeline(deps, versionId, error);
+        } catch (failErr) {
+          console.error(
+            'pipeline.direct_mark_failed_error',
+            JSON.stringify({
+              versionId,
+              instanceId,
+              error: failErr instanceof Error ? failErr.name : 'Error',
+            }),
+          );
+        }
+      }
+      return instanceId;
+    },
+    async notify(): Promise<void> {},
+  };
+}
 
 function createWorkflow(env: WorkerEnv, config: AppConfig): VideoWorkflow {
   if (env.PROCESS_VIDEO) return new CloudflareWorkflow(env.PROCESS_VIDEO);
-  if (config.auth.privateOnly === true) return noopWorkflow;
+  if (config.auth.privateOnly === true) return createDirectPipelineWorkflow(env);
   throw new Error('PROCESS_VIDEO workflow binding is required');
 }
 
 /** The video processing workflow: core's pipeline, wired to this Worker's bindings. */
 export class ProcessVideoWorkflow extends ProcessVideoWorkflowBase<WorkerEnv> {
   protected createDeps(env: WorkerEnv): PipelineDeps {
-    const { config, db, clock, storage } = createPlatform(env);
-    const decision = createDecision(env, config);
-    const extraction = createExtraction(env, config);
-    return {
-      clock,
-      storage,
-      media: createMedia(env, config, storage, clock),
-      ai: createAi(env, config),
-      ...(decision ? { decision } : {}),
-      ...(extraction ? { extraction } : {}),
-      search: createSearch(env, config),
-      store: createPipelineStore(db),
-      mediaProvider: config.mediaProvider,
-      log: (event, data) => console.error(event, JSON.stringify(data)),
-    };
+    return createPipelineDeps(env);
   }
 }
 

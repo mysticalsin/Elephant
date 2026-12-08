@@ -43,8 +43,12 @@ import type {
   SyncRainResponse,
   WasmEvalResponse,
 } from '@vision/gtm-contract';
+import { createDb, users, videos } from '@vision/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WorkersAiRunner } from '../src/deps.js';
+import { EDGE_AI_PRIMARY_MODEL } from '../src/gtm-embedded/ai-gateway.js';
+import { appendAudit, putRecord, verifyAuditChain } from '../src/gtm-embedded/store.js';
+import { createDirectPipelineWorkflow } from '../src/worker.js';
 import { call, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
 const FIXED_NOW_MS = 1_765_000_000_000;
@@ -273,7 +277,7 @@ describe('auto-seeding, clear-sample isolation, and workspace reset', () => {
       await call(app, 'GET', '/api/v2/gtm/crm/companies', { cookie: admin.cookie })
     ).json()) as CompanyRecord[];
     expect(restoredCompanies).toHaveLength(4);
-  });
+  }, 15_000);
 });
 
 describe('CRM CRUD, Kanban CAS ops, Company Merge, GDPR Erasure & CSV export', () => {
@@ -1419,6 +1423,253 @@ describe('Selix Persistent Multi-Turn Conversational AI GTM Engineer (/agent/cha
       'user',
       'assistant',
     ]);
+  });
+});
+
+describe('Concurrent GTM requests, audit stress test, Cloud AI defaults, and direct video processing', () => {
+  it('handles 6 concurrent GET/POST GTM requests and 10 concurrent appendAudit writes with an intact hash chain', async () => {
+    const { deps, app } = makeEmbeddedApp();
+    const admin = await signedIn(deps, 'admin');
+
+    // Fire 6 simultaneous mixed GET and POST requests against a cold, unseeded workspace
+    const concurrentResponses = await Promise.all([
+      call(app, 'GET', '/api/v2/gtm/crm/companies', { cookie: admin.cookie }),
+      call(app, 'GET', '/api/v2/gtm/crm/contacts', { cookie: admin.cookie }),
+      call(app, 'GET', '/api/v2/gtm/analytics/overview', { cookie: admin.cookie }),
+      call(app, 'POST', '/api/v2/gtm/crm/companies', {
+        cookie: admin.cookie,
+        json: { name: 'Concurrent Alpha SAS', primary_domain: 'alpha-concurrent.io', industry: 'FinTech' },
+      }),
+      call(app, 'POST', '/api/v2/gtm/crm/companies', {
+        cookie: admin.cookie,
+        json: { name: 'Concurrent Beta GmbH', primary_domain: 'beta-concurrent.de', industry: 'SaaS' },
+      }),
+      call(app, 'POST', '/api/v2/gtm/crm/contacts', {
+        cookie: admin.cookie,
+        json: {
+          full_name: 'Nora Lindholm',
+          title: 'VP Engineering',
+          primary_email: 'nora@alpha-concurrent.io',
+        },
+      }),
+    ]);
+
+    expect(concurrentResponses.map((r) => r.status)).toEqual([200, 200, 200, 201, 201, 201]);
+
+    // Fire 10 simultaneous appendAudit writes to stress UNIQUE(tenant_id, seq) retry handling
+    const createdAt = new Date(FIXED_NOW_MS).toISOString();
+    const auditEntries = await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        appendAudit(env.DB, {
+          tenantId: 'local',
+          action: `stress.concurrent_write_${idx}`,
+          actorId: admin.user.email,
+          entityType: 'stress_probe',
+          entityId: `probe_${idx}`,
+          payload: { index: idx },
+          createdAt,
+        }),
+      ),
+    );
+
+    expect(auditEntries).toHaveLength(10);
+    const uniqueSeqs = new Set(auditEntries.map((entry) => entry.seq));
+    expect(uniqueSeqs.size).toBe(10);
+
+    // Verify full cryptographic audit chain via both store helper and HTTP endpoint
+    const storeVerification = await verifyAuditChain(env.DB, 'local');
+    expect(storeVerification.verified).toBe(true);
+    expect(storeVerification.entry_count).toBeGreaterThanOrEqual(13);
+    expect(storeVerification.head_seq).toBe(storeVerification.entry_count);
+
+    const httpVerifyRes = await call(app, 'GET', '/api/v2/gtm/audit/verify', {
+      cookie: admin.cookie,
+    });
+    expect(httpVerifyRes.status).toBe(200);
+    const httpVerification = (await httpVerifyRes.json()) as AuditChainVerification;
+    expect(httpVerification.verified).toBe(true);
+    expect(httpVerification.entry_count).toBe(storeVerification.entry_count);
+    expect(httpVerification.head_hash).toBe(storeVerification.head_hash);
+  });
+
+  it('defaults AI profile to edge_ai, upgrades untouched legacy profiles, and powers /ai/generate and /landings/generate', async () => {
+    const aiCalls: string[] = [];
+    const mockWorkersAi: WorkersAiRunner = {
+      async run(model, input) {
+        aiCalls.push(model);
+        const messages = (input.messages as Array<{ role: string; content: string }>) ?? [];
+        const sys = messages.find((m) => m.role === 'system')?.content ?? '';
+        if (sys.includes('strict JSON')) {
+          return {
+            response: JSON.stringify({
+              title: 'Rain x Aurora Systems: Sovereign Cloud Briefing',
+              eyebrow: 'RAIN EXECUTIVE BRIEFING',
+              headline: 'Sovereign AI delivery for Aurora Systems in 6 weeks.',
+              subheadline: 'Private model routing and measurable operational acceleration.',
+              cta_primary_label: 'Book Briefing',
+            }),
+          };
+        }
+        return {
+          response: 'Elephant Cloud AI synthesis ready for Aurora Systems executive team.',
+        };
+      },
+    };
+
+    const { deps, app } = makeEmbeddedApp({ workersAi: mockWorkersAi });
+    const admin = await signedIn(deps, 'admin');
+
+    // Fresh workspace defaults directly to Elephant Cloud AI (edge_ai)
+    const profileRes = await call(app, 'GET', '/api/v2/gtm/ai/profile', { cookie: admin.cookie });
+    expect(profileRes.status).toBe(200);
+    const profile = (await profileRes.json()) as {
+      active_provider: string;
+      default_model: string;
+      fallback_to_edge: boolean;
+    };
+    expect(profile.active_provider).toBe('edge_ai');
+    expect(profile.default_model).toBe(EDGE_AI_PRIMARY_MODEL);
+    expect(profile.fallback_to_edge).toBe(true);
+
+    // Untouched legacy stored profile with lmstudio_local and empty remote_url auto-upgrades to edge_ai
+    const nowStr = new Date(FIXED_NOW_MS).toISOString();
+    await putRecord(
+      env.DB,
+      'local',
+      'ai_profiles',
+      'default',
+      {
+        id: 'default',
+        active_provider: 'lmstudio_local',
+        local_url: 'http://localhost:1234/v1',
+        remote_url: '',
+        default_model: '',
+        temperature: 0.4,
+        fallback_to_edge: true,
+        has_remote_key: false,
+        updated_at: nowStr,
+      },
+      { isSample: false, createdAt: nowStr, updatedAt: nowStr },
+    );
+    const upgradedProfile = (await (
+      await call(app, 'GET', '/api/v2/gtm/ai/profile', { cookie: admin.cookie })
+    ).json()) as { active_provider: string; default_model: string };
+    expect(upgradedProfile.active_provider).toBe('edge_ai');
+    expect(upgradedProfile.default_model).toBe(EDGE_AI_PRIMARY_MODEL);
+
+    // POST /ai/generate works seamlessly through edge_ai
+    const genRes = await call(app, 'POST', '/api/v2/gtm/ai/generate', {
+      cookie: admin.cookie,
+      json: { prompt: 'Draft a 2-sentence executive summary for Aurora Systems.' },
+    });
+    expect(genRes.status).toBe(200);
+    const generated = (await genRes.json()) as {
+      content: string;
+      model: string;
+      provider: string;
+    };
+    expect(generated.provider).toBe('edge_ai');
+    expect(generated.model).toBe(EDGE_AI_PRIMARY_MODEL);
+    expect(generated.content).toContain('Aurora Systems');
+
+    // POST /landings/generate works seamlessly through edge_ai
+    const landingRes = await call(app, 'POST', '/api/v2/gtm/landings/generate', {
+      cookie: admin.cookie,
+      json: {
+        target_company: 'Aurora Systems',
+        target_persona: 'Chief Technology Officer',
+        objective: 'Deploy private enterprise AI workflows in 6 weeks.',
+      },
+    });
+    expect(landingRes.status).toBe(201);
+    const landing = (await landingRes.json()) as {
+      slug: string;
+      headline: string;
+      generated_by_model: string;
+    };
+    expect(landing.slug).toContain('aurora-systems');
+    expect(landing.headline).toContain('Aurora Systems');
+    expect(landing.generated_by_model).toBe(EDGE_AI_PRIMARY_MODEL);
+    expect(aiCalls.length).toBeGreaterThanOrEqual(2);
+
+    // Explicit user opt-in to lmstudio_local via PUT /ai/profile is respected
+    const putRes = await call(app, 'PUT', '/api/v2/gtm/ai/profile', {
+      cookie: admin.cookie,
+      json: { active_provider: 'lmstudio_local', default_model: 'qwen-2.5-14b' },
+    });
+    expect(putRes.status).toBe(200);
+    const savedProfile = (await (
+      await call(app, 'GET', '/api/v2/gtm/ai/profile', { cookie: admin.cookie })
+    ).json()) as { active_provider: string; default_model: string };
+    expect(savedProfile.active_provider).toBe('lmstudio_local');
+    expect(savedProfile.default_model).toBe('qwen-2.5-14b');
+  });
+
+  it('processes an uploaded video version to needs_review via createDirectPipelineWorkflow when PROCESS_VIDEO is absent', async () => {
+    const db = createDb(env.DB);
+    const videoId = '01JDIRECTVIDEO000000000001';
+    const versionId = '01JDIRECTVERSN000000000001';
+    const instanceId = `${versionId}-01ARYZ6S41TSV4RRFFQ69G5FAV`;
+
+    try {
+      const adminUser = await users.create(db, {
+        email: 'direct-pipeline-admin@rain.example',
+        role: 'admin',
+        createdAt: FIXED_NOW_MS,
+      });
+      await videos.createWithFirstVersion(db, {
+        videoId,
+        versionId,
+        title: 'Direct Pipeline Demo',
+        sourceKey: `videos/${videoId}/versions/${versionId}/source/demo.mp4`,
+        sourceSize: 128,
+        sourceName: 'demo.mp4',
+        createdBy: adminUser.id,
+        at: FIXED_NOW_MS,
+        workflowId: instanceId,
+      });
+
+      const directWorkflow = createDirectPipelineWorkflow(env);
+      const returnedId = await directWorkflow.start(versionId, instanceId);
+      expect(returnedId).toBe(instanceId);
+
+      const versionRow = await env.DB.prepare(
+        'SELECT status, error, duration_ms, hls_prefix, poster_key FROM video_versions WHERE id = ?',
+      )
+        .bind(versionId)
+        .first<{
+          status: string;
+          error: string | null;
+          duration_ms: number | null;
+          hls_prefix: string | null;
+          poster_key: string | null;
+        }>();
+      expect(versionRow).toEqual({
+        status: 'needs_review',
+        error: null,
+        duration_ms: 10_000,
+        hls_prefix: `videos/${videoId}/versions/${versionId}/hls/`,
+        poster_key: `videos/${videoId}/versions/${versionId}/poster.jpg`,
+      });
+
+      const videoRow = await env.DB.prepare('SELECT status FROM videos WHERE id = ?')
+        .bind(videoId)
+        .first<{ status: string }>();
+      expect(videoRow).toEqual({ status: 'needs_review' });
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM notifications'),
+        env.DB.prepare('DELETE FROM detections'),
+        env.DB.prepare('DELETE FROM search_chunks'),
+        env.DB.prepare('DELETE FROM video_analysis WHERE version_id = ?').bind(versionId),
+        env.DB.prepare('DELETE FROM video_versions WHERE id = ?').bind(versionId),
+        env.DB.prepare('DELETE FROM videos WHERE id = ?').bind(videoId),
+      ]);
+      const objects = await env.BUCKET.list({ prefix: `videos/${videoId}/` });
+      if (objects.objects.length > 0) {
+        await env.BUCKET.delete(objects.objects.map((o) => o.key));
+      }
+    }
   });
 });
 

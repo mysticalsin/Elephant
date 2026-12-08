@@ -23,8 +23,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LmStudioModal } from '@/components/ai/LmStudioModal';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -36,12 +35,7 @@ import {
   deleteStudioLanding,
   generateStudioLanding,
   listStudioLandings,
-  openLmStudioModal,
-  probeLocalLmStudio,
-  readStoredLmStudioConfig,
-  streamLocalLmStudioCompletion,
   updateStudioLanding,
-  useLmStudioConfig,
   type StudioLandingMetric,
   type StudioLandingRecord,
   type StudioLandingSection,
@@ -192,23 +186,6 @@ function extractSignEnvelopes(raw: unknown): SignEnvelopeOption[] {
   return parsed.length > 0 ? parsed : [...FALLBACK_ENVELOPES];
 }
 
-function tryParseJsonFromText(raw: string): Record<string, unknown> | null {
-  const trimmed = raw.trim();
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 const SECTION_KIND_LABELS: Record<StudioLandingSection['kind'], string> = {
   narrative: 'Narrative',
   proof_grid: 'Proof Grid',
@@ -221,7 +198,7 @@ const SECTION_KIND_LABELS: Record<StudioLandingSection['kind'], string> = {
 
 /**
  * Standalone Rain Editorial Landing Page Studio.
- * Split-pane visual builder with local LM Studio streaming generation, 4 Rain Soul themes,
+ * Split-pane visual builder with Elephant AI generation, 4 Rain Soul themes,
  * inline stage editing, Video Library embeds, Booking Pages, Elephant Sign rooms, and CRM lead capture.
  */
 export function AmazingLandingStudio() {
@@ -242,12 +219,6 @@ export function AmazingLandingStudio() {
   const [fullscreen, setFullscreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Live AI engine state for the calm top-bar indicator
-  const { config: aiConfig, localStatus } = useLmStudioConfig({ autoProbe: true });
-  const isLocalGpuReady =
-    aiConfig.active_provider === 'lmstudio_local' && localStatus === 'connected';
-  const isRemoteGpuActive = aiConfig.active_provider === 'lmstudio_remote';
-
   // Connected platform catalogs for Embeds & Proof
   const [videos, setVideos] = useState<VideoCard[]>([]);
   const [pools, setPools] = useState<SchedulingPoolRecord[]>([]);
@@ -262,9 +233,6 @@ export function AmazingLandingStudio() {
   const [genTone, setGenTone] = useState<string>(TONE_OPTIONS[0]);
   const [genTheme, setGenTheme] = useState<StudioLandingTheme>('averse_noir');
   const [generating, setGenerating] = useState(false);
-  const [streamProgress, setStreamProgress] = useState('');
-  const [streamTokPerSec, setStreamTokPerSec] = useState(0);
-  const genAbortRef = useRef<AbortController | null>(null);
 
   const flashStatus = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -483,14 +451,8 @@ export function AmazingLandingStudio() {
       return;
     }
 
-    if (genAbortRef.current) genAbortRef.current.abort();
-    const controller = new AbortController();
-    genAbortRef.current = controller;
-
     setGenerating(true);
     setErrorMessage(null);
-    setStreamProgress('');
-    setStreamTokPerSec(0);
 
     const activeEmbeds = draft?.embeds ?? {
       video_id: null,
@@ -502,64 +464,6 @@ export function AmazingLandingStudio() {
     };
 
     try {
-      const cfg = readStoredLmStudioConfig();
-      let customAiJson: Record<string, unknown> | undefined;
-      let modelLabel: string | undefined;
-
-      // Attempt browser-direct sovereign LM Studio generation FIRST when local provider is active
-      if (cfg.active_provider === 'lmstudio_local') {
-        const probe = await probeLocalLmStudio(cfg.local_url);
-        if (probe.reachable && (cfg.default_model || probe.models.length > 0)) {
-          const localModel =
-            cfg.default_model && !cfg.default_model.startsWith('@cf/')
-              ? cfg.default_model
-              : probe.models[0]?.id || 'local-model';
-
-          const systemPrompt = [
-            'You are Rain inside Elephant, crafting an executive B2B landing page.',
-            'Output ONLY valid JSON with keys: title, eyebrow, headline, subheadline, cta_primary_label, metrics (array of 3 {label, value, detail}), sections (array of {id, kind, enabled, title, subtitle, items: [{heading, body, tag?}]}).',
-            'Allowed section kinds: narrative, proof_grid, video_reel, booking_embed, docusign_cta, faq, lead_form.',
-            'Always use Rain as the brand name and Elephant as the platform name. Never use em dashes, en dashes, or hype buzzwords.',
-          ].join(' ');
-
-          const userPrompt = [
-            `Target Account: ${genCompany.trim()}`,
-            `Buyer Persona: ${genPersona.trim() || 'Executive Leader'}`,
-            `Campaign Objective: ${genObjective.trim()}`,
-            `Editorial Tone: ${genTone}`,
-            `Theme: ${genTheme}`,
-          ].join('\n');
-
-          try {
-            const streamed = await streamLocalLmStudioCompletion({
-              baseUrl: cfg.local_url,
-              model: localModel,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
-              ],
-              temperature: cfg.temperature,
-              maxTokens: 1600,
-              signal: controller.signal,
-              onToken: (_delta, accumulated, stats) => {
-                setStreamProgress(accumulated.slice(-260));
-                setStreamTokPerSec(stats.tokensPerSecond);
-              },
-            });
-            const parsed = tryParseJsonFromText(streamed.content);
-            if (parsed) {
-              customAiJson = parsed;
-              modelLabel = `LM Studio · ${streamed.model}`;
-            }
-          } catch (localErr) {
-            if (controller.signal.aborted) throw localErr;
-            if (!cfg.fallback_to_edge) {
-              throw localErr;
-            }
-          }
-        }
-      }
-
       const generated = await generateStudioLanding({
         target_company: genCompany.trim(),
         target_persona: genPersona.trim() || 'Executive Leader',
@@ -572,8 +476,6 @@ export function AmazingLandingStudio() {
         envelope_token: activeEmbeds.envelope_token,
         envelope_title: activeEmbeds.envelope_title,
         lead_capture_enabled: activeEmbeds.lead_capture_enabled,
-        ...(customAiJson ? { custom_ai_json: customAiJson } : {}),
-        ...(modelLabel ? { generated_by_model: modelLabel } : {}),
       });
 
       setLandings((prev) => [generated, ...prev]);
@@ -582,15 +484,11 @@ export function AmazingLandingStudio() {
       setDirty(false);
       flashStatus(`Generated "${generated.title}" via ${generated.generated_by_model}`);
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Unable to generate landing page right now.',
-        );
-      }
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to generate landing page right now.',
+      );
     } finally {
       setGenerating(false);
-      setStreamProgress('');
-      genAbortRef.current = null;
     }
   }, [draft, flashStatus, genCompany, genObjective, genPersona, genTheme, genTone]);
 
@@ -712,9 +610,6 @@ export function AmazingLandingStudio() {
         fullscreen ? 'fixed inset-3 z-40 shadow-2xl' : 'min-h-[calc(100dvh-8.5rem)]',
       )}
     >
-      {/* Global LM Studio Modal bound to AI Engine pill & window event */}
-      <LmStudioModal />
-
       {/* ================================================================= */}
       {/* TOP STUDIO BAR (SINGLE COMPACT ROW)                               */}
       {/* ================================================================= */}
@@ -751,34 +646,19 @@ export function AmazingLandingStudio() {
           </button>
         </div>
 
-        {/* Right: Calm AI Engine Pill + Copy Link + Open Live + Publish Toggle */}
+        {/* Right: Calm AI Status Pill + Copy Link + Open Live + Publish Toggle */}
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2 lg:flex-nowrap">
-          <button
-            type="button"
-            onClick={openLmStudioModal}
+          <div
             data-testid="active-model-chip"
-            title="Configure Local GPU or Elephant Edge AI"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#CCD5D0] bg-[#E9EEEA]/60 px-2.5 text-xs font-medium text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA] dark:hover:border-[#C7DF4E]"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#CCD5D0] bg-[#E9EEEA]/60 px-2.5 text-xs font-medium text-[#16232A] dark:border-[#2A3E48] dark:bg-[#0E171C] dark:text-[#E9EEEA]"
           >
             <span
-              className={cn(
-                'inline-block size-2 shrink-0 rounded-full',
-                isLocalGpuReady
-                  ? 'bg-[#C7DF4E]'
-                  : isRemoteGpuActive
-                    ? 'bg-[#FF9A62]'
-                    : 'bg-[#5B6B70] dark:bg-[#9FB0B5]',
-              )}
+              className="inline-block size-2 shrink-0 rounded-full bg-[#C7DF4E]"
               aria-hidden="true"
             />
-            <span className="whitespace-nowrap">
-              {isLocalGpuReady
-                ? 'Local GPU · Ready'
-                : isRemoteGpuActive
-                  ? 'Remote GPU'
-                  : 'Elephant Edge AI'}
-            </span>
-          </button>
+            <Sparkles className="size-3.5 shrink-0 text-[#16232A] dark:text-[#C7DF4E]" aria-hidden="true" />
+            <span className="whitespace-nowrap">Elephant AI · Ready</span>
+          </div>
 
           {draft ? (
             <>
@@ -1039,21 +919,9 @@ export function AmazingLandingStudio() {
                     <span>{generating ? 'Composing Landing Page...' : 'Generate Page with AI'}</span>
                   </button>
 
-                  {generating && streamProgress ? (
-                    <div className="grid gap-1.5 rounded-xl border border-[#CCD5D0] bg-[#16232A] p-3 text-[#E9EEEA]">
-                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#C7DF4E]">
-                        <span>Streaming from LM Studio GPU</span>
-                        <span>{streamTokPerSec.toFixed(1)} tok/s</span>
-                      </div>
-                      <pre className="max-h-24 overflow-hidden whitespace-pre-wrap font-mono text-[11px] text-[#E9EEEA]/80">
-                        {streamProgress}
-                      </pre>
-                    </div>
-                  ) : null}
-
                   <p className="text-[11px] leading-relaxed text-[#5B6B70]">
-                    Runs directly against your local LM Studio GPU when online, or seamlessly uses
-                    Elephant Edge AI. Click the model chip above to configure providers.
+                    Powered by Elephant AI. Generates tailored Rain copy, metrics, video reels, and
+                    booking embeds in seconds.
                   </p>
                 </div>
               ) : null}
@@ -1687,7 +1555,7 @@ export function AmazingLandingStudio() {
                   No landing pages yet
                 </p>
                 <p className="text-sm text-[#5B6B70]">
-                  Generate your first Rain executive landing page with LM Studio or Elephant Edge AI.
+                  Generate your first Rain executive landing page with Elephant AI.
                 </p>
                 <button
                   type="button"

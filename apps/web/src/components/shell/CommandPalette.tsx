@@ -14,7 +14,6 @@ import {
   Clapperboard,
   Columns2,
   Command,
-  Cpu,
   FilePenLine,
   FileText,
   Globe,
@@ -27,6 +26,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Terminal,
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -151,16 +151,6 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         keywords: trimmed,
         to: `/gtm/agent?prompt=${encodeURIComponent(trimmed)}`,
         icon: Sparkles,
-      });
-      aiActions.push({
-        id: 'ai-open-lm-studio',
-        group: 'AI Assistant',
-        label: 'Configure Local GPU (LM Studio)',
-        subtitle: 'Run local GPU or Edge AI directly inside Elephant',
-        badge: 'Local AI',
-        keywords: trimmed,
-        action: () => workspace.openLmStudio(),
-        icon: Cpu,
       });
     }
 
@@ -300,15 +290,26 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     }
 
     if (hasSection(sections, 'gtm.connections')) {
-      quickActions.push({
-        id: 'action-connections',
-        group: 'Quick Actions',
-        label: 'Integrations',
-        subtitle: 'Connect mailboxes, booking links, and Elephant LinkedIn sync',
-        keywords: 'integrations connections calendar teams linkedin booking sync',
-        to: '/gtm/connections',
-        icon: Plug,
-      });
+      quickActions.push(
+        {
+          id: 'action-connections',
+          group: 'Quick Actions',
+          label: 'Integrations',
+          subtitle: 'Connect mailboxes, booking links, and Elephant LinkedIn sync',
+          keywords: 'integrations connections calendar teams linkedin booking sync',
+          to: '/gtm/connections',
+          icon: Plug,
+        },
+        {
+          id: 'action-self-hosted-cli',
+          group: 'Quick Actions',
+          label: 'Self-Hosted CLI & API Keys',
+          subtitle: 'Manage Elephant CLI tokens and self-hosted API access',
+          keywords: 'self hosted cli api keys token developer connections',
+          to: '/gtm/connections?tab=api',
+          icon: Terminal,
+        },
+      );
     }
 
     if (hasSection(sections, 'gtm.skills')) {
@@ -336,15 +337,6 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     }
 
     quickActions.push(
-      {
-        id: 'action-lm-studio',
-        group: 'Quick Actions',
-        label: 'Configure Local GPU (LM Studio)',
-        subtitle: 'Local GPU inference with automatic Edge AI fallback',
-        keywords: 'lm studio local gpu ai model generator',
-        action: () => workspace.openLmStudio(),
-        icon: Cpu,
-      },
       {
         id: 'action-toggle-split',
         group: 'Quick Actions',

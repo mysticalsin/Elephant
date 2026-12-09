@@ -1386,7 +1386,8 @@ export async function runLiveCompanyRecon(opts: {
 }): Promise<CompanyReconResult> {
   const { company, nowStr } = opts;
   const observations = opts.observations ?? [];
-  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
+  const fetchImpl: typeof fetch =
+    opts.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
 
   const rawDomain = opts.domainOverride?.trim() || company.primary_domain?.trim() || '';
   const safeDomain = normalizePublicDomain(rawDomain);

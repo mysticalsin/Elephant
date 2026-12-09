@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v7';
+export const SEED_VERSION = 'v8';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -58,6 +58,11 @@ export type GtmCollection =
   | 'sign_events'
   | 'ai_profiles'
   | 'studio_landings'
+  | 'events'
+  | 'event_prospects'
+  | 'event_sessions'
+  | 'event_dinners'
+  | 'web_intel_cache'
   | 'ops_quotas'
   | 'ops_flags'
   | 'ops_alerts'

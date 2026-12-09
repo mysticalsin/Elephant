@@ -110,6 +110,8 @@ export interface Env {
   GTM_TENANT_ID?: string;
   /** When set to `'embedded'` (and `GTM_CORE_URL` is absent), runs the SQLite + Workers AI embedded GTM engine. */
   GTM_EDGE_RUNTIME?: string;
+  /** Optional server-side Monid API key secret for live web intelligence. Never exposed to the browser. */
+  MONID_API_KEY?: string;
 }
 
 /**

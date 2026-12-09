@@ -52,6 +52,7 @@ import {
 } from './store.js';
 import { seedAiAndLandingsWorkspace } from './ai-gateway.js';
 import { seedDocuSignWorkspace } from './docusign.js';
+import { seedEventsWorkspace } from './event-planning.js';
 import { seedLinkedinAutopilot, seedLinkedinBridgeWorkspace } from './linkedin-bridge.js';
 import {
   seedMacroWorkspace,
@@ -1945,6 +1946,7 @@ Cold emails to VP RevOps leaders that quote exact multi-country expansion copy f
     seedDocuSignWorkspace(d1, tenantId, clockMs),
     seedLinkedinBridgeWorkspace(d1, tenantId, clockMs),
     seedAiAndLandingsWorkspace(d1, tenantId, clockMs),
+    seedEventsWorkspace(d1, tenantId, clockMs, appOrigin),
   ]);
 }
 
@@ -2903,6 +2905,7 @@ export async function upgradeTenantWorkspaceV1ToV2(
   await seedLinkedinAutopilot(d1, tenantId, clockMs, { mergeMissing: true });
   await seedLinkedinBridgeWorkspace(d1, tenantId, clockMs, { mergeMissing: true });
   await seedAiAndLandingsWorkspace(d1, tenantId, clockMs);
+  await seedEventsWorkspace(d1, tenantId, clockMs, appOrigin);
 
   // -------------------------------------------------------------------------
   // 9. Non-Destructive v4/v5 Native Elephant Brand & Founder-English Refresh

@@ -4,6 +4,7 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  CalendarRange,
   ChartColumn,
   CheckSquare,
   Clapperboard,
@@ -146,6 +147,7 @@ export const STUDIO_NAV: readonly NavItem[] = [
 
 export const GTM_NAV: readonly NavItem[] = [
   { to: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, section: 'gtm.crm' },
+  { to: '/gtm/events', label: 'Event Planning', icon: CalendarRange, section: 'gtm.outreach' },
   {
     to: '/gtm/connections',
     label: 'Integrations',
@@ -316,6 +318,13 @@ export function unifiedSidebarFor(
             icon: Kanban,
             section: 'gtm.crm' as Section,
             splitRoute: '/gtm/crm',
+          },
+          {
+            to: '/gtm/events',
+            label: 'Event Planning',
+            icon: CalendarRange,
+            section: 'gtm.outreach' as Section,
+            splitRoute: '/gtm/events',
           },
           {
             to: '/landings',

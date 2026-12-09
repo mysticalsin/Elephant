@@ -264,6 +264,9 @@ function buildApp(env: WorkerEnv): Hono<AppEnv> {
                           },
                         }
                       : {}),
+                    ...(env.MONID_API_KEY !== undefined
+                      ? { monidApiKey: env.MONID_API_KEY }
+                      : {}),
                   }
                 : {}),
             },

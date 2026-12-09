@@ -337,6 +337,11 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 [
                   { path: 'crm', section: 'gtm.crm', load: () => import('@/routes/gtm/crm') },
                   {
+                    path: 'events',
+                    section: 'gtm.outreach',
+                    load: () => import('@/routes/gtm/events'),
+                  },
+                  {
                     path: 'connections',
                     section: 'gtm.connections',
                     load: () => import('@/routes/gtm/connections'),

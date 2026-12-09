@@ -27,7 +27,8 @@ export type FeatureFlagKey =
   | 'public_leads'
   | 'public_booking'
   | 'public_sign'
-  | 'email_dispatch';
+  | 'email_dispatch'
+  | 'web_intel';
 
 export type FeatureFlagsMap = Record<FeatureFlagKey, boolean>;
 
@@ -39,6 +40,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'public_booking',
   'public_sign',
   'email_dispatch',
+  'web_intel',
 ];
 
 export const DEFAULT_FEATURE_FLAGS: Readonly<FeatureFlagsMap> = {
@@ -49,6 +51,7 @@ export const DEFAULT_FEATURE_FLAGS: Readonly<FeatureFlagsMap> = {
   public_booking: true,
   public_sign: true,
   email_dispatch: true,
+  web_intel: true,
 };
 
 export const MICROCENTS_PER_CENT = 10_000;

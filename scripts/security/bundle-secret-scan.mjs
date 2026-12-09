@@ -74,8 +74,20 @@ const SCAN_RULES = [
     redact: true,
     pattern: /\bAKIA[0-9A-Z]{16}\b/g,
   },
+  {
+    id: 'secret:monid_api_key',
+    category: 'secret',
+    redact: true,
+    pattern: /\bmonid_(?:live|test)_[A-Za-z0-9_-]{12,}\b/g,
+  },
 
   // Server-only environment variable names
+  {
+    id: 'server_env:MONID_API_KEY',
+    category: 'server_env',
+    redact: false,
+    pattern: /\bMONID_API_KEY\b/g,
+  },
   {
     id: 'server_env:MEDIA_SECRET',
     category: 'server_env',

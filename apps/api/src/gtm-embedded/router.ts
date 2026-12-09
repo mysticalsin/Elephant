@@ -176,8 +176,10 @@ import {
   recordErasureTombstone,
   wrapWorkersAiWithCircuitBreaker,
 } from './governance.js';
+import { handleEventsAndWebIntelRoute } from './event-planning.js';
 import { handleLinkedinBridgeStaffRoute } from './linkedin-bridge.js';
 import { handleMacroWorkspaceRoute } from './macro-workspace.js';
+import { monidMultiSearch } from './monid-client.js';
 import { handleProspectAndOrgRoute } from './org-chart.js';
 import { handleVoiceAndContentRoute } from './voice-and-firewall.js';
 
@@ -5772,8 +5774,49 @@ async function handleAgentAndGovernance(
         addLink('Open Contacts & Deals', '/gtm/crm');
       }
 
+      // Safe Action 4: Live Monid Web Intelligence search when user asks for fresh web/news/lookalike/event intel
+      if (
+        /\b(web|live|search|news|funding|lookalike|competitor|event|conference|attendees|speakers|vivatech|money20|saastr|market map|reverse engineer)\b/i.test(
+          lowerMsg,
+        )
+      ) {
+        if (/\b(event|conference|attendees|speakers|vivatech|money20|saastr|dinner)\b/i.test(lowerMsg)) {
+          addLink('Open Event Planning', '/gtm/events');
+        }
+        if (ctx.deps.gtmV2Proxy?.monidApiKey) {
+          try {
+            const webRes = await monidMultiSearch({
+              d1: ctx.d1,
+              tenantId: ctx.tenantId,
+              monidApiKey: ctx.deps.gtmV2Proxy.monidApiKey,
+              queries: [userText.slice(0, 180)],
+              domainType: /\b(news|funding|announced|raised)\b/i.test(lowerMsg) ? 'news' : 'web',
+              fetchTopUrls: 0,
+              nowMs: ctx.nowMs,
+              fetcher: ctx.deps.gtmV2Proxy.fetcher,
+              timeoutMs: 12_000,
+            });
+            if (webRes.results.length > 0) {
+              const topHits = webRes.results
+                .slice(0, 3)
+                .map((r) => `${r.title} (${r.site_name})`)
+                .join('; ');
+              actionsTaken.push({
+                action: 'web_intel.searched',
+                summary: `Live web search (${webRes.mode}, $${webRes.cost_usd.toFixed(2)}) found ${webRes.results.length} sources: ${topHits}.`,
+              });
+              for (const r of webRes.results.slice(0, 2)) {
+                addLink(`Source: ${r.site_name}`, r.url);
+              }
+            }
+          } catch {
+            // Non-fatal: continue with CRM + playbook context if web intel is disabled or slow
+          }
+        }
+      }
+
       // Link booking page whenever scheduling/meeting is mentioned
-      if (/\b(book|booking|calendar|cal\.diy|slot|slots|meeting|schedule)\b/i.test(lowerMsg)) {
+      if (/\b(book|booking|calendar|slot|slots|meeting|schedule)\b/i.test(lowerMsg)) {
         addLink(`Open ${primaryPool?.name ?? 'Founders Discovery'} Booking Page`, bookingPath);
       }
 
@@ -5950,6 +5993,20 @@ export async function handleEmbeddedGtmV2(
         path: normalizedPath,
         nowMs: ctx.nowMs,
       });
+    } else if (head === 'events' || head === 'web-intel') {
+      response = await handleEventsAndWebIntelRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+        appOrigin: ctx.deps.config.appOrigin,
+        workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        monidApiKey: ctx.deps.gtmV2Proxy?.monidApiKey,
+        fetcher: ctx.deps.gtmV2Proxy?.fetcher,
+      });
     } else if (head === 'crm') {
       response =
         (await handleProspectAndOrgRoute({
@@ -5961,6 +6018,8 @@ export async function handleEmbeddedGtmV2(
           path: normalizedPath,
           nowMs: ctx.nowMs,
           workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+          monidApiKey: ctx.deps.gtmV2Proxy?.monidApiKey,
+          fetcher: ctx.deps.gtmV2Proxy?.fetcher,
         })) ?? (await handleCrm(ctx, method, segs));
     } else if (head === 'council') {
       response = await handleCouncilAndContextRoute({

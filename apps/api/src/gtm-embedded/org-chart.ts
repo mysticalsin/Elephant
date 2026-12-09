@@ -27,6 +27,7 @@ import {
   nowIso,
   putRecord,
 } from './store.js';
+import { monidCompanyLiveSignals } from './monid-client.js';
 
 // ============================================================================
 // Types: Account Org Graph & Buying Committee
@@ -1053,8 +1054,10 @@ export async function handleProspectAndOrgRoute(opts: {
   path: string;
   nowMs: number;
   workersAi?: WorkersAiRunner | undefined;
+  monidApiKey?: string | undefined;
+  fetcher?: typeof fetch | undefined;
 }): Promise<Response | null> {
-  const { c, d1, tenantId, user, nowMs, workersAi } = opts;
+  const { c, d1, tenantId, user, nowMs, workersAi, monidApiKey, fetcher } = opts;
   const method = opts.method.toUpperCase();
   const normalized = opts.path.replace(/^\/+|\/+$/g, '');
   const segs = normalized.split('/').filter(Boolean);
@@ -1096,12 +1099,26 @@ export async function handleProspectAndOrgRoute(opts: {
     const companyDeals = allDeals.filter((d) => d.company_id === company.id);
     const companyObservations = allObservations.filter((o) => o.company_id === company.id);
 
-    const recon = await runLiveCompanyRecon({
-      company,
-      domainOverride,
-      observations: companyObservations,
-      nowStr,
-    });
+    const [recon, liveWebSignals] = await Promise.all([
+      runLiveCompanyRecon({
+        company,
+        domainOverride,
+        observations: companyObservations,
+        nowStr,
+      }),
+      monidApiKey
+        ? monidCompanyLiveSignals({
+            d1,
+            tenantId,
+            monidApiKey,
+            companyName: company.name,
+            domain: domainOverride ?? company.primary_domain,
+            nowMs,
+            fetcher,
+            timeoutMs: 12_000,
+          }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
     const orgGraph = buildAccountOrgGraph(company, companyContacts);
     const audit = scoreProspectAudit({
@@ -1113,7 +1130,7 @@ export async function handleProspectAndOrgRoute(opts: {
       orgChartMapped: orgGraph.stats.relationship_count > 0 || companyContacts.length >= 2,
     });
 
-    // Persist enriched tech stack, hiring signals, and BANT/MEDDIC audit onto company record
+    // Persist enriched tech stack, hiring signals, live web intel, and BANT/MEDDIC audit onto company record
     const existingProps = readCustomProps(company.custom_props);
     const nextProps: Record<string, unknown> = {
       ...existingProps,
@@ -1126,9 +1143,16 @@ export async function handleProspectAndOrgRoute(opts: {
       prospect_composite_score: audit.composite_score,
       ai_crawler_policy: recon.ai_crawler_policy.policy,
       last_recon_at: nowStr,
+      ...(liveWebSignals && liveWebSignals.signals.length > 0
+        ? {
+            live_web_signals: liveWebSignals.signals.slice(0, 6),
+            live_web_mode: liveWebSignals.mode,
+          }
+        : {}),
       recon_snapshot: {
         recon,
         audit,
+        ...(liveWebSignals ? { live_web_signals: liveWebSignals } : {}),
       },
     };
 
@@ -1192,6 +1216,27 @@ export async function handleProspectAndOrgRoute(opts: {
       observationsCreated.push(atsObs);
     }
 
+    if (liveWebSignals && liveWebSignals.signals.length > 0) {
+      const topSignal = liveWebSignals.signals[0]!;
+      const webObs: ObservationRecord = {
+        id: newPrefixedId('obs'),
+        tenant_id: tenantId,
+        company_id: company.id,
+        contact_id: null,
+        signal_code: 'live_web_signal',
+        source_provider: 'monid_live_web',
+        evidence_url: topSignal.url,
+        verbatim_quote: `${topSignal.title}: ${topSignal.snippet}`.slice(0, 320),
+        confidence: 0.91,
+        observed_at: nowStr,
+      };
+      await putRecord(d1, tenantId, 'observations', webObs.id, webObs, {
+        isSample: false,
+        createdAt: nowStr,
+      });
+      observationsCreated.push(webObs);
+    }
+
     const actId = newPrefixedId('act');
     const activity: ActivityRecord = {
       id: actId,
@@ -1202,11 +1247,12 @@ export async function handleProspectAndOrgRoute(opts: {
       actor_id: user.email,
       kind: 'prospect_recon',
       channel: 'elephant_intel',
-      summary: `Ran Elephant Live Recon on ${company.name}: Grade ${audit.grade} (${audit.composite_score}/100), BANT ${audit.bant.total}/100, MEDDIC ${audit.meddic.overall}%.`,
+      summary: `Ran Elephant Live Recon on ${company.name}: Grade ${audit.grade} (${audit.composite_score}/100), BANT ${audit.bant.total}/100, MEDDIC ${audit.meddic.overall}%${liveWebSignals && liveWebSignals.signals.length > 0 ? `, plus ${liveWebSignals.signals.length} live web signals` : ''}.`,
       metadata_json: {
         recon_mode: recon.recon_mode,
         stack_count: recon.detected_stack.length,
         ats_open_roles: recon.ats.total_open_roles,
+        live_web_signals_count: liveWebSignals?.signals.length ?? 0,
         weakest_meddic_gap: audit.weakest_meddic_gap.dimension,
       },
       occurred_at: nowStr,
@@ -1228,6 +1274,7 @@ export async function handleProspectAndOrgRoute(opts: {
         grade: audit.grade,
         bant_total: audit.bant.total,
         meddic_overall: audit.meddic.overall,
+        live_web_signals_count: liveWebSignals?.signals.length ?? 0,
         observations_created: observationsCreated.map((o) => o.id),
       },
       createdAt: nowStr,
@@ -1237,6 +1284,7 @@ export async function handleProspectAndOrgRoute(opts: {
       company: updatedCompany,
       recon,
       audit,
+      live_web_signals: liveWebSignals,
       buying_committee: orgGraph.buying_committee,
       observations_created: observationsCreated,
     });

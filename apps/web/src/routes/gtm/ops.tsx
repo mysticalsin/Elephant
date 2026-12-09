@@ -16,6 +16,7 @@ import {
   Lock,
   Mail,
   Plug,
+  Radar,
   RefreshCw,
   RotateCcw,
   Save,
@@ -61,7 +62,8 @@ type FeatureFlagKey =
   | 'public_booking'
   | 'public_leads'
   | 'public_sign'
-  | 'email_dispatch';
+  | 'email_dispatch'
+  | 'web_intel';
 
 type RotateKeyScope = 'linkedin_tokens' | 'mcp_keys' | 'remote_ai_key' | 'all';
 
@@ -214,6 +216,7 @@ interface KillSwitchDefinition {
   label: string;
   description: string;
   icon: typeof Bot;
+  category?: string;
 }
 
 const KILL_SWITCH_DEFINITIONS: readonly KillSwitchDefinition[] = [
@@ -258,6 +261,14 @@ const KILL_SWITCH_DEFINITIONS: readonly KillSwitchDefinition[] = [
     label: 'Email Dispatch',
     description: 'Outbound email outbox delivery and automated sequence dispatch.',
     icon: Mail,
+  },
+  {
+    key: 'web_intel',
+    label: 'Live Web Intelligence',
+    description:
+      'Server-side live web search and event attendee reverse-engineering via Monid free tier.',
+    icon: Radar,
+    category: 'Live Data',
   },
 ] as const;
 
@@ -1269,7 +1280,14 @@ export default function GtmOpsPage() {
                     />
                   </div>
                   <div>
-                    <h3 className="text-base font-semibold text-heading">{flag.label}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-heading">{flag.label}</h3>
+                      {flag.category ? (
+                        <span className="rounded-md bg-bruine px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-ardoise dark:bg-muted dark:text-muted-foreground">
+                          {flag.category}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {flag.description}
                     </p>

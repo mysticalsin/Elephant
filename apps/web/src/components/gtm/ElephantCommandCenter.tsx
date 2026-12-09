@@ -17,6 +17,7 @@ import {
   ArrowRight,
   Bot,
   Calendar,
+  CalendarRange,
   Check,
   Clapperboard,
   Columns2,
@@ -95,6 +96,14 @@ const LAUNCH_CARDS: readonly LaunchCardSpec[] = [
     splitRoute: '/gtm/outbound',
     icon: Send,
     tone: 'averse',
+  },
+  {
+    label: 'Event Planning',
+    subtitle: 'Live web attendee radar & VIP dinners',
+    to: '/gtm/events',
+    splitRoute: '/gtm/events',
+    icon: CalendarRange,
+    tone: 'pousse',
   },
   {
     label: 'Landing Pages',
@@ -949,6 +958,13 @@ export function ElephantCommandCenter() {
           >
             <Send className="size-3.5" aria-hidden="true" />
             <span>Start LinkedIn Autopilot</span>
+          </Link>
+          <Link
+            to="/gtm/events"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+          >
+            <CalendarRange className="size-3.5 text-pousse" aria-hidden="true" />
+            <span>Plan Event</span>
           </Link>
           <Link
             to="/landings"

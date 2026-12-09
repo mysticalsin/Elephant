@@ -85,6 +85,8 @@ export interface GtmV2ProxyConfig {
   embedded?: boolean;
   /** Optional raw Cloudflare Workers AI runner (`env.AI`) for embedded GTM draft and intent synthesis. */
   workersAi?: WorkersAiRunner;
+  /** Optional server-side Monid API key for live web intelligence (strictly server-only). */
+  monidApiKey?: string;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

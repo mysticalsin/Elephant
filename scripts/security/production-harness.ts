@@ -1666,6 +1666,48 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
     typeof invSnap?.['totalChecks'] === 'number' &&
     invSnap['totalViolations'] === 0;
 
+  // 8. Event Planning & Live Web Intelligence (Monid server-side secret isolation + V3 Firewall outreach)
+  const [webIntelStatusRes, eventsListRes, eventDetailRes, eventOutreachRes] = await Promise.all([
+    accountA.request('GET', '/api/v2/gtm/web-intel/status'),
+    accountA.request('GET', '/api/v2/gtm/events'),
+    accountA.request('GET', '/api/v2/gtm/events/evt_vivatech_paris_2026'),
+    accountA.request('POST', '/api/v2/gtm/events/evt_vivatech_paris_2026/generate-outreach', {
+      json: { phase: 'pre_event', channel: 'email', push_to_outbox: false },
+    }),
+  ]);
+  const webIntelObj = asRecord(webIntelStatusRes.json);
+  const webIntelRawText = webIntelStatusRes.text;
+  const webIntelNoKeyLeak =
+    !webIntelRawText.includes('monid_live_') && !webIntelRawText.includes('MONID_API_KEY');
+  const eventsListObj = asRecord(eventsListRes.json);
+  const eventsItems = Array.isArray(eventsListObj?.['items'])
+    ? eventsListObj['items']
+    : Array.isArray(eventsListObj?.['events'])
+      ? eventsListObj['events']
+      : [];
+  const eventDetailObj = asRecord(eventDetailRes.json);
+  const eventProspects = Array.isArray(eventDetailObj?.['prospects'])
+    ? eventDetailObj['prospects']
+    : [];
+  const eventOutreachObj = asRecord(eventOutreachRes.json);
+  const eventDrafts = Array.isArray(eventOutreachObj?.['drafts'])
+    ? eventOutreachObj['drafts']
+    : [];
+  const eventAllDraftsPassed =
+    eventDrafts.length > 0 &&
+    eventDrafts.every((d) => asRecord(d)?.['firewall_passed'] === true);
+  const eventsAndWebIntelOk =
+    webIntelStatusRes.status === 200 &&
+    webIntelObj?.['configured'] === true &&
+    webIntelObj?.['enabled'] === true &&
+    webIntelNoKeyLeak &&
+    eventsListRes.status === 200 &&
+    eventsItems.length >= 3 &&
+    eventDetailRes.status === 200 &&
+    eventProspects.length >= 5 &&
+    eventOutreachRes.status === 200 &&
+    eventAllDraftsPassed;
+
   const pass =
     sealedPdfOk &&
     orgChartOk &&
@@ -1676,11 +1718,12 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
     croAndLlmsOk &&
     voiceAndFirewallOk &&
     bookingV2Ok &&
-    runtimeObservabilityOk;
+    runtimeObservabilityOk &&
+    eventsAndWebIntelOk;
 
   return {
     gate: 8,
-    name: 'Cross-Repo 1000x Capabilities & Runtime Invariants Verification',
+    name: 'Cross-Repo 1000x Capabilities, Event Planning & Live Web Intel Verification',
     pass,
     durationMs: performance.now() - started,
     metrics: {
@@ -1696,14 +1739,20 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
       voiceAndFirewallOk,
       bookingV2Ok,
       runtimeObservabilityOk,
+      eventsAndWebIntelOk,
+      webIntelConfigured: webIntelObj?.['configured'] ?? false,
+      webIntelNoKeyLeak,
+      eventsSeededCount: eventsItems.length,
+      vivatechProspectsCount: eventProspects.length,
+      eventOutreachDraftsCount: eventDrafts.length,
       traceIdSample: traceIdHeader.slice(0, 16),
       serverTimingSample: serverTimingHeader,
       runtimeInvariantChecks: invSnap?.['totalChecks'] ?? 0,
       runtimeInvariantViolations: invSnap?.['totalViolations'] ?? -1,
     },
     detail: pass
-      ? `Verified live sealed PDF (${pdfBytes.length}B), Org Chart + .xlsx + Recon, 12-persona Advisory Council, ${cachedSkills.length} Rain Playbooks + Brand Context + A/B calc, 7-dim CRO + /llms.txt, V3 Firewall + Content Studio, Booking v2 Hold/Troubleshooter, and Layer 5 runtime invariants (0 violations, Server-Timing & Trace-Id active).`
-      : 'One or more cross-repo 1000x or runtime observability live checks failed; inspect metrics.',
+      ? `Verified live sealed PDF (${pdfBytes.length}B), Org Chart + .xlsx + Recon, 12-persona Advisory Council, ${cachedSkills.length} Rain Playbooks + Brand Context + A/B calc, 7-dim CRO + /llms.txt, V3 Firewall + Content Studio, Booking v2 Hold/Troubleshooter, Event Planning (${eventsItems.length} events, ${eventProspects.length} VivaTech attendees, ${eventDrafts.length} V3-passed drafts) + Monid Web Intel (0 key leaks), and Layer 5 runtime invariants (0 violations).`
+      : 'One or more cross-repo 1000x, Event Planning, Web Intel, or runtime observability live checks failed; inspect metrics.',
   };
 }
 

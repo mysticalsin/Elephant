@@ -90,6 +90,7 @@ describe('unifiedSidebarFor', () => {
     expect(sidebar.growth.map((item) => item.label)).toEqual([
       'LinkedIn & Outreach',
       'Contacts & Deals',
+      'Event Planning',
       'Landing Pages',
       'Elephant AI',
     ]);

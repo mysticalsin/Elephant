@@ -246,21 +246,49 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
   const folded = normalizeCaseFoldLinear(chunk);
   const spans: RedactionSpan[] = [];
 
-  // 1. PEM Private Key Blocks (highest priority)
+  // 1. PEM Private Key Blocks (highest priority, strict O(N) linear scan — zero backtracking on unclosed headers)
   if (chunk.includes('-----BEGIN ')) {
-    collectLinearRegexSpans(
-      chunk,
-      chunk,
-      /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]{16,16384}?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/g,
-      'pem_private_key',
-      100,
-      spans,
-      (m) => ({
-        start: m.index,
-        end: m.index + m[0].length,
-        replacement: '[REDACTED_PRIVATE_KEY]',
-      }),
-    );
+    const headerRe = /^-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/;
+    const footerRe = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/;
+    let cursor = 0;
+    while (cursor < chunk.length && spans.length < MAX_REDACT_SPANS_PER_CHUNK) {
+      const idx = chunk.indexOf('-----BEGIN ', cursor);
+      if (idx === -1) break;
+      const sliceHead = chunk.slice(idx, idx + 80);
+      const hm = headerRe.exec(sliceHead);
+      if (!hm) {
+        cursor = idx + 11;
+        continue;
+      }
+      const afterHeader = idx + hm[0].length;
+      const windowEnd = Math.min(chunk.length, afterHeader + 16384);
+      const nextBegin = chunk.indexOf('-----BEGIN ', afterHeader);
+      const searchEnd = nextBegin !== -1 && nextBegin < windowEnd ? nextBegin : windowEnd;
+      const bodyWindow = chunk.slice(afterHeader, searchEnd);
+      const fm = footerRe.exec(bodyWindow);
+      if (fm && fm.index >= 8) {
+        const end = afterHeader + fm.index + fm[0].length;
+        spans.push({
+          start: idx,
+          end,
+          replacement: '[REDACTED_PRIVATE_KEY]',
+          kind: 'pem_private_key',
+          priority: 100,
+        });
+        cursor = end;
+      } else if (!fm && nextBegin === -1 && bodyWindow.trim().length >= 16) {
+        spans.push({
+          start: idx,
+          end: searchEnd,
+          replacement: '[REDACTED_PRIVATE_KEY]',
+          kind: 'pem_private_key',
+          priority: 100,
+        });
+        cursor = searchEnd;
+      } else {
+        cursor = afterHeader;
+      }
+    }
   }
 
   // 2. Embedded URL userinfo credentials (`scheme://user:pass@host`)
@@ -372,6 +400,14 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
 
   // 6. Bearer / Authorization header credentials (scanned on folded text for case-insensitivity)
   if (folded.includes('bearer') || folded.includes('authorization')) {
+    const BEARER_HEADER_KEYWORDS = new Set([
+      'authorization',
+      'authorization:',
+      'bearer',
+      'basic',
+      'token',
+      'digest',
+    ]);
     collectLinearRegexSpans(
       chunk,
       folded,
@@ -381,7 +417,13 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
       spans,
       (m) => {
         const val = m[2] ?? '';
-        if (SAFE_LABELED_LITERALS.has(val)) return null;
+        if (
+          SAFE_LABELED_LITERALS.has(val) ||
+          BEARER_HEADER_KEYWORDS.has(val) ||
+          val.startsWith('[redacted')
+        ) {
+          return null;
+        }
         const prefixLen = m[1]!.length;
         const rawPrefix = chunk.slice(m.index, m.index + prefixLen);
         return {
@@ -401,7 +443,14 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
       spans,
       (m) => {
         const val = m[2] ?? '';
-        if (SAFE_LABELED_LITERALS.has(val) || val === 'eyj') return null;
+        if (
+          SAFE_LABELED_LITERALS.has(val) ||
+          BEARER_HEADER_KEYWORDS.has(val) ||
+          val === 'eyj' ||
+          val.startsWith('[redacted')
+        ) {
+          return null;
+        }
         const prefixLen = m[1]!.length;
         const rawPrefix = chunk.slice(m.index, m.index + prefixLen);
         return {
@@ -450,7 +499,9 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
       const rawPrefix = chunk.slice(m.index, m.index + prefixLen);
       const quoteChar = chunk[m.index + prefixLen] ?? '"';
       const innerVal = (m[2] ?? m[3] ?? m[4] ?? '').trim();
-      if (!innerVal || SAFE_LABELED_LITERALS.has(innerVal)) return null;
+      if (!innerVal || SAFE_LABELED_LITERALS.has(innerVal) || innerVal.startsWith('[redacted')) {
+        return null;
+      }
       return {
         start: m.index,
         end: m.index + m[0].length,
@@ -468,7 +519,7 @@ function redactChunkLinear(chunk: string): { redacted: string; count: number; ki
       const prefixLen = m[1]!.length;
       const rawPrefix = chunk.slice(m.index, m.index + prefixLen);
       const val = (m[2] ?? '').trim();
-      if (!val || SAFE_LABELED_LITERALS.has(val)) return null;
+      if (!val || SAFE_LABELED_LITERALS.has(val) || val.startsWith('[redacted')) return null;
       return {
         start: m.index,
         end: m.index + m[0].length,

@@ -1,6 +1,7 @@
 export const VERSION = '0.1.0';
 
 export * from './ids.js';
+export * from './refinements.js';
 export * from './crypto.js';
 export * from './errors.js';
 export * from './authz.js';

@@ -15,6 +15,10 @@ import {
   setMeta,
   verifyAuditChain,
 } from './store.js';
+import {
+  getRuntimeInvariantSnapshot,
+  verifyQuotaNonNegativeAndBounded,
+} from './invariants.js';
 
 export type FeatureFlagKey =
   | 'ai_generation'
@@ -1347,6 +1351,14 @@ export async function handleOpsGovernanceRoute(opts: {
     });
 
     const openAlertsCount = alerts.filter((a) => !a.acknowledged).length;
+    const traceId = c.req.header('X-Elephant-Trace-Id') ?? undefined;
+    verifyQuotaNonNegativeAndBounded(
+      myQuota.calls_today,
+      myQuota.daily_call_limit,
+      myQuota.spend_today_microcents,
+      myQuota.daily_spend_cap_cents,
+      traceId,
+    );
 
     return jsonRes({
       ok: true,
@@ -1355,12 +1367,28 @@ export async function handleOpsGovernanceRoute(opts: {
       open_alerts_count: openAlertsCount,
       my_quota: myQuota,
       audit_chain_valid: auditCheck.verified,
+      runtime_invariants: getRuntimeInvariantSnapshot(),
+    });
+  }
+
+  // GET /ops/invariants
+  if (segs.length === 2 && segs[1] === 'invariants' && method === 'GET') {
+    return jsonRes({
+      ok: true,
+      invariants: getRuntimeInvariantSnapshot(),
     });
   }
 
   // GET /ops/my-quota
   if (segs.length === 2 && segs[1] === 'my-quota' && method === 'GET') {
     const quota = await getUserQuotaSnapshot(d1, tenantId, user, nowMs);
+    verifyQuotaNonNegativeAndBounded(
+      quota.calls_today,
+      quota.daily_call_limit,
+      quota.spend_today_microcents,
+      quota.daily_spend_cap_cents,
+      c.req.header('X-Elephant-Trace-Id') ?? undefined,
+    );
     return jsonRes({ ok: true, quota });
   }
 

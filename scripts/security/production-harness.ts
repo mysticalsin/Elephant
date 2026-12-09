@@ -1653,6 +1653,19 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
   const bookingV2Ok =
     troubleRes.status === 200 && Array.isArray(troubleObj?.['slots']) && holdOk;
 
+  // 7. Layer 5 Runtime Invariants & Request Observability Headers
+  const invRes = await accountA.request('GET', '/api/v2/gtm/ops/invariants');
+  const invObj = asRecord(invRes.json);
+  const invSnap = asRecord(invObj?.['invariants']);
+  const traceIdHeader = invRes.headers.get('x-elephant-trace-id') ?? '';
+  const serverTimingHeader = invRes.headers.get('server-timing') ?? '';
+  const runtimeObservabilityOk =
+    invRes.status === 200 &&
+    traceIdHeader.length >= 8 &&
+    serverTimingHeader.includes('total;dur=') &&
+    typeof invSnap?.['totalChecks'] === 'number' &&
+    invSnap['totalViolations'] === 0;
+
   const pass =
     sealedPdfOk &&
     orgChartOk &&
@@ -1662,11 +1675,12 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
     playbooksAndAbOk &&
     croAndLlmsOk &&
     voiceAndFirewallOk &&
-    bookingV2Ok;
+    bookingV2Ok &&
+    runtimeObservabilityOk;
 
   return {
     gate: 8,
-    name: 'Cross-Repo 1000x Capabilities Verification',
+    name: 'Cross-Repo 1000x Capabilities & Runtime Invariants Verification',
     pass,
     durationMs: performance.now() - started,
     metrics: {
@@ -1681,10 +1695,15 @@ async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promis
       croAndLlmsOk,
       voiceAndFirewallOk,
       bookingV2Ok,
+      runtimeObservabilityOk,
+      traceIdSample: traceIdHeader.slice(0, 16),
+      serverTimingSample: serverTimingHeader,
+      runtimeInvariantChecks: invSnap?.['totalChecks'] ?? 0,
+      runtimeInvariantViolations: invSnap?.['totalViolations'] ?? -1,
     },
     detail: pass
-      ? `Verified live sealed PDF (${pdfBytes.length}B), Org Chart + .xlsx + Recon, 12-persona Advisory Council, ${cachedSkills.length} Rain Playbooks + Brand Context + A/B calc, 7-dim CRO + /llms.txt, V3 Firewall + Content Studio, and Booking v2 Hold/Troubleshooter.`
-      : 'One or more cross-repo 1000x live capability checks failed; inspect metrics.',
+      ? `Verified live sealed PDF (${pdfBytes.length}B), Org Chart + .xlsx + Recon, 12-persona Advisory Council, ${cachedSkills.length} Rain Playbooks + Brand Context + A/B calc, 7-dim CRO + /llms.txt, V3 Firewall + Content Studio, Booking v2 Hold/Troubleshooter, and Layer 5 runtime invariants (0 violations, Server-Timing & Trace-Id active).`
+      : 'One or more cross-repo 1000x or runtime observability live checks failed; inspect metrics.',
   };
 }
 

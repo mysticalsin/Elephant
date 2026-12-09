@@ -46,6 +46,7 @@ import { publicShareRoutes } from './routes/public-share.js';
 import { publicSignRoutes } from './routes/public-sign.js';
 import { publicStudioLandingRoutes } from './routes/public-studio-landings.js';
 import { shareRoutes } from './routes/shares.js';
+import { createRequestTracer } from './gtm-embedded/invariants.js';
 import type { AppEnv } from './types.js';
 
 /**
@@ -117,6 +118,14 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   const allowLocalLmStudio = deps.config.auth.privateOnly === true && gtmRuntimeActive;
 
   app.use('*', createSecurityHeaders(deps.directUpload?.origin, { allowLocalLmStudio }));
+  app.use('*', async (c, next) => {
+    const tracer = createRequestTracer(c.req.header('X-Elephant-Trace-Id') ?? undefined);
+    await next();
+    if (isApiPath(c.req.path) || isBridgePath(c.req.path)) {
+      c.header('X-Elephant-Trace-Id', tracer.traceId);
+      c.header('Server-Timing', tracer.toServerTimingHeader());
+    }
+  });
   app.use('*', requestContext);
   app.use('*', csrf);
   app.use('/api/*', (c, next) => {

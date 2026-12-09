@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import elephantPlugin from './scripts/factory/eslint-elephant-plugin.mjs';
 
 export default tseslint.config(
   {
@@ -27,6 +28,21 @@ export default tseslint.config(
   { files: ['apps/web/public/**/*.js'], languageOptions: { globals: { ...globals.browser, ...globals.serviceworker } } },
   { files: ['extensions/**/*.js'], languageOptions: { globals: { ...globals.browser, chrome: 'readonly' } } },
   ...tseslint.configs.recommended,
+  // Layer 2: Custom Elephant AST Static Analysis Rules (architecture, security, brand & determinism)
+  {
+    files: ['apps/api/src/**/*.ts', 'apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    plugins: {
+      elephant: elephantPlugin,
+    },
+    rules: {
+      'elephant/no-unbounded-ai': 'error',
+      'elephant/no-unsafe-dom-sink': 'error',
+      'elephant/no-nondeterministic-random': 'error',
+      'elephant/no-legacy-brand-literals': 'error',
+      'elephant/no-purple-palette': 'error',
+    },
+  },
   // packages/core is runtime-agnostic: no platform imports (adapters only).
   {
     files: ['packages/core/**/*.ts'],

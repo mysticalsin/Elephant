@@ -28,8 +28,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - name: Layer 1-2 Architecture DAG & Dead-Code Check
+        run: npm run factory:shape
       - name: Verify @vision/gtm-contract OpenAPI TypeScript sync
         run: node scripts/gen-gtm-contract.mjs --check
+      - name: Layer 3 Property, Differential, Fuzz & Golden Tests
+        run: npm run factory:properties
+      - name: Layer 5 Deterministic Simulation Testing (DST)
+        run: npm run factory:sim
+      - name: Layer 6 Deterministic AI & Agent Evals
+        run: npm run factory:evals
       - run: npm run build -w @vision/web
       - name: Bundle Secret Scan
         run: npm run factory:bundle-scan
@@ -38,6 +46,39 @@ jobs:
         env:
           PLAYWRIGHT_BROWSERS_PATH: .cache/ms-playwright
       - run: npm test
+
+  formal-and-mutation:
+    name: Layer 3-4 Formal Methods (Z3 + TLA+ TLC) & AST Mutation Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Z3 SMT Solver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq z3
+      - name: Cache TLA+ TLC (tla2tools.jar)
+        uses: actions/cache@v4
+        with:
+          path: .cache/formal/tla2tools.jar
+          key: tla2tools-latest-v1
+      - name: Download tla2tools.jar if missing
+        run: |
+          if [ ! -f .cache/formal/tla2tools.jar ]; then
+            mkdir -p .cache/formal
+            curl -fsSL -L https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar -o .cache/formal/tla2tools.jar
+          fi
+      - run: npm ci
+      - name: Run Layer 4 Formal Proofs (Z3 SMT-LIB2 + TLA+ TLC Model Checking)
+        run: npm run factory:formal
+      - name: Run Layer 3 AST Mutation Testing (>= 80% Kill Rate Gate)
+        run: npm run factory:mutate
 
   gtm-rust:
     name: GTM Core (Rust + Postgres 16 RLS + OpenAPI + Supply Chain)

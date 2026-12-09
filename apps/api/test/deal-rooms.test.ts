@@ -211,4 +211,12 @@ describe('Elephant Wave 2: Unified Digital Deal Rooms (#11-#18)', () => {
     expect(preview?.text).toContain('Executive Summary');
     expect(preview?.text).toContain('Elephant consolidates');
   });
+
+  it('returns 404 for an unknown public Deal Room token without leaking existence details', async () => {
+    const missing = await req('/api/public/rooms/not-a-real-room-token');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      error: { code: 'not_found', message: 'Deal room not found' },
+    });
+  });
 });

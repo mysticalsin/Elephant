@@ -80,7 +80,11 @@ describe('Elephant Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)', () => {
       admin.cookie,
     );
     expect(whRes.status).toBe(201);
-    const { webhook } = (await whRes.json()) as { webhook: { id: string } };
+    const { webhook, signingSecret } = (await whRes.json()) as {
+      webhook: { id: string };
+      signingSecret: string;
+    };
+    expect(signingSecret).toMatch(/^[a-f0-9]{64}$/);
 
     const whTest = await req(`/api/admin/platform/webhooks/${webhook.id}/test`, { method: 'POST', body: '{}' }, admin.cookie);
     expect(whTest.status).toBe(200);
@@ -157,8 +161,63 @@ describe('Elephant Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)', () => {
     );
     expect(verRes.status).toBe(201);
 
-    // Full Admin Platform Overview
+    // Full Admin Platform Overview — webhook secrets stay truncated
     const ovRes = await req('/api/admin/platform/overview', {}, admin.cookie);
     expect(ovRes.status).toBe(200);
+    const overview = (await ovRes.json()) as {
+      webhooks: Array<{ id: string; secretHex: string }>;
+    };
+    const listed = overview.webhooks.find((w) => w.id === webhook.id);
+    expect(listed?.secretHex).toBe(`${signingSecret.slice(0, 8)}…`);
+    expect(listed?.secretHex).not.toBe(signingSecret);
+    expect(JSON.stringify(overview)).not.toContain(signingSecret);
+  });
+
+  it('refuses anonymous MCP JSON-RPC and returns protocol errors for unknown methods and tools', async () => {
+    const anon = await req('/api/mcp', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
+    });
+    expect(anon.status).toBe(401);
+    expect(await anon.json()).toMatchObject({ error: { code: 'unauthenticated' } });
+
+    const unknownMethod = await req(
+      '/api/mcp',
+      { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/hack' }) },
+      admin.cookie,
+    );
+    expect(unknownMethod.status).toBe(200);
+    expect(await unknownMethod.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 10,
+      error: { code: -32601, message: 'Unsupported MCP method: tools/hack' },
+    });
+
+    const unknownTool = await req(
+      '/api/mcp',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: { name: 'drop_tenant', arguments: {} },
+        }),
+      },
+      admin.cookie,
+    );
+    expect(unknownTool.status).toBe(200);
+    expect(await unknownTool.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 11,
+      error: { code: -32601, message: 'Unknown MCP tool: drop_tenant' },
+    });
+
+    const staleRpc = await req(
+      '/api/mcp',
+      { method: 'POST', body: JSON.stringify({ jsonrpc: '1.0', id: 12, method: 'tools/list' }) },
+      admin.cookie,
+    );
+    expect(staleRpc.status).toBe(400);
   });
 });

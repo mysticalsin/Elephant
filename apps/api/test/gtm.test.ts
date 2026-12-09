@@ -241,6 +241,54 @@ describe('Elephant Wave 1: Deep Marketing & GTM Engine', () => {
     expect(leads[0]?.verifiedAt).toBeGreaterThan(0);
   });
 
+  it('does not send OTP mail for unknown lead magnets and uses the same invalid-code wording', async () => {
+    const before = (
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM dev_outbox').first<{ n: number }>()
+    )?.n;
+
+    const missing = await req('/api/public/gtm/lead-magnets/no-such-magnet/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'buyer@acme-freight.com' }),
+    });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: { code: 'not_found' } });
+
+    const after = (
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM dev_outbox').first<{ n: number }>()
+    )?.n;
+    expect(after).toBe(before);
+
+    const createRes = await req(
+      '/api/gtm/lead-magnets',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'SOC2 Evidence Pack',
+          headline: 'Unlock the verified control pack',
+          requireCorporateEmail: true,
+        }),
+      },
+      admin.cookie,
+    );
+    expect(createRes.status).toBe(201);
+    const { leadMagnet } = (await createRes.json()) as { leadMagnet: { slug: string } };
+
+    const invalidEmail = await req(`/api/public/gtm/lead-magnets/${leadMagnet.slug}/request-otp`, {
+      method: 'POST',
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    expect(invalidEmail.status).toBe(400);
+
+    const wrong = await req(`/api/public/gtm/lead-magnets/${leadMagnet.slug}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ email: 'ciso@acme-freight.com', code: '000000' }),
+    });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({
+      error: { code: 'validation', message: 'Invalid or expired code' },
+    });
+  });
+
   it('creates embeddable proof widgets, public battlecards, and SEO solutions list (#3, #9, #10)', async () => {
     const widgetRes = await req(
       '/api/gtm/widgets',

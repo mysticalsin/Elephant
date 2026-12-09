@@ -5,6 +5,7 @@ import {
   computeRoiScenario,
   DEFAULT_NDA_BODY,
   DEFAULT_NDA_TITLE,
+  formatNdaVersion,
 } from './index.js';
 
 describe('Wave 2 Deal Rooms pure domain logic (#13, #16, #18)', () => {
@@ -69,5 +70,12 @@ describe('Wave 2 Deal Rooms pure domain logic (#13, #16, #18)', () => {
   it('ships default clickwrap NDA title and legal terms (#18)', () => {
     expect(DEFAULT_NDA_TITLE).toContain('Confidentiality');
     expect(DEFAULT_NDA_BODY).toContain('consent-gated');
+  });
+
+  it('normalizes blank NDA versions to v1.0 so clickwrap acceptances stay keyed', () => {
+    expect(formatNdaVersion(undefined)).toBe('v1.0');
+    expect(formatNdaVersion('')).toBe('v1.0');
+    expect(formatNdaVersion('   ')).toBe('v1.0');
+    expect(formatNdaVersion(' v2.1 ')).toBe('v2.1');
   });
 });

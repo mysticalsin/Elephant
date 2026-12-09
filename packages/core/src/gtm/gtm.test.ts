@@ -184,6 +184,30 @@ describe('Programmatic SEO Proof Hub, Widgets, Lead Magnets & CRO Audit (#3, #4,
     expect(corp?.company).toBe('Northwind Freight');
   });
 
+  it('fail-closes invalid lead emails and still treats plus-addressed work mail as corporate', () => {
+    expect(parseLeadEmail('')).toBeNull();
+    expect(parseLeadEmail('not-an-email')).toBeNull();
+    expect(parseLeadEmail('a@b@c.com')).toBeNull();
+    expect(parseLeadEmail('user@.example.com')).toBeNull();
+    expect(parseLeadEmail('user@example.com.')).toBeNull();
+    expect(parseLeadEmail('  jane@Yahoo.FR ')).toEqual({
+      email: 'jane@yahoo.fr',
+      domain: 'yahoo.fr',
+      company: '',
+      isCorporate: false,
+    });
+    expect(parseLeadEmail('ops@proton.me')?.isCorporate).toBe(false);
+    expect(parseLeadEmail('ops@icloud.com')?.isCorporate).toBe(false);
+
+    const plus = parseLeadEmail('Ops+Pilot@acme-freight.com');
+    expect(plus).toEqual({
+      email: 'ops+pilot@acme-freight.com',
+      domain: 'acme-freight.com',
+      company: 'Acme Freight',
+      isCorporate: true,
+    });
+  });
+
   it('scores conversion assets via CRO playbook rules', () => {
     const strong = auditConversionAsset({
       headline: 'Cut Freight Invoice Cycles by 90% in 30 Days',

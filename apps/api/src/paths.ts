@@ -4,6 +4,7 @@ const startsWithSegment = (path: string, prefix: string) =>
 /** `path` must be the decoded path the router sees (`c.req.path`) so gates and routes agree. */
 export const isApiPath = (path: string) => startsWithSegment(path, '/api');
 export const isInternalPath = (path: string) => startsWithSegment(path, '/internal');
+export const isBridgePath = (path: string) => startsWithSegment(path, '/bridge');
 
 /** Hashed build output. A missing file must not be replaced with the page. */
 export const isAssetPath = (path: string) => startsWithSegment(path, '/assets');
@@ -18,8 +19,10 @@ const SENSITIVE_PREFIXES = [
   '/s',
   '/d',
   '/files',
+  '/esign',
   '/auth/s',
   '/api/public',
+  '/api/public/sign',
   '/assets',
   '/sign-in/link',
   '/api/auth/link',

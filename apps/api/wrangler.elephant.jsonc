@@ -1,0 +1,60 @@
+{
+  // Elephant: dedicated private Cloudflare Worker deployment (separate from live Vision in wrangler.jsonc).
+  //
+  // NEVER overwrite apps/api/wrangler.jsonc (which points to live Vision). Deploy Elephant with:
+  //   npx wrangler deploy -c apps/api/wrangler.elephant.jsonc
+  //
+  // Zero D1 / R2 / Vectorize / Workflow / Container bindings: Elephant persists its SQLite
+  // database (all migrations auto-applied from MIGRATIONS_BUNDLE) and chunked object storage inside
+  // a single SQLite Durable Object (`ELEPHANT_STORE`, class `ElephantStore`), deploying cleanly
+  // with ONLY `Workers Scripts:Edit` permissions without touching Vision's D1 or R2 resources.
+  //
+  // Strict private lockdown is enforced via Worker secrets + PRIVATE_ONLY=true:
+  //   - PRIVATE_ONLY="true": gates all /api/public/* routes (except /api/public/meta) behind requireUser
+  //     and mounts POST /internal/admin-signin-link (authenticated with Authorization: Bearer <MEDIA_SECRET>).
+  //   - ALLOWED_EMAILS (secret): comma-separated exact email allowlist (disables domain-based sign-in).
+  //   - ADMIN_EMAILS (secret): comma-separated exact emails granted role='admin' (all 21 sections incl. gtm.*).
+  //   - BOOTSTRAP_ADMIN_EMAIL (secret): primary bootstrap admin email.
+  //
+  // Secrets are NEVER committed here. Set via `npx wrangler secret put <NAME> -c apps/api/wrangler.elephant.jsonc`:
+  //   Required crypto secrets (>= 32 chars each):
+  //     OTP_PEPPER, SESSION_PEPPER, PLAYBACK_SECRET, MEDIA_SECRET, MEDIA_TOKEN_SECRET, SHARE_LINK_KEY
+  //   Required lockdown & admin identity secrets:
+  //     BOOTSTRAP_ADMIN_EMAIL, ALLOWED_EMAILS, ADMIN_EMAILS, PRIVATE_ACCESS_PASSCODE
+  //   Optional secrets:
+  //     MCP_CREDENTIAL_KEY, GTM_CORE_URL, GTM_EDGE_HMAC_SECRET
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "elephant",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The Worker runs first for ALL paths so security headers and PRIVATE_ONLY API guards apply everywhere.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "ELEPHANT_STORE", "class_name": "ElephantStore" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ElephantStore"] }],
+
+  "ai": { "binding": "AI" },
+
+  "triggers": { "crons": ["0 3 * * *"] },
+
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APP_ORIGIN": "https://elephant.tony-walteur.workers.dev",
+    "PRIVATE_ONLY": "true",
+    "AUTH_PROVIDER": "passcode",
+    "MAILER": "disabled",
+    "MEDIA_PROVIDER": "fake",
+    "AI_PROVIDER": "workers-ai",
+    "PLAYBACK_GRANT_TTL_SECONDS": "300",
+    "GTM_EDGE_RUNTIME": "embedded",
+  },
+}

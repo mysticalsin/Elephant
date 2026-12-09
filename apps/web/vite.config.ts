@@ -29,8 +29,9 @@ export default defineConfig({
         // The core barrel lands in a chunk named for packages/core/src.
         // The shell only needs a handful of its exports, so the document
         // does not preload that chunk. A dynamic import still preloads it.
+        // Lazy heavy vendor chunks (pdfjs, hls, three) must also never be preloaded on initial HTML entry.
         if (hostType !== 'html') return deps;
-        return deps.filter((dep) => !/\/src-[^/]+\.js$/.test(dep));
+        return deps.filter((dep) => !/\/(?:src|pdfjs|hls|three)-[^/]+\.js$/.test(dep));
       },
     },
     rolldownOptions: {
@@ -48,9 +49,45 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: 'motion',
+              test: /node_modules[/\\](?:motion|framer-motion)[/\\]/,
+              priority: 35,
+              minShareCount: 1,
+            },
+            {
+              name: 'radix',
+              test: /node_modules[/\\]@radix-ui[/\\]/,
+              priority: 32,
+              minShareCount: 1,
+            },
+            {
+              name: 'tanstack',
+              test: /node_modules[/\\]@tanstack[/\\]/,
+              priority: 31,
+              minShareCount: 1,
+            },
+            {
               name: 'hls',
               test: /node_modules[/\\]hls\.js[/\\]/,
               priority: 30,
+              minShareCount: 1,
+            },
+            {
+              name: 'lucide',
+              test: /node_modules[/\\]lucide-react[/\\]/,
+              priority: 29,
+              minShareCount: 1,
+            },
+            {
+              name: 'dndkit',
+              test: /node_modules[/\\]@dnd-kit[/\\]/,
+              priority: 28,
+              minShareCount: 1,
+            },
+            {
+              name: 'pdfjs',
+              test: /node_modules[/\\](?:unpdf|pdfjs-dist)[/\\]/,
+              priority: 27,
               minShareCount: 1,
             },
             {

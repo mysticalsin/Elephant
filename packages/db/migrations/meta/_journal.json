@@ -239,6 +239,20 @@
       "when": 1793502077556,
       "tag": "0038_elephant_platform_moat",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1793502077557,
+      "tag": "0039_gtm_sections",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1793502077558,
+      "tag": "0040_rain_rebrand",
+      "breakpoints": true
     }
   ]
 }

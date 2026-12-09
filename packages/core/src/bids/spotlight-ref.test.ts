@@ -23,22 +23,22 @@ const reference = {
 describe('spotlight_ref', () => {
   it('names the tool and builds only the fields that were supplied', () => {
     expect(SPOTLIGHT_REF_TOOL).toBe('spotlight_ref');
-    expect(spotlightRefArguments({ query: ' mantu ' })).toEqual({ query: 'mantu' });
+    expect(spotlightRefArguments({ query: ' rain ' })).toEqual({ query: 'rain' });
     expect(
       spotlightRefArguments({
-        query: 'Amaris',
+        query: 'Rain',
         industry: 'consulting',
         tags: ['data', ''],
         limit: 8,
       }),
     ).toEqual({
-      query: 'Amaris',
+      query: 'Rain',
       industry: 'consulting',
       tags: ['data'],
       limit: 8,
     });
     expect(spotlightRefArguments({ query: '   ' })).toBeNull();
-    expect(spotlightRefArguments({ query: 'mantu', limit: 0 })?.limit).toBeUndefined();
+    expect(spotlightRefArguments({ query: 'rain', limit: 0 })?.limit).toBeUndefined();
   });
 
   it('reads the text envelope and a bare reference list', () => {

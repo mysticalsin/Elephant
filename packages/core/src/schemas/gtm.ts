@@ -84,7 +84,7 @@ export const CreateAbmBatchBody = z
   .object({
     name: z.string().trim().min(2).max(120),
     campaignId: Ulid.optional(),
-    customer: z.enum(['amaris', 'mantu']).optional().default('mantu'),
+    customer: z.enum(['rain']).optional().default('rain'),
     archetype: z.string().trim().min(2).max(60).optional().default('cinematic-screening'),
     anonymized: z.boolean().optional().default(false),
     csv: z.string().max(50_000).optional(),

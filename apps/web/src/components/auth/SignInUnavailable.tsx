@@ -11,7 +11,10 @@ export function SignInUnavailable({
 }) {
   return (
     <div className="grid grid-cols-1 gap-6">
-      <p role="alert" className="flex items-start gap-2 text-danger">
+      <p
+        role="alert"
+        className="flex items-start gap-2.5 rounded-[6px] border border-danger/30 bg-danger-soft/70 px-3.5 py-3 text-sm text-danger"
+      >
         <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> Sign-in unavailable.
         Check your connection, then retry.
       </p>

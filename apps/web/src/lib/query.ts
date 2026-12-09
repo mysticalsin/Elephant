@@ -25,7 +25,8 @@ export function createQueryClient(): QueryClient {
     }),
     defaultOptions: {
       queries: {
-        staleTime: 30_000,
+        staleTime: 45_000,
+        gcTime: 10 * 60_000,
         refetchOnWindowFocus: false,
         retry: (count, error) => !isClientError(error) && !isTimedOutError(error) && count < 2,
       },

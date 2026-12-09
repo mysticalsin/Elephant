@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: LicenseRef-Elephant-Proprietary
+# Provenance: clean-room
+# Self-hosted Elephant GTM Core (EU Postgres 16 + PgBouncer + single gtm-core Rust binary)
+
+services:
+  gtm-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${GTM_PG_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${GTM_PG_ADMIN_PASSWORD:-elephant_dev_pg}
+      POSTGRES_DB: ${GTM_PG_DB:-elephant_gtm}
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - gtm_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d elephant_gtm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  gtm-pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p0
+    restart: unless-stopped
+    depends_on:
+      gtm-postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: gtm-postgres
+      DB_PORT: 5432
+      DB_NAME: ${GTM_PG_DB:-elephant_gtm}
+      DB_USER: elephant_app
+      DB_PASSWORD: ${GTM_APP_PG_PASSWORD:-app_dev_pw}
+      POOL_MODE: transaction
+      SERVER_RESET_QUERY: DISCARD ALL
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 25
+    ports:
+      - "127.0.0.1:6432:5432"
+
+  gtm-core:
+    build:
+      context: ./services/gtm
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      gtm-pgbouncer:
+        condition: service_started
+    environment:
+      GTM_ENVIRONMENT: ${GTM_ENVIRONMENT:-staging}
+      GTM_LIVE_SEND_ENABLED: "${GTM_LIVE_SEND_ENABLED:-false}"
+      GTM_BIND_ADDR: 0.0.0.0:8080
+      GTM_DATABASE_URL: postgres://elephant_app:${GTM_APP_PG_PASSWORD:-app_dev_pw}@gtm-pgbouncer:5432/${GTM_PG_DB:-elephant_gtm}
+      GTM_BROKER_DATABASE_URL: postgres://elephant_queue_broker:${GTM_BROKER_PG_PASSWORD:-broker_dev_pw}@gtm-postgres:5432/${GTM_PG_DB:-elephant_gtm}
+      GTM_ENRICHMENT_DATABASE_URL: postgres://elephant_enrichment_writer:${GTM_ENRICH_PG_PASSWORD:-enrich_dev_pw}@gtm-postgres:5432/${GTM_PG_DB:-elephant_gtm}
+      GTM_EDGE_HMAC_SECRET: ${GTM_EDGE_HMAC_SECRET:?set GTM_EDGE_HMAC_SECRET}
+      GTM_KMS_MASTER_KEY_HEX: ${GTM_KMS_MASTER_KEY_HEX:?set GTM_KMS_MASTER_KEY_HEX}
+      GTM_GDPR_TOMBSTONE_KEY_HEX: ${GTM_GDPR_TOMBSTONE_KEY_HEX:?set GTM_GDPR_TOMBSTONE_KEY_HEX}
+      GTM_CAL_WEBHOOK_SECRET: ${GTM_CAL_WEBHOOK_SECRET:-dev_cal_webhook_secret}
+      GTM_SLACK_SIGNING_SECRET: ${GTM_SLACK_SIGNING_SECRET:-dev_slack_signing_secret}
+      GTM_EMAIL_WEBHOOK_SECRET: ${GTM_EMAIL_WEBHOOK_SECRET:-dev_email_webhook_secret}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  gtm_pg_data:

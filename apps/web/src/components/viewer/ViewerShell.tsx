@@ -13,7 +13,7 @@ export interface ViewerShellProps {
 }
 
 /**
- * The frame of every page a customer sees: dark cinematic backdrop, the Mantu logo top left, a footer. It holds no
+ * The frame of every page a customer sees: dark cinematic backdrop, the Rain logo top left, a footer. It holds no
  * staff navigation and no link into the staff app. The logo is not a link either.
  */
 export function ViewerShell({ children, headerEnd, privacyHref, className }: ViewerShellProps) {
@@ -27,7 +27,7 @@ export function ViewerShell({ children, headerEnd, privacyHref, className }: Vie
         {children}
       </main>
       <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-6 text-xs text-white/70 sm:px-8 xl:px-12">
-        <span>Mantu Group</span>
+        <span>Rain</span>
         {privacyHref ? (
           <a
             href={privacyHref}

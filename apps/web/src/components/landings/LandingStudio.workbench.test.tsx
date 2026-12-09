@@ -44,7 +44,7 @@ const SAMPLE_SOURCES = {
       durationMs: 245_000,
       serviceLine: 'Data & AI',
       offer: 'Operations',
-      customers: ['Mantu', 'Helios Logistics'],
+      customers: ['Rain', 'Helios Logistics'],
       summary: 'Live plant telemetry and automated dispatch orchestration.',
       chapters: [
         { title: 'Baseline visibility', startMs: 0 },
@@ -73,7 +73,7 @@ const SAMPLE_SOURCES = {
       durationMs: 90_000,
       serviceLine: 'Advisory',
       offer: null,
-      customers: ['Mantu'],
+      customers: ['Rain'],
       summary: 'Cannot be attached under recorded rights.',
       chapters: [],
       rightsBlock: 'rights_expired',
@@ -83,7 +83,7 @@ const SAMPLE_SOURCES = {
     {
       id: BID_ID,
       title: 'Helios European Modernization RFP',
-      company: 'mantu' as const,
+      company: 'rain' as const,
       updatedAt: Date.UTC(2026, 10, 20),
       coverage: { filled: 7, total: 9 },
     },
@@ -110,11 +110,11 @@ const SAMPLE_SOURCES = {
   facts: [
     {
       id: 'fact-1',
-      company: 'mantu' as const,
+      company: 'rain' as const,
       kind: 'scale',
       subject: 'Global presence',
       value: '65+ countries across 5 continents',
-      source: 'Mantu Annual Report',
+      source: 'Rain Annual Report',
     },
   ],
   model: {
@@ -167,14 +167,9 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     // Pre-build live preview is immediately visible and clearly marked unsaved
     expect(screen.getByText('Live preview (unsaved)')).toBeVisible();
     const preview = screen.getByRole('region', { name: 'Live landing preview' });
-    expect(preview.querySelector('.plp-page')).toHaveAttribute('data-customer', 'mantu');
+    expect(preview.querySelector('.plp-page')).toHaveAttribute('data-customer', 'rain');
+    expect(preview.querySelector('.plp-page')).toHaveAttribute('data-accent', '#243843');
     expect(preview.querySelector('.plp-page')).toHaveAttribute('data-mode', 'preview');
-
-    // Switch Customer to Amaris -> instant brand switch in live preview
-    const customerSelect = screen.getByLabelText('Customer');
-    await user.selectOptions(customerSelect, 'amaris');
-    expect(preview.querySelector('.plp-page')).toHaveAttribute('data-customer', 'amaris');
-    expect(preview.querySelector('.plp-page')).toHaveAttribute('data-accent', '#1C2567');
 
     // Type Recipient Company + Context -> appears live before clicking Generate
     await user.type(screen.getByLabelText('Recipient company'), 'Helios Logistics');
@@ -201,7 +196,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Anonymize this briefing' }));
     expect(preview.querySelector('.plp-page')).toHaveAttribute('data-anonymized', 'true');
     expect(preview).not.toHaveTextContent('Helios Logistics');
-    expect(preview).not.toHaveTextContent('Amaris');
+    expect(preview).not.toHaveTextContent('Rain');
   });
 
   it('manages AI design engine credentials with BidModel-safe labels and displays Active Design Skills & Stack', async () => {
@@ -338,7 +333,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     await waitFor(() => {
       expect(recommendSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          customer: 'mantu',
+          customer: 'rain',
           recipientCompany: 'Helios Logistics',
           anonymized: false,
         }),
@@ -365,7 +360,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     let capturedFormData: FormData | null = null;
 
     const generatedSpec = synthesizePersonalizedLanding({
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Multi-source briefing with uploaded scope and meeting actions.',
       meetingNotes: 'Claire: Confirm regional data residency?',
@@ -392,7 +387,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
           return json(
             {
               id: LANDING_ID,
-              slug: 'mantu-helios-abc123',
+              slug: 'rain-helios-abc123',
               status: 'draft',
               engine: 'anthropic',
               spec: generatedSpec.spec,
@@ -469,10 +464,10 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     expect(await screen.findByText('Built & saved')).toBeVisible();
     expect(screen.getByText('Claude Opus')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Generated page' })).toBeVisible();
-    expect(screen.getByText('Page generated for Mantu.')).toBeVisible();
+    expect(screen.getByText('Page generated for Rain.')).toBeVisible();
 
     expect(capturedFormData).not.toBeNull();
-    expect(capturedFormData!.get('customer')).toBe('mantu');
+    expect(capturedFormData!.get('customer')).toBe('rain');
     expect(capturedFormData!.get('bidId')).toBe(BID_ID);
     expect(capturedFormData!.get('screeningId')).toBe(SCREENING_ID);
     expect(capturedFormData!.get('knowledgeIds')).toBe(JSON.stringify([KNOWLEDGE_ID]));
@@ -482,12 +477,12 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
   it('publishes a generated page to /p/:slug, loads saved landings, and deletes with two-step confirmation', async () => {
     const user = userEvent.setup();
     const synthA = synthesizePersonalizedLanding({
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Briefing for Helios warehouse review.',
     });
     const synthB = synthesizePersonalizedLanding({
-      customer: 'amaris',
+      customer: 'rain',
       recipientCompany: 'Nordic Grid',
       archetype: 'editorial-dossier',
       context: 'Engineering proposal for Nordic Grid modernization.',
@@ -496,8 +491,8 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     let savedList = [
       {
         id: LANDING_SECOND_ID,
-        slug: 'amaris-nordic-grid-99',
-        customer: 'amaris' as 'mantu' | 'amaris',
+        slug: 'rain-nordic-grid-99',
+        customer: 'rain' as const,
         recipientCompany: 'Nordic Grid',
         title: synthB.spec.headline,
         status: 'draft' as 'draft' | 'published',
@@ -525,8 +520,8 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
         if (path === '/api/landing-pages/studio/generate' && method === 'POST') {
           const item = {
             id: LANDING_ID,
-            slug: 'mantu-helios-01',
-            customer: 'mantu' as const,
+            slug: 'rain-helios-01',
+            customer: 'rain' as const,
             recipientCompany: 'Helios Logistics',
             title: synthA.spec.headline,
             status: 'draft' as const,
@@ -544,7 +539,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
           return json(
             {
               id: LANDING_ID,
-              slug: 'mantu-helios-01',
+              slug: 'rain-helios-01',
               status: 'draft',
               engine: 'anthropic',
               spec: synthA.spec,
@@ -563,14 +558,14 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
                   ...entry,
                   status: 'published',
                   publishedAt: Date.UTC(2026, 10, 27),
-                  publicUrl: 'http://localhost:5173/p/mantu-helios-01',
+                  publicUrl: 'http://localhost:5173/p/rain-helios-01',
                 }
               : entry,
           );
           return json({
             id: LANDING_ID,
-            slug: 'mantu-helios-01',
-            customer: 'mantu',
+            slug: 'rain-helios-01',
+            customer: 'rain',
             recipientCompany: 'Helios Logistics',
             title: synthA.spec.headline,
             status: 'published',
@@ -580,14 +575,14 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
             spec: synthA.spec,
             quality: synthA.quality,
             videos: [],
-            publicUrl: 'http://localhost:5173/p/mantu-helios-01',
+            publicUrl: 'http://localhost:5173/p/rain-helios-01',
           });
         }
         if (path === `/api/landing-pages/personalized/${LANDING_SECOND_ID}` && method === 'GET') {
           return json({
             id: LANDING_SECOND_ID,
-            slug: 'amaris-nordic-grid-99',
-            customer: 'amaris',
+            slug: 'rain-nordic-grid-99',
+            customer: 'rain',
             recipientCompany: 'Nordic Grid',
             title: synthB.spec.headline,
             status: 'draft',
@@ -629,8 +624,8 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
 
     // Publish to /p/:slug
     await user.click(screen.getByRole('button', { name: /Publish to \/p\//i }));
-    const publicLink = await screen.findByRole('link', { name: /Open \/p\/mantu-helios-01/i });
-    expect(publicLink).toHaveAttribute('href', '/p/mantu-helios-01');
+    const publicLink = await screen.findByRole('link', { name: /Open \/p\/rain-helios-01/i });
+    expect(publicLink).toHaveAttribute('href', '/p/rain-helios-01');
 
     // Expand Craft Scorecard
     await user.click(screen.getByRole('button', { name: /Inspect scorecard/i }));
@@ -663,14 +658,14 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
       kind: 'library',
       title: 'Supply Chain Dispatch Walkthrough',
       src: VIDEO_CUSTOMER_ID,
-      poster: `/api/public/p/mantu-helios/videos/${VIDEO_CUSTOMER_ID}/poster`,
+      poster: `/api/public/p/rain-helios/videos/${VIDEO_CUSTOMER_ID}/poster`,
       durationMs: 245_000,
       featured: true,
       anonymized: false,
       chapters: [{ title: 'Baseline visibility', startMs: 0 }],
     };
     const publicResult = synthesizePersonalizedLanding({
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       archetype: 'cinematic-screening',
       context: 'Helios Logistics executive walkthrough of live European dispatch telemetry.',
@@ -680,15 +675,15 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input).split('?')[0] ?? '';
       const method = init?.method ?? 'GET';
-      if (path === '/api/public/p/mantu-helios' && method === 'GET') {
+      if (path === '/api/public/p/rain-helios' && method === 'GET') {
         return json({
-          slug: 'mantu-helios',
+          slug: 'rain-helios',
           spec: publicResult.spec,
           page: publicResult.page,
         });
       }
       if (
-        path === `/api/public/p/mantu-helios/videos/${VIDEO_CUSTOMER_ID}/playback-grant` &&
+        path === `/api/public/p/rain-helios/videos/${VIDEO_CUSTOMER_ID}/playback-grant` &&
         method === 'POST'
       ) {
         return json({
@@ -707,7 +702,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
     );
 
     const view = renderWithProviders(
-      <MemoryRouter initialEntries={['/p/mantu-helios']}>
+      <MemoryRouter initialEntries={['/p/rain-helios']}>
         <Routes>
           <Route path="/p/:slug" element={<PersonalizedLandingRoute />} />
         </Routes>
@@ -721,7 +716,7 @@ describe('LandingStudio Workbench & Public /p/:slug Route', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        `/api/public/p/mantu-helios/videos/${VIDEO_CUSTOMER_ID}/playback-grant`,
+        `/api/public/p/rain-helios/videos/${VIDEO_CUSTOMER_ID}/playback-grant`,
         expect.objectContaining({ method: 'POST' }),
       );
     });

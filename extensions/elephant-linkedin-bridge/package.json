@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Allows Node test runners to import Elephant LinkedIn Bridge ES modules directly. Chrome ignores this file."
+}

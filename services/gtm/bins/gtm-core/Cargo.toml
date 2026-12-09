@@ -1,0 +1,22 @@
+[package]
+name = "gtm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+gtm-crypto = { path = "../../crates/gtm-crypto" }
+gtm-db = { path = "../../crates/gtm-db" }
+gtm-http = { path = "../../crates/gtm-http" }
+gtm-skills = { path = "../../crates/gtm-skills" }
+hex.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

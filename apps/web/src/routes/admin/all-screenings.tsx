@@ -82,7 +82,7 @@ function RevokeRow({ share }: { share: ShareListItem }) {
   );
 }
 
-/** Every screening at Mantu, with a creator filter and a revoke action. */
+/** Every screening at Rain, with a creator filter and a revoke action. */
 export default function AllScreeningsPage() {
   const [params, setParams] = useSearchParams();
   const statusParam = params.get('status');
@@ -106,7 +106,7 @@ export default function AllScreeningsPage() {
     <>
       <PageHeader
         title="All screenings"
-        description="Every screening created at Mantu, with who has watched. Revoke one to stop its link working."
+        description="Every screening created at Rain, with who has watched. Revoke one to stop its link working."
       />
 
       <Tabs value={status} onValueChange={(v) => isStatus(v) && update({ status: v })}>

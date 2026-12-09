@@ -1,7 +1,133 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
-/* Self-hosted Space Grotesk (@fontsource, OFL). Latin subset, woff2 only: every supported browser reads it. */
+/* Self-hosted Geist & Geist Mono (@fontsource, OFL) for calm studio UI and tabular data. */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2') format('woff2');
+}
+
+/* Self-hosted Bricolage Grotesque (@fontsource, OFL) for display headings and wordmark. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-500-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-600-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-700-normal.woff2')
+    format('woff2');
+}
+
+/* Self-hosted Inter (@fontsource, OFL) for UI copy and body text. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-700-normal.woff2') format('woff2');
+}
+
+/* Self-hosted JetBrains Mono (@fontsource, OFL) for Drops, versions, hashes, and enterprise metadata. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2')
+    format('woff2');
+}
+
+/* Self-hosted Space Grotesk (@fontsource, OFL) preserved for customer landing studio sheets. */
 @font-face {
   font-family: 'Space Grotesk';
   font-style: normal;
@@ -35,6 +161,7 @@
 
 @layer base {
   html {
+    interpolate-size: allow-keywords;
     scrollbar-gutter: stable;
     font-family: var(--font-sans);
     background: var(--background);
@@ -45,6 +172,14 @@
   html.vx-scroll-locked {
     overflow: hidden;
   }
+  /* Rule 7: Instantly disable all transitions while light/dark/accent/density switches */
+  .theme-switching,
+  .theme-switching *,
+  .theme-switching *::before,
+  .theme-switching *::after {
+    transition: none !important;
+    animation: none !important;
+  }
   body {
     min-height: 100dvh;
     font-size: 1rem;
@@ -53,25 +188,32 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-display);
     color: var(--heading);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
   h1 {
     font-weight: 700;
   }
   h2,
   h3 {
-    font-weight: 500;
+    font-weight: 600;
+  }
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
   }
   a,
   a:link,
   a:visited {
-    /* The dark-scheme default (#9e9eff) fails on white. The token is the link colour. */
+    /* The dark-scheme default fails on light surfaces. The token is the link colour. */
     color: var(--link);
   }
   ::selection {
-    background: var(--purple);
-    color: #fff;
+    background: var(--pousse);
+    color: var(--averse);
   }
   /* One consistent, visible focus ring (WCAG 2.4.7, 2.4.11). */
   :focus-visible {
@@ -89,7 +231,23 @@
   }
 }
 
-/* Radix open/close motion: 150-250 ms ease-out. */
+/* Elephant mark micro-animation: the Éclaircie dot drops lightly and rises back up. */
+@keyframes el-drop-rise {
+  0% {
+    transform: translateY(0);
+  }
+  42% {
+    transform: translateY(3.5px);
+  }
+  74% {
+    transform: translateY(-1px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Rule 1 (Entrances): Always start from scale(0.97) + opacity 0 -> scale(1) + opacity 1 (280-340ms luxury ease-out). */
 @keyframes vx-fade-in {
   from {
     opacity: 0;
@@ -100,48 +258,78 @@
     opacity: 0;
   }
 }
+@keyframes studio-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 @keyframes vx-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes vx-pop-out {
   to {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: scale(0.97);
   }
 }
 @keyframes vx-slide-left-in {
   from {
-    transform: translateX(-100%);
+    opacity: 0;
+    transform: translateX(-100%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
   }
 }
 @keyframes vx-slide-left-out {
   to {
-    transform: translateX(-100%);
+    opacity: 0;
+    transform: translateX(-100%) scale(0.97);
   }
 }
 @keyframes vx-slide-right-in {
   from {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(100%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
   }
 }
 @keyframes vx-slide-right-out {
   to {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(100%) scale(0.97);
   }
 }
 @keyframes vx-toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 @keyframes vx-toast-out {
   to {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px) scale(0.97);
   }
 }
 @keyframes vx-shimmer {
@@ -160,50 +348,127 @@
 @keyframes vx-rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
+/* Rule 3 (Error states): exact translateX 0 -> -10 -> 10 -> -6 -> 6 -> -3 -> 0 over 360ms */
 @keyframes vx-shake {
-  20%,
-  60% {
-    transform: translateX(-5px);
+  0% {
+    transform: translateX(0);
   }
-  40%,
-  80% {
-    transform: translateX(5px);
+  16% {
+    transform: translateX(-10px);
+  }
+  33% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-6px);
+  }
+  66% {
+    transform: translateX(6px);
+  }
+  83% {
+    transform: translateX(-3px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes studio-error-shake {
+  0% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-10px);
+  }
+  33% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-6px);
+  }
+  66% {
+    transform: translateX(6px);
+  }
+  83% {
+    transform: translateX(-3px);
+  }
+  100% {
+    transform: translateX(0);
   }
 }
 
 @layer components {
+  .el-mark:hover .el-mark-dot,
+  .el-lockup:hover .el-mark-dot {
+    animation: el-drop-rise 520ms var(--ease-luxury);
+  }
+  .studio-enter {
+    animation: studio-enter var(--dur-enter) var(--ease-luxury) both;
+  }
+  /* Rule 2 (Press / Active feedback): tactile scale to 0.97 (or 0.96 for larger controls) over 150ms */
+  .studio-press {
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      background-color 150ms var(--ease-luxury),
+      border-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury);
+    will-change: transform;
+  }
+  .studio-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .studio-press-lg {
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      background-color 150ms var(--ease-luxury),
+      border-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury);
+    will-change: transform;
+  }
+  .studio-press-lg:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  /* Rule 5 (Height / Accordion): smooth height: auto where CSS transitions are driven directly */
+  .studio-disclosure {
+    interpolate-size: allow-keywords;
+  }
   .vx-overlay[data-state='open'] {
-    animation: vx-fade-in 200ms var(--ease-out-soft);
+    animation: vx-fade-in 260ms var(--ease-luxury);
   }
   .vx-overlay[data-state='closed'] {
-    animation: vx-fade-out 150ms ease-out;
+    animation: vx-fade-out 180ms var(--ease-luxury);
   }
   .vx-pop[data-state='open'] {
-    animation: vx-pop-in 160ms var(--ease-out-soft);
+    animation: vx-pop-in 300ms var(--ease-luxury);
   }
   .vx-pop[data-state='closed'] {
-    animation: vx-pop-out 120ms ease-out;
+    animation: vx-pop-out 180ms var(--ease-luxury);
   }
   .vx-sheet-left[data-state='open'] {
-    animation: vx-slide-left-in 220ms var(--ease-out-soft);
+    animation: vx-slide-left-in 310ms var(--ease-luxury);
   }
   .vx-sheet-left[data-state='closed'] {
-    animation: vx-slide-left-out 160ms ease-out;
+    animation: vx-slide-left-out 210ms var(--ease-luxury);
   }
   .vx-sheet-right[data-state='open'] {
-    animation: vx-slide-right-in 220ms var(--ease-out-soft);
+    animation: vx-slide-right-in 310ms var(--ease-luxury);
   }
   .vx-sheet-right[data-state='closed'] {
-    animation: vx-slide-right-out 160ms ease-out;
+    animation: vx-slide-right-out 210ms var(--ease-luxury);
   }
   .vx-toast[data-state='open'] {
-    animation: vx-toast-in 200ms var(--ease-out-soft);
+    animation: vx-toast-in 300ms var(--ease-luxury);
   }
   .vx-toast[data-state='closed'] {
-    animation: vx-toast-out 150ms ease-out;
+    animation: vx-toast-out 180ms var(--ease-luxury);
   }
   .vx-indeterminate {
     animation: vx-slide 1.4s ease-in-out infinite;
@@ -219,10 +484,238 @@
     animation: vx-shimmer 1.6s linear infinite;
   }
   .vx-rise {
-    animation: vx-rise 420ms var(--ease-out-soft) both;
+    animation: vx-rise 320ms var(--ease-luxury) both;
   }
-  .vx-shake {
-    animation: vx-shake 320ms ease-in-out;
+  .vx-shake,
+  .studio-error-shake {
+    animation: studio-error-shake var(--dur-shake) var(--ease-shake);
+  }
+
+  /* ========================================================================
+   * Elephant Studio Hairline Primitives (Gr8r Studio architectural geometry)
+   * ======================================================================== */
+  .studio-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  @media (max-width: 900px) {
+    .studio-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 520px) {
+    .studio-stats {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .studio-stat {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    transition:
+      background-color 150ms var(--ease-luxury),
+      transform var(--dur-press) var(--ease-press);
+    will-change: transform;
+  }
+  .studio-stat:active {
+    transform: scale(0.985);
+  }
+  .studio-stat + .studio-stat {
+    border-left: 1px solid var(--border);
+  }
+  @media (max-width: 900px) {
+    .studio-stat + .studio-stat {
+      border-left: 0;
+    }
+    .studio-stat:nth-child(even) {
+      border-left: 1px solid var(--border);
+    }
+    .studio-stat:nth-child(n + 3) {
+      border-top: 1px solid var(--border);
+    }
+  }
+  @media (max-width: 520px) {
+    .studio-stat:nth-child(even) {
+      border-left: 0;
+    }
+    .studio-stat + .studio-stat {
+      border-top: 1px solid var(--border);
+    }
+  }
+  .studio-stat:hover {
+    background: var(--surface-2);
+  }
+  .studio-stat-k {
+    font-size: 12.5px;
+    font-weight: 450;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .studio-stat-v {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    color: var(--heading);
+  }
+  .studio-stat-d {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+
+  .studio-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .studio-panel-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 10px;
+  }
+  .studio-panel-h h2,
+  .studio-panel-h h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+    color: var(--heading);
+  }
+  .studio-panel-b {
+    padding: 0 14px 14px;
+  }
+
+  .studio-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .studio-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    transition:
+      background-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury),
+      transform var(--dur-press) var(--ease-press);
+    will-change: transform;
+  }
+  .studio-seg-btn:active {
+    transform: scale(0.97);
+  }
+  .studio-seg-btn:hover {
+    color: var(--foreground);
+  }
+  .studio-seg-btn[data-active='true'] {
+    background: var(--card);
+    color: var(--heading);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .studio-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .studio-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .studio-row {
+    min-height: var(--row-h);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--divider);
+    transition: background-color 140ms var(--ease-standard);
+  }
+  .studio-row:hover {
+    background: var(--surface-2);
+  }
+
+  .studio-feed-lined {
+    display: flex;
+    flex-direction: column;
+  }
+  .studio-feed-item {
+    display: flex;
+    gap: 10px;
+    padding: 8px 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    position: relative;
+  }
+  .studio-feed-lined .studio-feed-item:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 11px;
+    top: 30px;
+    bottom: -4px;
+    width: 1px;
+    background: var(--border);
+  }
+
+  .studio-tbl {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12.5px;
+  }
+  .studio-tbl th {
+    height: 34px;
+    text-align: left;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--text-3);
+    border-bottom: 1px solid var(--border);
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  .studio-tbl td {
+    height: var(--row-h);
+    border-bottom: 1px solid var(--divider);
+    padding: 0 12px;
+    vertical-align: middle;
+  }
+  .studio-tbl tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .studio-tbl tbody tr:hover td {
+    background: var(--surface-2);
   }
 }
 
@@ -237,14 +730,14 @@ html.dark {
 /*
  * `scrollbar-gutter: stable` reserves a strip that html paints with the page
  * background. Sign-in and the other full-page dark surfaces sit in the content
- * box, so the light colour (#f4f1f6) showed as a pale bar down the right edge
+ * box, so the light colour (Bruine) showed as a pale bar down the right edge
  * in Chrome. These pages do not need a reserved gutter: drop it, and if a
- * gutter is still reserved, paint it with the hero's right-hand purple rather
- * than the light page colour. The staff theme stays on `html`.
+ * gutter is still reserved, paint it with Averse (#16232a) rather than the
+ * light page colour. The staff theme stays on `html`.
  */
 html:has(.vx-full-surface) {
   scrollbar-gutter: auto;
-  background-color: #2b0058;
+  background-color: #16232a;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -256,6 +749,10 @@ html:has(.vx-full-surface) {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .el-mark:hover .el-mark-dot,
+  .el-lockup:hover .el-mark-dot {
+    animation: none !important;
+  }
   .vx-indeterminate {
     animation: none !important;
   }
@@ -264,3 +761,155 @@ html:has(.vx-full-surface) {
     animation-delay: 0s !important;
   }
 }
+
+/* ============================================================================
+ * Gr8r Studio Drawer, Kbd, Calendar & Gantt Primitives
+ * ============================================================================ */
+@keyframes studioFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes studioDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@layer components {
+  .studio-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: flex-end;
+    background: var(--overlay);
+    backdrop-filter: blur(2px);
+    animation: studioFadeIn 240ms var(--ease-luxury) both;
+  }
+
+  .studio-drawer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(520px, calc(100vw - 24px));
+    height: 100%;
+    overflow: hidden;
+    background: var(--card);
+    color: var(--card-foreground);
+    border-left: 1px solid var(--border);
+    box-shadow: var(--shadow-pop);
+    animation: studioDrawerIn var(--dur-enter) var(--ease-luxury) both;
+  }
+
+  .studio-drawer-h {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .studio-drawer-b {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px;
+  }
+
+  .studio-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    box-shadow: inset 0 -1px 0 var(--border);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .studio-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .studio-cal-day {
+    min-height: 92px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--card);
+    transition: background-color 140ms var(--ease-standard);
+  }
+  .studio-cal-day:hover {
+    background: var(--surface-2);
+  }
+  .studio-cal-day[data-outside='true'] {
+    background: var(--sunken);
+    color: var(--text-3);
+  }
+  .studio-cal-day[data-today='true'] {
+    box-shadow: inset 0 2px 0 var(--primary);
+  }
+
+  .studio-gantt-track {
+    position: relative;
+    height: 28px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--divider);
+    background: var(--surface-2);
+  }
+
+  .studio-gantt-bar {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+      filter 140ms var(--ease-standard),
+      transform 140ms var(--ease-standard);
+  }
+  .studio-gantt-bar:hover {
+    filter: brightness(1.06);
+  }
+}
+

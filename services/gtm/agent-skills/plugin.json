@@ -1,0 +1,15 @@
+{
+  "name": "elephant-gtm",
+  "version": "0.1.0",
+  "description": "Propose-only MCP & review-gated GTM memory skills for Elephant + Rain.",
+  "skills": [
+    "skills/elephant-gtm-brief/SKILL.md",
+    "skills/elephant-memory-distill/SKILL.md"
+  ],
+  "mcp": {
+    "transport": "http",
+    "urlEnv": "ELEPHANT_MCP_URL",
+    "bearerTokenEnv": "ELEPHANT_MCP_API_KEY",
+    "mode": "propose-only"
+  }
+}

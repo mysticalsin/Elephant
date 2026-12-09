@@ -26,10 +26,11 @@ import {
   summarizeViewers,
 } from '@vision/core';
 import { library, problemRoom, recordAudit, rooms, settingsRepo, shares } from '@vision/db';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { auditFor } from '../admin-audit.js';
 import type { AppDeps } from '../deps.js';
+import { ensureMediaShowcaseSeeded } from '../gtm-embedded/media-showcase-seed.js';
 import { currentUser, requireUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { cursorOf, idParam, parseCursor, parseJson, parseQuery } from '../validate.js';
@@ -63,6 +64,15 @@ export function shareRoutes(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/shares', requireUser);
   app.use('/api/shares/*', requireUser);
+
+  if (deps.gtmV2Proxy?.embedded === true) {
+    const seedShowcase: MiddlewareHandler<AppEnv> = async (c, next) => {
+      await ensureMediaShowcaseSeeded(deps, currentUser(c).id);
+      await next();
+    };
+    app.use('/api/shares', seedShowcase);
+    app.use('/api/shares/*', seedShowcase);
+  }
 
   /**
    * The share when the caller may see it: their own, or any with `share.read_all`. Anything else is a plain 404

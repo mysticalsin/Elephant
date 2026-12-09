@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test';
-import { MANTU_GROUP_SIGN_IN_DOMAINS } from '@vision/core';
+import { RAIN_GROUP_SIGN_IN_DOMAINS } from '@vision/core';
 import { describe, expect, it } from 'vitest';
 
 describe('migration 0003_seed_defaults', () => {
@@ -8,7 +8,7 @@ describe('migration 0003_seed_defaults', () => {
       'SELECT domain FROM allowed_domains ORDER BY domain',
     ).all<{ domain: string }>();
     expect(results.map((r) => r.domain)).toEqual(
-      expect.arrayContaining([...MANTU_GROUP_SIGN_IN_DOMAINS]),
+      expect.arrayContaining([...RAIN_GROUP_SIGN_IN_DOMAINS]),
     );
   });
 

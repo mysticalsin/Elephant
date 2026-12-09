@@ -6,12 +6,11 @@
 import { AppError } from '../errors.js';
 import { hasSection, SECTIONS, type Section } from '../access/roles.js';
 
-export const FACT_COMPANIES = ['mantu', 'amaris'] as const;
+export const FACT_COMPANIES = ['rain'] as const;
 export type FactCompany = (typeof FACT_COMPANIES)[number];
 
 export const FACT_COMPANY_LABEL: Record<FactCompany, string> = {
-  mantu: 'Mantu',
-  amaris: 'Amaris',
+  rain: 'Rain',
 };
 
 export const FACT_KINDS = ['fact', 'rate_card', 'skill'] as const;
@@ -115,7 +114,7 @@ export function assertValueInSource(value: string, source: string): void {
 
 export function parseFactDraft(input: unknown): FactDraft {
   if (!isRecord(input)) throw new AppError('validation', 'Request body must be valid JSON');
-  if (input.company !== 'mantu' && input.company !== 'amaris') {
+  if (input.company !== 'rain') {
     throw new AppError('validation', 'That company is not available');
   }
   if (input.kind !== 'fact' && input.kind !== 'rate_card' && input.kind !== 'skill') {

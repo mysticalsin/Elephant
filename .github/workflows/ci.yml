@@ -28,11 +28,121 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - name: Layer 1-2 Architecture DAG & Dead-Code Check
+        run: npm run factory:shape
+      - name: Verify @vision/gtm-contract OpenAPI TypeScript sync
+        run: node scripts/gen-gtm-contract.mjs --check
+      - name: Layer 3 Property, Differential, Fuzz & Golden Tests
+        run: npm run factory:properties
+      - name: Layer 5 Deterministic Simulation Testing (DST)
+        run: npm run factory:sim
+      - name: Layer 6 Deterministic AI & Agent Evals
+        run: npm run factory:evals
+      - run: npm run build -w @vision/web
+      - name: Bundle Secret Scan
+        run: npm run factory:bundle-scan
       - name: Install WebKit for the root checks
         run: npx playwright install --with-deps webkit
         env:
           PLAYWRIGHT_BROWSERS_PATH: .cache/ms-playwright
       - run: npm test
+
+  formal-and-mutation:
+    name: Layer 3-4 Formal Methods (Z3 + TLA+ TLC) & AST Mutation Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Z3 SMT Solver
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq z3
+      - name: Cache TLA+ TLC (tla2tools.jar)
+        uses: actions/cache@v4
+        with:
+          path: .cache/formal/tla2tools.jar
+          key: tla2tools-latest-v1
+      - name: Download tla2tools.jar if missing
+        run: |
+          if [ ! -f .cache/formal/tla2tools.jar ]; then
+            mkdir -p .cache/formal
+            curl -fsSL -L https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar -o .cache/formal/tla2tools.jar
+          fi
+      - run: npm ci
+      - name: Run Layer 4 Formal Proofs (Z3 SMT-LIB2 + TLA+ TLC Model Checking)
+        run: npm run factory:formal
+      - name: Run Layer 3 AST Mutation Testing (>= 80% Kill Rate Gate)
+        run: npm run factory:mutate
+
+  gtm-rust:
+    name: GTM Core (Rust + Postgres 16 RLS + OpenAPI + Supply Chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: elephant_gtm
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d elephant_gtm"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: services/gtm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/gtm -> target
+      - name: Bootstrap least-privilege Postgres 16 roles & apply RLS migrations
+        working-directory: .
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: |
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE elephant_migrator LOGIN PASSWORD 'elephant_migrator_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_app LOGIN PASSWORD 'elephant_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_queue_broker LOGIN PASSWORD 'elephant_broker_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE elephant_enrichment_writer LOGIN PASSWORD 'elephant_enrich_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          SQL
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0001_gtm_core_rls.sql
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0002_beacon_memory_traces.sql
+          psql -h 127.0.0.1 -p 5439 -U postgres -d elephant_gtm -v ON_ERROR_STOP=1 -f services/gtm/migrations/0003_broker_queue_policy.sql
+      - name: Clippy pedantic (deny warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run unit, fuzz, WASM sandbox, RLS attack, E2E & perf tests
+        env:
+          GTM_TEST_DATABASE_URL: postgres://elephant_app:elephant_app_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_BROKER_DATABASE_URL: postgres://elephant_queue_broker:elephant_broker_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_BROKER_URL: postgres://elephant_queue_broker:elephant_broker_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_ENRICHMENT_DATABASE_URL: postgres://elephant_enrichment_writer:elephant_enrich_dev@127.0.0.1:5439/elephant_gtm
+          GTM_TEST_ENRICHMENT_URL: postgres://elephant_enrichment_writer:elephant_enrich_dev@127.0.0.1:5439/elephant_gtm
+        run: cargo test --workspace -- --test-threads=1
+      - name: Verify Rust OpenAPI 3.1 contract drift
+        run: |
+          cargo run -p gtm-openapi -- --out /tmp/openapi.ci.json
+          diff -u ../../packages/gtm-contract/openapi.json /tmp/openapi.ci.json
+      - name: Install & run cargo-deny (license & supply-chain gate)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: services/gtm/Cargo.toml
+          arguments: --all-features
+          command-arguments: licenses bans sources
 
   media:
     name: Media service (Python 3.12)

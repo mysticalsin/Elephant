@@ -96,8 +96,8 @@ describe('Playlist', () => {
 });
 
 describe('privacy notice', () => {
-  it('describes only what Vision records: no browser type, but the invited/forwarded record and the sender notice', () => {
-    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+  it('describes only what Elephant records: no browser type, but the invited/forwarded record and the sender notice', () => {
+    const { container } = render(<PrivacyNoticeFull contact="privacy@rain.app" />);
     const text = container.textContent ?? '';
     expect(text).not.toMatch(/browser type/i);
     expect(text).toMatch(/invited directly or opened a link that was forwarded/);
@@ -116,23 +116,23 @@ describe('privacy notice', () => {
   });
 
   it('lists the sign-in provider cookie only when that provider sends the code', () => {
-    const otp = render(<PrivacyNoticeFull contact="privacy@mantu.com" authProvider="otp" />);
+    const otp = render(<PrivacyNoticeFull contact="privacy@rain.app" authProvider="otp" />);
     expect(otp.container.textContent).not.toMatch(/Our sign-in provider's cookie/);
     const access = render(
-      <PrivacyNoticeFull contact="privacy@mantu.com" authProvider="cloudflare-access" />,
+      <PrivacyNoticeFull contact="privacy@rain.app" authProvider="cloudflare-access" />,
     );
     expect(access.container.textContent).toMatch(/Our sign-in provider's cookie/);
     expect(access.container.textContent).not.toMatch(/cloudflare/i);
   });
 
   it('names our sign-in provider for the sign-in step, its log, and its cookie', () => {
-    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const { container } = render(<PrivacyNoticeFull contact="privacy@rain.app" />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toMatch(/our sign-in provider also sees your email address/);
     expect(text).toMatch(/Our sign-in provider keeps its own sign-in log/);
     expect(text).toMatch(/Strictly necessary cookies only/);
     const access = render(
-      <PrivacyNoticeFull contact="privacy@mantu.com" authProvider="cloudflare-access" />,
+      <PrivacyNoticeFull contact="privacy@rain.app" authProvider="cloudflare-access" />,
     );
     expect(access.container.textContent).toMatch(
       /as long as our sign-in provider is configured to keep it/,
@@ -148,7 +148,7 @@ describe('privacy notice', () => {
   });
 
   it('states only the EU storage the config proves, and does not say the sign-in provider hosts the service', () => {
-    const { container } = render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
+    const { container } = render(<PrivacyNoticeFull contact="privacy@rain.app" />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
     const written = readFileSync(join(process.cwd(), '../../docs/gdpr/privacy-notice.md'), 'utf8')
       .split('## Maintainer notes')[0]
@@ -161,7 +161,7 @@ describe('privacy notice', () => {
       expect(copy).not.toMatch(/certif/i);
       expect(copy).not.toMatch(/compliant/i);
       expect(copy).toMatch(/Video files are stored in the European Union/);
-      expect(copy).toMatch(/Vision sends the code itself/);
+      expect(copy).toMatch(/Elephant sends the code itself/);
       expect(copy).toMatch(/You can ask us for the agreements/);
       expect(copy).not.toMatch(/cloudflare/i);
     }
@@ -173,17 +173,17 @@ describe('privacy notice', () => {
   });
 
   it('preserves the @ separator in standard mailto links', () => {
-    render(<PrivacyNoticeFull contact="privacy@mantu.com" />);
-    const href = screen.getByRole('link', { name: 'privacy@mantu.com' }).getAttribute('href');
-    expect(href).toBe('mailto:privacy@mantu.com');
+    render(<PrivacyNoticeFull contact="privacy@rain.app" />);
+    const href = screen.getByRole('link', { name: 'privacy@rain.app' }).getAttribute('href');
+    expect(href).toBe('mailto:privacy@rain.app');
   });
 
   it('does not turn a contact address into extra mail headers', () => {
-    render(<PrivacyNoticeFull contact="privacy@mantu.com?bcc=evil@example.test" />);
+    render(<PrivacyNoticeFull contact="privacy@rain.app?bcc=evil@example.test" />);
     const href = screen
-      .getByRole('link', { name: 'privacy@mantu.com?bcc=evil@example.test' })
+      .getByRole('link', { name: 'privacy@rain.app?bcc=evil@example.test' })
       .getAttribute('href');
-    expect(href).toBe(`mailto:privacy@${encodeURIComponent('mantu.com?bcc=evil@example.test')}`);
+    expect(href).toBe(`mailto:privacy@${encodeURIComponent('rain.app?bcc=evil@example.test')}`);
     expect(href).not.toMatch(/[?&]bcc=/);
   });
 });

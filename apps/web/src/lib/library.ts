@@ -32,12 +32,36 @@ export interface ChapterItem {
   title: string;
 }
 
+export interface DirectPlaybackInfo {
+  contentType: string;
+  sizeBytes: number;
+}
+
+export interface ClaudeStoryboardScene {
+  id: string;
+  title: string;
+  headline: string;
+  subtitle: string;
+  narration: string;
+  durationSec: number;
+}
+
+export interface ClaudeStoryboard {
+  title: string;
+  theme: string;
+  aspectRatio: string;
+  generatedBy: string;
+  scenes: ClaudeStoryboardScene[];
+}
+
 export interface VideoDetail extends VideoCard {
   description: string | null;
   summary: string | null;
   chapters: ChapterItem[];
   transcript: TranscriptSegment[];
   useCases: { id: string; name: string }[];
+  directPlayback?: DirectPlaybackInfo | null;
+  claudeStoryboard?: ClaudeStoryboard | null;
 }
 
 export interface Term {

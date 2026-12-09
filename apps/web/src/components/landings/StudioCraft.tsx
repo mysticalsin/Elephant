@@ -54,7 +54,7 @@ export function StudioCraft({
   const [keyId, setKeyId] = useState('');
   const [secret, setSecret] = useState('');
   const [prompt, setPrompt] = useState(
-    'Cinematic still of an executive operations review, purple light, no text, no logo',
+    'Cinematic still of an executive operations review, natural studio daylight, no text, no logo',
   );
   const [requestId, setRequestId] = useState<string | null>(null);
   const stillUrl = useRef<string | null>(null);

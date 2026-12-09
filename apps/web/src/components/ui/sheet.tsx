@@ -40,7 +40,7 @@ export const SheetContent = forwardRef<
         {children}
         <SheetPrimitive.Close
           aria-label="Close"
-          className="absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="studio-press absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <X className="size-4" aria-hidden="true" />
         </SheetPrimitive.Close>

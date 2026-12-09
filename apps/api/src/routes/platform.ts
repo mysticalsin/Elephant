@@ -3,6 +3,7 @@ import {
   AppError,
   BUILTIN_STUDIO_TEMPLATES,
   buildBuyingCommitteeGraph,
+  canActForSection,
   CreateLifecyclePolicyBody,
   CreatePlatformWebhookBody,
   CreateStudioCommentBody,
@@ -11,6 +12,7 @@ import {
   CreateTenantBody,
   DEFAULT_NDA_BODY,
   DEFAULT_NDA_TITLE,
+  decryptShareToken,
   ELEPHANT_MCP_TOOLS,
   encryptShareToken,
   evaluateQuotaUsage,
@@ -120,7 +122,7 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
     return c.json({
       tenants,
       domains,
-      webhooks: webhooks.map((w) => ({ ...w, secretHex: `${w.secretHex.slice(0, 8)}…` })),
+      webhooks: webhooks.map((w) => ({ ...w, secretHex: '[REDACTED]' })),
       deliveries,
       scans,
       plans,
@@ -205,17 +207,21 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
 
   // #47 HMAC-SHA256 Signed Webhook Bus
   app.post('/api/admin/platform/webhooks', async (c) => {
+    if (!config.secrets.shareLinkKey) {
+      throw new AppError('unavailable', 'Webhook secret encryption key is not configured');
+    }
     const user = currentUser(c);
     const body = await parseJson(c, CreatePlatformWebhookBody);
     const now = clock.now();
     const id = newId();
     const secretHex = await sha256Hex(randomToken(24));
+    const sealedSecretHex = `enc:${await encryptShareToken(config.secrets.shareLinkKey, secretHex)}`;
 
     const webhook = await platformRepo.createWebhook(db, {
       id,
       name: body.name,
       targetUrl: body.targetUrl,
-      secretHex,
+      secretHex: sealedSecretHex,
       eventsJson: body.events,
       enabled: true,
       createdBy: user.id,
@@ -223,13 +229,25 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
     });
 
     await logAudit(c, 'platform.webhook.create', 'platform_webhook', id, { events: body.events }, now);
-    return c.json({ webhook, signingSecret: secretHex }, 201);
+    return c.json({ webhook: { ...webhook, secretHex: '[REDACTED]' }, signingSecret: secretHex }, 201);
   });
 
   app.post('/api/admin/platform/webhooks/:id/test', async (c) => {
     const id = idParam(c, 'id');
     const hook = await platformRepo.getWebhook(db, id);
     if (!hook) throw new AppError('not_found', 'Webhook not found');
+
+    let signingSecret = hook.secretHex;
+    if (hook.secretHex.startsWith('enc:')) {
+      if (!config.secrets.shareLinkKey) {
+        throw new AppError('unavailable', 'Webhook secret encryption key is not configured');
+      }
+      const decrypted = await decryptShareToken(config.secrets.shareLinkKey, hook.secretHex.slice(4));
+      if (!decrypted) {
+        throw new AppError('unavailable', 'Webhook secret could not be decrypted');
+      }
+      signingSecret = decrypted;
+    }
 
     const now = clock.now();
     const payload = {
@@ -238,7 +256,7 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
       timestamp: now,
       data: { accountName: 'Sample Account', heatScore: 88 },
     };
-    const sig = await signWebhookPayload(hook.secretHex, Math.floor(now / 1000), JSON.stringify(payload));
+    const sig = await signWebhookPayload(signingSecret, Math.floor(now / 1000), JSON.stringify(payload));
     const delivery = await platformRepo.recordWebhookDelivery(db, {
       id: newId(),
       webhookId: hook.id,
@@ -258,6 +276,9 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
   // #47 Bidirectional Agent-Native JSON-RPC 2.0 MCP Server
   app.post('/api/mcp', async (c) => {
     const user = currentUser(c);
+    if (!canActForSection(user.sections, 'shares') && !canActForSection(user.sections, 'platform.admin')) {
+      throw new AppError('forbidden', 'MCP access requires shares or platform.admin section');
+    }
     const rpc = await parseJson(c, McpJsonRpcBody);
     const rpcId = rpc.id ?? 1;
 
@@ -318,15 +339,16 @@ export function platformRoutes(deps: AppDeps): Hono<AppEnv> {
       }
 
       if (toolName === 'create_deal_room') {
+        if (!config.secrets.shareLinkKey) {
+          throw new AppError('unavailable', 'Share link encryption key is not configured');
+        }
         const now = clock.now();
         const roomId = newId();
         const accountName = String(args.accountName ?? 'Target Account');
         const title = String(args.title ?? `${accountName} Deal Room`);
         const rawToken = randomToken(18);
         const tokenHash = await sha256Hex(rawToken);
-        const tokenEnc = config.secrets.shareLinkKey
-          ? await encryptShareToken(config.secrets.shareLinkKey, rawToken)
-          : rawToken;
+        const tokenEnc = await encryptShareToken(config.secrets.shareLinkKey, rawToken);
         const slug = `${slugifySegment(accountName, 'room')}-${roomId.slice(-6).toLowerCase()}`;
         await dealRoomsRepo.createRoom(
           db,

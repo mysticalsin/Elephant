@@ -49,7 +49,7 @@ export interface AppDeps {
   scopeSignals?: ScopeSignalProvider;
   /** Raw `RETENTION_PURGE` Worker var. Unset means the purge is on. */
   retentionPurge?: string;
-  /** The supplied Mantu symbol, read from the site assets. Unset in tests that do not place it. */
+  /** The supplied Rain mark, read from the site assets. Unset in tests that do not place it. */
   landingMark?: () => Promise<Uint8Array | null>;
   /** A film that lives on our own page. Unset in tests that do not place it. */
   landingAsset?: (path: string) => Promise<Uint8Array | null>;
@@ -58,6 +58,35 @@ export interface AppDeps {
    * `spotlight_ref` from a saved connection instead. Unset is not a host.
    */
   spotlight?: SpotlightRevClient | null;
+  /**
+   * Optional Rust `gtm-core` edge proxy configuration. When unset or missing `coreUrl` / `hmacSecret`,
+   * `/api/v2/gtm/*` fails closed with HTTP 503.
+   */
+  gtmV2Proxy?: GtmV2ProxyConfig;
+}
+
+/** Minimal callable surface for Cloudflare Workers AI without conflicting with `@vision/core`'s `Ai` port. */
+export interface WorkersAiRunner {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface GtmV2ProxyConfig {
+  /** Base URL of the Rust `gtm-core` service (e.g. `https://gtm-core.internal`). */
+  coreUrl?: string;
+  /** Shared HMAC-SHA256 secret used to sign `X-Elephant-*` context headers. */
+  hmacSecret?: string;
+  /** Active HMAC signing key ID forwarded in `X-Elephant-Kid` (defaults to `edge-v1`). */
+  hmacKid?: string;
+  /** Tenant ID forwarded in `X-Elephant-Tenant-Id` (defaults to `local`). */
+  tenantId?: string;
+  /** Optional upstream fetch implementation (defaults to `globalThis.fetch`). */
+  fetcher?: typeof fetch;
+  /** When true (and `coreUrl`/`hmacSecret` are unset), serves `/api/v2/gtm/*` via the embedded edge GTM engine. */
+  embedded?: boolean;
+  /** Optional raw Cloudflare Workers AI runner (`env.AI`) for embedded GTM draft and intent synthesis. */
+  workersAi?: WorkersAiRunner;
+  /** Optional server-side Monid API key for live web intelligence (strictly server-only). */
+  monidApiKey?: string;
 }
 
 export const systemClock: Clock = { now: () => Date.now() };

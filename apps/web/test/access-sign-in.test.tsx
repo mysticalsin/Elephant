@@ -23,7 +23,7 @@ function stubLocation(search = '') {
   });
 }
 
-function stubApi(authProvider: 'otp' | 'cloudflare-access' | null) {
+function stubApi(authProvider: 'otp' | 'cloudflare-access' | 'passcode' | null) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -101,7 +101,7 @@ describe('staff sign-in page', () => {
     stubLocation();
     stubApi('cloudflare-access');
     renderRoutes(createRoutes, ['/sign-in?error=not_allowed']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('cannot use Vision');
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot use Elephant');
   });
 
   it('keeps the 80ms rise inline when motion is reduced', async () => {
@@ -134,6 +134,50 @@ describe('staff sign-in page', () => {
     expect(
       screen.queryByRole('button', { name: 'Sign in with email code' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('renders email + access code form for passcode mode and posts to /api/auth/passcode/verify', async () => {
+    stubLocation();
+    const calls: { path: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input).split('?')[0] ?? '';
+        if (path === '/api/me') return json({ error: { code: 'unauthenticated' } }, 401);
+        if (path === '/api/public/meta') {
+          return json({ privacyContactEmail: 'privacy@mantu.com', authProvider: 'passcode' });
+        }
+        if (path === '/api/auth/passcode/verify') {
+          const parsed: unknown = init?.body ? JSON.parse(String(init.body)) : null;
+          calls.push({ path, body: parsed });
+          return json({ error: { code: 'validation', message: 'Invalid email or access code' } }, 400);
+        }
+        return json({ error: { code: 'not_found' } }, 404);
+      }),
+    );
+
+    renderRoutes(createRoutes, ['/sign-in']);
+    const emailInput = await screen.findByLabelText('Email');
+    const codeInput = screen.getByLabelText('Access code');
+    expect(codeInput).toHaveAttribute('type', 'password');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Show access code' }));
+    expect(codeInput).toHaveAttribute('type', 'text');
+
+    await user.type(emailInput, 'tony.walteur@gmail.com');
+    await user.type(codeInput, 'elephant-wrong-code-1234');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That email or access code is not valid.',
+    );
+    expect(calls).toEqual([
+      {
+        path: '/api/auth/passcode/verify',
+        body: { email: 'tony.walteur@gmail.com', passcode: 'elephant-wrong-code-1234' },
+      },
+    ]);
   });
 
   it('says sign-in is unavailable, not the email form, when the provider cannot be read, and retries', async () => {

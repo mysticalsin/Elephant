@@ -10,3 +10,9 @@ export const VerifyOtpBody = z.object({
   code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
 });
 export type VerifyOtpBody = z.infer<typeof VerifyOtpBody>;
+
+export const VerifyPasscodeBody = z.object({
+  email: EmailSchema,
+  passcode: z.string().trim().min(1, 'Enter your access code').max(256, 'Access code is too long'),
+});
+export type VerifyPasscodeBody = z.infer<typeof VerifyPasscodeBody>;

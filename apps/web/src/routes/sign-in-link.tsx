@@ -59,7 +59,7 @@ export default function SignInLinkPage() {
             className="grid grid-cols-1 gap-6"
           >
             <div>
-              <h1 className="text-3xl text-white">Sign in to Vision</h1>
+              <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
               <p className="mt-2 text-muted-foreground">
                 This sign-in link is single-use. Opening the email does not use it. Continue to sign
                 in.

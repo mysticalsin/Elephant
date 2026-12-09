@@ -47,11 +47,11 @@ async function hold(userId: string, roleId: string) {
 
 function factBody(over: Record<string, unknown> = {}) {
   return {
-    company: 'mantu',
+    company: 'rain',
     kind: 'fact',
     subject: 'legal_name',
-    value: 'TEST Mantu Group',
-    source: 'The legal name is TEST Mantu Group.',
+    value: 'TEST Rain Group',
+    source: 'The legal name is TEST Rain Group.',
     ownerSection: 'bid.qualify',
     reviewDueAt: FUTURE,
     ...over,
@@ -145,7 +145,7 @@ describe('company facts register', () => {
         await call(app, 'POST', '/api/bids/facts', {
           cookie: pricing.cookie,
           json: factBody({
-            company: 'amaris',
+            company: 'rain',
             kind: 'rate_card',
             subject: 'TEST consultant day',
             value: 'EUR 0',
@@ -213,8 +213,8 @@ describe('company facts register', () => {
     const edited = await call(app, 'PATCH', `/api/bids/facts/${id}`, {
       cookie: admin.cookie,
       json: {
-        value: 'TEST Mantu Group SAS',
-        source: 'The legal name is TEST Mantu Group SAS.',
+        value: 'TEST Rain Group SAS',
+        source: 'The legal name is TEST Rain Group SAS.',
       },
     });
     expect(edited.status).toBe(200);
@@ -227,7 +227,7 @@ describe('company facts register', () => {
     const body = (await detail.json()) as {
       revisions: { previousValue: string; changedBy: { email: string } }[];
     };
-    expect(body.revisions[0]?.previousValue).toBe('TEST Mantu Group');
+    expect(body.revisions[0]?.previousValue).toBe('TEST Rain Group');
     expect(body.revisions[0]?.changedBy.email).toBe(admin.user.email);
 
     const audit = await env.DB.prepare(
@@ -235,7 +235,7 @@ describe('company facts register', () => {
     )
       .bind(id)
       .first<{ metadata: string }>();
-    expect(audit?.metadata ?? '').not.toContain('TEST Mantu Group');
+    expect(audit?.metadata ?? '').not.toContain('TEST Rain Group');
     expect(audit?.metadata ?? '').not.toContain('legal name');
 
     const pricing = await signedIn(deps, 'member');
@@ -318,7 +318,7 @@ describe('company facts register', () => {
       `INSERT INTO company_facts (
         id, tenant_id, company, kind, subject, value, source, owner_section,
         verified_at, review_due_at, created_at, created_by, updated_at, updated_by
-      ) VALUES (?, 'other', 'mantu', 'fact', 'TEST other tenant', 'TEST other', 'Source TEST other',
+      ) VALUES (?, 'other', 'rain', 'fact', 'TEST other tenant', 'TEST other', 'Source TEST other',
         'bid.qualify', NULL, ?, ?, ?, ?, ?)`,
     )
       .bind(foreign, FUTURE, NOW, admin.user.id, NOW, admin.user.id)

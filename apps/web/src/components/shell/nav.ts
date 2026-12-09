@@ -1,28 +1,37 @@
 import { hasSection, sectionLabel, type Section } from '@vision/core';
 import {
-  Activity,
+  Bot,
   Briefcase,
   Building2,
+  Calendar,
+  CalendarRange,
   ChartColumn,
+  CheckSquare,
   Clapperboard,
+  FilePenLine,
   FileText,
   Files,
   Film,
+  Globe,
   HardDrive,
+  Home,
+  Inbox,
+  Kanban,
   KeyRound,
   Layers,
   LayoutDashboard,
   Library,
   ListChecks,
   Lock,
+  MessageSquare,
   MonitorPlay,
-  PackageCheck,
-  PenLine,
-  Rocket,
+  Plug,
   ScrollText,
   Search,
+  Send,
   Settings,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -52,7 +61,7 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: Clapperboard,
     section: 'videos',
     end: true,
-    routes: ['videos/:id'],
+    routes: ['library', 'videos/:id'],
   },
   {
     to: '/customers',
@@ -124,15 +133,31 @@ export function screeningsHref(
   return canOpenScreenings(sections) ? href : null;
 }
 
-export const BID_NAV: readonly NavItem[] = [
-  { to: '/bids', label: sectionLabel('bid'), icon: Briefcase, section: 'bid', end: true },
-  { to: '/bids/studio', label: 'Landing page studio', icon: PenLine, section: 'bid' },
-  { to: '/bids/gtm', label: 'GTM & Marketing', icon: Share2, section: 'bid' },
-  { to: '/bids/intent', label: 'Intent & RevOps', icon: Activity, section: 'bid' },
-  { to: '/bids/factory', label: 'Content factory', icon: Sparkles, section: 'bid' },
-  { to: '/bids/growth', label: 'Growth loops', icon: Rocket, section: 'bid' },
-  { to: '/bids/velocity', label: 'Sales velocity', icon: PackageCheck, section: 'bid' },
-  { to: '/bids/facts', label: 'Company facts', icon: FileText, section: 'bid' },
+export const MACRO_NAV: readonly NavItem[] = [
+  { to: '/chat', label: 'Messages', icon: MessageSquare, section: 'gtm.crm' },
+  { to: '/calendar', label: 'Calendar', icon: Calendar, section: 'gtm.connections' },
+  { to: '/docs', label: 'Docs', icon: FileText, section: 'gtm.crm' },
+  { to: '/tasks', label: 'Tasks', icon: CheckSquare, section: 'gtm.crm' },
+];
+
+export const STUDIO_NAV: readonly NavItem[] = [
+  { to: '/landings', label: 'Landing Pages', icon: Globe, section: 'gtm.outreach' },
+  { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' },
+];
+
+export const GTM_NAV: readonly NavItem[] = [
+  { to: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, section: 'gtm.crm' },
+  { to: '/gtm/events', label: 'Event Planning', icon: CalendarRange, section: 'gtm.outreach' },
+  {
+    to: '/gtm/connections',
+    label: 'Integrations',
+    icon: Plug,
+    section: 'gtm.connections',
+  },
+  { to: '/gtm/skills', label: 'Rain Playbooks', icon: Sparkles, section: 'gtm.skills' },
+  { to: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, section: 'gtm.outreach' },
+  { to: '/gtm/inbox', label: 'Inbox', icon: Inbox, section: 'gtm.inbox' },
+  { to: '/gtm/agent', label: 'Elephant AI', icon: Bot, section: 'gtm.agent' },
 ];
 
 export const KNOWLEDGE_NAV: readonly NavItem[] = [
@@ -164,7 +189,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
 export function navFor(sections: readonly string[]): { primary: NavItem[]; admin: NavItem[] } {
   const allow = (item: NavItem) => hasSection(sections, item.section);
   return {
-    primary: [...STAFF_NAV, ...BID_NAV, ...KNOWLEDGE_NAV].filter(allow),
+    primary: [...STAFF_NAV, ...MACRO_NAV, ...STUDIO_NAV, ...GTM_NAV, ...KNOWLEDGE_NAV].filter(allow),
     admin: ADMIN_NAV.filter(allow),
   };
 }
@@ -174,4 +199,265 @@ export function firstPlace(sections: readonly string[]): string | null {
   const nav = navFor(sections);
   if (nav.primary.some((item) => item.to === '/')) return null;
   return nav.primary[0]?.to ?? nav.admin[0]?.to ?? null;
+}
+
+export interface SidebarEntry {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  section: Section;
+  altSection?: Section | undefined;
+  end?: boolean | undefined;
+  splitRoute?: string | undefined;
+  adminOnly?: boolean | undefined;
+}
+
+export interface UnifiedSidebarNav {
+  hasAnyGtm: boolean;
+  workspace: SidebarEntry[];
+  growth: SidebarEntry[];
+  closingMedia: SidebarEntry[];
+  closingMediaTitle: string;
+  settings: SidebarEntry[];
+  admin: SidebarEntry[];
+  settingsTitle: string;
+  primaryAll: SidebarEntry[];
+}
+
+/**
+ * Single source of truth for the unified collapsible sidebar (expanded 256px and compact 64px).
+ * Guarantees zero duplicate route paths across daily groups while respecting section gates.
+ */
+export function unifiedSidebarFor(
+  sections: readonly string[],
+  options?: { isGtmRuntime?: boolean | undefined },
+): UnifiedSidebarNav {
+  const isGtmRuntime = Boolean(options?.isGtmRuntime);
+  const nav = navFor(sections);
+
+  const hasAnyGtm =
+    hasSection(sections, 'gtm.crm') ||
+    hasSection(sections, 'gtm.outreach') ||
+    hasSection(sections, 'gtm.inbox') ||
+    hasSection(sections, 'gtm.connections') ||
+    hasSection(sections, 'gtm.skills') ||
+    hasSection(sections, 'gtm.agent');
+
+  const allow = (entry: SidebarEntry) => {
+    if (entry.adminOnly && !hasSection(sections, 'platform.admin')) return false;
+    return (
+      hasSection(sections, entry.section) ||
+      (entry.altSection ? hasSection(sections, entry.altSection) : false)
+    );
+  };
+
+  const workspace: SidebarEntry[] = hasAnyGtm
+    ? (
+        [
+          {
+            to: '/',
+            label: 'Home',
+            icon: Home,
+            section: 'gtm.crm' as Section,
+            altSection: 'gtm.agent' as Section,
+            end: true,
+          },
+          {
+            to: '/chat',
+            label: 'Messages',
+            icon: MessageSquare,
+            section: 'gtm.crm' as Section,
+            splitRoute: '/chat',
+          },
+          {
+            to: '/gtm/inbox',
+            label: 'Inbox',
+            icon: Inbox,
+            section: 'gtm.inbox' as Section,
+            splitRoute: '/gtm/inbox',
+          },
+          {
+            to: '/calendar',
+            label: 'Calendar',
+            icon: Calendar,
+            section: 'gtm.crm' as Section,
+            altSection: 'gtm.connections' as Section,
+            splitRoute: '/calendar',
+          },
+          {
+            to: '/docs',
+            label: 'Docs',
+            icon: FileText,
+            section: 'gtm.crm' as Section,
+            splitRoute: '/docs',
+          },
+          {
+            to: '/tasks',
+            label: 'Tasks',
+            icon: CheckSquare,
+            section: 'gtm.crm' as Section,
+            splitRoute: '/tasks',
+          },
+        ] satisfies SidebarEntry[]
+      ).filter(allow)
+    : [];
+
+  const growth: SidebarEntry[] = hasAnyGtm
+    ? (
+        [
+          {
+            to: '/gtm/outbound',
+            label: 'LinkedIn & Outreach',
+            icon: Send,
+            section: 'gtm.outreach' as Section,
+            splitRoute: '/gtm/outbound',
+          },
+          {
+            to: '/gtm/crm',
+            label: 'Contacts & Deals',
+            icon: Kanban,
+            section: 'gtm.crm' as Section,
+            splitRoute: '/gtm/crm',
+          },
+          {
+            to: '/gtm/events',
+            label: 'Event Planning',
+            icon: CalendarRange,
+            section: 'gtm.outreach' as Section,
+            splitRoute: '/gtm/events',
+          },
+          {
+            to: '/landings',
+            label: 'Landing Pages',
+            icon: Globe,
+            section: 'gtm.outreach' as Section,
+            altSection: 'shares' as Section,
+            splitRoute: '/landings',
+          },
+          {
+            to: '/gtm/agent',
+            label: 'Elephant AI',
+            icon: Bot,
+            section: 'gtm.agent' as Section,
+            splitRoute: '/gtm/agent',
+          },
+          {
+            to: '/claude',
+            label: 'Claude Studio',
+            icon: Sparkles,
+            section: 'gtm.agent' as Section,
+            splitRoute: '/claude',
+          },
+        ] satisfies SidebarEntry[]
+      ).filter(allow)
+    : [];
+
+  const hasHome = workspace.some((item) => item.to === '/');
+
+  const closingMedia: SidebarEntry[] = hasAnyGtm
+    ? (
+        [
+          {
+            to: '/sign',
+            label: 'E-Signature',
+            icon: FilePenLine,
+            section: 'shares' as Section,
+            splitRoute: '/sign',
+          },
+          {
+            to: isGtmRuntime || hasHome ? '/library' : '/',
+            label: isGtmRuntime ? 'Videos' : 'Library',
+            icon: Clapperboard,
+            section: 'videos' as Section,
+            end: !isGtmRuntime && !hasHome,
+            splitRoute: '/library',
+          },
+          {
+            to: '/screenings',
+            label: 'Screenings',
+            icon: MonitorPlay,
+            section: 'shares' as Section,
+          },
+          {
+            to: '/documents',
+            label: 'Documents',
+            icon: Files,
+            section: 'shares' as Section,
+          },
+        ] satisfies SidebarEntry[]
+      ).filter(allow)
+    : (
+        [
+          { to: '/', label: 'Library', icon: Clapperboard, section: 'videos' as Section, end: true },
+          { to: '/customers', label: 'Customers', icon: Building2, section: 'videos' as Section },
+          { to: '/anonymised', label: 'Anonymised', icon: ShieldCheck, section: 'videos' as Section },
+          { to: '/search', label: 'Search', icon: Search, section: 'videos' as Section },
+          { to: '/screenings', label: 'My screenings', icon: MonitorPlay, section: 'shares' as Section },
+          { to: '/documents', label: 'Documents', icon: Files, section: 'shares' as Section },
+          { to: '/deal-rooms', label: 'Deal rooms', icon: Briefcase, section: 'shares' as Section },
+          { to: '/sign', label: 'E-Signature', icon: FilePenLine, section: 'shares' as Section },
+          { to: '/knowledge', label: 'Knowledge', icon: Library, section: 'knowledge' as Section },
+        ] satisfies SidebarEntry[]
+      ).filter(allow);
+
+  const settings: SidebarEntry[] = hasAnyGtm
+    ? (
+        [
+          {
+            to: '/gtm/connections',
+            label: 'Integrations',
+            icon: Plug,
+            section: 'gtm.connections' as Section,
+            splitRoute: '/gtm/connections',
+          },
+          {
+            to: '/gtm/skills',
+            label: 'Rain Playbooks',
+            icon: Sparkles,
+            section: 'gtm.skills' as Section,
+            splitRoute: '/gtm/skills',
+          },
+          {
+            to: '/knowledge',
+            label: 'Knowledge',
+            icon: Library,
+            section: 'knowledge' as Section,
+          },
+          {
+            to: '/gtm/ops',
+            label: 'Security & Ops',
+            icon: ShieldAlert,
+            section: 'platform.admin' as Section,
+            adminOnly: true,
+          },
+        ] satisfies SidebarEntry[]
+      ).filter(allow)
+    : [];
+
+  const admin: SidebarEntry[] = nav.admin.map((item) => ({
+    to: item.to,
+    label: item.label,
+    icon: item.icon,
+    section: item.section,
+    end: item.end,
+  }));
+
+  const seenPaths = new Set<string>();
+  const primaryAll = [...workspace, ...growth, ...closingMedia].filter((item) => {
+    if (seenPaths.has(item.to)) return false;
+    seenPaths.add(item.to);
+    return true;
+  });
+
+  return {
+    hasAnyGtm,
+    workspace,
+    growth,
+    closingMedia,
+    closingMediaTitle: hasAnyGtm ? 'Closing & Media' : 'Library & Media',
+    settings,
+    admin,
+    settingsTitle: settings.length > 0 ? 'Workspace Settings' : 'Administration',
+    primaryAll,
+  };
 }

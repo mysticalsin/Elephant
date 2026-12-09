@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:test';
+import { signWebhookPayload } from '@vision/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { csrfHeaders, ORIGIN, signedIn, testApp, testDeps } from './helpers.js';
 
@@ -66,7 +67,7 @@ describe('Elephant Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)', () => {
     const vRes = await req(`/api/admin/platform/domains/${domain.id}/verify`, { method: 'POST', body: '{}' }, admin.cookie);
     expect(vRes.status).toBe(200);
 
-    // #47 Signed Webhook Bus
+    // #47 Signed Webhook Bus (secret sealed at rest via shareLinkKey)
     const whRes = await req(
       '/api/admin/platform/webhooks',
       {
@@ -80,12 +81,32 @@ describe('Elephant Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)', () => {
       admin.cookie,
     );
     expect(whRes.status).toBe(201);
-    const { webhook } = (await whRes.json()) as { webhook: { id: string } };
+    const { webhook, signingSecret } = (await whRes.json()) as {
+      webhook: { id: string; secretHex: string };
+      signingSecret: string;
+    };
+    expect(webhook.secretHex).toBe('[REDACTED]');
+    expect(signingSecret).toMatch(/^[a-f0-9]{64}$/);
+
+    const storedHook = await env.DB.prepare('SELECT secret_hex FROM platform_webhooks WHERE id = ?')
+      .bind(webhook.id)
+      .first<{ secret_hex: string }>();
+    expect(storedHook?.secret_hex.startsWith('enc:')).toBe(true);
+    expect(storedHook?.secret_hex).not.toContain(signingSecret);
 
     const whTest = await req(`/api/admin/platform/webhooks/${webhook.id}/test`, { method: 'POST', body: '{}' }, admin.cookie);
     expect(whTest.status).toBe(200);
-    const whJson = (await whTest.json()) as { signatureHeader: string };
+    const whJson = (await whTest.json()) as {
+      delivery: { payloadJson: { timestamp: number; [k: string]: unknown } };
+      signatureHeader: string;
+    };
     expect(whJson.signatureHeader).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
+    const expectedSig = await signWebhookPayload(
+      signingSecret,
+      Math.floor(whJson.delivery.payloadJson.timestamp / 1000),
+      JSON.stringify(whJson.delivery.payloadJson),
+    );
+    expect(whJson.signatureHeader).toBe(expectedSig);
 
     // #47 Bidirectional JSON-RPC 2.0 MCP Server
     const mcpList = await req(
@@ -160,5 +181,60 @@ describe('Elephant Wave 7: Platform Moat, Ecosystem & Scale (#46-#50)', () => {
     // Full Admin Platform Overview
     const ovRes = await req('/api/admin/platform/overview', {}, admin.cookie);
     expect(ovRes.status).toBe(200);
+  });
+
+  it('fails closed when shareLinkKey is not configured for webhook creation or sealed webhook test dispatch', async () => {
+    // Create a sealed webhook first while shareLinkKey is configured.
+    const createRes = await req(
+      '/api/admin/platform/webhooks',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Sealed Hook',
+          targetUrl: 'https://hooks.revops.example/sealed',
+          events: ['deal.heat.high'],
+        }),
+      },
+      admin.cookie,
+    );
+    expect(createRes.status).toBe(201);
+    const { webhook } = (await createRes.json()) as { webhook: { id: string } };
+
+    const unconfiguredDeps = testDeps({
+      config: {
+        ...deps.config,
+        secrets: { ...deps.config.secrets, shareLinkKey: '' },
+      },
+    });
+    const unconfiguredApp = testApp(unconfiguredDeps);
+
+    const createBlocked = await unconfiguredApp.request(`${ORIGIN}/api/admin/platform/webhooks`, {
+      method: 'POST',
+      headers: {
+        ...csrfHeaders,
+        'Content-Type': 'application/json',
+        Cookie: admin.cookie,
+      },
+      body: JSON.stringify({
+        name: 'Blocked Hook',
+        targetUrl: 'https://hooks.revops.example/blocked',
+        events: ['deal.heat.high'],
+      }),
+    });
+    expect(createBlocked.status).toBe(503);
+
+    const testBlocked = await unconfiguredApp.request(
+      `${ORIGIN}/api/admin/platform/webhooks/${webhook.id}/test`,
+      {
+        method: 'POST',
+        headers: {
+          ...csrfHeaders,
+          'Content-Type': 'application/json',
+          Cookie: admin.cookie,
+        },
+        body: '{}',
+      },
+    );
+    expect(testBlocked.status).toBe(503);
   });
 });

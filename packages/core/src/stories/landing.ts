@@ -3,7 +3,7 @@
  * Meeting lines come from `meetingBrief` when a screening is attached. News is a
  * headline the operator already confirmed. This environment has no Spotlight Rev,
  * meeting, or news credential. Pass a client in. Otherwise stories are the local
- * sample (Amaris and Mantu), and meeting and news add nothing.
+ * sample (Rain), and meeting and news add nothing.
  */
 
 import type { ProposalDocument } from '../bids/assemble.js';
@@ -151,8 +151,7 @@ export interface ComposePageInput {
 }
 
 const NAMES: Readonly<Record<string, string>> = {
-  amaris: 'Amaris',
-  mantu: 'Mantu',
+  rain: 'Rain',
 };
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -395,60 +394,34 @@ function pageFromStory(
   };
 }
 
-const AMARIS: CustomerLanding = {
+const RAIN: CustomerLanding = {
   origin: 'local-sample',
-  slug: 'amaris',
-  name: 'Amaris',
-  headline: 'The film stays in the room.',
-  lede: 'Amaris is part of Mantu, not a customer. The teams were mailing finished explainers. Those films go on a page the customer can open, with the file kept off the attachment.',
-  work: [
-    'A screening room for the Talk to Data explainer, with chapters and no download.',
-    'Amaris is part of Mantu. Mantu is the company.',
-    'This page, so the account team can send the film before the meeting.',
-  ],
-  story: {
-    id: 'amaris-room',
-    title: 'Customer films stay in the room',
-    summary:
-      'The account team needed one place to show the work already done with Amaris, and a film the customer could watch without a file transfer.',
-    outcome: 'They send this page. Who opened it is recorded only after the person accepts.',
-  },
-  video: {
-    src: '/landings/amaris.mp4',
-    poster: '/landings/amaris.jpg',
-    title: 'Talk to Data, embedded for Amaris',
-  },
-};
-
-const MANTU: CustomerLanding = {
-  origin: 'local-sample',
-  slug: 'mantu',
-  name: 'Mantu',
+  slug: 'rain',
+  name: 'Rain',
   headline: 'Watch the operations review before the bid.',
-  lede: 'Mantu asked for the warehouse story in the room, not as a slide of a link. The film is on this page, next to the work already done.',
+  lede: 'Rain asked for the warehouse story in the room, not as a slide of a link. The film is on this page, next to the work already done.',
   work: [
     'A short operations film cut for the review.',
     'The written scope beside the film: one region, the delivery plan, the open questions.',
     'A page that stays readable on a phone in the corridor before the meeting.',
   ],
   story: {
-    id: 'mantu-review',
+    id: 'rain-review',
     title: 'The operations review, watched before the bid',
     summary:
-      "Mantu's operations lead wanted the film in hand before the proposal meeting. An attachment kept going missing in the thread.",
+      "Rain's operations lead wanted the film in hand before the proposal meeting. An attachment kept going missing in the thread.",
     outcome:
       'The review starts from the film on this page. The proposal that follows cites the page.',
   },
   video: {
-    src: '/landings/mantu.mp4',
-    poster: '/landings/mantu.jpg',
-    title: 'Operations review, embedded for Mantu',
+    src: '/landings/rain.mp4',
+    poster: '/landings/rain.jpg',
+    title: 'Operations review, embedded for Rain',
   },
 };
 
 const LOCAL: Readonly<Record<string, CustomerLanding>> = {
-  amaris: AMARIS,
-  mantu: MANTU,
+  rain: RAIN,
 };
 
 export const localSampleSource: SuccessStorySource = {
@@ -479,7 +452,7 @@ export function spotlightRevSource(client: SpotlightRevClient): SuccessStorySour
   };
 }
 
-/** Spotlight Rev when a client is connected. The local Amaris and Mantu sample otherwise. */
+/** Spotlight Rev when a client is connected. The local Rain sample otherwise. */
 export function storySource(client: SpotlightRevClient | null): SuccessStorySource {
   return client ? spotlightRevSource(client) : localSampleSource;
 }
@@ -769,7 +742,7 @@ export const LANDING_CONTEXT_LIMIT = 2000;
 
 /**
  * One customer page from the context staff wrote.
- * Amaris and Mantu only. The older spelling is not a page.
+ * Rain only. The older spelling is not a page.
  * The local sample supplies the film. This does not fetch, and it does not call a model.
  */
 export function landingFromContext(input: {

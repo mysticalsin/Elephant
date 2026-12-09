@@ -16,7 +16,7 @@ import {
   type SolutionFactInput,
   type SolutionStoryInput,
 } from '@vision/core';
-import { documents, facts, gtmRepo, library, schema, videos } from '@vision/db';
+import { documents, gtmRepo, library, schema, videos } from '@vision/db';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -78,7 +78,7 @@ export function publicGtmRoutes(deps: AppDeps): Hono<AppEnv> {
   // ---------------------------------------------------------------- Firmographic Edge Personalizer (#2)
   app.get('/api/public/gtm/personalize', async (c) => {
     const domain = normalizeDomain(c.req.query('domain'));
-    const known = domain ? await gtmRepo.findAbmAccountByDomain(db, domain) : null;
+    // Security (M0): Do not expose internal ABM target account metadata to unauthenticated callers.
     const context = resolveFirmographicContext({
       domain,
       company: c.req.query('company'),
@@ -86,26 +86,15 @@ export function publicGtmRoutes(deps: AppDeps): Hono<AppEnv> {
       persona: c.req.query('persona'),
       utmSource: c.req.query('utm_source'),
       utmCampaign: c.req.query('utm_campaign'),
-      knownAbmAccount: known
-        ? {
-            companyName: known.companyName,
-            domain: known.domain,
-            industry: known.industry,
-            persona: known.persona,
-            painPoint: known.painPoint,
-            landingSlug: known.landingSlug,
-          }
-        : null,
+      knownAbmAccount: null,
     });
     return c.json({ context });
   });
 
   // ---------------------------------------------------------------- SEO Proof Hub (#3)
   async function loadSolutionPages() {
-    const [page, allFacts] = await Promise.all([
-      videos.listPublished(db, { scope: { kind: 'library' }, limit: 100 }),
-      facts.listFacts(db, { admin: true, sections: [] }),
-    ]);
+    // Security (M0): Only expose published anonymised library metadata; never query internal facts with admin:true.
+    const page = await videos.listPublished(db, { scope: { kind: 'library' }, limit: 100 });
     const cards = await library.cardsFor(db, page.items);
 
     const stories: SolutionStoryInput[] = cards.map((v) => ({
@@ -119,12 +108,7 @@ export function publicGtmRoutes(deps: AppDeps): Hono<AppEnv> {
       anonymized: v.section === 'anonymised',
     }));
 
-    const factInputs: SolutionFactInput[] = allFacts.slice(0, 12).map((f) => ({
-      id: f.id,
-      label: f.subject,
-      value: f.value,
-      category: f.kind,
-    }));
+    const factInputs: SolutionFactInput[] = [];
 
     return buildSolutionHubPages(stories, factInputs, config.appOrigin);
   }

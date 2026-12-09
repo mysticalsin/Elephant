@@ -22,7 +22,7 @@ interface SwatchSet {
   highlight: string;
 }
 
-function swatchesFor(customer: LandingCustomer, anonymized: boolean): SwatchSet {
+function swatchesFor(_customer: LandingCustomer, anonymized: boolean): SwatchSet {
   if (anonymized) {
     return {
       bg: '#F5F2EB',
@@ -32,21 +32,12 @@ function swatchesFor(customer: LandingCustomer, anonymized: boolean): SwatchSet 
       highlight: '#7A4E1D',
     };
   }
-  if (customer === 'amaris') {
-    return {
-      bg: '#0E0E10',
-      surface: '#1A1E32',
-      ink: '#E6EAF2',
-      accent: '#1C2567',
-      highlight: '#FFDD77',
-    };
-  }
   return {
-    bg: '#17121A',
-    surface: '#281D32',
-    ink: '#F4F1F6',
-    accent: '#6600AE',
-    highlight: '#F8F060',
+    bg: '#16232A',
+    surface: '#243843',
+    ink: '#E9EEEA',
+    accent: '#243843',
+    highlight: '#C7DF4E',
   };
 }
 

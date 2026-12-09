@@ -1,4 +1,5 @@
 import type { EmailSendBinding, ProcessVideoParams, VisionMedia } from '@vision/cf';
+import type { ElephantStore } from './elephant-store.js';
 
 /** Cloudflare bindings, vars and secrets the Worker receives. Bindings that exist only in production are optional. */
 export interface Env {
@@ -7,6 +8,11 @@ export interface Env {
   ASSETS: Fetcher;
   /** The video processing workflow (class ProcessVideoWorkflow). */
   PROCESS_VIDEO: Workflow<ProcessVideoParams>;
+  /**
+   * Optional single-instance SQLite Durable Object hosting both SQL tables and chunked object
+   * storage for zero-D1/zero-R2 private Elephant deployments.
+   */
+  ELEPHANT_STORE?: DurableObjectNamespace<ElephantStore>;
   /** Absent in the `dev` and `e2e` environments (fake providers are used instead). */
   VECTORS?: VectorizeIndex;
   AI?: Ai;
@@ -39,11 +45,13 @@ export interface Env {
   MAILER: string;
   MEDIA_PROVIDER: string;
   PLAYBACK_GRANT_TTL_SECONDS?: string;
-  /** 'otp' (default) or 'cloudflare-access'; the ACCESS_* vars are required for the latter. */
+  /** 'otp' (default), 'cloudflare-access' (requires ACCESS_* vars), or 'passcode' (requires PRIVATE_ONLY=true, ALLOWED_EMAILS, PRIVATE_ACCESS_PASSCODE). */
   AUTH_PROVIDER?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD_STAFF?: string;
   ACCESS_AUD_VIEWER?: string;
+  /** Shared access code secret for private-only deployments with `AUTH_PROVIDER=passcode`. Never committed. */
+  PRIVATE_ACCESS_PASSCODE?: string;
 
   OTP_PEPPER: string;
   SESSION_PEPPER: string;
@@ -61,6 +69,23 @@ export interface Env {
   HIGGSFIELD_KEY_SECRET?: string;
   BOOTSTRAP_ADMIN_EMAIL: string;
   /**
+   * Optional comma-separated exact email allowlist. When non-empty, enables strict exact-email
+   * lockdown: ONLY these addresses (plus `BOOTSTRAP_ADMIN_EMAIL`) may sign in; `allowed_domains`
+   * is ignored.
+   */
+  ALLOWED_EMAILS?: string;
+  /**
+   * Optional comma-separated exact email addresses automatically granted `role = 'admin'` on first
+   * sign-in (in addition to `BOOTSTRAP_ADMIN_EMAIL`).
+   */
+  ADMIN_EMAILS?: string;
+  /**
+   * Optional private-only deployment switch (`'true'` | `'false'`, default `'false'`).
+   * When `'true'`, unauthenticated requests to `/api/public/*` (except `/api/public/meta`) fail
+   * closed with `401 unauthenticated`.
+   */
+  PRIVATE_ONLY?: string;
+  /**
    * Plain Worker var, not a binding. Unset runs the purge.
    * `off` skips the scheduled purge and logs. `dry-run` reports counts and deletes nothing.
    */
@@ -75,4 +100,31 @@ export interface Env {
   R2_JURISDICTION?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
+  /**
+   * Optional Rust `gtm-core` edge proxy configuration.
+   * When `GTM_CORE_URL` or `GTM_EDGE_HMAC_SECRET` is absent, `/api/v2/gtm/*` fails closed with 503.
+   */
+  GTM_CORE_URL?: string;
+  GTM_EDGE_HMAC_SECRET?: string;
+  GTM_EDGE_HMAC_KID?: string;
+  GTM_TENANT_ID?: string;
+  /** When set to `'embedded'` (and `GTM_CORE_URL` is absent), runs the SQLite + Workers AI embedded GTM engine. */
+  GTM_EDGE_RUNTIME?: string;
+  /** Optional server-side Monid API key secret for live web intelligence. Never exposed to the browser. */
+  MONID_API_KEY?: string;
 }
+
+/**
+ * Bindings for a SQLite-Durable-Object-backed Elephant deployment: `DB`, `BUCKET`, and
+ * `PROCESS_VIDEO` are optional ONLY when `ELEPHANT_STORE` is bound.
+ */
+export interface ElephantEnv
+  extends Omit<Env, 'DB' | 'BUCKET' | 'PROCESS_VIDEO' | 'ELEPHANT_STORE'> {
+  ELEPHANT_STORE: DurableObjectNamespace<ElephantStore>;
+  DB?: D1Database | undefined;
+  BUCKET?: R2Bucket | undefined;
+  PROCESS_VIDEO?: Workflow<ProcessVideoParams> | undefined;
+}
+
+/** Bindings accepted by the Worker runtime: either standard Vision (`Env`) or DO-backed Elephant (`ElephantEnv`). */
+export type WorkerEnv = Env | ElephantEnv;

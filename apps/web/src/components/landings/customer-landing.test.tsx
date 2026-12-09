@@ -24,59 +24,38 @@ function clearTracking(): void {
 describe('branded customer page', () => {
   beforeEach(clearTracking);
 
-  it('renders an Amaris story and an embedded video', () => {
-    renderWithProviders(<CustomerLanding slug="amaris" onTrack={vi.fn()} />);
+  it('renders a Rain story and an embedded video with Soul palette tokens', () => {
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={vi.fn()} />);
     expect(
-      screen.getByRole('heading', { level: 1, name: 'The film stays in the room.' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'Watch the operations review before the bid.',
+      }),
     ).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Customer films stay in the room' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'The operations review, watched before the bid' }),
+    ).toBeVisible();
     const video = document.querySelector('video');
     expect(video).not.toBeNull();
     expect(video?.tagName).toBe('VIDEO');
-    expect(video).toHaveAttribute('src', '/landings/amaris.mp4');
+    expect(video).toHaveAttribute('src', '/landings/rain.mp4');
     expect(video).toHaveAttribute('controls');
-    expect(screen.queryByRole('link', { name: /landings\/amaris\.mp4/ })).not.toBeInTheDocument();
-    const amaris = document.querySelector('.story-page');
-    expect(amaris).toHaveAttribute('data-accent', '#1C2567');
-    expect(amaris).toHaveAttribute('data-highlight', '#FFDD77');
-    expect(amaris).toHaveAttribute('data-font', 'Space Grotesk');
+    expect(screen.queryByRole('link', { name: /landings\/rain\.mp4/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Rain' })).toBeVisible();
+    expect(screen.queryByText('Montu', { exact: true })).not.toBeInTheDocument();
+    const rain = document.querySelector('.story-page');
+    expect(rain).toHaveAttribute('data-customer', 'rain');
+    expect(rain).toHaveAttribute('data-accent', '#243843');
+    expect(rain).toHaveAttribute('data-highlight', '#C7DF4E');
+    expect(rain).toHaveAttribute('data-font', 'Bricolage Grotesque');
+    expect(rain).toHaveAttribute('data-motion', 'on');
     expect(document.querySelector('.story-mark-img')).toHaveAttribute(
       'src',
-      '/brand/amaris-white.png',
+      '/brand/elephant-mark.svg',
     );
     expect(document.querySelector('[data-region="film"]')).not.toBeNull();
     expect(document.querySelector('[data-region="work"]')).not.toBeNull();
     expect(document.querySelector('[data-region="story"]')).not.toBeNull();
-    expect(screen.getAllByText(/^\d{2}$/).map((node) => node.textContent)).toEqual([
-      '01',
-      '02',
-      '03',
-    ]);
-    expect(screen.queryByText('05')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Meeting' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Harbour note' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Part of Mantu').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Amaris is part of Mantu, not a customer/)).toBeVisible();
-  });
-
-  it('renders a Montu story and an embedded video', () => {
-    renderWithProviders(<CustomerLanding slug="mantu" onTrack={vi.fn()} />);
-    expect(
-      screen.getByRole('heading', { name: 'The operations review, watched before the bid' }),
-    ).toBeVisible();
-    expect(document.querySelector('video')).toHaveAttribute('src', '/landings/mantu.mp4');
-    expect(screen.getByRole('img', { name: 'Mantu' })).toBeVisible();
-    expect(screen.queryByText('Montu', { exact: true })).not.toBeInTheDocument();
-    const mantu = document.querySelector('.story-page');
-    expect(mantu).toHaveAttribute('data-customer', 'mantu');
-    expect(mantu).toHaveAttribute('data-accent', '#6600AE');
-    expect(mantu).toHaveAttribute('data-highlight', '#F8F060');
-    expect(mantu).toHaveAttribute('data-font', 'Space Grotesk');
-    expect(mantu).toHaveAttribute('data-motion', 'on');
-    expect(document.querySelector('.story-mark-img')).toHaveAttribute(
-      'src',
-      '/brand/mantu-white.png',
-    );
     expect(screen.queryByText('01')).not.toBeInTheDocument();
     expect(screen.getByText('A short operations film cut for the review.')).toBeVisible();
     expect(
@@ -87,18 +66,20 @@ describe('branded customer page', () => {
     expect(
       screen.getByText('A page that stays readable on a phone in the corridor before the meeting.'),
     ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Meeting' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Harbour note' })).not.toBeInTheDocument();
   });
 
   it('does not show the sample film a second time when that file is also the chosen film', () => {
     renderWithProviders(
       <CustomerLanding
-        slug="mantu"
+        slug="rain"
         videos={[
           {
             kind: 'asset',
-            id: '/landings/mantu.mp4',
+            id: '/landings/rain.mp4',
             title: 'Chosen film',
-            src: '/landings/mantu.mp4',
+            src: '/landings/rain.mp4',
           },
         ]}
         onTrack={vi.fn()}
@@ -106,57 +87,49 @@ describe('branded customer page', () => {
     );
     const films = document.querySelectorAll('video');
     expect(films).toHaveLength(1);
-    expect(films[0]).toHaveAttribute('src', '/landings/mantu.mp4');
-    expect(films[0]).toHaveAttribute('poster', '/landings/mantu.jpg');
+    expect(films[0]).toHaveAttribute('src', '/landings/rain.mp4');
+    expect(films[0]).toHaveAttribute('poster', '/landings/rain.jpg');
   });
 
-  it('hides the Mantu mark when the page is anonymized', () => {
-    renderWithProviders(<CustomerLanding slug="mantu" anonymized onTrack={vi.fn()} />);
+  it('hides the Rain mark when the page is anonymized', () => {
+    renderWithProviders(<CustomerLanding slug="rain" anonymized onTrack={vi.fn()} />);
     expect(screen.getByText('Anonymized')).toBeVisible();
-    expect(screen.queryByText('Mantu', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText('Rain', { exact: true })).not.toBeInTheDocument();
     expect(document.querySelector('.story-mark-img')).toBeNull();
   });
 
   it('does not wear the customer brand when the page is anonymized', () => {
-    const { unmount } = renderWithProviders(
-      <CustomerLanding slug="mantu" anonymized onTrack={vi.fn()} />,
-    );
-    const mantu = document.querySelector('.story-page');
-    expect(mantu).toHaveAttribute('data-anonymized', 'true');
-    expect(mantu).not.toHaveAttribute('data-customer', 'mantu');
-    expect(mantu).not.toHaveAttribute('data-accent', '#6600AE');
-    expect(mantu).not.toHaveAttribute('data-highlight', '#F8F060');
-    unmount();
-    renderWithProviders(<CustomerLanding slug="amaris" anonymized onTrack={vi.fn()} />);
-    const amaris = document.querySelector('.story-page');
-    expect(amaris).not.toHaveAttribute('data-customer', 'amaris');
-    expect(amaris).not.toHaveAttribute('data-accent', '#1C2567');
-    expect(amaris).not.toHaveAttribute('data-highlight', '#FFDD77');
+    renderWithProviders(<CustomerLanding slug="rain" anonymized onTrack={vi.fn()} />);
+    const rain = document.querySelector('.story-page');
+    expect(rain).toHaveAttribute('data-anonymized', 'true');
+    expect(rain).not.toHaveAttribute('data-customer', 'rain');
+    expect(rain).not.toHaveAttribute('data-accent', '#243843');
+    expect(rain).not.toHaveAttribute('data-highlight', '#C7DF4E');
   });
 
   it('does not send the customer when an anonymized page is accepted', async () => {
     const user = userEvent.setup();
     const track = vi.fn();
-    renderWithProviders(<CustomerLanding slug="mantu" anonymized onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" anonymized onTrack={track} />);
     await user.click(screen.getByRole('button', { name: 'Accept' }));
     expect(track).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Accept tracking?' })).not.toBeInTheDocument();
   });
 
-  it('records montu when the address says mantu', async () => {
+  it('records rain and hides unknown customer slugs', async () => {
     const user = userEvent.setup();
     const track = vi.fn();
-    renderWithProviders(<CustomerLanding slug="mantu" onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     expect(
       screen.getByRole('heading', {
         level: 1,
         name: 'Watch the operations review before the bid.',
       }),
     ).toBeVisible();
-    expect(document.querySelector('.story-page')).toHaveAttribute('data-customer', 'mantu');
+    expect(document.querySelector('.story-page')).toHaveAttribute('data-customer', 'rain');
     await user.click(screen.getByRole('button', { name: 'Accept' }));
-    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'mantu' }));
+    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'rain' }));
     renderWithProviders(<CustomerLanding slug="montu" onTrack={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'This page is not available.' })).toBeVisible();
     expect(screen.queryByText('Montu')).not.toBeInTheDocument();
@@ -177,7 +150,7 @@ describe('branded customer page', () => {
         ]),
     };
     renderWithProviders(
-      <CustomerLanding slug="amaris" source={storySource(client)} onTrack={vi.fn()} />,
+      <CustomerLanding slug="rain" source={storySource(client)} onTrack={vi.fn()} />,
     );
     expect(
       await screen.findByRole('heading', { level: 2, name: 'From Spotlight Rev' }),
@@ -187,7 +160,7 @@ describe('branded customer page', () => {
 
   it('renders a chosen https video and omits any other url', () => {
     const page = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       videos: [
         { kind: 'url', url: 'https://cdn.example/chosen.mp4', title: 'Chosen film' },
@@ -203,10 +176,10 @@ describe('branded customer page', () => {
     });
     expect(page).not.toBeNull();
     if (!page) return;
-    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    renderWithProviders(<CustomerLanding slug="rain" page={page} onTrack={vi.fn()} />);
     expect([...document.querySelectorAll('video')].map((node) => node.getAttribute('src'))).toEqual(
       [
-        '/landings/amaris.mp4',
+        '/landings/rain.mp4',
         'https://cdn.example/chosen.mp4',
         '/api/bids/01ARZ3NDEKTSV4RRFFQ69G5FAV/assets/01ARZ3NDEKTSV4RRFFQ69G5FB3',
       ],
@@ -218,7 +191,7 @@ describe('branded customer page', () => {
 
   it('shows a connected meeting line and a confirmed news link, and does not embed the article', () => {
     const page = composePage({
-      customer: 'amaris',
+      customer: 'rain',
       story: storySource(null),
       meeting: meetingSource({
         questions: () => [
@@ -245,7 +218,7 @@ describe('branded customer page', () => {
     });
     expect(page).not.toBeNull();
     if (!page) return;
-    renderWithProviders(<CustomerLanding slug="amaris" page={page} onTrack={vi.fn()} />);
+    renderWithProviders(<CustomerLanding slug="rain" page={page} onTrack={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Meeting' })).toBeVisible();
     expect(screen.getByText('ada@buyer.example: Where is the film kept?')).toBeVisible();
     const link = screen.getByRole('link', { name: 'Harbour note' });
@@ -269,7 +242,7 @@ describe('reduced motion', () => {
         return false;
       },
     }));
-    renderWithProviders(<CustomerLanding slug="mantu" onTrack={vi.fn()} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={vi.fn()} />);
     expect(document.querySelector('.story-page')).toHaveAttribute('data-motion', 'off');
     vi.unstubAllGlobals();
   });
@@ -301,7 +274,7 @@ describe('reduced motion', () => {
         },
       };
     });
-    renderWithProviders(<CustomerLanding slug="mantu" onTrack={vi.fn()} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={vi.fn()} />);
     expect(document.querySelector('.story-page')).toHaveAttribute('data-motion', 'off');
     query.matches = false;
     act(() => onChange?.());
@@ -315,14 +288,14 @@ describe('cookie gate', () => {
 
   it('stays on the page across a remount until Accept or Refuse', () => {
     const track = vi.fn();
-    const first = renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    const first = renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toHaveFocus();
     expect(document.querySelector('.story-page')).toHaveAttribute('data-sheet', 'open');
     expect(screen.getByRole('button', { name: 'Accept' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Refuse' })).toBeVisible();
     first.unmount();
-    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     expect(screen.getByRole('dialog', { name: 'Accept tracking?' })).toBeVisible();
     expect(document.cookie).not.toContain(`${LANDING_TRACK_COOKIE}=`);
     expect(track).not.toHaveBeenCalled();
@@ -332,27 +305,27 @@ describe('cookie gate', () => {
   it('Accept sets the tracking cookie, hides the notice, and records the open', async () => {
     const user = userEvent.setup();
     const track = vi.fn();
-    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     await user.click(screen.getByRole('button', { name: 'Accept' }));
     expect(screen.queryByRole('dialog', { name: 'Accept tracking?' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Your name')).toBeVisible();
     expect(screen.getByLabelText('Your name')).toHaveFocus();
     expect(document.querySelector('.story-page')).toHaveAttribute('data-sheet', 'open');
     expect(document.cookie).toContain(`${LANDING_TRACK_COOKIE}=accepted`);
-    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'amaris' }));
+    expect(track).toHaveBeenCalledWith(expect.objectContaining({ customer: 'rain' }));
   });
 
   it('Refuse hides the notice and does not set a tracking cookie', async () => {
     const user = userEvent.setup();
     const track = vi.fn();
-    const view = renderWithProviders(<CustomerLanding slug="mantu" onTrack={track} />);
+    const view = renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     await user.click(screen.getByRole('button', { name: 'Refuse' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.querySelector('.story-page')).toHaveAttribute('data-sheet', 'closed');
     expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
     expect(track).not.toHaveBeenCalled();
     view.unmount();
-    renderWithProviders(<CustomerLanding slug="mantu" onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.cookie).not.toContain(LANDING_TRACK_COOKIE);
     expect(track).not.toHaveBeenCalled();
@@ -361,7 +334,7 @@ describe('cookie gate', () => {
   it('asks again when the name is only spaces, then records a real name', async () => {
     const user = userEvent.setup();
     const track = vi.fn();
-    renderWithProviders(<CustomerLanding slug="amaris" onTrack={track} />);
+    renderWithProviders(<CustomerLanding slug="rain" onTrack={track} />);
     await user.click(screen.getByRole('button', { name: 'Accept' }));
     expect(track).toHaveBeenCalledTimes(1);
     const field = screen.getByLabelText('Your name');
@@ -374,18 +347,18 @@ describe('cookie gate', () => {
     await user.click(screen.getByRole('button', { name: 'Save my name' }));
     expect(track).toHaveBeenCalledTimes(2);
     expect(track).toHaveBeenLastCalledWith(
-      expect.objectContaining({ customer: 'amaris', label: 'Ada' }),
+      expect.objectContaining({ customer: 'rain', label: 'Ada' }),
     );
     expect(screen.getByText('Recorded.')).toBeVisible();
   });
 
   it('shows the film and the document links the share offered', () => {
-    const page = composePage({ customer: 'mantu', story: storySource(null) });
+    const page = composePage({ customer: 'rain', story: storySource(null) });
     expect(page).not.toBeNull();
     if (!page) return;
     const offer = shareOffer({ token: 'tok', download: true, videos: page.videos });
     const view = renderWithProviders(
-      <CustomerLanding slug="mantu" page={page} documents={offer.documents} onTrack={vi.fn()} />,
+      <CustomerLanding slug="rain" page={page} documents={offer.documents} onTrack={vi.fn()} />,
     );
     const films = [...document.querySelectorAll('[data-offer="film"]')].map((node) =>
       node.getAttribute('src'),
@@ -403,7 +376,7 @@ describe('cookie gate', () => {
     view.unmount();
     const quiet = shareOffer({ token: 'tok', download: false, videos: page.videos });
     renderWithProviders(
-      <CustomerLanding slug="mantu" page={page} documents={quiet.documents} onTrack={vi.fn()} />,
+      <CustomerLanding slug="rain" page={page} documents={quiet.documents} onTrack={vi.fn()} />,
     );
     expect(document.querySelectorAll('[data-offer="document"]')).toHaveLength(0);
   });

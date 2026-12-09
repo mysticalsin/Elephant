@@ -20,13 +20,13 @@ describe('landing page studio', () => {
   it('says when a recipient is not an email address', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['not-an-email'], expiresAt },
     });
     expect(created.status).toBe(400);
     expect(await created.json()).toMatchObject({ error: { message: 'Enter an email address' } });
-    const empty = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const empty = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: [], expiresAt },
     });
@@ -36,7 +36,7 @@ describe('landing page studio', () => {
   it('does not store an asset path on an anonymized share', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
@@ -49,7 +49,7 @@ describe('landing page studio', () => {
     expect(await created.json()).toMatchObject({
       error: { message: 'An anonymized page cannot use a Vision asset path.' },
     });
-    const plain = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const plain = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
@@ -64,12 +64,12 @@ describe('landing page studio', () => {
   it('does not store a film that names the customer on an anonymized share', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
         expiresAt,
-        film: 'https://cdn.example/amaris.mp4',
+        film: 'https://cdn.example/rain.mp4',
         anonymized: true,
       },
     });
@@ -77,27 +77,27 @@ describe('landing page studio', () => {
     expect(await created.json()).toMatchObject({
       error: { message: 'An anonymized page cannot use a film that names the customer.' },
     });
-    const encoded = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const encoded = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
         expiresAt,
-        film: 'https://cdn.example/%61maris.mp4',
+        film: 'https://cdn.example/%72ain.mp4',
         anonymized: true,
       },
     });
     expect(encoded.status).toBe(400);
-    const plain = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const plain = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
         expiresAt,
-        film: 'https://cdn.example/amaris.mp4',
+        film: 'https://cdn.example/rain.mp4',
         anonymized: false,
       },
     });
     expect(plain.status).toBe(201);
-    const kept = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const kept = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
@@ -107,22 +107,22 @@ describe('landing page studio', () => {
       },
     });
     expect(kept.status).toBe(201);
-    const montu = await call(app, 'POST', '/api/landing-pages/mantu/shares', {
+    const namedReel = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
         expiresAt,
-        film: 'https://cdn.example/mantu-reel.mp4',
+        film: 'https://cdn.example/rain-reel.mp4',
         anonymized: true,
       },
     });
-    expect(montu.status).toBe(400);
+    expect(namedReel.status).toBe(400);
   });
 
   it('does not name the customer before an anonymized share is opened', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt, anonymized: true },
     });
@@ -132,22 +132,22 @@ describe('landing page studio', () => {
     const live = await call(app, 'GET', `/api/public/d/${token}`);
     expect(live.status).toBe(200);
     const preview = await live.json();
-    expect(JSON.stringify(preview).toLowerCase()).not.toContain('amaris');
+    expect(JSON.stringify(preview).toLowerCase()).not.toContain('rain');
     expect(preview).toMatchObject({ page: '' });
-    const named = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const named = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt, anonymized: false },
     });
     const namedBody = (await named.json()) as { url: string };
     const namedToken = namedBody.url.split('/d/')[1] ?? '';
     const namedLive = await call(app, 'GET', `/api/public/d/${namedToken}`);
-    expect(await namedLive.json()).toMatchObject({ page: 'amaris' });
+    expect(await namedLive.json()).toMatchObject({ page: 'rain' });
   });
 
   it('does not name the customer on an anonymized download', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
@@ -173,8 +173,8 @@ describe('landing page studio', () => {
     const file = await call(app, 'GET', `/api/public/d/${token}/txt`, { cookie });
     expect(file.status).toBe(200);
     expect(file.headers.get('content-disposition')).toBe('attachment; filename="landing.txt"');
-    expect((await file.text()).toLowerCase()).not.toContain('amaris');
-    const named = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    expect((await file.text()).toLowerCase()).not.toContain('rain');
+    const named = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['bea@example.com'],
@@ -200,14 +200,14 @@ describe('landing page studio', () => {
       cookie: namedCookie,
     });
     expect(namedFile.headers.get('content-disposition')).toBe(
-      'attachment; filename="amaris-landing.txt"',
+      'attachment; filename="rain-landing.txt"',
     );
   });
 
   it('does not name the customer in an opened anonymized document', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt, anonymized: true },
     });
@@ -227,7 +227,7 @@ describe('landing page studio', () => {
     const view = await call(app, 'GET', `/api/public/d/${token}/view`, { cookie });
     expect(view.status).toBe(200);
     const opened = (await view.json()) as { page: { slug: string; anonymized: boolean } };
-    expect(JSON.stringify(opened).toLowerCase()).not.toContain('amaris');
+    expect(JSON.stringify(opened).toLowerCase()).not.toContain('rain');
     expect(opened.page.anonymized).toBe(true);
     expect(opened.page.slug).toBe('');
   });
@@ -250,23 +250,23 @@ describe('landing page studio', () => {
 
     expect(
       (
-        await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+        await call(app, 'POST', '/api/landing-pages/rain/shares', {
           json: { recipientEmails: ['ada@example.com'], expiresAt },
         })
       ).status,
     ).toBe(401);
     expect(
       (
-        await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+        await call(app, 'POST', '/api/landing-pages/rain/shares', {
           cookie: member.cookie,
           json: { recipientEmails: ['ada@example.com'], expiresAt },
         })
       ).status,
     ).toBe(404);
-    expect((await call(app, 'GET', '/api/landing-pages/amaris/docx')).status).toBe(401);
-    expect((await call(app, 'GET', '/api/landing-pages/amaris/txt')).status).toBe(401);
+    expect((await call(app, 'GET', '/api/landing-pages/rain/docx')).status).toBe(401);
+    expect((await call(app, 'GET', '/api/landing-pages/rain/txt')).status).toBe(401);
 
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['Ada@Example.com'],
@@ -284,8 +284,8 @@ describe('landing page studio', () => {
     const live = await call(app, 'GET', `/api/public/d/${token}`);
     expect(live.status).toBe(200);
     expect(await live.json()).toMatchObject({
-      title: 'The film stays in the room.',
-      page: 'amaris',
+      title: 'Watch the operations review before the bid.',
+      page: 'rain',
       passwordRequired: false,
     });
 
@@ -298,7 +298,7 @@ describe('landing page studio', () => {
     expect(revoked.status).toBe(404);
     expect(await revoked.json()).toEqual(await unknown.json());
 
-    const again = await call(app, 'POST', '/api/landing-pages/mantu/shares', {
+    const again = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['ada@example.com'],
@@ -308,14 +308,14 @@ describe('landing page studio', () => {
       },
     });
     const second = (await again.json()) as { url: string };
-    const montu = second.url.split('/d/')[1] ?? '';
-    const asked = await call(app, 'POST', `/api/public/d/${montu}/otp/request`, {
+    const shareToken = second.url.split('/d/')[1] ?? '';
+    const asked = await call(app, 'POST', `/api/public/d/${shareToken}/otp/request`, {
       json: { email: 'ada@example.com' },
     });
     expect(asked.status).toBe(202);
     const messages = await devOutbox.listLatest(deps.db, 5, { to: 'ada@example.com' });
     const code = codeFrom(messages[0]?.text ?? '');
-    const verified = await call(app, 'POST', `/api/public/d/${montu}/otp/verify`, {
+    const verified = await call(app, 'POST', `/api/public/d/${shareToken}/otp/verify`, {
       json: { email: 'ada@example.com', code },
     });
     expect(verified.status).toBe(200);
@@ -323,35 +323,35 @@ describe('landing page studio', () => {
     expect(setCookie).toContain('Path=/api/public/d');
     expect(setCookie).not.toMatch(/Path=\/;/);
     const cookie = setCookie.split(';')[0] ?? '';
-    const view = await call(app, 'GET', `/api/public/d/${montu}/view`, { cookie });
+    const view = await call(app, 'GET', `/api/public/d/${shareToken}/view`, { cookie });
     expect(view.status).toBe(200);
     const viewed = (await view.json()) as {
       page: { name: string; anonymized: boolean };
       download: boolean;
     };
-    expect(viewed.page.name).toBe('Mantu');
+    expect(viewed.page.name).toBe('Rain');
     expect(viewed.page.anonymized).toBe(false);
     expect(viewed.download).toBe(false);
-    const blocked = await call(app, 'GET', `/api/public/d/${montu}/docx`, { cookie });
+    const blocked = await call(app, 'GET', `/api/public/d/${shareToken}/docx`, { cookie });
     expect(blocked.status).toBe(403);
-    const blockedText = await call(app, 'GET', `/api/public/d/${montu}/txt`, { cookie });
+    const blockedText = await call(app, 'GET', `/api/public/d/${shareToken}/txt`, { cookie });
     expect(blockedText.status).toBe(403);
 
-    const plain = await call(app, 'GET', `/api/public/d/${montu}/view`);
+    const plain = await call(app, 'GET', `/api/public/d/${shareToken}/view`);
     expect(plain.status).toBe(401);
-    const file = await call(app, 'GET', '/api/landing-pages/amaris/docx', { cookie: admin.cookie });
+    const file = await call(app, 'GET', '/api/landing-pages/rain/docx', { cookie: admin.cookie });
     expect(file.status).toBe(200);
     expect(file.headers.get('content-type')).toBe(DOCX);
     expect(await parseDocument(new Uint8Array(await file.arrayBuffer()), DOCX)).toContain(
-      'The film stays in the room.',
+      'Watch the operations review before the bid.',
     );
-    const text = await call(app, 'GET', '/api/landing-pages/amaris/txt', { cookie: admin.cookie });
+    const text = await call(app, 'GET', '/api/landing-pages/rain/txt', { cookie: admin.cookie });
     expect(text.status).toBe(200);
     expect(text.headers.get('content-type')).toContain('text/plain');
     const words = await text.text();
-    expect(words).toContain('The film stays in the room.');
+    expect(words).toContain('Watch the operations review before the bid.');
     expect(words).not.toContain('<');
-    const listed = await call(app, 'GET', '/api/landing-pages/mantu/shares', {
+    const listed = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const shares = (await listed.json()) as {
@@ -361,7 +361,7 @@ describe('landing page studio', () => {
     expect(shares.shares[0]?.film).toBe('https://cdn.example/chosen.mp4');
     expect(shares.shares[0]).not.toHaveProperty('passwordHash');
     expect((shares.shares[0] as { password?: boolean }).password).toBe(false);
-    const locked = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const locked = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: {
         recipientEmails: ['bea@example.com'],
@@ -371,7 +371,7 @@ describe('landing page studio', () => {
       },
     });
     expect(locked.status).toBe(201);
-    const lockedList = await call(app, 'GET', '/api/landing-pages/amaris/shares', {
+    const lockedList = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const lockedShares = (await lockedList.json()) as {
@@ -389,18 +389,18 @@ describe('landing page studio', () => {
       },
     );
     expect(reveal.status).toBe(200);
-    expect(((await reveal.json()) as { url: string }).url).toContain(`/d/${montu}`);
+    expect(((await reveal.json()) as { url: string }).url).toContain(`/d/${shareToken}`);
   });
 
   it('does not return the link after the share is revoked', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt },
     });
     expect(created.status).toBe(201);
-    const listed = await call(app, 'GET', '/api/landing-pages/amaris/shares', {
+    const listed = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const id = ((await listed.json()) as { shares: { id: string }[] }).shares[0]?.id ?? '';
@@ -418,24 +418,24 @@ describe('landing page studio', () => {
     expect(dead.status).toBe(404);
   });
 
-  it('places the supplied Mantu mark in the named document', async () => {
+  it('places the supplied Rain mark in the named document', async () => {
     const mark = Uint8Array.from([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x4d, 0x41, 0x52, 0x4b,
     ]);
     const markedDeps = testDeps({ landingMark: async () => mark });
     const marked = testApp(markedDeps);
     const admin = await signedIn(markedDeps, 'admin');
-    const mantu = await call(marked, 'GET', '/api/landing-pages/mantu/pptx', {
+    const rain = await call(marked, 'GET', '/api/landing-pages/rain/pptx', {
       cookie: admin.cookie,
     });
-    expect(mantu.status).toBe(200);
-    expect(containsBytes(new Uint8Array(await mantu.arrayBuffer()), mark)).toBe(true);
-    const amaris = await call(marked, 'GET', '/api/landing-pages/amaris/pptx', {
+    expect(rain.status).toBe(200);
+    expect(containsBytes(new Uint8Array(await rain.arrayBuffer()), mark)).toBe(true);
+    const hidden = await call(marked, 'GET', '/api/landing-pages/rain/pptx?anon=1', {
       cookie: admin.cookie,
     });
-    expect(amaris.status).toBe(200);
-    expect(containsBytes(new Uint8Array(await amaris.arrayBuffer()), mark)).toBe(false);
-    const word = await call(marked, 'GET', '/api/landing-pages/mantu/docx', {
+    expect(hidden.status).toBe(200);
+    expect(containsBytes(new Uint8Array(await hidden.arrayBuffer()), mark)).toBe(false);
+    const word = await call(marked, 'GET', '/api/landing-pages/rain/docx', {
       cookie: admin.cookie,
     });
     expect(word.status).toBe(200);
@@ -461,15 +461,15 @@ describe('landing page studio', () => {
     const filmBytes = await readLandingAsset(async (url) => {
       filmUrl = url;
       return new Response(Uint8Array.from([9]));
-    }, '/landings/mantu.mp4');
-    expect(filmUrl).toBe('https://vision.local/landings/mantu.mp4');
+    }, '/landings/rain.mp4');
+    expect(filmUrl).toBe('https://vision.local/landings/rain.mp4');
     expect(filmBytes).toEqual(Uint8Array.from([9]));
     let stillUrl = '';
     const stillBytes = await readLandingAsset(async (url) => {
       stillUrl = url;
       return new Response(Uint8Array.from([8]));
-    }, '/landings/mantu.jpg');
-    expect(stillUrl).toBe('https://vision.local/landings/mantu.jpg');
+    }, '/landings/rain.jpg');
+    expect(stillUrl).toBe('https://vision.local/landings/rain.jpg');
     expect(stillBytes).toEqual(Uint8Array.from([8]));
   });
 
@@ -481,18 +481,18 @@ describe('landing page studio', () => {
     const filmedDeps = testDeps({
       landingAsset: async (path) => {
         asked.push(path);
-        return path === '/landings/mantu.mp4' ? film : null;
+        return path === '/landings/rain.mp4' ? film : null;
       },
     });
     const filmed = testApp(filmedDeps);
     const admin = await signedIn(filmedDeps, 'admin');
-    const deck = await call(filmed, 'GET', '/api/landing-pages/mantu/pptx', {
+    const deck = await call(filmed, 'GET', '/api/landing-pages/rain/pptx', {
       cookie: admin.cookie,
     });
     expect(deck.status).toBe(200);
     expect(containsBytes(new Uint8Array(await deck.arrayBuffer()), film)).toBe(true);
-    expect(asked).toEqual(['/landings/mantu.mp4', '/landings/mantu.jpg']);
-    const hidden = await call(filmed, 'GET', '/api/landing-pages/mantu/pptx?anon=1', {
+    expect(asked).toEqual(['/landings/rain.mp4', '/landings/rain.jpg']);
+    const hidden = await call(filmed, 'GET', '/api/landing-pages/rain/pptx?anon=1', {
       cookie: admin.cookie,
     });
     expect(hidden.status).toBe(200);
@@ -501,10 +501,10 @@ describe('landing page studio', () => {
 
   it('returns the landing side files to staff', async () => {
     const admin = await signedIn(deps, 'admin');
-    expect((await call(app, 'GET', '/api/landing-pages/mantu/pack')).status).toBe(401);
-    const mantu = await call(app, 'GET', '/api/landing-pages/mantu/pack', { cookie: admin.cookie });
-    expect(mantu.status).toBe(200);
-    const body = (await mantu.json()) as {
+    expect((await call(app, 'GET', '/api/landing-pages/rain/pack')).status).toBe(401);
+    const rain = await call(app, 'GET', '/api/landing-pages/rain/pack', { cookie: admin.cookie });
+    expect(rain.status).toBe(200);
+    const body = (await rain.json()) as {
       artifacts: {
         'design-tokens': { accent: string };
         'qa-report': { passed: boolean };
@@ -516,27 +516,21 @@ describe('landing page studio', () => {
     expect(packed).not.toContain('Visual Critic');
     expect(packed).not.toContain('UX Architect');
     expect(packed).not.toContain('Frontend Builder');
-    expect(body.artifacts['design-tokens'].accent).toBe('#6600AE');
+    expect(body.artifacts['design-tokens'].accent).toBe('#243843');
     expect(body.artifacts['qa-report'].passed).toBe(true);
-    expect(body.artifacts['recon-report'].customer).toBe('Mantu');
-    const amaris = await call(app, 'GET', '/api/landing-pages/amaris/pack', {
-      cookie: admin.cookie,
-    });
-    expect(amaris.status).toBe(200);
-    const painted = (await amaris.json()) as { artifacts: { 'design-tokens': { accent: string } } };
-    expect(painted.artifacts['design-tokens'].accent).toBe('#1C2567');
+    expect(body.artifacts['recon-report'].customer).toBe('Rain');
   });
 
   it('tells staff when someone outside the recipient list opened the document', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/mantu/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt },
     });
     expect(created.status).toBe(201);
     const token = ((await created.json()) as { url: string }).url.split('/d/')[1] ?? '';
-    const before = await call(app, 'GET', '/api/landing-pages/mantu/shares', {
+    const before = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const quiet = (await before.json()) as { shares: { forwarded?: number; opens: number }[] };
@@ -554,7 +548,7 @@ describe('landing page studio', () => {
     expect(verified.status).toBe(200);
     const cookie = (verified.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
     expect((await call(app, 'GET', `/api/public/d/${token}/view`, { cookie })).status).toBe(200);
-    const listed = await call(app, 'GET', '/api/landing-pages/mantu/shares', {
+    const listed = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const body = (await listed.json()) as { shares: { forwarded?: number; opens: number }[] };
@@ -565,7 +559,7 @@ describe('landing page studio', () => {
   it('names the address that opened the document', async () => {
     const admin = await signedIn(deps, 'admin');
     const expiresAt = NOW + 7 * 24 * 60 * 60 * 1000;
-    const created = await call(app, 'POST', '/api/landing-pages/amaris/shares', {
+    const created = await call(app, 'POST', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
       json: { recipientEmails: ['ada@example.com'], expiresAt },
     });
@@ -583,7 +577,7 @@ describe('landing page studio', () => {
     expect(verified.status).toBe(200);
     const cookie = (verified.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
     expect((await call(app, 'GET', `/api/public/d/${token}/view`, { cookie })).status).toBe(200);
-    const listed = await call(app, 'GET', '/api/landing-pages/amaris/shares', {
+    const listed = await call(app, 'GET', '/api/landing-pages/rain/shares', {
       cookie: admin.cookie,
     });
     const body = (await listed.json()) as {
@@ -624,7 +618,7 @@ describe('landing page studio', () => {
       cookie: admin.cookie,
     });
     expect(JSON.stringify(await again.json())).toBe('{"saved":true}');
-    const pack = await call(keyedApp, 'GET', '/api/landing-pages/mantu/pack', {
+    const pack = await call(keyedApp, 'GET', '/api/landing-pages/rain/pack', {
       cookie: admin.cookie,
     });
     const packed = JSON.stringify(await pack.json());
@@ -640,7 +634,7 @@ describe('landing page studio', () => {
     const header = new Headers();
     const vote = await askLandingModel(
       secret,
-      { name: 'Mantu', slug: 'mantu' },
+      { name: 'Rain', slug: 'rain' },
       async (_url, init) => {
         new Headers(init?.headers).forEach((value, name) => header.set(name, value));
         return new Response(JSON.stringify({ content: [{ text: 'yes' }] }), { status: 200 });
@@ -648,11 +642,11 @@ describe('landing page studio', () => {
     );
     expect(vote).toBe(true);
     expect(header.get('x-api-key')).toBe(secret);
-    const refused = await askLandingModel(secret, { name: 'Mantu', slug: 'mantu' }, async () => {
+    const refused = await askLandingModel(secret, { name: 'Rain', slug: 'rain' }, async () => {
       return new Response(JSON.stringify({ content: [{ text: 'no' }] }), { status: 200 });
     });
     expect(refused).toBe(false);
-    const quiet = await askLandingModel(secret, { name: 'Mantu', slug: 'mantu' }, async () => {
+    const quiet = await askLandingModel(secret, { name: 'Rain', slug: 'rain' }, async () => {
       return new Response(JSON.stringify({ content: [{ text: `no ${secret}` }] }), { status: 200 });
     });
     expect(quiet).toBeNull();

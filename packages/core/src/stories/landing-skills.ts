@@ -1,14 +1,14 @@
-import { AMARIS_WORDMARK, MANTU_WORDMARK } from './landing-pack.js';
+import { RAIN_WORDMARK } from './landing-pack.js';
 
 /** The seeded cinematic landing skill. Staff can select it or add their own. */
-export const CINEMATIC_LANDING_SKILL_ID = 'mantu-amaris-cinematic-landings';
+export const CINEMATIC_LANDING_SKILL_ID = 'rain-cinematic-landings';
 
 export interface LandingSkillLayout {
   font: string;
   hero: string;
   cta: string;
   rhythm: readonly string[];
-  logos: { readonly mantu: string; readonly amaris: string };
+  logos: { readonly rain: string };
   antiPatterns: readonly string[];
 }
 
@@ -33,11 +33,11 @@ export interface LandingSkillStore {
 }
 
 const CINEMATIC_LAYOUT: LandingSkillLayout = {
-  font: 'Space Grotesk',
+  font: 'Bricolage Grotesque',
   hero: 'full-bleed wash or photograph',
-  cta: 'round gold primary, ghost secondary',
+  cta: 'round lime primary, ghost secondary',
   rhythm: ['hero', 'film', 'proof', 'mosaic', 'close'],
-  logos: { mantu: MANTU_WORDMARK, amaris: AMARIS_WORDMARK },
+  logos: { rain: RAIN_WORDMARK },
   antiPatterns: [
     'invented monogram',
     'beige video player',
@@ -48,11 +48,11 @@ const CINEMATIC_LAYOUT: LandingSkillLayout = {
 };
 
 const CINEMATIC_PROMPT = [
-  'Apply the mantu-amaris-cinematic-landings craft.',
+  'Apply the rain-cinematic-landings craft.',
   'Write like a premium event microsite: one recipient, cinematic, editorial.',
-  'Space Grotesk. Full-bleed hero. Gold primary action and a ghost secondary.',
+  'Bricolage Grotesque. Full-bleed hero. Lime primary action and a ghost secondary.',
   'Rhythm is dark hero, dedicated film band, light proof, dark close.',
-  'Mantu pages use the official white wordmark. Amaris pages use the official Amaris Consulting lockup that already says Part of Mantu.',
+  'Rain pages use the official Elephant mark.',
   'Do not invent a monogram, a beige player, or an empty black poster.',
   'The skill changes tone and structure only. Every claim stays inside the briefing.',
 ].join(' ');
@@ -60,8 +60,8 @@ const CINEMATIC_PROMPT = [
 export function cinematicLandingSkill(): LandingSkill {
   return {
     id: CINEMATIC_LANDING_SKILL_ID,
-    name: 'Mantu and Amaris cinematic landings',
-    summary: 'Beyond the Data and Merci Second Brain craft for generated bid pages.',
+    name: 'Rain cinematic landings',
+    summary: 'Editorial cinematic craft for generated Rain bid pages.',
     prompt: CINEMATIC_PROMPT,
     builtin: true,
     layout: CINEMATIC_LAYOUT,

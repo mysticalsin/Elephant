@@ -1,21 +1,37 @@
 // Applies the saved theme before first paint so there is no flash. External file: the CSP forbids inline scripts.
 (function () {
   var theme = 'system';
+  var accent = 'forest';
+  var density = 'comfortable';
   try {
     var saved = localStorage.getItem('vision-theme');
     if (saved === 'light' || saved === 'dark' || saved === 'system') theme = saved;
+    var savedAccent = localStorage.getItem('elephant-accent');
+    if (
+      savedAccent === 'forest' ||
+      savedAccent === 'graphite' ||
+      savedAccent === 'teal' ||
+      savedAccent === 'slate'
+    ) {
+      accent = savedAccent;
+    }
+    var savedDensity = localStorage.getItem('elephant-density');
+    if (savedDensity === 'comfortable' || savedDensity === 'compact') {
+      density = savedDensity;
+    }
   } catch {
-    /* storage unavailable: follow the system */
+    /* storage unavailable: follow defaults */
   }
   var dark =
     theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   var root = document.documentElement;
   root.classList.toggle('dark', dark);
+  root.dataset.accent = accent;
+  root.dataset.density = density;
   // Tokens from tokens.css. The module stylesheet has not loaded yet.
-  // color-scheme alone turns the UA link colour to #9e9eff on the white canvas.
-  var bg = dark ? '#17121a' : '#f4f1f6';
-  var fg = dark ? '#f4f1f6' : '#17121a';
-  var link = dark ? '#c9a3f0' : '#6600ae';
+  var bg = dark ? '#1a1a19' : '#fbfaf8';
+  var fg = dark ? '#eceae5' : '#1d1c1a';
+  var link = dark ? '#71cb99' : '#174e43';
   root.style.colorScheme = dark ? 'dark' : 'light';
   root.style.backgroundColor = bg;
   root.style.color = fg;

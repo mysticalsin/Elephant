@@ -46,13 +46,13 @@ describe('landing-blueprint catalog & slug generation', () => {
   });
 
   it('builds lowercase URL-safe slugs capped at 64 chars and never emits montu', () => {
-    const slug = makeLandingSlug('mantu', 'Helios Logistics — Q4 Warehouse Review!', '01J9XYZ');
+    const slug = makeLandingSlug('rain', 'Helios Logistics — Q4 Warehouse Review!', '01J9XYZ');
     expect(slug).toMatch(/^[a-z0-9-]+$/);
     expect(slug.length).toBeLessThanOrEqual(64);
-    expect(slug).toBe('mantu-helios-logistics-q4-warehouse-review-01j9xyz');
+    expect(slug).toBe('rain-helios-logistics-q4-warehouse-review-01j9xyz');
 
     const longSlug = makeLandingSlug(
-      'amaris',
+      'rain',
       'Comprehensive Multi-Region Supply Chain Modernisation & Telemetry Transformation Dossier',
       '01j9abc12',
     );
@@ -62,7 +62,7 @@ describe('landing-blueprint catalog & slug generation', () => {
 
     const noMontu = makeLandingSlug('Montu', 'Montu Global Operations', 'montu99');
     expect(noMontu.toLowerCase()).not.toContain('montu');
-    expect(noMontu).toContain('mantu');
+    expect(noMontu).toContain('rain');
   });
 });
 
@@ -98,7 +98,7 @@ describe('rankVisionVideosForContext', () => {
     },
     {
       id: ULID_C,
-      title: 'Mantu Helios Logistics Case Film',
+      title: 'Rain Helios Logistics Case Film',
       summary: 'Named film misfiled under anonymised section.',
       section: 'anonymised',
       serviceLine: 'Operations',
@@ -117,7 +117,7 @@ describe('rankVisionVideosForContext', () => {
   it('ranks published Vision videos by multi-source relevance with human-readable reasons', () => {
     const ranked = rankVisionVideosForContext({
       candidates,
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Warehouse telemetry rollout and automation across distribution hubs.',
       proposal: {
@@ -146,7 +146,7 @@ describe('rankVisionVideosForContext', () => {
   it('strictly filters to section === anonymised and drops customer-named titles when anonymized', () => {
     const ranked = rankVisionVideosForContext({
       candidates,
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Warehouse automation and automated scanning walkthrough.',
       anonymized: true,
@@ -162,11 +162,11 @@ describe('rankVisionVideosForContext', () => {
 describe('scrubAnonymizedSpec & specToComposedPage', () => {
   it('strictly strips customer name, slug, montu, recipientCompany, non-anonymised videos, and customer URLs', () => {
     const { spec } = synthesizePersonalizedLanding({
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       recipientName: 'Claire Moreau',
       context:
-        'Mantu and Montu teams prepared a warehouse telemetry proposal for Helios Logistics led by Claire Moreau.',
+        'Rain and Montu teams prepared a warehouse telemetry proposal for Helios Logistics led by Claire Moreau.',
       news: [
         {
           title: 'Helios Logistics expands European hubs',
@@ -183,7 +183,7 @@ describe('scrubAnonymizedSpec & specToComposedPage', () => {
         {
           id: ULID_A,
           kind: 'library',
-          title: 'Mantu Warehouse Film for Helios Logistics',
+          title: 'Rain Warehouse Film for Helios Logistics',
           src: ULID_A,
           anonymized: false,
           customers: ['Helios Logistics'],
@@ -230,17 +230,16 @@ describe('scrubAnonymizedSpec & specToComposedPage', () => {
       sources: scrubbed.sources,
     }).toLowerCase();
 
-    expect(visibleText).not.toContain('mantu');
+    expect(visibleText).not.toContain('rain');
     expect(visibleText).not.toContain('montu');
-    expect(visibleText).not.toContain('amaris');
     expect(visibleText).not.toContain('helios');
     expect(visibleText).not.toContain('claire');
     expect(visibleText).not.toContain('moreau');
   });
 
   it('converts spec to ComposedPage compatible with landingOfficeDocument and reconLandingDocument', () => {
-    const mantuResult = synthesizePersonalizedLanding({
-      customer: 'mantu',
+    const rainResult = synthesizePersonalizedLanding({
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Cut dock turnaround by 34% across 14 European hubs within 12 weeks.',
       proposal: {
@@ -264,19 +263,19 @@ describe('scrubAnonymizedSpec & specToComposedPage', () => {
       ],
     });
 
-    const page = specToComposedPage(mantuResult.spec);
+    const page = specToComposedPage(rainResult.spec);
     const officeDoc = landingOfficeDocument(page, 'Confidential — Helios');
     expect(reconLandingDocument(page, officeDoc)).toEqual({ passed: true, findings: [] });
-    expect(officeDoc.companyLabel).toBe('Mantu');
+    expect(officeDoc.companyLabel).toBe('Rain');
     expect(officeDoc.images).toEqual([LANDING_MARK]);
     expect(officeDoc.theme).toEqual({
-      background: '#17121A',
-      highlight: '#F8F060',
+      background: '#16232A',
+      highlight: '#C7DF4E',
       ink: '#FFFFFF',
     });
 
     const anonResult = synthesizePersonalizedLanding({
-      customer: 'mantu',
+      customer: 'rain',
       recipientCompany: 'Helios Logistics',
       context: 'Cut dock turnaround by 34% across 14 European hubs.',
       anonymized: true,
@@ -287,7 +286,7 @@ describe('scrubAnonymizedSpec & specToComposedPage', () => {
     expect(anonOfficeDoc.companyLabel).toBe('Vision');
     expect(anonOfficeDoc.images).toEqual([]);
     expect(anonOfficeDoc.theme).toBeUndefined();
-    expect(JSON.stringify(anonPage).toLowerCase()).not.toContain('mantu');
+    expect(JSON.stringify(anonPage).toLowerCase()).not.toContain('rain');
     expect(JSON.stringify(anonPage).toLowerCase()).not.toContain('helios');
   });
 });

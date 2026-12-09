@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createMailer } from '@vision/cf';
 import {
-  MANTU_GROUP_SIGN_IN_DOMAINS,
+  RAIN_GROUP_SIGN_IN_DOMAINS,
   MailerDisabledError,
   ROLE_IDS,
   type Mailer,
@@ -181,9 +181,9 @@ describe('POST /api/auth/otp/request', () => {
     expect(await latestCode('owner.person@vision.invalid')).toMatch(/^\d{6}$/);
   });
 
-  it('lets every documented Mantu Group domain sign in and use the app', async () => {
+  it('lets every documented Rain domain sign in and use the app', async () => {
     const app = testApp({ clock });
-    for (const domain of MANTU_GROUP_SIGN_IN_DOMAINS) {
+    for (const domain of RAIN_GROUP_SIGN_IN_DOMAINS) {
       const email = `colleague@${domain}`;
       const { cookie } = await signIn(app, email);
       const me = await get(app, '/api/me', cookie);

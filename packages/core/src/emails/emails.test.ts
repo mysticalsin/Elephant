@@ -7,7 +7,7 @@ import { documentCodeEmail } from './document-code.js';
 import { viewerCodeEmail } from './viewer-code.js';
 
 const appOrigin = 'https://vision.example.com';
-const LOGO = `<img src="${appOrigin}/brand/logo-email.png" alt="Mantu" width="120">`;
+const LOGO = `<img src="${appOrigin}/brand/logo-email.png" alt="Rain" width="120">`;
 
 const invite = {
   appOrigin,
@@ -44,11 +44,11 @@ describe('shared layout', () => {
     const { html } = mail;
     expect(html).toContain(LOGO);
     expect(html).toMatch(/<table[^>]*role="presentation"/);
-    expect(html).toContain('#2B0058'); // dark purple header band
-    expect(html).toContain('#17121A'); // Mantu black text
-    expect(html).toContain('#F4F1F6'); // light background
-    expect(html).toContain("font-family:'Space Grotesk', Arial, sans-serif");
-    expect(html).toContain('Sent by Vision · Mantu Group');
+    expect(html).toContain('#16232A'); // Averse header and text
+    expect(html).toContain('#5B6B70'); // Ardoise muted text
+    expect(html).toContain('#E9EEEA'); // Bruine light background
+    expect(html).toContain("font-family:'Bricolage Grotesque', 'Inter', Arial, sans-serif");
+    expect(html).toContain('Sent by Elephant · Rain');
     expect(html).not.toMatch(/<style|<script|<link/i);
   });
 
@@ -63,7 +63,7 @@ describe('shared layout', () => {
     (_name, mail) => {
       expect(mail.text).not.toMatch(/<[a-z/][^>]*>/i);
       expect(mail.text).not.toContain('&amp;');
-      expect(mail.text).toContain('Sent by Vision · Mantu Group');
+      expect(mail.text).toContain('Sent by Elephant · Rain');
       expect(mail.text.length).toBeGreaterThan(40);
     },
   );
@@ -138,7 +138,7 @@ describe('shareInviteEmail', () => {
 
   it('has a Watch now button pointing at the link', () => {
     expect(mail.html).toMatch(new RegExp(`<a href="${invite.link}"[^>]*>\\s*Watch now\\s*</a>`));
-    expect(mail.html).toContain('#6600AE');
+    expect(mail.html).toContain('#16232A');
     expect(mail.text).toContain('Watch now');
     expect(mail.text).toContain(invite.link);
   });

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Clapperboard, ListChecks, TriangleAlert } from 'lucide-react';
 import { Link, Navigate } from 'react-router';
+import { ElephantCommandCenter } from '@/components/gtm/ElephantCommandCenter';
 import { Hero, HeroSkeleton } from '@/components/library/Hero';
 import { RailSkeleton, VideoRail } from '@/components/library/Rail';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { firstPlace } from '@/components/shell/nav';
 import { api } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { useLibraryRails, useVideoList } from '@/lib/library';
+import { useViewerMeta } from '@/lib/viewer';
 
 const RAIL_SIZE = 12;
 
@@ -35,13 +37,6 @@ function emptyLibraryCue(sections: readonly string[]): {
       description:
         'Nothing is published yet. You can open Knowledge, and videos show up here after an admin publishes them.',
       action: { href: '/knowledge', label: 'Open Knowledge' },
-    };
-  }
-  if (sections.includes('bid')) {
-    return {
-      description:
-        'Nothing is published yet. You can open the bid pipeline, and videos show up here after an admin publishes them.',
-      action: { href: '/bids', label: 'Open the bid pipeline' },
     };
   }
   return { description: 'Nothing is published yet. Ask an admin to publish a video.' };
@@ -112,22 +107,21 @@ function HomeRails({ featuredId }: { featuredId: string }) {
   );
 }
 
-/** The library: the latest video as a featured hero, then rails by recency, service line and section. */
-export default function HomePage() {
+/** Dedicated Vision video library view, usable directly at `/library` even when Macro Command Center owns `/`. */
+export function VisionLibraryView() {
   const me = useMe();
   const sections = me.data?.sections ?? [];
-  const library = { enabled: sections.includes('videos') };
-  const place = me.data && !library.enabled ? firstPlace(sections) : null;
-  const latest = useVideoList({ limit: 1 }, library.enabled);
+  const libraryEnabled = sections.includes('videos');
+  const latest = useVideoList({ limit: 1 }, libraryEnabled);
   const featured = latest.data?.items[0];
-  const canReview = me.data?.sections?.includes('platform.admin') === true;
-  const libraryEmpty = library.enabled && latest.isSuccess && !featured;
+  const canReview = sections.includes('platform.admin');
+  const libraryEmpty = libraryEnabled && latest.isSuccess && !featured;
   const unpublished = useUnpublished(libraryEmpty && canReview);
 
   let top;
-  if (me.isPending || (library.enabled && latest.isPending)) {
+  if (me.isPending || (libraryEnabled && latest.isPending)) {
     top = <HeroSkeleton />;
-  } else if (!library.enabled) {
+  } else if (!libraryEnabled) {
     top = null;
   } else if (latest.isError) {
     top = (
@@ -154,7 +148,7 @@ export default function HomePage() {
       />
     );
   } else if (!featured) {
-    const cue = emptyLibraryCue(me.data?.sections ?? []);
+    const cue = emptyLibraryCue(sections);
     top = (
       <EmptyState
         icon={Clapperboard}
@@ -173,13 +167,10 @@ export default function HomePage() {
     top = <Hero video={featured} />;
   }
 
-  // A person without the library is sent to their first section, such as /bids.
-  if (place) return <Navigate to={place} replace />;
-
   return (
     <>
-      <h1 className="sr-only">{library.enabled ? 'Library' : 'No access yet'}</h1>
-      {!library.enabled && me.data ? (
+      <h1 className="sr-only">{libraryEnabled ? 'Library' : 'No access yet'}</h1>
+      {!libraryEnabled && me.data ? (
         <EmptyState
           icon={Clapperboard}
           title="No access yet"
@@ -188,7 +179,32 @@ export default function HomePage() {
       ) : (
         top
       )}
-      {library.enabled && featured ? <HomeRails featuredId={featured.id} /> : null}
+      {libraryEnabled && featured ? <HomeRails featuredId={featured.id} /> : null}
     </>
   );
+}
+
+/** Home route: Macro Command Center when Elephant GTM runtime is active, otherwise Vision Library. */
+export default function HomePage() {
+  const me = useMe();
+  const sections = me.data?.sections ?? [];
+  const hasGtm = sections.includes('gtm.crm') || sections.includes('gtm.agent');
+  const meta = useViewerMeta(hasGtm);
+  const gtmRuntimeActive = Boolean(meta.data?.gtmRuntime) && hasGtm;
+  const waitingForGtmMeta = hasGtm && meta.isPending;
+
+  const libraryEnabled = sections.includes('videos');
+  const place =
+    me.data && !libraryEnabled && !waitingForGtmMeta && !gtmRuntimeActive
+      ? firstPlace(sections)
+      : null;
+
+  if (waitingForGtmMeta) {
+    return <HeroSkeleton />;
+  }
+  if (gtmRuntimeActive) {
+    return <ElephantCommandCenter />;
+  }
+  if (place) return <Navigate to={place} replace />;
+  return <VisionLibraryView />;
 }

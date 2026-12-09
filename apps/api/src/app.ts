@@ -3,11 +3,11 @@ import { bodyLimit } from 'hono/body-limit';
 import type { AppDeps } from './deps.js';
 import { requestContext } from './middleware/context.js';
 import { csrf } from './middleware/csrf.js';
-import { requireAdmin } from './middleware/auth.js';
+import { requireAdmin, requireUser } from './middleware/auth.js';
 import { jsonNotFound, onError } from './middleware/errors.js';
 import { loadSession } from './middleware/session.js';
 import { createSecurityHeaders } from './middleware/security-headers.js';
-import { isApiPath, isAssetPath, isInternalPath, isPlayPath } from './paths.js';
+import { isApiPath, isAssetPath, isBridgePath, isInternalPath, isPlayPath } from './paths.js';
 import { adminAnalysisRoutes } from './routes/admin-analysis.js';
 import { adminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { adminDocumentRoutes } from './routes/admin-documents.js';
@@ -23,8 +23,8 @@ import { adminUploadRoutes } from './routes/admin-uploads.js';
 import { adminAccessRoutes } from './routes/admin-access.js';
 import { adminUserRoutes } from './routes/admin-users.js';
 import { adminVideoRoutes } from './routes/admin-videos.js';
-import { bidRoutes } from './routes/bids.js';
 import { authRoutes } from './routes/auth.js';
+import { claudeMcpRoutes } from './routes/claude-mcp.js';
 import { devRoutes } from './routes/dev.js';
 import { healthRoutes } from './routes/health.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
@@ -32,24 +32,22 @@ import { landingFactoryRoutes } from './routes/landing-factory.js';
 import { landingOpenRoutes } from './routes/landing-opens.js';
 import { landingPageRoutes } from './routes/landing-pages.js';
 import { libraryRoutes } from './routes/library.js';
+import { linkedinBridgePublicRoutes } from './routes/linkedin-bridge-public.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { platformRoutes } from './routes/platform.js';
 import { playbackRoutes } from './routes/playback.js';
 import { dealRoomRoutes } from './routes/deal-rooms.js';
 import { documentRoutes } from './routes/documents.js';
-import { factoryRoutes } from './routes/factory.js';
-import { growthRoutes } from './routes/growth.js';
-import { gtmRoutes } from './routes/gtm.js';
-import { intentRoutes } from './routes/intent.js';
+import { gtmV2ProxyRoutes } from './routes/gtm-v2-proxy.js';
+import { publicBookingRoutes } from './routes/public-booking.js';
 import { publicDealRoomRoutes } from './routes/public-deal-rooms.js';
 import { publicDocumentRoutes } from './routes/public-documents.js';
-import { publicGrowthRoutes } from './routes/public-growth.js';
 import { publicGtmRoutes } from './routes/public-gtm.js';
-import { publicIntentRoutes } from './routes/public-intent.js';
 import { publicShareRoutes } from './routes/public-share.js';
-import { publicVelocityRoutes } from './routes/public-velocity.js';
+import { publicSignRoutes } from './routes/public-sign.js';
+import { publicStudioLandingRoutes } from './routes/public-studio-landings.js';
 import { shareRoutes } from './routes/shares.js';
-import { velocityRoutes } from './routes/velocity.js';
+import { createRequestTracer } from './gtm-embedded/invariants.js';
 import type { AppEnv } from './types.js';
 
 /**
@@ -68,7 +66,15 @@ const UPLOAD_COMPLETE_PATH = /^\/api\/admin\/uploads\/[^/]+\/complete$/;
 const UPLOAD_COMPLETE_BODY_BYTES = 512 * 1024;
 const KNOWLEDGE_UPLOAD_PATH = '/api/admin/knowledge/items';
 const LANDING_GENERATE_PATH = '/api/landing-pages/studio/generate';
-const BID_ASSET_PATH = /^\/api\/bids\/[0-9A-HJKMNP-TV-Z]{26}\/assets$/;
+const SIGN_ENVELOPE_PATH = /^\/api\/v2\/gtm\/sign\/envelopes(?:\/[^/]+)?$/;
+const PUBLIC_SIGN_COMPLETE_PATH = /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}\/complete$/;
+const STUDIO_LANDING_WRITE_PATH = /^\/api\/v2\/gtm\/landings(?:\/[^/]+)?$/;
+const AI_COMPLETE_PATH = '/api/v2/gtm/ai/complete';
+const AI_GENERATE_PATH = '/api/v2/gtm/ai/generate';
+const CLAUDE_VIDEO_EXPORT_PATH = '/api/v2/gtm/claude/videos/export';
+const CLAUDE_STORYBOARD_PATH = '/api/v2/gtm/claude/videos/storyboard';
+const OPS_RESTORE_PATH = '/api/v2/gtm/ops/restore';
+const MACRO_DOC_PATH = /^\/api\/v2\/gtm\/macro\/docs(?:\/[^/]+)?$/;
 const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
 const ASSET_BODY_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const jsonBodyLimit = bodyLimit({
@@ -80,6 +86,11 @@ const uploadCompleteBodyLimit = bodyLimit({
   maxSize: UPLOAD_COMPLETE_BODY_BYTES,
   onError: (c) =>
     c.json({ error: { code: 'payload_too_large', message: 'Request body is too large' } }, 413),
+});
+const backupRestoreBodyLimit = bodyLimit({
+  maxSize: KNOWLEDGE_BODY_BYTES,
+  onError: (c) =>
+    c.json({ error: { code: 'payload_too_large', message: 'Backup snapshot exceeds maximum restore size' } }, 413),
 });
 const knowledgeBodyLimit = bodyLimit({
   maxSize: KNOWLEDGE_BODY_BYTES,
@@ -105,7 +116,19 @@ export interface AppOptions {
 export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  app.use('*', createSecurityHeaders(deps.directUpload?.origin));
+  const gtmRuntimeActive =
+    deps.gtmV2Proxy?.embedded === true || Boolean(deps.gtmV2Proxy?.coreUrl);
+  const allowLocalLmStudio = deps.config.auth.privateOnly === true && gtmRuntimeActive;
+
+  app.use('*', createSecurityHeaders(deps.directUpload?.origin, { allowLocalLmStudio }));
+  app.use('*', async (c, next) => {
+    const tracer = createRequestTracer(c.req.header('X-Elephant-Trace-Id') ?? undefined);
+    await next();
+    if (isApiPath(c.req.path) || isBridgePath(c.req.path)) {
+      c.header('X-Elephant-Trace-Id', tracer.traceId);
+      c.header('Server-Timing', tracer.toServerTimingHeader());
+    }
+  });
   app.use('*', requestContext);
   app.use('*', csrf);
   app.use('/api/*', (c, next) => {
@@ -119,19 +142,73 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     }
     // The knowledge upload route applies its size cap after the per-user upload budget.
     if (c.req.method === 'POST' && c.req.path === KNOWLEDGE_UPLOAD_PATH) return next();
-    if (
-      c.req.method === 'POST' &&
-      (c.req.path === '/api/bids' || c.req.path === LANDING_GENERATE_PATH)
-    ) {
+    if (c.req.method === 'POST' && c.req.path === LANDING_GENERATE_PATH) {
       return knowledgeBodyLimit(c, next);
     }
-    if (c.req.method === 'POST' && BID_ASSET_PATH.test(c.req.path)) return assetBodyLimit(c, next);
+    if (c.req.method === 'POST' && c.req.path === CLAUDE_VIDEO_EXPORT_PATH) {
+      return knowledgeBodyLimit(c, next);
+    }
+    if (c.req.method === 'POST' && c.req.path === OPS_RESTORE_PATH) {
+      return backupRestoreBodyLimit(c, next);
+    }
+    if (
+      (c.req.method === 'POST' || c.req.method === 'PATCH') &&
+      SIGN_ENVELOPE_PATH.test(c.req.path)
+    ) {
+      return assetBodyLimit(c, next);
+    }
+    if (
+      (c.req.method === 'POST' && PUBLIC_SIGN_COMPLETE_PATH.test(c.req.path)) ||
+      ((c.req.method === 'POST' || c.req.method === 'PATCH') &&
+        (STUDIO_LANDING_WRITE_PATH.test(c.req.path) || MACRO_DOC_PATH.test(c.req.path))) ||
+      (c.req.method === 'POST' &&
+        (c.req.path === AI_COMPLETE_PATH ||
+          c.req.path === AI_GENERATE_PATH ||
+          c.req.path === CLAUDE_STORYBOARD_PATH))
+    ) {
+      return uploadCompleteBodyLimit(c, next);
+    }
     return jsonBodyLimit(c, next);
   });
+  app.use('/mcp', (c, next) =>
+    c.req.method === 'POST' ? knowledgeBodyLimit(c, next) : next(),
+  );
   const session = loadSession(deps);
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.
   app.use('/api/admin/*', requireAdmin);
+  if (deps.config.auth.privateOnly === true) {
+    // Private-only mode: every /api/public/* endpoint (except GET/HEAD /api/public/meta needed by
+    // /sign-in, and token/slug-scoped booking, signing, and published studio landings when Elephant
+    // GTM is active) fails closed with 401 unauthenticated unless a signed-in staff session is present.
+    app.use('/api/public/*', (c, next) => {
+      if (
+        (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+        c.req.path === '/api/public/meta'
+      ) {
+        return next();
+      }
+      const rawPathname = new URL(c.req.url).pathname;
+      const cleanPath =
+        !c.req.path.includes('..') && !/%(?:2e|2f|5c)/i.test(rawPathname);
+      if (gtmRuntimeActive && cleanPath) {
+        if (
+          /^\/api\/public\/book\/[^/]+(?:\/(?:hold|bookings(?:\/[^/]+\/(?:invite\.ics|reschedule|cancel))?))?$/.test(
+            c.req.path,
+          ) ||
+          /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}(?:\/(?:complete|sealed-pdf))?$/.test(
+            c.req.path,
+          ) ||
+          /^\/api\/public\/studio-landings\/[a-z0-9-]{3,80}(?:\/(?:lead|llms\.txt))?$/.test(
+            c.req.path,
+          )
+        ) {
+          return next();
+        }
+      }
+      return requireUser(c, next);
+    });
+  }
   app.onError(onError);
 
   app.route('/', healthRoutes(deps));
@@ -145,7 +222,6 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', adminTaxonomyRoutes(deps));
   app.route('/', adminUserRoutes(deps));
   app.route('/', adminAccessRoutes(deps));
-  app.route('/', bidRoutes(deps));
   app.route('/', adminSettingsRoutes(deps));
   app.route('/', adminConnectionRoutes(deps));
   app.route('/', adminKnowledgeRoutes(deps));
@@ -156,18 +232,16 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', shareRoutes(deps));
   app.route('/', documentRoutes(deps));
   app.route('/', dealRoomRoutes(deps));
-  app.route('/', gtmRoutes(deps));
-  app.route('/', intentRoutes(deps));
-  app.route('/', factoryRoutes(deps));
-  app.route('/', growthRoutes(deps));
-  app.route('/', velocityRoutes(deps));
+  app.route('/', claudeMcpRoutes(deps));
+  app.route('/', gtmV2ProxyRoutes(deps));
+  app.route('/', linkedinBridgePublicRoutes(deps));
   app.route('/', platformRoutes(deps));
+  app.route('/', publicBookingRoutes(deps));
+  app.route('/', publicSignRoutes(deps));
+  app.route('/', publicStudioLandingRoutes(deps));
   app.route('/', publicDocumentRoutes(deps));
   app.route('/', publicDealRoomRoutes(deps));
   app.route('/', publicGtmRoutes(deps));
-  app.route('/', publicIntentRoutes(deps));
-  app.route('/', publicGrowthRoutes(deps));
-  app.route('/', publicVelocityRoutes(deps));
   app.route('/', notificationRoutes(deps));
   app.route('/', playbackRoutes(deps));
   app.route('/', publicShareRoutes(deps));
@@ -183,6 +257,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     const isStaticRequest =
       !isApiPath(c.req.path) &&
       !isInternalPath(c.req.path) &&
+      !isBridgePath(c.req.path) &&
       (c.req.method === 'GET' || c.req.method === 'HEAD');
     if (!(options.assets && isStaticRequest)) return jsonNotFound(c);
     const asset = await options.assets(c.req.raw);

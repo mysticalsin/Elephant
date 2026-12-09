@@ -146,7 +146,7 @@ function TileView({ tile, data }: { tile: Tile; data: GlobalAnalytics | undefine
   );
 }
 
-/** How screenings are being used across Mantu, for a period. */
+/** How screenings are being used across Rain, for a period. */
 export default function AnalyticsPage() {
   const me = useMe();
   const [params, setParams] = useSearchParams();
@@ -191,7 +191,7 @@ export default function AnalyticsPage() {
     <>
       <PageHeader
         title="Analytics"
-        description="How screenings are used across Mantu. Each number says what it counts. The dates under the title are the period, and when the figures were read."
+        description="How screenings are used across Rain. Each number says what it counts. The dates under the title are the period, and when the figures were read."
         actions={
           <div
             role="group"

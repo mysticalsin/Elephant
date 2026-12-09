@@ -1,4 +1,4 @@
-import { MonitorPlay, Plus } from 'lucide-react';
+import { Activity, ArrowRight, Eye, Link2, MonitorPlay, Plus, Share2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import {
   isStatus,
@@ -14,11 +14,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
+import { formatNumber } from '@/lib/format';
 import { useShareList, type ListStatus, type ShareScope } from '@/lib/shares';
 
 export default function ScreeningsPage() {
   const me = useMe().data;
   const isAdmin = me?.sections?.includes('platform.admin') ?? false;
+  const canCreate = canOpenScreenings(me?.sections);
   const [params, setParams] = useSearchParams();
   const statusParam = params.get('status');
   const status: ListStatus = isStatus(statusParam) ? statusParam : 'active';
@@ -36,17 +38,24 @@ export default function ScreeningsPage() {
     setParams(search, { replace: true });
   };
 
+  const linksInView = list.items.length;
+  const totalOpens = list.items.reduce((sum, item) => sum + item.opens, 0);
+  const totalPlays = list.items.reduce((sum, item) => sum + item.plays, 0);
+  const totalViewers = list.items.reduce((sum, item) => sum + item.viewerCount, 0);
+  const activeCount = list.items.filter((item) => item.status === 'active').length;
+  const currentTabLabel = STATUS_TABS.find((t) => t.value === status)?.label ?? 'Active';
+
   return (
     <>
       <PageHeader
         title={scope === 'all' ? 'All screenings' : 'My screenings'}
         description={
           scope === 'all'
-            ? 'Every screening created at Mantu, with who has watched.'
+            ? 'Every screening created at Rain, with who has watched.'
             : 'The links you have shared, and who has watched them.'
         }
         actions={
-          canOpenScreenings(me?.sections) ? (
+          canCreate ? (
             <Button asChild>
               <Link to="/screenings/new">
                 <Plus aria-hidden="true" />
@@ -57,8 +66,88 @@ export default function ScreeningsPage() {
         }
       />
 
+      <section aria-label="Screenings summary" className="studio-stats mb-5">
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <Link2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Links in view
+          </span>
+          <span className="studio-stat-v">
+            {list.isPending ? '...' : formatNumber(linksInView)}
+          </span>
+          <span className="studio-stat-d">
+            {list.hasNextPage
+              ? 'More pages available'
+              : scope === 'all'
+                ? 'Workspace scope'
+                : 'Personal scope'}
+          </span>
+        </div>
+
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <Eye className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Total views
+          </span>
+          <span className="studio-stat-v">
+            {list.isPending ? '...' : formatNumber(totalOpens)}
+          </span>
+          <span className="studio-stat-d tabular-nums">
+            {formatNumber(totalPlays)} {totalPlays === 1 ? 'play' : 'plays'} ·{' '}
+            {formatNumber(totalViewers)} {totalViewers === 1 ? 'viewer' : 'viewers'}
+          </span>
+        </div>
+
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <Activity className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Active status
+          </span>
+          <span className="studio-stat-v">
+            {list.isPending
+              ? '...'
+              : status === 'active' || status === 'all'
+                ? formatNumber(activeCount)
+                : currentTabLabel}
+          </span>
+          <span className="studio-stat-d">
+            {status === 'all'
+              ? `${formatNumber(linksInView - activeCount)} expired or revoked`
+              : `Filter: ${currentTabLabel}`}
+          </span>
+        </div>
+
+        {canCreate ? (
+          <Link to="/screenings/new" className="studio-stat group text-foreground no-underline">
+            <span className="studio-stat-k">
+              <Share2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Quick share
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.01em] text-primary">
+              New screening
+              <ArrowRight
+                className="size-4 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+            </span>
+            <span className="studio-stat-d">Create tracked buyer link</span>
+          </Link>
+        ) : (
+          <div className="studio-stat">
+            <span className="studio-stat-k">
+              <Share2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Quick share
+            </span>
+            <span className="text-[15px] font-semibold tracking-[-0.01em] text-heading">
+              View only
+            </span>
+            <span className="studio-stat-d">Screenings access required</span>
+          </div>
+        )}
+      </section>
+
       <Tabs value={status} onValueChange={(v) => isStatus(v) && update({ status: v })}>
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <TabsList aria-label="Filter by status">
             {STATUS_TABS.map((t) => (
               <TabsTrigger key={t.value} value={t.value}>
@@ -68,11 +157,7 @@ export default function ScreeningsPage() {
           </TabsList>
 
           {isAdmin ? (
-            <div
-              role="group"
-              aria-label="Whose screenings"
-              className="inline-flex items-center gap-1 rounded-full bg-muted p-1"
-            >
+            <div role="group" aria-label="Whose screenings" className="studio-seg">
               {(
                 [
                   ['mine', 'Mine'],
@@ -83,13 +168,9 @@ export default function ScreeningsPage() {
                   key={value}
                   type="button"
                   aria-pressed={scope === value}
+                  data-active={scope === value ? 'true' : 'false'}
                   onClick={() => update({ scope: value })}
-                  className={cn(
-                    'inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-                    scope === value
-                      ? 'bg-card text-heading shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
+                  className="studio-seg-btn focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {label}
                 </button>
@@ -126,10 +207,36 @@ export default function ScreeningsPage() {
               }
             />
           ) : (
-            <>
-              <ShareTable items={list.items} showOwner={scope === 'all'} />
+            <div className="studio-panel overflow-hidden">
+              <div className="studio-panel-h justify-between border-b border-border">
+                <div className="flex items-center gap-2">
+                  <h2>{scope === 'all' ? 'Workspace screenings' : 'Your screenings'}</h2>
+                  <span className="inline-flex h-5 items-center rounded-[5px] border border-border bg-surface-subtle px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                    {formatNumber(linksInView)}
+                  </span>
+                </div>
+                <span className="studio-pill">
+                  <span
+                    className={cn(
+                      'studio-pill-dot',
+                      status === 'active'
+                        ? 'bg-[var(--studio-green)]'
+                        : status === 'expired'
+                          ? 'bg-[var(--studio-amber)]'
+                          : status === 'revoked'
+                            ? 'bg-[var(--studio-red)]'
+                            : 'bg-[var(--studio-gray)]',
+                    )}
+                    aria-hidden="true"
+                  />
+                  {currentTabLabel}
+                </span>
+              </div>
+              <div className="[&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none">
+                <ShareTable items={list.items} showOwner={scope === 'all'} />
+              </div>
               {list.hasNextPage ? (
-                <div className="mt-6 flex justify-center">
+                <div className="flex justify-center border-t border-divider bg-surface-subtle/50 px-4 py-3">
                   <Button
                     variant="secondary"
                     loading={list.isFetchingNextPage}
@@ -139,7 +246,7 @@ export default function ScreeningsPage() {
                   </Button>
                 </div>
               ) : null}
-            </>
+            </div>
           )}
         </TabsContent>
       </Tabs>

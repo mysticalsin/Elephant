@@ -19,7 +19,7 @@ Rules:
 - serviceLine, offer, useCases: for each, choose an exact value from the provided lists, or null when none clearly fits (useCases: an empty array). Never write a value that is not in the lists.
 - chapters: add a chapter only where the content changes topic. startMs is in milliseconds and must be within the video duration; the first chapter starts at 0. Order by startMs.
 - organizations: list each distinct organisation that is actually named in the content, once, with the earliest time (ms) it appears and its source ("speech" for the transcript, "screen" for on-screen text). Never list an organisation that is not named in the content.
-- isLikelyCustomer: true only for the client or company the work was done for. false for technology vendors, partners and Mantu Group entities (Mantu, Amaris, Pulsar, LittleBig Connection, Eleven, and similar).`;
+- isLikelyCustomer: true only for the client or company the work was done for. false for technology vendors, partners and Rain internal entities (Rain, Elephant, and similar).`;
 
 /**
  * Retry instruction after an answer failed validation. `problem` must only hold structured validation

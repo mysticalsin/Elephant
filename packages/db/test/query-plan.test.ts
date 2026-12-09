@@ -630,7 +630,7 @@ describe('batched repository loaders run in O(1) queries', () => {
       stmts.push(
         env.DB.prepare(
           `INSERT INTO landing_doc_shares (id, page_id, created_by, token_hash, token_enc, expires_at, created_at)
-           VALUES (?, 'mantu', ?, ?, ?, ?, ?)`,
+           VALUES (?, 'rain', ?, ?, ?, ?, ?)`,
         ).bind(id, admin.id, `hash-${i}`, `enc-${i}`, AT + 86_400_000, AT + i),
         env.DB.prepare(`INSERT INTO landing_doc_recipients (share_id, email) VALUES (?, ?)`).bind(
           id,
@@ -682,7 +682,7 @@ describe('batched repository loaders run in O(1) queries', () => {
       stmts.push(
         env.DB.prepare(
           `INSERT INTO bids (id, tenant_id, title, company, template_id, template_version, rfp_text, context, created_by, created_at, updated_at)
-           VALUES (?, 'mantu', ?, 'mantu', 'proposal-v1', 1, 'rfp', 'ctx', ?, ?, ?)`,
+           VALUES (?, 'rain', ?, 'rain', 'proposal-v1', 1, 'rfp', 'ctx', ?, ?, ?)`,
         ).bind(id, `Bid ${i}`, admin.id, AT + i, AT + i),
         env.DB.prepare(
           `INSERT INTO bid_fields (bid_id, field_id, status, value, owner_section, rule)
@@ -870,7 +870,7 @@ describe('batched repository loaders run in O(1) queries', () => {
         ).bind(`q-${i}-2`, shareId, viewerId, AT + i + 1),
         env.DB.prepare(
           `INSERT INTO personalized_landings (id, slug, customer, title, spec_json, pack_json, quality_json, created_by, created_at, updated_at)
-           VALUES (?, ?, 'mantu', 'Title', '{}', '{}', '{}', ?, ?, ?)`,
+           VALUES (?, ?, 'rain', 'Title', '{}', '{}', '{}', ?, ?, ?)`,
         ).bind(landingId, `slug-${i}`, admin.id, AT + i, AT + i),
         env.DB.prepare(
           `INSERT INTO personalized_landing_videos (landing_id, video_id, position) VALUES (?, 'count-video-1', 0)`,

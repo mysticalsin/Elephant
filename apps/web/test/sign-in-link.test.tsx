@@ -44,7 +44,7 @@ describe('admin sign-in link page', () => {
     const fetchMock = stubFetch();
     renderRoutes(createRoutes, [`/sign-in/link/${TOKEN}`]);
 
-    expect(await screen.findByRole('heading', { name: 'Sign in to Vision' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to Elephant' })).toBeInTheDocument();
     expect(screen.getByText(/Opening the email does not use it/i)).toBeInTheDocument();
     const calledLink = fetchMock.mock.calls.some((call) =>
       String(call[0]).includes('/api/auth/link/'),

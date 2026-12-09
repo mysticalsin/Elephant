@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { errorMessage, useIgnoredActions, useIgnoredOrgs, type IgnoredOrg } from '@/lib/portal';
 
-/** Organisations that show up in videos but are not customers (partners, tools, Mantu itself). */
+/** Organisations that show up in videos but are not customers (partners, tools, Rain itself). */
 export function IgnoredTab() {
   const list = useIgnoredOrgs();
   const actions = useIgnoredActions();

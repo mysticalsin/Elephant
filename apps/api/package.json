@@ -20,6 +20,7 @@
     "@vision/cf": "0.1.0",
     "@vision/core": "0.1.0",
     "@vision/db": "0.1.0",
+    "@vision/gtm-contract": "0.1.0",
     "hono": "^4.13.16",
     "zod": "^4.6.7"
   },

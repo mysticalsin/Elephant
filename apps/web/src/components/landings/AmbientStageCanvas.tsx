@@ -39,7 +39,7 @@ function hexToRgb(hex: string): [number, number, number] {
   return [r, g, b];
 }
 
-function paletteFor(customer: LandingCustomer, anonymized: boolean): PaletteConfig {
+function paletteFor(_customer: LandingCustomer, anonymized: boolean): PaletteConfig {
   if (anonymized) {
     return {
       base: hexToRgb('#F5F2EB'),
@@ -48,18 +48,10 @@ function paletteFor(customer: LandingCustomer, anonymized: boolean): PaletteConf
       lightMode: 1,
     };
   }
-  if (customer === 'amaris') {
-    return {
-      base: hexToRgb('#0E0E10'),
-      mid: hexToRgb('#1C2567'),
-      accent: hexToRgb('#FFDD77'),
-      lightMode: 0,
-    };
-  }
   return {
-    base: hexToRgb('#17121A'),
-    mid: hexToRgb('#6600AE'),
-    accent: hexToRgb('#F8F060'),
+    base: hexToRgb('#16232A'),
+    mid: hexToRgb('#243843'),
+    accent: hexToRgb('#C7DF4E'),
     lightMode: 0,
   };
 }

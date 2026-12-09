@@ -219,7 +219,7 @@ export function mountBidDraftRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const context = (textField(form, 'context') ?? '').trim();
     if (title === '' || title.length > BID_TITLE_MAX)
       throw new AppError('validation', 'A title is required');
-    if (company !== 'mantu' && company !== 'amaris') {
+    if (company !== 'rain') {
       throw new AppError('validation', 'That company is not available');
     }
     const companyName: FactCompany = company;

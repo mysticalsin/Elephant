@@ -21,7 +21,7 @@ export interface ApiOptions {
 }
 
 const GENERIC_MESSAGE = 'Something went wrong. Try again.';
-const NETWORK_MESSAGE = 'Could not reach Vision. Check your connection and try again.';
+const NETWORK_MESSAGE = 'Could not reach Elephant. Check your connection and try again.';
 
 /**
  * How long a JSON call may sit before it is the network error. Fifteen seconds is inside the

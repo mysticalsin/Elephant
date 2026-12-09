@@ -75,7 +75,7 @@ describe('bid model key', () => {
     const drafted = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     expect(drafted.status).toBe(201);
     const draft = (await drafted.json()) as {
@@ -123,15 +123,16 @@ describe('dropped RFP past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'amaris' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     expect(created.status).toBe(201);
     const draft = (await created.json()) as {
-      pastWork: { origin: string; title: string; work: string[]; note: string };
+      pastWork: { origin: string; title: string; summary: string; work: string[]; note: string };
     };
     expect(draft.pastWork.origin).toBe('local-sample');
-    expect(draft.pastWork.title).toBe('Customer films stay in the room');
-    expect(draft.pastWork.work.join(' ')).toContain('Amaris is part of Mantu');
+    expect(draft.pastWork.title).toBe('The operations review, watched before the bid');
+    expect(draft.pastWork.summary).toContain('Rain');
+    expect(draft.pastWork.work.join(' ')).toContain('operations film');
     expect(draft.pastWork.work.join(' ')).not.toContain('Montu');
     expect(draft.pastWork.note).not.toBe('Stories on this page were pulled from Spotlight Rev.');
   });
@@ -159,10 +160,10 @@ describe('dropped RFP past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as { pastWork: { origin: string; title: string } };
-    expect(asked).toBe('mantu');
+    expect(asked).toBe('rain');
     expect(draft.pastWork.origin).toBe('spotlight-rev');
     expect(draft.pastWork.title).toBe('From Spotlight Rev');
   });
@@ -187,7 +188,7 @@ describe('dropped RFP past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as { pastWork: { origin: string; note: string } };
     const body = JSON.stringify(draft);
@@ -210,7 +211,7 @@ describe('dropped RFP past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as {
       pastWork: { origin: string; note: string; title: string };
@@ -331,7 +332,7 @@ describe('Spotlight Ref past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as {
       pastWork: { origin: string; note: string; title: string; summary: string; work: string[] };
@@ -342,7 +343,7 @@ describe('Spotlight Ref past work', () => {
       serverUrl: SPOTLIGHT_URL,
       token: SPOTLIGHT_TOKEN,
       name: 'spotlight_ref',
-      args: { query: 'mantu' },
+      args: { query: 'rain' },
     });
     expect(mcp.calls[0]?.allowlist).toContain('https://wiki.example.com');
     expect(draft.pastWork.origin).toBe('spotlight-rev');
@@ -367,10 +368,10 @@ describe('Spotlight Ref past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'amaris' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as { pastWork: { origin: string; work: string[] } };
-    expect(mcp.calls[0]?.args).toEqual({ query: 'amaris' });
+    expect(mcp.calls[0]?.args).toEqual({ query: 'rain' });
     expect(mcp.calls[0]?.name).toBe('spotlight_ref');
     expect(draft.pastWork.origin).toBe('spotlight-rev');
     expect(draft.pastWork.work[0]).toBe('Warehouse cutover. One region went live.');
@@ -385,16 +386,17 @@ describe('Spotlight Ref past work', () => {
     const created = await app.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: admin.cookie },
-      body: rfp({ title: 'Harbour', company: 'amaris' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const draft = (await created.json()) as {
-      pastWork: { origin: string; note: string; title: string; work: string[] };
+      pastWork: { origin: string; note: string; title: string; summary: string; work: string[] };
     };
     expect(missing.calls).toHaveLength(0);
     expect(draft.pastWork.origin).toBe('local-sample');
     expect(draft.pastWork.note).toBe('Nothing was pulled. The proposal uses the local sample.');
-    expect(draft.pastWork.title).toBe('Customer films stay in the room');
-    expect(draft.pastWork.work.join(' ')).toContain('Amaris is part of Mantu');
+    expect(draft.pastWork.title).toBe('The operations review, watched before the bid');
+    expect(draft.pastWork.summary).toContain('Rain');
+    expect(draft.pastWork.work.join(' ')).toContain('operations film');
     expect(JSON.stringify(draft)).not.toContain('Stories on this page were pulled');
 
     await env.DB.prepare(`DELETE FROM mcp_connections WHERE lower(name) LIKE '%spotlight%'`).run();
@@ -408,7 +410,7 @@ describe('Spotlight Ref past work', () => {
     const failedDraft = await failedApp.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: failedAdmin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const failedBody = (await failedDraft.json()) as {
       pastWork: { origin: string; note: string; title: string };
@@ -432,7 +434,7 @@ describe('Spotlight Ref past work', () => {
     const emptyDraft = await emptyApp.request(`${ORIGIN}/api/bids`, {
       method: 'POST',
       headers: { ...csrfHeaders, Cookie: emptyAdmin.cookie },
-      body: rfp({ title: 'Harbour', company: 'mantu' }),
+      body: rfp({ title: 'Harbour', company: 'rain' }),
     });
     const emptyBody = (await emptyDraft.json()) as {
       pastWork: { origin: string; note: string; title: string; work: string[] };

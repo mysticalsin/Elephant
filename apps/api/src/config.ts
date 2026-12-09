@@ -2,6 +2,34 @@ import { z } from 'zod';
 
 const secret = z.string().min(32, 'must be at least 32 characters');
 
+const emailItem = z.email();
+const emailListSchema = z
+  .string()
+  .optional()
+  .transform((raw, ctx): readonly string[] => {
+    if (raw === undefined) return [];
+    const trimmed = raw.trim();
+    if (trimmed === '') return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of trimmed.split(',')) {
+      const candidate = part.trim().toLowerCase();
+      if (candidate === '') continue;
+      if (!emailItem.safeParse(candidate).success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'must be a comma-separated list of valid email addresses',
+        });
+        return z.NEVER;
+      }
+      if (!seen.has(candidate)) {
+        seen.add(candidate);
+        out.push(candidate);
+      }
+    }
+    return out;
+  });
+
 const envSchema = z
   .object({
     ENVIRONMENT: z.enum(['production', 'development', 'e2e']),
@@ -13,7 +41,7 @@ const envSchema = z
     PRIVACY_CONTACT_EMAIL: z
       .email()
       .transform((v) => v.toLowerCase())
-      .default('privacy@mantu.com'),
+      .default('privacy@rain.app'),
     PLAYBACK_GRANT_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(300),
     AI_PROVIDER: z.enum(['workers-ai', 'fake']),
     DECISION_PROVIDER: z.enum(['workers-ai', 'kev', 'fake', 'off']).optional(),
@@ -26,8 +54,8 @@ const envSchema = z
     EXTRACTION_PROVIDER: z.enum(['workers-ai', 'fake', 'off']).optional(),
     MAILER: z.enum(['dev-outbox', 'cloudflare', 'disabled']),
     MEDIA_PROVIDER: z.enum(['container', 'fake']),
-    /** How staff and viewers receive their sign-in code: our own email OTP, or Cloudflare Access One-time PIN. */
-    AUTH_PROVIDER: z.enum(['otp', 'cloudflare-access']).default('otp'),
+    /** How staff and viewers sign in: email OTP, Cloudflare Access One-time PIN, or private-only passcode. */
+    AUTH_PROVIDER: z.enum(['otp', 'cloudflare-access', 'passcode']).default('otp'),
     /** Zero Trust team domain, e.g. `acme.cloudflareaccess.com`. */
     ACCESS_TEAM_DOMAIN: z
       .string()
@@ -37,6 +65,12 @@ const envSchema = z
     /** Application Audience (AUD) tags of the two Access applications. Not secrets. */
     ACCESS_AUD_STAFF: z.string().min(16).optional(),
     ACCESS_AUD_VIEWER: z.string().min(16).optional(),
+    /** Shared founder access code secret for private-only deployments with `AUTH_PROVIDER=passcode`. */
+    PRIVATE_ACCESS_PASSCODE: z
+      .string()
+      .trim()
+      .min(16, 'must be at least 16 characters')
+      .optional(),
     OTP_PEPPER: secret,
     SESSION_PEPPER: secret,
     PLAYBACK_SECRET: secret,
@@ -52,6 +86,15 @@ const envSchema = z
     HIGGSFIELD_KEY_ID: z.string().optional(),
     HIGGSFIELD_KEY_SECRET: z.string().optional(),
     BOOTSTRAP_ADMIN_EMAIL: z.email().transform((v) => v.toLowerCase()),
+    /** Optional comma-separated exact email allowlist (strict lockdown when non-empty). */
+    ALLOWED_EMAILS: emailListSchema,
+    /** Optional comma-separated exact email addresses auto-assigned `role = 'admin'` on first sign-in. */
+    ADMIN_EMAILS: emailListSchema,
+    /** Optional private-only flag; `'true'` gates `/api/public/*` (except `/api/public/meta`) behind `requireUser`. */
+    PRIVATE_ONLY: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
     /** Optional R2 S3 credentials enabling direct browser-to-R2 presigned multipart uploads. */
     R2_ACCOUNT_ID: z
       .string()
@@ -88,6 +131,29 @@ const envSchema = z
         }
       }
     }
+    if (v.AUTH_PROVIDER === 'passcode') {
+      if (!v.PRIVATE_ONLY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PRIVATE_ONLY'],
+          message: 'must be true when AUTH_PROVIDER=passcode',
+        });
+      }
+      if (v.ALLOWED_EMAILS.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ALLOWED_EMAILS'],
+          message: 'must contain at least one email when AUTH_PROVIDER=passcode',
+        });
+      }
+      if (v.PRIVATE_ACCESS_PASSCODE === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PRIVATE_ACCESS_PASSCODE'],
+          message: 'is required when AUTH_PROVIDER=passcode',
+        });
+      }
+    }
     // Only the e2e environment may run very short grants (it exercises refresh constantly).
     if (v.ENVIRONMENT !== 'e2e' && v.PLAYBACK_GRANT_TTL_SECONDS < 30) {
       ctx.addIssue({
@@ -104,9 +170,21 @@ export type DecisionConfig =
   | { provider: 'off' }
   | { provider: 'kev'; endpoint: string; apiKey?: string; model: string };
 
-export type AuthConfig =
+export interface AuthLockdownConfig {
+  /** Exact email allowlist; non-empty enables strict exact-email lockdown (ignores `allowed_domains`). */
+  allowedEmails?: readonly string[];
+  /** Exact email addresses automatically granted `role = 'admin'` on first sign-in. */
+  adminEmails?: readonly string[];
+  /** When true, `/api/public/*` (except `/api/public/meta`) requires an authenticated staff session. */
+  privateOnly?: boolean;
+}
+
+export type AuthConfig = (
   | { provider: 'otp' }
-  | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string };
+  | { provider: 'cloudflare-access'; teamDomain: string; audStaff: string; audViewer: string }
+  | { provider: 'passcode'; passcode: string }
+) &
+  AuthLockdownConfig;
 
 export interface DirectUploadConfig {
   accountId: string;
@@ -255,7 +333,9 @@ export function loadConfig(source: object): AppConfig {
         problems.push('DECISION_API_KEY: is required when DECISION_PROVIDER=kev in production');
       }
     }
-    if (v.MEDIA_PROVIDER === 'fake')
+    // Lightweight private-only deployments (e.g. Elephant without the video media container) may
+    // run MEDIA_PROVIDER=fake; public production Vision deployments still require the container.
+    if (v.MEDIA_PROVIDER === 'fake' && !v.PRIVATE_ONLY)
       problems.push('MEDIA_PROVIDER: fake is not allowed in production');
     if (v.MAILER === 'dev-outbox') problems.push('MAILER: dev-outbox is not allowed in production');
     if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
@@ -290,8 +370,25 @@ export function loadConfig(source: object): AppConfig {
             teamDomain: v.ACCESS_TEAM_DOMAIN ?? '',
             audStaff: v.ACCESS_AUD_STAFF ?? '',
             audViewer: v.ACCESS_AUD_VIEWER ?? '',
+            allowedEmails: v.ALLOWED_EMAILS,
+            adminEmails: v.ADMIN_EMAILS,
+            privateOnly: v.PRIVATE_ONLY,
           }
-        : { provider: 'otp' },
+        : v.AUTH_PROVIDER === 'passcode'
+          ? {
+              provider: 'passcode',
+              // Present: superRefine refuses AUTH_PROVIDER=passcode without PRIVATE_ACCESS_PASSCODE.
+              passcode: v.PRIVATE_ACCESS_PASSCODE ?? '',
+              allowedEmails: v.ALLOWED_EMAILS,
+              adminEmails: v.ADMIN_EMAILS,
+              privateOnly: v.PRIVATE_ONLY,
+            }
+          : {
+              provider: 'otp',
+              allowedEmails: v.ALLOWED_EMAILS,
+              adminEmails: v.ADMIN_EMAILS,
+              privateOnly: v.PRIVATE_ONLY,
+            },
     directUpload:
       v.R2_ACCOUNT_ID && v.R2_ACCESS_KEY_ID && v.R2_SECRET_ACCESS_KEY
         ? {
@@ -317,6 +414,7 @@ export function loadConfig(source: object): AppConfig {
         v.PLAYBACK_SECRET,
         v.MEDIA_SECRET,
         v.MEDIA_TOKEN_SECRET,
+        ...(v.PRIVATE_ACCESS_PASSCODE ? [v.PRIVATE_ACCESS_PASSCODE] : []),
       ]),
       bootstrapAdminEmail: v.BOOTSTRAP_ADMIN_EMAIL,
       higgsfieldKeyId: presentSecret(v.HIGGSFIELD_KEY_ID),

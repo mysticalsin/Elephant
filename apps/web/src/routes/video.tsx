@@ -1,6 +1,23 @@
-import { Film, Share2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Download,
+  Film,
+  Loader2,
+  RefreshCw,
+  Share2,
+  Sparkles,
+  TriangleAlert,
+} from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
+import { Logo } from '@/components/brand/Logo';
 import { MetaList } from '@/components/library/MetaList';
 import { ReelButton } from '@/components/library/ReelButton';
 import { SectionCapsule } from '@/components/library/SectionCapsule';
@@ -8,9 +25,11 @@ import { segmentIndexAt, TranscriptPanel } from '@/components/library/Transcript
 import { chapterAt } from '@/components/player/Chapters';
 import {
   VisionPlayer,
+  type Grant,
   type GrantSource,
   type PlayerHandle,
 } from '@/components/player/VisionPlayer';
+import { Watermark } from '@/components/player/Watermark';
 import { canOpenScreenings } from '@/components/shell/nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,7 +38,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
-import { formatDuration } from '@/lib/format';
+import { formatBytes, formatDuration } from '@/lib/format';
 import { languageName } from '@/lib/language';
 import { customerLine, useVideo, type VideoDetail } from '@/lib/library';
 
@@ -27,6 +46,246 @@ import { customerLine, useVideo, type VideoDetail } from '@/lib/library';
 export function parseStartMs(value: string | null): number | undefined {
   if (value === null || !/^\d{1,9}$/.test(value)) return undefined;
   return Number(value);
+}
+
+function extensionForContentType(contentType: string): string {
+  const normalized = contentType.toLowerCase();
+  if (normalized.includes('mp4')) return 'mp4';
+  if (normalized.includes('quicktime') || normalized.includes('mov')) return 'mov';
+  if (normalized.includes('ogg')) return 'ogv';
+  return 'webm';
+}
+
+function downloadFileName(title: string, contentType: string): string {
+  const slug =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'elephant-studio-video';
+  return `${slug}.${extensionForContentType(contentType)}`;
+}
+
+interface DirectStudioVideoPlayerProps {
+  ref?: Ref<PlayerHandle>;
+  videoId: string;
+  title: string;
+  contentType: string;
+  sizeBytes: number;
+  poster?: string;
+  startAtMs?: number;
+  watermarkText?: string;
+  onTime?: (ms: number) => void;
+}
+
+/**
+ * Direct HTML5 player for studio-rendered videos backed by signed `/api/play/{grant}/direct` streams.
+ * Preserves the same `PlayerHandle.seek(ms)` contract as `VisionPlayer` so Chapters and Transcript
+ * jumps stay seamless.
+ */
+function DirectStudioVideoPlayer({
+  ref,
+  videoId,
+  title,
+  contentType,
+  sizeBytes,
+  poster,
+  startAtMs,
+  watermarkText,
+  onTime,
+}: DirectStudioVideoPlayerProps) {
+  const videoEl = useRef<HTMLVideoElement>(null);
+  const onTimeRef = useRef(onTime);
+  onTimeRef.current = onTime;
+
+  const initialAppliedRef = useRef(false);
+  const pendingSeekRef = useRef<{ ms: number; play: boolean } | null>(null);
+
+  const [grant, setGrant] = useState<Grant | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setErrorText(null);
+    api<Grant>(`/api/videos/${encodeURIComponent(videoId)}/playback-grant`, {
+      method: 'POST',
+      body: { native: true },
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setGrant(res);
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setGrant(null);
+        setLoading(false);
+        setErrorText(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not authorize direct video playback.',
+        );
+      });
+    return () => controller.abort();
+  }, [videoId, attempt]);
+
+  const applySeek = useCallback((ms: number, play: boolean) => {
+    const el = videoEl.current;
+    if (!el || el.readyState < 1) {
+      pendingSeekRef.current = { ms, play };
+      return;
+    }
+    const seconds = Math.max(0, ms / 1000);
+    const next = Number.isFinite(el.duration) ? Math.min(seconds, el.duration) : seconds;
+    el.currentTime = next;
+    initialAppliedRef.current = true;
+    onTimeRef.current?.(next * 1000);
+    if (play && el.paused) {
+      el.play().catch(() => undefined);
+    }
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      seek: (ms, options) => {
+        applySeek(ms, Boolean(options?.play));
+      },
+    }),
+    [applySeek],
+  );
+
+  const directUrl = grant ? `${grant.base}direct` : null;
+  const formatLabel = extensionForContentType(contentType).toUpperCase();
+  const filename = downloadFileName(title, contentType);
+
+  return (
+    <div className="overflow-hidden rounded-[12px] border border-border bg-card">
+      <div
+        role="group"
+        aria-roledescription="video player"
+        aria-label={`${title}, studio video player`}
+        className="relative isolate aspect-video w-full overflow-hidden bg-[#16232A] text-white"
+      >
+        {directUrl ? (
+          <video
+            ref={videoEl}
+            src={directUrl}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={title}
+            {...(poster ? { poster } : {})}
+            onLoadedMetadata={() => {
+              const el = videoEl.current;
+              if (!el) return;
+              const pending = pendingSeekRef.current;
+              if (pending) {
+                pendingSeekRef.current = null;
+                applySeek(pending.ms, pending.play);
+                return;
+              }
+              if (!initialAppliedRef.current && startAtMs !== undefined && startAtMs > 0) {
+                initialAppliedRef.current = true;
+                const seconds = startAtMs / 1000;
+                const next = Number.isFinite(el.duration) ? Math.min(seconds, el.duration) : seconds;
+                el.currentTime = next;
+                onTimeRef.current?.(next * 1000);
+              }
+            }}
+            onTimeUpdate={(event) => {
+              onTimeRef.current?.(event.currentTarget.currentTime * 1000);
+            }}
+            onSeeked={(event) => {
+              onTimeRef.current?.(event.currentTarget.currentTime * 1000);
+            }}
+            onError={() => {
+              setErrorText('Direct playback was interrupted. Reload the stream to try again.');
+            }}
+            className="size-full object-contain"
+          />
+        ) : null}
+
+        {watermarkText ? <Watermark text={watermarkText} /> : null}
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 top-3 z-10 inline-flex select-none items-center gap-1.5 rounded-[6px] border border-white/15 bg-[#16232A]/70 px-2 py-1 text-[11px] font-medium tracking-wide text-white/80 backdrop-blur-xs"
+        >
+          <Logo decorative className="size-3.5" />
+          <span className="font-mono text-[10px] uppercase tracking-[0.06em]">Elephant</span>
+        </div>
+
+        {loading ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-0 z-[15] grid place-items-center bg-[#16232A]/60"
+          >
+            <Loader2
+              className="size-8 animate-spin text-white/90 motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            <span className="sr-only">Loading studio video</span>
+          </div>
+        ) : null}
+
+        {errorText && !loading ? (
+          <div
+            role="alert"
+            className="absolute inset-0 z-[20] grid place-items-center bg-[#16232A] p-6 text-center"
+          >
+            <div className="grid max-w-sm justify-items-center gap-3">
+              <span className="grid size-12 place-items-center rounded-full border border-white/15 bg-white/10 text-white">
+                <TriangleAlert className="size-5" aria-hidden="true" />
+              </span>
+              <h2 className="text-base font-semibold text-white">Video stream unavailable</h2>
+              <p className="text-xs leading-relaxed text-white/75">{errorText}</p>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setAttempt((prev) => prev + 1)}
+                className="mt-1"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Reload video
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle/70 px-3.5 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge className="inline-flex items-center gap-1 border border-border bg-card text-heading">
+            <Sparkles className="size-3 text-primary" aria-hidden="true" />
+            <span>Created in Claude Studio</span>
+          </Badge>
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            {formatLabel}
+            {sizeBytes > 0 ? ` · ${formatBytes(sizeBytes)}` : ''}
+          </span>
+        </div>
+
+        {directUrl ? (
+          <Button asChild size="sm" variant="secondary">
+            <a href={directUrl} download={filename}>
+              <Download aria-hidden="true" />
+              Download Video
+            </a>
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" disabled>
+            <Download aria-hidden="true" />
+            Download Video
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function VideoSkeleton() {
@@ -87,16 +346,30 @@ function VideoView({ video, startMs }: { video: VideoDetail; startMs: number | u
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_28rem]">
       <div className="grid min-w-0 gap-8">
         <div ref={stage} className="grid gap-6">
-          <VisionPlayer
-            ref={player}
-            source={source}
-            chapters={video.chapters}
-            title={video.title}
-            onTime={setPositionMs}
-            {...(video.posterUrl ? { poster: video.posterUrl } : {})}
-            {...(startMs !== undefined ? { startAtMs: startMs } : {})}
-            {...(me.data ? { watermarkText: me.data.email } : {})}
-          />
+          {video.directPlayback ? (
+            <DirectStudioVideoPlayer
+              ref={player}
+              videoId={video.id}
+              title={video.title}
+              contentType={video.directPlayback.contentType}
+              sizeBytes={video.directPlayback.sizeBytes}
+              onTime={setPositionMs}
+              {...(video.posterUrl ? { poster: video.posterUrl } : {})}
+              {...(startMs !== undefined ? { startAtMs: startMs } : {})}
+              {...(me.data ? { watermarkText: me.data.email } : {})}
+            />
+          ) : (
+            <VisionPlayer
+              ref={player}
+              source={source}
+              chapters={video.chapters}
+              title={video.title}
+              onTime={setPositionMs}
+              {...(video.posterUrl ? { poster: video.posterUrl } : {})}
+              {...(startMs !== undefined ? { startAtMs: startMs } : {})}
+              {...(me.data ? { watermarkText: me.data.email } : {})}
+            />
+          )}
           <header className="grid gap-4">
             <div className="flex flex-wrap items-center gap-2">
               <SectionCapsule section={video.section} />
@@ -117,6 +390,14 @@ function VideoView({ video, startMs }: { video: VideoDetail; startMs: number | u
                 </Button>
               ) : null}
               <ReelButton videoId={video.id} title={video.title} />
+              {video.claudeStoryboard ? (
+                <Button asChild variant="secondary">
+                  <Link to="/claude?tab=video">
+                    <Sparkles aria-hidden="true" />
+                    Edit in Claude Studio
+                  </Link>
+                </Button>
+              ) : null}
             </div>
           </header>
         </div>

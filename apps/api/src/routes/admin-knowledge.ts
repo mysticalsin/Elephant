@@ -20,11 +20,12 @@ import {
   type RateLimiter,
 } from '@vision/core';
 import { access, knowledge, recordAudit, type KnowledgeRow } from '@vision/db';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { auditFor } from '../admin-audit.js';
 import { attachmentDisposition } from '../content-disposition.js';
 import type { AppDeps } from '../deps.js';
+import { ensureMediaShowcaseSeeded } from '../gtm-embedded/media-showcase-seed.js';
 import { currentUser } from '../middleware/auth.js';
 import type { AppEnv } from '../types.js';
 import { idParam } from '../validate.js';
@@ -166,6 +167,14 @@ function filterYear(value: string | undefined): number | undefined {
 /** Admin knowledge: upload, list, detail, delete and search. Writes are audited. */
 export function adminKnowledgeRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  if (deps.gtmV2Proxy?.embedded === true) {
+    const seedShowcase: MiddlewareHandler<AppEnv> = async (c, next) => {
+      await ensureMediaShowcaseSeeded(deps, c.var.user?.id ?? null);
+      await next();
+    };
+    app.use('/api/admin/knowledge/*', seedShowcase);
+  }
 
   app.post(
     '/api/admin/knowledge/items',

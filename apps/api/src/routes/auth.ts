@@ -1,20 +1,28 @@
 import {
+  ADMIN_LINK_TTL_MS,
   AppError,
   BASE64URL_256BIT,
+  EmailSchema,
   RequestOtpBody,
   VerifyOtpBody,
+  VerifyPasscodeBody,
+  constantTimeEqual,
   displayNameFromEmail,
   emailDomain,
   enforceOtpRequestLimits,
   enforceOtpVerifyLimit,
   hashAdminLinkToken,
   issueOtp,
+  newAdminLinkToken,
+  newId,
+  sha256Hex,
   staffCodeEmail,
   verifyOtp,
   type OtpDeps,
 } from '@vision/core';
 import { adminLinks, allowedDomains, isUniqueViolation, recordAudit, users } from '@vision/db';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { accessEmail, safeNext } from '../access.js';
 import { ensureScope } from '../access-scope.js';
 import { afterResponse } from '../after-response.js';
@@ -28,20 +36,62 @@ type User = users.User;
 
 /** The one error every failed verification returns: wrong, reused, expired, locked or never issued. */
 const invalidCode = () => new AppError('validation', 'Invalid or expired code');
+/** Single generic error for passcode auth so outsiders cannot enumerate allowlisted addresses. */
+const invalidPasscode = () => new AppError('validation', 'Invalid email or access code');
 
 const LINK_EXPIRED_URL = '/sign-in?link=expired';
+const DEFAULT_ADMIN_LINK_TTL_MINUTES = Math.round(ADMIN_LINK_TTL_MS / 60_000);
+const MIN_ADMIN_LINK_TTL_MINUTES = 1;
+const MAX_ADMIN_LINK_TTL_MINUTES = 1440;
+
+const MintAdminSigninLinkBody = z.object({
+  email: EmailSchema,
+  ttlMinutes: z.number().finite().optional(),
+});
+
+async function hasValidBearerSecret(
+  header: string | undefined,
+  expectedSecret: string,
+): Promise<boolean> {
+  const match = /^Bearer (\S+)$/.exec(header ?? '');
+  const provided = match?.[1];
+  if (!provided || expectedSecret.length === 0) return false;
+  const [providedHash, expectedHash] = await Promise.all([
+    sha256Hex(provided),
+    sha256Hex(expectedSecret),
+  ]);
+  return constantTimeEqual(providedHash, expectedHash);
+}
 
 function otpDeps(deps: AppDeps): OtpDeps {
   return { otpStore: deps.otpStore, clock: deps.clock, pepper: deps.config.secrets.otpPepper };
 }
 
 const isBootstrapAdmin = (deps: AppDeps, email: string) =>
-  email === deps.config.secrets.bootstrapAdminEmail;
+  email.trim().toLowerCase() === deps.config.secrets.bootstrapAdminEmail;
 
-/** Sign-in is open to the allowed domains (admin-managed) and to the bootstrap admin, always. */
-async function isAllowedAddress(deps: AppDeps, email: string): Promise<boolean> {
+const isAdminEmail = (deps: AppDeps, email: string) => {
+  const normalized = email.trim().toLowerCase();
   return (
-    isBootstrapAdmin(deps, email) || (await allowedDomains.isAllowed(deps.db, emailDomain(email)))
+    isBootstrapAdmin(deps, normalized) ||
+    (deps.config.auth.adminEmails ?? []).includes(normalized)
+  );
+};
+
+/**
+ * When `ALLOWED_EMAILS` is configured (strict lockdown mode), ONLY those exact addresses (plus
+ * `BOOTSTRAP_ADMIN_EMAIL`) may sign in — `allowed_domains` is NOT consulted.
+ * Otherwise, sign-in is open to the allowed domains (admin-managed) and to the bootstrap admin, always.
+ */
+async function isAllowedAddress(deps: AppDeps, email: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  const allowedEmails = deps.config.auth.allowedEmails ?? [];
+  if (allowedEmails.length > 0) {
+    return isBootstrapAdmin(deps, normalized) || allowedEmails.includes(normalized);
+  }
+  return (
+    isBootstrapAdmin(deps, normalized) ||
+    (await allowedDomains.isAllowed(deps.db, emailDomain(normalized)))
   );
 }
 
@@ -68,7 +118,7 @@ async function findOrCreateUser(deps: AppDeps, email: string): Promise<User> {
     return await users.create(deps.db, {
       email,
       name: displayNameFromEmail(email),
-      role: isBootstrapAdmin(deps, email) ? 'admin' : 'member',
+      role: isAdminEmail(deps, email) ? 'admin' : 'member',
       createdAt: deps.clock.now(),
     });
   } catch (err) {
@@ -88,7 +138,7 @@ async function recordSignIn(
   c: Context<AppEnv>,
   deps: AppDeps,
   user: User,
-  method: 'otp' | 'access' | 'link',
+  method: 'otp' | 'access' | 'link' | 'passcode',
 ): Promise<void> {
   await recordAudit(deps.db, {
     actorType: 'user',
@@ -102,7 +152,7 @@ async function recordSignIn(
   });
 }
 
-/** Staff sign-in: email OTP, admin sign-in link, sign-out and `GET /api/me`. */
+/** Staff sign-in: email OTP, private passcode, admin sign-in link, sign-out and `GET /api/me`. */
 export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -114,11 +164,38 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/auth/*', noStore);
   app.use('/api/me', noStore);
 
-  // With Cloudflare Access the code is Cloudflare's: Vision never issues one, so these endpoints must not
-  // answer as if it did (the mailer may be disabled and nothing would arrive).
-  if (deps.config.auth.provider === 'cloudflare-access') {
+  // With Cloudflare Access or private passcode auth, Vision never sends an email OTP, so these
+  // endpoints must not answer as if it did (the mailer may be disabled and nothing would arrive).
+  if (deps.config.auth.provider !== 'otp') {
     app.post('/api/auth/otp/:step{request|verify}', () => {
       throw new AppError('not_found', 'Not found');
+    });
+  }
+
+  if (deps.config.auth.provider === 'passcode') {
+    const expectedPasscode = deps.config.auth.passcode;
+    app.post('/api/auth/passcode/verify', async (c) => {
+      const { email, passcode } = await parseJson(c, VerifyPasscodeBody);
+      // Counts every attempt, whatever the address: bounds brute-force guesses per network.
+      await enforceOtpVerifyLimit(deps.rateLimiter, {
+        scope: 'staff',
+        ip: c.req.header('CF-Connecting-IP'),
+      });
+      const [providedHash, expectedHash, allowed] = await Promise.all([
+        sha256Hex(passcode),
+        sha256Hex(expectedPasscode),
+        isAllowedAddress(deps, email),
+      ]);
+      const passcodeOk = constantTimeEqual(providedHash, expectedHash);
+      if (!passcodeOk || !allowed) throw invalidPasscode();
+
+      const user = await findOrCreateUser(deps, email);
+      if (user.disabledAt !== null) throw invalidPasscode();
+
+      await users.markSignedIn(deps.db, user.id, deps.clock.now());
+      await recordSignIn(c, deps, user, 'passcode');
+      await startSession(c, deps, user.id);
+      return c.json({ user: await presentStaff(deps, user) });
     });
   }
 
@@ -168,12 +245,19 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     const email = BASE64URL_256BIT.test(token)
       ? await adminLinks.consume(deps.db, await hashAdminLinkToken(token), deps.clock.now())
       : null;
-    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin is created here; any other
-    // address needs an existing active admin.
+    if (
+      email !== null &&
+      (deps.config.auth.allowedEmails ?? []).length > 0 &&
+      !(await isAllowedAddress(deps, email))
+    ) {
+      throw invalidCode();
+    }
+    // On a fresh deploy nobody has verified a code yet, so the bootstrap admin and any configured
+    // ADMIN_EMAILS address are created here; any other address needs an existing active admin.
     const user =
       email === null
         ? null
-        : isBootstrapAdmin(deps, email)
+        : isAdminEmail(deps, email)
           ? await findOrCreateUser(deps, email)
           : await users.findByEmail(deps.db, email);
     if (!user || user.role !== 'admin' || user.disabledAt !== null) throw invalidCode();
@@ -227,6 +311,71 @@ export function authRoutes(deps: AppDeps): Hono<AppEnv> {
     c.header('Cache-Control', 'no-store');
     return c.json(await ensureScope(deps, currentUser(c).id));
   });
+
+  // Private-only operator link minting: authenticated with constant-time MEDIA_SECRET bearer auth
+  // so zero-D1 deployments (ElephantStore) can mint single-use admin sign-in links without direct DB CLI access.
+  if (deps.config.auth.privateOnly === true) {
+    app.use('/internal/admin-signin-link', async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      await next();
+      c.res.headers.set('Cache-Control', 'no-store');
+    });
+
+    app.post('/internal/admin-signin-link', async (c) => {
+      const authorized = await hasValidBearerSecret(
+        c.req.header('Authorization'),
+        deps.config.secrets.mediaSecret,
+      );
+      if (!authorized) {
+        throw new AppError('unauthenticated', 'Missing or invalid credentials');
+      }
+
+      const { email, ttlMinutes } = await parseJson(c, MintAdminSigninLinkBody);
+      if (!isAdminEmail(deps, email) || !(await isAllowedAddress(deps, email))) {
+        throw new AppError('forbidden', 'Address is not an allowlisted admin');
+      }
+      const existing = await users.findByEmail(deps.db, email);
+      if (existing && existing.disabledAt !== null) {
+        throw new AppError('forbidden', 'Account is disabled');
+      }
+
+      const clampedMinutes =
+        ttlMinutes === undefined
+          ? DEFAULT_ADMIN_LINK_TTL_MINUTES
+          : Math.min(
+              MAX_ADMIN_LINK_TTL_MINUTES,
+              Math.max(MIN_ADMIN_LINK_TTL_MINUTES, Math.round(ttlMinutes)),
+            );
+      const now = deps.clock.now();
+      const expiresAt = now + clampedMinutes * 60_000;
+      const id = newId(now);
+      const token = newAdminLinkToken();
+      const codeHash = await hashAdminLinkToken(token);
+
+      await recordAudit(deps.db, {
+        actorType: 'system',
+        actorId: null,
+        action: 'admin.link.mint',
+        targetType: 'admin_link',
+        targetId: id,
+        metadata: { ttlMinutes: clampedMinutes, expiresAt },
+        ipPrefix: c.var.ipPrefix,
+        at: now,
+      });
+      await adminLinks.create(deps.db, {
+        id,
+        email,
+        codeHash,
+        createdAt: now,
+        expiresAt,
+      });
+
+      return c.json({
+        url: `${deps.config.appOrigin}/sign-in/link/${token}`,
+        expiresAt,
+      });
+    });
+  }
 
   return app;
 }

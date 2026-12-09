@@ -31,7 +31,7 @@ describe('assemble proposal', () => {
   it('keeps filled fields in template order and splits pictures from videos', () => {
     const doc = assembleProposal({
       title: 'TEST Harbour bid',
-      company: 'mantu',
+      company: 'rain',
       fields: [
         field('price', 'Pricing', 'EUR 500 a day'),
         field('scope', 'Scope', ''),
@@ -43,7 +43,7 @@ describe('assemble proposal', () => {
         { id: 'p', kind: 'image', name: 'harbour.png' },
       ],
     });
-    expect(doc.companyLabel).toBe('Mantu');
+    expect(doc.companyLabel).toBe('Rain');
     expect(doc.sections.map((section) => section.id)).toEqual(['buyer', 'price']);
     expect(doc.images.map((item) => item.name)).toEqual(['harbour.png']);
     expect(doc.videos.map((item) => item.name)).toEqual(['harbour.mp4']);
@@ -52,7 +52,7 @@ describe('assemble proposal', () => {
   it('writes the filled words as plain text and leaves the pictures out', () => {
     const doc = assembleProposal({
       title: 'TEST Harbour bid',
-      company: 'mantu',
+      company: 'rain',
       fields: [field('price', 'Pricing', 'EUR 500 a day'), field('buyer', 'Buyer', 'TEST Harbour')],
       media: [
         { id: 'v', kind: 'video', name: 'harbour.mp4' },
@@ -60,7 +60,7 @@ describe('assemble proposal', () => {
       ],
     });
     expect(proposalText(doc)).toBe(
-      'TEST Harbour bid\nMantu\n\nBuyer\nTEST Harbour\n\nPricing\nEUR 500 a day\n',
+      'TEST Harbour bid\nRain\n\nBuyer\nTEST Harbour\n\nPricing\nEUR 500 a day\n',
     );
     expect(proposalText(doc)).not.toContain('harbour.png');
     expect(proposalText(doc)).not.toContain('harbour.mp4');
@@ -69,7 +69,7 @@ describe('assemble proposal', () => {
   it('adds past work after the filled fields', () => {
     const doc = assembleProposal({
       title: 'TEST Harbour bid',
-      company: 'mantu',
+      company: 'rain',
       fields: [field('buyer', 'Buyer', 'TEST Harbour')],
       media: [],
       pastWork: 'These stories are a local sample.\nThe operations review',

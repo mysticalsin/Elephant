@@ -32,7 +32,7 @@ export interface GtmCampaignItem {
 export interface GtmAbmBatchItem {
   id: string;
   name: string;
-  customer: 'amaris' | 'mantu';
+  customer: 'rain';
   archetype: string;
   anonymized: boolean;
   totalAccounts: number;

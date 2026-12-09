@@ -20,11 +20,11 @@ beforeEach(async () => {
 
 function factBody(over: Record<string, unknown> = {}) {
   return {
-    company: 'mantu',
+    company: 'rain',
     kind: 'fact',
     subject: 'TEST legal name',
-    value: 'TEST Mantu Group',
-    source: 'The legal name is TEST Mantu Group.',
+    value: 'TEST Rain Group',
+    source: 'The legal name is TEST Rain Group.',
     ownerSection: 'bid.qualify',
     reviewDueAt: FUTURE,
     ...over,
@@ -76,8 +76,8 @@ describe('company fact delete', () => {
         await call(app, 'PATCH', `/api/bids/facts/${id}`, {
           cookie: admin.cookie,
           json: {
-            value: 'TEST Mantu Group SAS',
-            source: 'The legal name is TEST Mantu Group SAS.',
+            value: 'TEST Rain Group SAS',
+            source: 'The legal name is TEST Rain Group SAS.',
           },
         })
       ).status,
@@ -103,8 +103,8 @@ describe('company fact delete', () => {
     const edited = await call(app, 'PATCH', `/api/bids/facts/${id}`, {
       cookie: admin.cookie,
       json: {
-        value: 'TEST Mantu Group SAS',
-        source: 'The legal name is TEST Mantu Group SAS.',
+        value: 'TEST Rain Group SAS',
+        source: 'The legal name is TEST Rain Group SAS.',
       },
     });
     expect(edited.status).toBe(200);
@@ -138,7 +138,7 @@ describe('company fact delete', () => {
     expect(audit?.created_at).toBe(NOW);
     const metadata = JSON.parse(audit?.metadata ?? '{}') as Record<string, unknown>;
     expect(metadata).toEqual({ tenantId: 'local' });
-    expect(audit?.metadata ?? '').not.toMatch(/TEST|legal name|Mantu Group/);
+    expect(audit?.metadata ?? '').not.toMatch(/TEST|legal name|Rain Group/);
   });
 
   it('a failed fact.deleted audit rolls the delete back', async () => {
@@ -151,8 +151,8 @@ describe('company fact delete', () => {
         await call(app, 'PATCH', `/api/bids/facts/${id}`, {
           cookie: admin.cookie,
           json: {
-            value: 'TEST Mantu Group SAS',
-            source: 'The legal name is TEST Mantu Group SAS.',
+            value: 'TEST Rain Group SAS',
+            source: 'The legal name is TEST Rain Group SAS.',
           },
         })
       ).status,
@@ -183,7 +183,7 @@ describe('company fact delete', () => {
       `INSERT INTO company_facts (
         id, tenant_id, company, kind, subject, value, source, owner_section,
         verified_at, review_due_at, created_at, created_by, updated_at, updated_by
-      ) VALUES (?, 'other', 'mantu', 'fact', 'TEST other tenant', 'TEST other', 'Source TEST other',
+      ) VALUES (?, 'other', 'rain', 'fact', 'TEST other tenant', 'TEST other', 'Source TEST other',
         'bid.qualify', NULL, ?, ?, ?, ?, ?)`,
     )
       .bind(OTHER, FUTURE, NOW, admin.user.id, NOW, admin.user.id)

@@ -61,7 +61,7 @@ export default function MobileCockpitPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <Link to="/bids/intent" className="rounded-2xl border border-border bg-card p-4 flex flex-col gap-2 hover:bg-muted">
+          <Link to="/gtm/crm" className="rounded-2xl border border-border bg-card p-4 flex flex-col gap-2 hover:bg-muted">
             <Flame className="h-5 w-5 text-primary" />
             <span className="font-semibold">Live Deal Heat</span>
           </Link>

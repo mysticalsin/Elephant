@@ -217,7 +217,7 @@ describe('personalized landing page factory', () => {
       (
         await call(app, 'POST', '/api/landing-pages/studio/generate', {
           cookie: member.cookie,
-          json: { customer: 'mantu' },
+          json: { customer: 'rain' },
         })
       ).status,
     ).toBe(404);
@@ -272,7 +272,7 @@ describe('personalized landing page factory', () => {
       {
         id: bidId,
         title: 'Helios Data Platform Bid',
-        company: 'mantu',
+        company: 'rain',
         rfpItemId: null,
         rfpText: 'Need: real-time logistics forecasting across 18 hubs.',
         context: 'Target 34% faster turnaround.',
@@ -306,12 +306,12 @@ describe('personalized landing page factory', () => {
       deps.db,
       factId,
       {
-        company: 'mantu',
+        company: 'rain',
         kind: 'fact',
         subject: 'Global delivery footprint',
         value: '11,500+ specialists across 60 countries',
         source:
-          'Annual Corporate Profile 2026: Mantu operates with 11,500+ specialists across 60 countries.',
+          'Annual Corporate Profile 2026: Rain operates with 11,500+ specialists across 60 countries.',
         ownerSection: 'bid.qualify',
         reviewDueAt: NOW + 90 * 86_400_000,
       },
@@ -415,7 +415,7 @@ describe('personalized landing page factory', () => {
         }),
       ]),
     );
-    expect(body.facts.some((f) => f.id === factId && f.company === 'mantu')).toBe(true);
+    expect(body.facts.some((f) => f.id === factId && f.company === 'rain')).toBe(true);
     expect(body.model).toEqual({ saved: false, provider: null, source: null });
 
     // Staff video poster & HLS playback grant
@@ -472,7 +472,7 @@ describe('personalized landing page factory', () => {
     const namedRec = await call(app, 'POST', '/api/landing-pages/studio/recommend-videos', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Helios Logistics',
         context: 'We need a real-time warehouse routing control tower.',
         anonymized: false,
@@ -487,7 +487,7 @@ describe('personalized landing page factory', () => {
     const anonRec = await call(app, 'POST', '/api/landing-pages/studio/recommend-videos', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Helios Logistics',
         context: 'We need a real-time warehouse routing control tower.',
         anonymized: true,
@@ -524,7 +524,7 @@ describe('personalized landing page factory', () => {
       {
         id: bidId,
         title: 'European Cloud Modernization Proposal',
-        company: 'amaris',
+        company: 'rain',
         rfpItemId: null,
         rfpText: 'Migrate 45 legacy workloads with 99.95% uptime SLA.',
         context: 'Cut cloud run cost by 22% over 12 months.',
@@ -559,12 +559,12 @@ describe('personalized landing page factory', () => {
       deps.db,
       factId,
       {
-        company: 'amaris',
+        company: 'rain',
         kind: 'fact',
         subject: 'Cloud certified architects',
         value: '850+ AWS and Azure certified engineers',
         source:
-          'Amaris Practice Register 2026: Practice includes 850+ AWS and Azure certified engineers.',
+          'Rain Practice Register 2026: Practice includes 850+ AWS and Azure certified engineers.',
         ownerSection: 'bid.solution',
         reviewDueAt: NOW + 90 * 86_400_000,
       },
@@ -581,7 +581,7 @@ describe('personalized landing page factory', () => {
     );
 
     const form = new FormData();
-    form.set('customer', 'amaris');
+    form.set('customer', 'rain');
     form.set('recipientCompany', 'Nordic Energy');
     form.set('recipientName', 'Soren Lind');
     form.set('archetype', 'editorial-dossier');
@@ -589,7 +589,7 @@ describe('personalized landing page factory', () => {
     form.set('context', 'Executive modernization dossier for Nordic Energy leadership.');
     form.set(
       'meetingNotes',
-      'Soren: Confirm ISO 27001 landing zone readiness?\nAmaris Lead: Share cutover checklist by Friday.',
+      'Soren: Confirm ISO 27001 landing zone readiness?\nRain Lead: Share cutover checklist by Friday.',
     );
     form.set('bidId', bidId);
     form.set('videoIds', JSON.stringify([video.videoId]));
@@ -638,11 +638,11 @@ describe('personalized landing page factory', () => {
     expect(body.saved).toBe(true);
     expect(body.status).toBe('draft');
     expect(body.engine).toBe('deterministic');
-    expect(body.slug).toMatch(/^amaris-[a-z0-9-]+$/);
+    expect(body.slug).toMatch(/^rain-[a-z0-9-]+$/);
     expect(body.quality.passed).toBe(true);
     expect(body.quality.score).toBe(100);
     expect(body.spec.archetype).toBe('editorial-dossier');
-    expect(body.spec.tokens.accent).toBe('#1C2567');
+    expect(body.spec.tokens.accent).toBe('#243843');
     expect(body.spec.videos.some((v) => v.id === video.videoId && v.kind === 'library')).toBe(true);
     expect(body.spec.sections.some((s) => s.kind === 'document')).toBe(true);
     expect(body.spec.sections.some((s) => s.kind === 'proposal')).toBe(true);
@@ -660,7 +660,7 @@ describe('personalized landing page factory', () => {
     const preview = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'amaris',
+        customer: 'rain',
         context: 'Zero-downtime Kubernetes cloud migration playbook.',
         autoMatchVideos: true,
         save: false,
@@ -693,12 +693,12 @@ describe('personalized landing page factory', () => {
       fetchImpl: async (_url, init) => {
         seenAnthropicHeaders = new Headers(init?.headers);
         return new Response(
-          JSON.stringify({ content: [{ text: '{"headline":"Refined Mantu Brief"}' }] }),
+          JSON.stringify({ content: [{ text: '{"headline":"Refined Rain Brief"}' }] }),
           { status: 200 },
         );
       },
     });
-    expect(anthropicText).toBe('{"headline":"Refined Mantu Brief"}');
+    expect(anthropicText).toBe('{"headline":"Refined Rain Brief"}');
     expect(seenAnthropicHeaders.get('x-api-key')).toBe(anthropicKey);
 
     let seenGeminiUrl = '';
@@ -792,7 +792,7 @@ describe('personalized landing page factory', () => {
     const genAnthropic = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Vanguard Retail',
         context: 'AI merchandising platform rollout across 120 stores.',
         save: false,
@@ -847,7 +847,7 @@ describe('personalized landing page factory', () => {
     const genGemini = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Vanguard Retail',
         context: 'AI merchandising platform rollout across 120 stores.',
         save: false,
@@ -881,7 +881,7 @@ describe('personalized landing page factory', () => {
     const leakedFallback = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Vanguard Retail',
         context: 'AI merchandising platform rollout across 120 stores.',
         save: false,
@@ -895,22 +895,18 @@ describe('personalized landing page factory', () => {
     expect(fallbackBody.engine).toBe('deterministic');
     expect(JSON.stringify(fallbackBody)).not.toContain(geminiKey);
 
-    // Clear studio key and verify fallback to bid-model-key
+    // Clear studio key and verify clean unset state (Bid routes removed)
     await call(app, 'PUT', '/api/landing-pages/studio/model-key', {
       cookie: admin.cookie,
       json: { key: '' },
     });
-    await call(app, 'PUT', '/api/bids/model-key', {
-      cookie: admin.cookie,
-      json: { provider: 'gemini', key: geminiKey },
-    });
-    const inherited = await call(app, 'GET', '/api/landing-pages/studio/model-key', {
+    const cleared = await call(app, 'GET', '/api/landing-pages/studio/model-key', {
       cookie: admin.cookie,
     });
-    expect(await inherited.json()).toEqual({
-      saved: true,
-      provider: 'gemini',
-      source: 'bid',
+    expect(await cleared.json()).toEqual({
+      saved: false,
+      provider: null,
+      source: null,
     });
   });
 
@@ -941,7 +937,7 @@ describe('personalized landing page factory', () => {
     const created = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Helios Logistics',
         context: 'Dedicated fleet optimization room for Helios Logistics.',
         videoIds: [attachedVideo.videoId],
@@ -1151,7 +1147,7 @@ describe('personalized landing page factory', () => {
     const rejectedNamedVideo = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Helios Logistics',
         anonymized: true,
         videoIds: [unattachedVideo.videoId],
@@ -1162,17 +1158,17 @@ describe('personalized landing page factory', () => {
     const anonGen = await call(app, 'POST', '/api/landing-pages/studio/generate', {
       cookie: admin.cookie,
       json: {
-        customer: 'mantu',
+        customer: 'rain',
         recipientCompany: 'Helios Logistics',
         recipientName: 'Claire Martin',
-        context: 'Mantu prepared a fleet routing blueprint for Helios Logistics.',
+        context: 'Rain prepared a fleet routing blueprint for Helios Logistics.',
         anonymized: true,
         videoIds: [anonVideo.videoId],
       },
     });
     expect(anonGen.status).toBe(201);
     const anonDraft = (await anonGen.json()) as { id: string; slug: string };
-    expect(anonDraft.slug.toLowerCase()).not.toContain('mantu');
+    expect(anonDraft.slug.toLowerCase()).not.toMatch(/(^|-)rain(-|$)/);
     expect(anonDraft.slug.toLowerCase()).not.toContain('helios');
 
     await call(app, 'PATCH', `/api/landing-pages/personalized/${anonDraft.id}`, {
@@ -1183,9 +1179,9 @@ describe('personalized landing page factory', () => {
     const anonPublic = await call(app, 'GET', `/api/public/p/${anonDraft.slug}`);
     expect(anonPublic.status).toBe(200);
     const anonPayload = JSON.stringify(await anonPublic.json()).toLowerCase();
+    expect(anonPayload).not.toMatch(/\brain\b/);
     expect(anonPayload).not.toContain('mantu');
     expect(anonPayload).not.toContain('amaris');
-    expect(anonPayload).not.toContain('montu');
     expect(anonPayload).not.toContain('helios');
     expect(anonPayload).not.toContain('claire martin');
 

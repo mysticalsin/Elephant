@@ -1396,6 +1396,7 @@ export interface AgentChatAction {
 export interface AgentChatMessage {
   id: string;
   tenant_id: string;
+  owner_user_id?: string | null | undefined;
   role: 'user' | 'assistant';
   content: string;
   language?: string | undefined;

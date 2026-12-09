@@ -11,6 +11,7 @@ import type {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppDeps } from '../deps.js';
+import { isFeatureEnabled } from '../gtm-embedded/governance.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from '../gtm-embedded/seed.js';
 import {
   appendAudit,
@@ -341,8 +342,18 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
       return c.json({ error: 'gtm_core_unconfigured' }, 503);
     }
 
-    const body = await parseJson(c, PublicBookingBody);
     const { d1, tenantId, nowMs, nowStr } = await initEmbeddedStore();
+    if (!(await isFeatureEnabled(d1, tenantId, 'public_booking'))) {
+      return c.json(
+        {
+          code: 'feature_disabled',
+          error: 'Public booking is temporarily disabled by an administrator.',
+        },
+        503,
+      );
+    }
+
+    const body = await parseJson(c, PublicBookingBody);
 
     const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
     const [pools, bookings, contacts, companies, deals, outbox] = await Promise.all([

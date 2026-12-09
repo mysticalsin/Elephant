@@ -45,6 +45,7 @@ const GTM_V2_SEGMENT_SECTIONS: ReadonlyMap<string, Section> = new Map<string, Se
   ['landings', 'gtm.outreach'],
   ['analytics', 'gtm.analytics'],
   ['audit', 'gtm.analytics'],
+  ['ops', 'gtm.analytics'],
 ]);
 
 /** Safe client headers forwarded on authenticated `/api/v2/gtm/*` requests (never cookies or X-Elephant-*). */
@@ -321,21 +322,29 @@ export function gtmV2ProxyRoutes(deps: AppDeps): Hono<AppEnv> {
     if (!requiredSection) {
       throw new AppError('not_found', 'Not found');
     }
-    if (!canActForSection(user.sections, requiredSection)) {
-      throw new AppError('forbidden', 'Forbidden');
-    }
 
     const proxyConfig = deps.gtmV2Proxy;
     const coreUrl = parseCoreUrl(proxyConfig?.coreUrl);
     const hmacSecret = proxyConfig?.hmacSecret?.trim() ?? '';
+    const isEmbedded = (!coreUrl || hmacSecret.length === 0) && proxyConfig?.embedded === true;
+
+    const method = c.req.method.toUpperCase();
+    const isSelfOpsGet =
+      method === 'GET' &&
+      (subpath === '/ops/my-quota' || subpath === '/ops/health' || subpath === '/ops/flags');
+    const isEmbeddedOpsRoute =
+      isEmbedded && (subpath === '/ops' || subpath.startsWith('/ops/'));
+
+    if (!isSelfOpsGet && !isEmbeddedOpsRoute && !canActForSection(user.sections, requiredSection)) {
+      throw new AppError('forbidden', 'Forbidden');
+    }
+
     if (!coreUrl || hmacSecret.length === 0) {
       if (proxyConfig?.embedded === true) {
         return handleEmbeddedGtmV2(c, deps, user, subpath);
       }
       return c.json({ error: 'gtm_core_unconfigured' }, 503);
     }
-
-    const method = c.req.method.toUpperCase();
     const upstreamPath = `${GTM_CORE_PREFIX}${subpath}`;
     const query = url.search.startsWith('?') ? url.search.slice(1) : url.search;
     const bodyBytes = await readBodyBytes(c, method);

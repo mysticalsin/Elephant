@@ -10,6 +10,15 @@ import type { WorkersAiRunner } from '../deps.js';
 import type { AppEnv, StaffUser } from '../types.js';
 import { WORKERS_AI_DRAFT_MODEL } from './ai-engine.js';
 import {
+  attachQuotaWarningHeader,
+  checkProviderCircuit,
+  enforceAiGovernance,
+  isForbiddenByOwnership,
+  ownerForbiddenResponse,
+  recordAiSpend,
+  recordProviderOutcome,
+} from './governance.js';
+import {
   appendAudit,
   deleteRecord,
   getRecord,
@@ -110,6 +119,7 @@ export interface MacroDoc {
   mentions: MacroMention[];
   author_name: string;
   author_email: string;
+  owner_user_id?: string | null | undefined;
   updated_by: string;
   pinned: boolean;
   created_at: string;
@@ -147,6 +157,7 @@ export interface MacroTask {
   tags: string[];
   mentions: MacroMention[];
   created_by: string;
+  owner_user_id?: string | null | undefined;
   created_at: string;
   updated_at: string;
 }
@@ -332,8 +343,18 @@ async function runEdgeAiText(
   ai: MacroAiRunner | undefined,
   systemPrompt: string,
   userPrompt: string,
+  circuitCtx?: { d1: D1Database; tenantId: string; nowMs: number },
 ): Promise<string | null> {
   if (!ai) return null;
+  if (circuitCtx) {
+    const check = await checkProviderCircuit(
+      circuitCtx.d1,
+      circuitCtx.tenantId,
+      'workers_ai',
+      circuitCtx.nowMs,
+    );
+    if (check.open) return null;
+  }
   try {
     const runner = ai as WorkersAiRunner;
     const raw = await runner.run(WORKERS_AI_DRAFT_MODEL, {
@@ -345,8 +366,28 @@ async function runEdgeAiText(
       temperature: 0.35,
     });
     const text = extractAiText(raw);
+    if (circuitCtx) {
+      await recordProviderOutcome(
+        circuitCtx.d1,
+        circuitCtx.tenantId,
+        'workers_ai',
+        true,
+        WORKERS_AI_DRAFT_MODEL,
+        circuitCtx.nowMs,
+      );
+    }
     return text ? stripEmDashes(text) : null;
-  } catch {
+  } catch (err) {
+    if (circuitCtx) {
+      await recordProviderOutcome(
+        circuitCtx.d1,
+        circuitCtx.tenantId,
+        'workers_ai',
+        false,
+        err instanceof Error ? err.message : String(err),
+        circuitCtx.nowMs,
+      );
+    }
     return null;
   }
 }
@@ -2236,7 +2277,19 @@ export async function handleMacroWorkspaceRoute(opts: {
         /(?:^|\s)\/(?:ai|brief|selix)\b/i.test(text);
 
       let aiReply: MacroChannelMessage | null = null;
+      let aiWarningHeader: string | null = null;
       if (wantsAi) {
+        const gov = await enforceAiGovernance({
+          d1,
+          tenantId,
+          user,
+          feature: 'ai_generation',
+          estimatedMicrocents: 2000,
+          nowMs,
+          action: 'macro.chat_ai',
+        });
+        aiWarningHeader = gov.warningHeader;
+
         const snapshot = await gatherWorkspaceSnapshot(d1, tenantId);
         const grounded = buildGroundedChatReply(text, channel.name, snapshot);
         const contextLines = [
@@ -2257,7 +2310,17 @@ export async function handleMacroWorkspaceRoute(opts: {
           ai,
           'You are Elephant AI inside Elephant OS for Rain founders (Tony, Vincent, Yanez). Give concise, direct, actionable GTM advice grounded in the provided live Contacts & Deals data. Refer to Elephant AI, Contacts & Deals (/gtm/crm), Landing Pages (/landings), and Elephant Sign (/sign). Never use em dashes or fluff.',
           `${contextLines}\n\nFounder message from ${actorName}:\n${text}`,
+          { d1, tenantId, nowMs },
         );
+
+        await recordAiSpend({
+          d1,
+          tenantId,
+          user,
+          microcents: 2000,
+          action: 'macro.chat_ai',
+          nowMs,
+        });
 
         const aiTs = nowIso(nowMs + 500);
         aiReply = {
@@ -2285,7 +2348,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         });
       }
 
-      return jsonRes({ message, ai_reply: aiReply }, 201);
+      return attachQuotaWarningHeader(jsonRes({ message, ai_reply: aiReply }, 201), aiWarningHeader);
     }
   }
 
@@ -2373,6 +2436,7 @@ export async function handleMacroWorkspaceRoute(opts: {
       tags: ['from-chat', channel?.slug ?? 'chat'],
       mentions: [...msg.mentions],
       created_by: user.email,
+      owner_user_id: user.id,
       created_at: nowStr,
       updated_at: nowStr,
     };
@@ -2407,11 +2471,12 @@ export async function handleMacroWorkspaceRoute(opts: {
   }
 
   // =========================================================================
-  // 5. Macro Docs: GET / POST /macro/docs, PATCH / DELETE /macro/docs/:id, POST /macro/docs/:id/prompt
+  // 5. Macro Docs: GET / POST /macro/docs, PATCH / DELETE /macro/docs/:id, POST /macro/docs/:id/prompt|ai-assist
   // =========================================================================
   if (segs.length === 2 && segs[1] === 'docs') {
     if (method === 'GET') {
-      const docs = await listRecords<MacroDoc>(d1, tenantId, 'workspace_docs');
+      const allDocs = await listRecords<MacroDoc>(d1, tenantId, 'workspace_docs');
+      const docs = allDocs.filter((doc) => !isForbiddenByOwnership(user, doc.owner_user_id));
       docs.sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return b.updated_at.localeCompare(a.updated_at);
@@ -2445,6 +2510,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         mentions: sanitizeMentions(body.mentions),
         author_name: actorName,
         author_email: user.email,
+        owner_user_id: user.id,
         updated_by: actorName,
         pinned: Boolean(body.pinned),
         created_at: nowStr,
@@ -2476,9 +2542,13 @@ export async function handleMacroWorkspaceRoute(opts: {
     const existing = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
     if (!existing) return errorRes(404, 'not_found', 'Document not found.');
 
+    if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+      return ownerForbiddenResponse('document');
+    }
+
     if (method === 'GET') return jsonRes(existing);
 
-    if (method === 'PATCH') {
+    if (method === 'PATCH' || method === 'PUT') {
       const body = await readJsonBody<{
         title?: string;
         folder?: string;
@@ -2530,15 +2600,34 @@ export async function handleMacroWorkspaceRoute(opts: {
     }
   }
 
-  if (segs.length === 4 && segs[1] === 'docs' && segs[3] === 'prompt' && method === 'POST') {
+  if (
+    segs.length === 4 &&
+    segs[1] === 'docs' &&
+    (segs[3] === 'prompt' || segs[3] === 'ai-assist') &&
+    method === 'POST'
+  ) {
     const docId = segs[2]!;
     const doc = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
     if (!doc) return errorRes(404, 'not_found', 'Document not found.');
+
+    if (isForbiddenByOwnership(user, doc.owner_user_id)) {
+      return ownerForbiddenResponse('document');
+    }
 
     const body = await readJsonBody<{ prompt?: string; append?: boolean }>(c);
     if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
     const prompt = body.prompt?.trim() ?? '';
     if (!prompt) return errorRes(400, 'validation_error', 'prompt is required.');
+
+    const gov = await enforceAiGovernance({
+      d1,
+      tenantId,
+      user,
+      feature: 'ai_generation',
+      estimatedMicrocents: 2500,
+      nowMs,
+      action: 'macro.doc_ai_assist',
+    });
 
     const snapshot = await gatherWorkspaceSnapshot(d1, tenantId);
     const crmContext = [
@@ -2558,7 +2647,17 @@ export async function handleMacroWorkspaceRoute(opts: {
       ai,
       'You write crisp Markdown blocks inside Elephant Docs for Rain founders. Be concrete, grounded in the provided Contacts & Deals data, structured with headings or bullet lists, and never use em dashes.',
       `${crmContext}\n\nRun /prompt instruction:\n${prompt}`,
+      { d1, tenantId, nowMs },
     );
+
+    await recordAiSpend({
+      d1,
+      tenantId,
+      user,
+      microcents: 2500,
+      action: 'macro.doc_ai_assist',
+      nowMs,
+    });
 
     const generatedMd = aiGenerated ?? buildGroundedDocBlock(prompt, doc, snapshot);
     const shouldAppend = body.append !== false;
@@ -2578,11 +2677,14 @@ export async function handleMacroWorkspaceRoute(opts: {
       });
     }
 
-    return jsonRes({
-      generated_md: generatedMd,
-      doc: savedDoc,
-      engine: aiGenerated ? 'edge-ai' : 'grounded-synthesis',
-    });
+    return attachQuotaWarningHeader(
+      jsonRes({
+        generated_md: generatedMd,
+        doc: savedDoc,
+        engine: aiGenerated ? 'edge-ai' : 'grounded-synthesis',
+      }),
+      gov.warningHeader,
+    );
   }
 
   // =========================================================================
@@ -2590,7 +2692,8 @@ export async function handleMacroWorkspaceRoute(opts: {
   // =========================================================================
   if (segs.length === 2 && segs[1] === 'tasks') {
     if (method === 'GET') {
-      const tasks = await listRecords<MacroTask>(d1, tenantId, 'workspace_tasks');
+      const allTasks = await listRecords<MacroTask>(d1, tenantId, 'workspace_tasks');
+      const tasks = allTasks.filter((t) => !isForbiddenByOwnership(user, t.owner_user_id));
       const statusRank: Record<MacroTaskStatus, number> = {
         in_progress: 0,
         todo: 1,
@@ -2662,6 +2765,7 @@ export async function handleMacroWorkspaceRoute(opts: {
           : [],
         mentions: sanitizeMentions(body.mentions),
         created_by: user.email,
+        owner_user_id: user.id,
         created_at: nowStr,
         updated_at: nowStr,
       };
@@ -2691,9 +2795,13 @@ export async function handleMacroWorkspaceRoute(opts: {
     const existing = await getRecord<MacroTask>(d1, tenantId, 'workspace_tasks', taskId);
     if (!existing) return errorRes(404, 'not_found', 'Task not found.');
 
+    if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+      return ownerForbiddenResponse('task');
+    }
+
     if (method === 'GET') return jsonRes(existing);
 
-    if (method === 'PATCH') {
+    if (method === 'PATCH' || method === 'PUT') {
       const body = await readJsonBody<{
         title?: string;
         description?: string;
@@ -2776,7 +2884,9 @@ export async function handleMacroWorkspaceRoute(opts: {
       listRecords<MacroTask>(d1, tenantId, 'workspace_tasks'),
     ]);
 
-    const scheduledTasks = tasks.filter((t) => Boolean(t.scheduled_slot));
+    const scheduledTasks = tasks.filter(
+      (t) => Boolean(t.scheduled_slot) && !isForbiddenByOwnership(user, t.owner_user_id),
+    );
     const events: MacroCalendarEvent[] = [];
 
     for (const bk of bookings) {
@@ -2893,6 +3003,7 @@ export async function handleMacroWorkspaceRoute(opts: {
     }
 
     for (const doc of docs) {
+      if (isForbiddenByOwnership(user, doc.owner_user_id)) continue;
       items.push({
         kind: 'doc',
         id: doc.id,
@@ -2903,6 +3014,7 @@ export async function handleMacroWorkspaceRoute(opts: {
     }
 
     for (const task of tasks) {
+      if (isForbiddenByOwnership(user, task.owner_user_id)) continue;
       items.push({
         kind: 'task',
         id: task.id,
@@ -2920,6 +3032,8 @@ export async function handleMacroWorkspaceRoute(opts: {
         (typeof env.name === 'string' && env.name) ||
         id;
       const status = typeof env.status === 'string' ? env.status : 'envelope';
+      const ownerId = typeof env.owner_user_id === 'string' ? env.owner_user_id : null;
+      if (status === 'draft' && isForbiddenByOwnership(user, ownerId)) continue;
       if (!id || !label) continue;
       items.push({
         kind: 'envelope',
@@ -2939,6 +3053,9 @@ export async function handleMacroWorkspaceRoute(opts: {
         (typeof landing.customer_name === 'string' && landing.customer_name) ||
         slug ||
         id;
+      const status = typeof landing.status === 'string' ? landing.status : 'published';
+      const ownerId = typeof landing.owner_user_id === 'string' ? landing.owner_user_id : null;
+      if (status === 'draft' && isForbiddenByOwnership(user, ownerId)) continue;
       if (!id || !label) continue;
       items.push({
         kind: 'landing',
@@ -2998,6 +3115,7 @@ export async function handleMacroWorkspaceRoute(opts: {
     }
 
     for (const doc of docs) {
+      if (isForbiddenByOwnership(user, doc.owner_user_id)) continue;
       if (doc.id === id && kind === 'doc') continue;
       if (matchesMention(doc.mentions) || doc.content_md.includes(id)) {
         references.push({
@@ -3013,6 +3131,7 @@ export async function handleMacroWorkspaceRoute(opts: {
     }
 
     for (const task of tasks) {
+      if (isForbiddenByOwnership(user, task.owner_user_id)) continue;
       if (task.id === id && kind === 'task') continue;
       const matchesSource = Boolean(
         task.source_ref && task.source_ref.id === id && (!kind || task.source_ref.kind === kind),

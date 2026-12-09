@@ -15,6 +15,7 @@ import {
   evaluateHumanizer,
   scanTextForThreats,
 } from './ai-engine.js';
+import { isFeatureEnabled, recordOpsAlert } from './governance.js';
 import {
   appendAudit,
   DEFAULT_ELEPHANT_ORIGIN,
@@ -38,12 +39,18 @@ import { buildElephantExtensionZip } from './linkedin-extension-zip.js';
 
 export const BRIDGE_TOKEN_PREFIX = 'elbr_' as const;
 const BRIDGE_TOKEN_REGEX = /^elbr_[A-Za-z0-9_-]{20,128}$/;
+export const PRIMARY_FOUNDER_EMAIL = 'tony.walteur@gmail.com';
 export const LEASE_DURATION_MS = 90_000;
 export const HEARTBEAT_CONNECTED_WINDOW_MS = 120_000;
 export const INVITE_NOTE_MAX_CHARS = 300;
 export const DM_MAX_CHARS = 8_000;
 export const DEFAULT_MAX_JOB_ATTEMPTS = 3;
 const TRACKING_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/** Per-user storage key inside the `linkedin_bridge` collection for multi-account isolation. */
+export function bridgeConfigKey(userId: string): string {
+  return `bridge_${userId}`;
+}
 
 export interface GeneratedBridgeToken {
   token: string;
@@ -190,6 +197,7 @@ export interface LinkedinBridgePolicy {
 export interface LinkedinBridgeConfigRecord {
   id: string;
   tenant_id: string;
+  owner_user_id?: string | null | undefined;
   paired: boolean;
   member_id: string | null;
   public_identifier: string | null;
@@ -204,6 +212,7 @@ export interface LinkedinBridgeConfigRecord {
   last_inbox_sync_at: string | null;
   identity_checked_at: string | null;
   backoff_until: string | null;
+  consecutive_errors?: number | undefined;
   last_error: string | null;
   last_error_at: string | null;
   captured_queries: CapturedQueries;
@@ -211,6 +220,37 @@ export interface LinkedinBridgeConfigRecord {
   pair_token_hash: string | null;
   pair_token_expires_at: string | null;
   updated_at: string;
+}
+
+export interface LinkedinBridgeVerifyCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface LinkedinBridgeVerifyResult {
+  ok: true;
+  ready_for_live_send: boolean;
+  heartbeat_age_seconds: number | null;
+  session_present: boolean;
+  captured_query_count: number;
+  identity: {
+    member_id: string | null;
+    account_name: string | null;
+    public_identifier: string | null;
+  };
+  headroom: {
+    invites_remaining: number;
+    daily_invite_limit: number;
+    dms_remaining: number;
+    daily_dm_limit: number;
+  };
+  backoff_until: string | null;
+  last_error: string | null;
+  checks: LinkedinBridgeVerifyCheck[];
+  probe_job_id: string | null;
+  next_action: string;
 }
 
 export type LinkedinRelationship = 'connected' | 'pending' | 'none' | 'not_found' | 'unknown';
@@ -227,6 +267,7 @@ export interface LinkedinParticipant {
 export interface LinkedinConversationRecord {
   id: string;
   tenant_id: string;
+  owner_user_id?: string | null | undefined;
   conversation_urn: string;
   contact_id: string | null;
   candidate_id: string | null;
@@ -325,6 +366,7 @@ export type LinkedinJobStatus =
 export interface LinkedinBridgeJobRecord {
   id: string;
   tenant_id: string;
+  owner_user_id?: string | null | undefined;
   op: LinkedinJobOp;
   status: LinkedinJobStatus;
   conversation_id: string | null;
@@ -1542,82 +1584,254 @@ export function defaultBridgePolicy(nowStr: string): LinkedinBridgePolicy {
   };
 }
 
+export function countCapturedQueries(captured?: CapturedQueries | null): number {
+  if (!captured || typeof captured !== 'object') return 0;
+  let total = 0;
+  for (const list of Object.values(captured)) {
+    if (Array.isArray(list)) total += list.length;
+  }
+  return total;
+}
+
+function isPrimaryFounderEmail(userEmail?: string | null): boolean {
+  return Boolean(userEmail && userEmail.trim().toLowerCase() === PRIMARY_FOUNDER_EMAIL);
+}
+
+function isConversationVisibleToUser(
+  conv: LinkedinConversationRecord,
+  userId?: string | null,
+): boolean {
+  if (!userId) return true;
+  if (conv.owner_user_id) return conv.owner_user_id === userId;
+  // Seeded showcase conversations carry no owner_user_id and stay visible for demo/onboarding.
+  return true;
+}
+
+function isJobVisibleToUser(
+  job: LinkedinBridgeJobRecord,
+  userId?: string | null,
+  userEmail?: string | null,
+): boolean {
+  if (!userId) return true;
+  if (job.owner_user_id) return job.owner_user_id === userId;
+  if (job.created_by === 'system') return true;
+  if (userEmail && job.created_by.toLowerCase() === userEmail.toLowerCase()) return true;
+  if (isPrimaryFounderEmail(userEmail)) return true;
+  return false;
+}
+
+function isJobClaimableByUser(
+  job: LinkedinBridgeJobRecord,
+  userId?: string | null,
+  userEmail?: string | null,
+  configOwnerUserId?: string | null,
+): boolean {
+  if (!userId) return true;
+  if (job.owner_user_id) return job.owner_user_id === userId;
+  if (job.created_by === 'system') return false;
+  if (userEmail && job.created_by.toLowerCase() === userEmail.toLowerCase()) return true;
+  if (isPrimaryFounderEmail(userEmail)) return true;
+  if (configOwnerUserId === userId && job.created_by === 'autopilot') return true;
+  return false;
+}
+
+function buildBridgeConfigRecord(
+  id: string,
+  tenantId: string,
+  nowStr: string,
+  ownerUserId: string | null,
+  existing?: Partial<LinkedinBridgeConfigRecord> | null,
+): LinkedinBridgeConfigRecord {
+  const basePolicy = defaultBridgePolicy(nowStr);
+  if (!existing) {
+    return {
+      id,
+      tenant_id: tenantId,
+      owner_user_id: ownerUserId,
+      paired: false,
+      member_id: null,
+      public_identifier: null,
+      account_name: null,
+      headline: null,
+      mode: 'assisted_manual',
+      session_present: false,
+      extension_version: null,
+      browser_agent: null,
+      last_heartbeat_at: null,
+      last_seen_at: null,
+      last_inbox_sync_at: null,
+      identity_checked_at: null,
+      backoff_until: null,
+      consecutive_errors: 0,
+      last_error: null,
+      last_error_at: null,
+      captured_queries: {},
+      policy: basePolicy,
+      pair_token_hash: null,
+      pair_token_expires_at: null,
+      updated_at: nowStr,
+    };
+  }
+  return {
+    id,
+    tenant_id: tenantId,
+    owner_user_id: ownerUserId ?? existing.owner_user_id ?? null,
+    paired: existing.paired ?? false,
+    member_id: existing.member_id ?? null,
+    public_identifier: existing.public_identifier ?? null,
+    account_name: existing.account_name ?? null,
+    headline: existing.headline ?? null,
+    mode: existing.mode === 'bridge' ? 'bridge' : 'assisted_manual',
+    session_present: existing.session_present ?? false,
+    extension_version: existing.extension_version ?? null,
+    browser_agent: existing.browser_agent ?? null,
+    last_heartbeat_at: existing.last_heartbeat_at ?? null,
+    last_seen_at: existing.last_seen_at ?? existing.last_heartbeat_at ?? null,
+    last_inbox_sync_at: existing.last_inbox_sync_at ?? null,
+    identity_checked_at: existing.identity_checked_at ?? null,
+    backoff_until: existing.backoff_until ?? null,
+    consecutive_errors: typeof existing.consecutive_errors === 'number' ? existing.consecutive_errors : 0,
+    last_error: existing.last_error ?? null,
+    last_error_at: existing.last_error_at ?? null,
+    captured_queries: existing.captured_queries ?? {},
+    policy: {
+      ...basePolicy,
+      ...(existing.policy ?? {}),
+    },
+    pair_token_hash: existing.pair_token_hash ?? null,
+    pair_token_expires_at: existing.pair_token_expires_at ?? null,
+    updated_at: existing.updated_at ?? nowStr,
+  };
+}
+
 export async function getOrInitBridgeConfig(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  userId?: string,
+  userEmail?: string,
 ): Promise<LinkedinBridgeConfigRecord> {
   const nowStr = nowIso(nowMs);
-  const existing = await getRecord<Partial<LinkedinBridgeConfigRecord>>(
+  const cleanUserId = userId?.trim() || '';
+
+  if (!cleanUserId) {
+    const existingDefault = await getRecord<Partial<LinkedinBridgeConfigRecord>>(
+      d1,
+      tenantId,
+      'linkedin_bridge',
+      'default',
+    );
+    if (existingDefault) {
+      return buildBridgeConfigRecord(
+        'default',
+        tenantId,
+        nowStr,
+        existingDefault.owner_user_id ?? null,
+        existingDefault,
+      );
+    }
+    const freshDefault = buildBridgeConfigRecord('default', tenantId, nowStr, null, null);
+    await putRecord(d1, tenantId, 'linkedin_bridge', 'default', freshDefault, {
+      isSample: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    });
+    return freshDefault;
+  }
+
+  const key = bridgeConfigKey(cleanUserId);
+  const existingUserConfig = await getRecord<Partial<LinkedinBridgeConfigRecord>>(
+    d1,
+    tenantId,
+    'linkedin_bridge',
+    key,
+  );
+  if (existingUserConfig) {
+    let merged = buildBridgeConfigRecord(key, tenantId, nowStr, cleanUserId, existingUserConfig);
+    // If legacy callers wrote identity directly to `'default'` for this exact owner, preserve it seamlessly.
+    if (!merged.member_id) {
+      const legacyDefault = await getRecord<Partial<LinkedinBridgeConfigRecord>>(
+        d1,
+        tenantId,
+        'linkedin_bridge',
+        'default',
+      );
+      if (legacyDefault?.member_id && legacyDefault.owner_user_id === cleanUserId) {
+        merged = {
+          ...merged,
+          member_id: legacyDefault.member_id,
+          public_identifier: legacyDefault.public_identifier ?? merged.public_identifier,
+          account_name: legacyDefault.account_name ?? merged.account_name,
+          headline: legacyDefault.headline ?? merged.headline,
+          identity_checked_at: legacyDefault.identity_checked_at ?? merged.identity_checked_at,
+        };
+        await putRecord(d1, tenantId, 'linkedin_bridge', key, merged, {
+          isSample: false,
+          createdAt: merged.updated_at,
+          updatedAt: nowStr,
+        });
+      }
+    }
+    return merged;
+  }
+
+  // Per-user key not found yet: migrate `'default'` ONLY for the primary founder or unowned/matching `'default'`.
+  const legacyDefault = await getRecord<Partial<LinkedinBridgeConfigRecord>>(
     d1,
     tenantId,
     'linkedin_bridge',
     'default',
   );
-  const basePolicy = defaultBridgePolicy(nowStr);
-  if (existing) {
-    const merged: LinkedinBridgeConfigRecord = {
-      id: 'default',
-      tenant_id: tenantId,
-      paired: existing.paired ?? false,
-      member_id: existing.member_id ?? null,
-      public_identifier: existing.public_identifier ?? null,
-      account_name: existing.account_name ?? null,
-      headline: existing.headline ?? null,
-      mode: existing.mode === 'bridge' ? 'bridge' : 'assisted_manual',
-      session_present: existing.session_present ?? false,
-      extension_version: existing.extension_version ?? null,
-      browser_agent: existing.browser_agent ?? null,
-      last_heartbeat_at: existing.last_heartbeat_at ?? null,
-      last_seen_at: existing.last_seen_at ?? existing.last_heartbeat_at ?? null,
-      last_inbox_sync_at: existing.last_inbox_sync_at ?? null,
-      identity_checked_at: existing.identity_checked_at ?? null,
-      backoff_until: existing.backoff_until ?? null,
-      last_error: existing.last_error ?? null,
-      last_error_at: existing.last_error_at ?? null,
-      captured_queries: existing.captured_queries ?? {},
-      policy: {
-        ...basePolicy,
-        ...(existing.policy ?? {}),
-      },
-      pair_token_hash: existing.pair_token_hash ?? null,
-      pair_token_expires_at: existing.pair_token_expires_at ?? null,
-      updated_at: existing.updated_at ?? nowStr,
-    };
-    return merged;
+  let shouldAdoptDefault = false;
+  if (legacyDefault) {
+    if (legacyDefault.owner_user_id === cleanUserId) {
+      shouldAdoptDefault = true;
+    } else if (!legacyDefault.owner_user_id) {
+      if (isPrimaryFounderEmail(userEmail)) {
+        shouldAdoptDefault = true;
+      } else {
+        const tokens = await listRecords<LinkedinBridgeTokenRecord>(d1, tenantId, 'linkedin_tokens');
+        const ownedByAnotherUser = tokens.some(
+          (tok) => tok.revoked_at === null && tok.user_id !== cleanUserId,
+        );
+        if (!ownedByAnotherUser) {
+          shouldAdoptDefault = true;
+        }
+      }
+    }
   }
 
-  const fresh: LinkedinBridgeConfigRecord = {
-    id: 'default',
-    tenant_id: tenantId,
-    paired: false,
-    member_id: null,
-    public_identifier: null,
-    account_name: null,
-    headline: null,
-    mode: 'assisted_manual',
-    session_present: false,
-    extension_version: null,
-    browser_agent: null,
-    last_heartbeat_at: null,
-    last_seen_at: null,
-    last_inbox_sync_at: null,
-    identity_checked_at: null,
-    backoff_until: null,
-    last_error: null,
-    last_error_at: null,
-    captured_queries: {},
-    policy: basePolicy,
-    pair_token_hash: null,
-    pair_token_expires_at: null,
-    updated_at: nowStr,
-  };
-  await putRecord(d1, tenantId, 'linkedin_bridge', 'default', fresh, {
+  if (shouldAdoptDefault && legacyDefault) {
+    const migrated = buildBridgeConfigRecord(key, tenantId, nowStr, cleanUserId, legacyDefault);
+    await putRecord(d1, tenantId, 'linkedin_bridge', key, migrated, {
+      isSample: false,
+      createdAt: migrated.updated_at,
+      updatedAt: nowStr,
+    });
+    if (legacyDefault.owner_user_id !== cleanUserId) {
+      const stampedDefault = buildBridgeConfigRecord(
+        'default',
+        tenantId,
+        nowStr,
+        cleanUserId,
+        legacyDefault,
+      );
+      await putRecord(d1, tenantId, 'linkedin_bridge', 'default', stampedDefault, {
+        isSample: false,
+        createdAt: stampedDefault.updated_at,
+        updatedAt: nowStr,
+      });
+    }
+    return migrated;
+  }
+
+  const freshIsolated = buildBridgeConfigRecord(key, tenantId, nowStr, cleanUserId, null);
+  await putRecord(d1, tenantId, 'linkedin_bridge', key, freshIsolated, {
     isSample: false,
     createdAt: nowStr,
     updatedAt: nowStr,
   });
-  return fresh;
+  return freshIsolated;
 }
 
 export interface LinkedinUsageSnapshot {
@@ -1632,12 +1846,15 @@ export async function computeLinkedinUsage(
   d1: D1Database,
   tenantId: string,
   nowMs: number,
+  userId?: string,
+  userEmail?: string,
 ): Promise<LinkedinUsageSnapshot> {
   const [jobs, liAccounts] = await Promise.all([
     listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs'),
     listRecords<LinkedinAccountRecord>(d1, tenantId, 'linkedin_accounts'),
   ]);
 
+  const cleanUserId = userId?.trim() || '';
   const dayAgo = nowMs - 24 * 60 * 60 * 1000;
   const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
 
@@ -1648,6 +1865,19 @@ export async function computeLinkedinUsage(
   let lastWriteMs: number | null = null;
 
   for (const job of jobs) {
+    if (cleanUserId) {
+      if (job.owner_user_id) {
+        if (job.owner_user_id !== cleanUserId) continue;
+      } else if (job.created_by === 'system') {
+        // Seeded showcase jobs do not consume a real user's daily quota.
+        continue;
+      } else if (
+        !(userEmail && job.created_by.toLowerCase() === userEmail.toLowerCase()) &&
+        !isPrimaryFounderEmail(userEmail)
+      ) {
+        continue;
+      }
+    }
     const activeWrite = job.status === 'completed' || job.status === 'leased';
     const ts = Date.parse(job.completed_at ?? job.updated_at ?? job.created_at);
     if (!Number.isFinite(ts)) continue;
@@ -1663,12 +1893,18 @@ export async function computeLinkedinUsage(
     }
   }
 
-  // Respect account-level counters as floor if higher (compatibility with existing outreach queue)
-  const primaryLi = liAccounts[0];
-  if (primaryLi) {
-    invitesToday = Math.max(invitesToday, primaryLi.invites_today ?? 0);
-    invites7d = Math.max(invites7d, primaryLi.invites_7d ?? 0);
-    dmsToday = Math.max(dmsToday, primaryLi.dms_today ?? 0);
+  // Respect account-level counters only for unscoped calls or the matching user's LinkedIn account.
+  const matchingLi = cleanUserId
+    ? liAccounts.find(
+        (acc) =>
+          acc.id === `li_${cleanUserId}` ||
+          (acc as LinkedinAccountRecord & { owner_user_id?: string }).owner_user_id === cleanUserId,
+      ) ?? (isPrimaryFounderEmail(userEmail) ? liAccounts[0] : undefined)
+    : liAccounts[0];
+  if (matchingLi) {
+    invitesToday = Math.max(invitesToday, matchingLi.invites_today ?? 0);
+    invites7d = Math.max(invites7d, matchingLi.invites_7d ?? 0);
+    dmsToday = Math.max(dmsToday, matchingLi.dms_today ?? 0);
   }
 
   return {
@@ -1929,18 +2165,31 @@ export async function claimNextBridgeJob(opts: {
   tokenId: string;
   nowMs: number;
   config: LinkedinBridgeConfigRecord;
+  userId?: string | undefined;
+  userEmail?: string | undefined;
 }): Promise<{ job: LinkedinBridgeJobRecord | null; blockedPolicy: LinkedinPolicyEvaluation | null }> {
-  const { d1, tenantId, tokenId, nowMs, config } = opts;
+  const { d1, tenantId, tokenId, nowMs, config, userId, userEmail } = opts;
   await recoverExpiredLeases(d1, tenantId, nowMs);
 
   const [rows, usage] = await Promise.all([
     listRecordsWithMeta<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs'),
-    computeLinkedinUsage(d1, tenantId, nowMs),
+    computeLinkedinUsage(d1, tenantId, nowMs, userId, userEmail),
   ]);
 
+  const opPriority = (op: LinkedinJobOp): number =>
+    op === 'sync_me' || op === 'resolve_identity' ? 0 : 1;
+
   const queuedRows = rows
-    .filter((row) => row.data.status === 'queued')
-    .sort((a, b) => a.data.created_at.localeCompare(b.data.created_at));
+    .filter(
+      (row) =>
+        row.data.status === 'queued' &&
+        isJobClaimableByUser(row.data, userId, userEmail, config.owner_user_id),
+    )
+    .sort((a, b) => {
+      const prioDiff = opPriority(a.data.op) - opPriority(b.data.op);
+      if (prioDiff !== 0) return prioDiff;
+      return a.data.created_at.localeCompare(b.data.created_at);
+    });
 
   let firstBlocked: LinkedinPolicyEvaluation | null = null;
   const nowStr = nowIso(nowMs);
@@ -3429,23 +3678,30 @@ export async function tickAutopilotSequences(
     forceQueued?: boolean | undefined;
     actorId?: string | undefined;
     appOrigin?: string | undefined;
+    userId?: string | undefined;
+    userEmail?: string | undefined;
   },
 ): Promise<TickAutopilotResult> {
   const nowStr = nowIso(nowMs);
   const maxDispatch = Math.max(1, Math.min(50, opts?.maxDispatch ?? 5));
   const actorId = opts?.actorId ?? 'autopilot';
   const appOrigin = opts?.appOrigin ?? DEFAULT_ELEPHANT_ORIGIN;
+  const ownerUserId = opts?.userId?.trim() || undefined;
+  const ownerEmail = opts?.userEmail?.trim() || undefined;
 
-  const [campaigns, enrollments, conversations, messages, config, usageSnapshot, voiceProfile] =
+  const [campaigns, enrollments, allConversations, messages, config, usageSnapshot, voiceProfile] =
     await Promise.all([
       listRecords<LinkedinAutopilotCampaign>(d1, tenantId, 'linkedin_autopilot_campaigns'),
       listRecords<LinkedinAutopilotEnrollment>(d1, tenantId, 'linkedin_autopilot_enrollments'),
       listRecords<LinkedinConversationRecord>(d1, tenantId, 'linkedin_conversations'),
       listRecords<LinkedinMessageRecord>(d1, tenantId, 'linkedin_messages'),
-      getOrInitBridgeConfig(d1, tenantId, nowMs),
-      computeLinkedinUsage(d1, tenantId, nowMs),
+      getOrInitBridgeConfig(d1, tenantId, nowMs, ownerUserId, ownerEmail),
+      computeLinkedinUsage(d1, tenantId, nowMs, ownerUserId, ownerEmail),
       getRecord<{ banned_phrases?: string[] }>(d1, tenantId, 'voice_profiles', 'default'),
     ]);
+
+  const conversations = allConversations.filter((c) => isConversationVisibleToUser(c, ownerUserId));
+  const resolvedOwnerUserId = ownerUserId ?? config.owner_user_id ?? null;
 
   const voiceBannedPhrases = Array.isArray(voiceProfile?.banned_phrases)
     ? voiceProfile.banned_phrases
@@ -3610,6 +3866,7 @@ export async function tickAutopilotSequences(
         conv = {
           id: convId,
           tenant_id: tenantId,
+          owner_user_id: resolvedOwnerUserId,
           conversation_urn: `urn:li:msg_conversation:(urn:li:fsd_profile:${config.member_id ?? 'ACoAAElephantOwner01'},2-${slugKey})`,
           contact_id: enr.contact_id ?? null,
           candidate_id: enr.candidate_id ?? null,
@@ -3714,6 +3971,7 @@ export async function tickAutopilotSequences(
         const job: LinkedinBridgeJobRecord = {
           id: jobId,
           tenant_id: tenantId,
+          owner_user_id: resolvedOwnerUserId,
           op,
           status: 'queued',
           conversation_id: conv.id,
@@ -3970,22 +4228,31 @@ async function incrementLinkedinAccountCounter(
   tenantId: string,
   kind: 'invite' | 'dm',
   nowStr: string,
+  userId?: string,
+  userEmail?: string,
 ): Promise<void> {
   const accounts = await listRecords<LinkedinAccountRecord>(d1, tenantId, 'linkedin_accounts');
-  const primary = accounts[0];
-  if (!primary) return;
+  const cleanUserId = userId?.trim() || '';
+  const target = cleanUserId
+    ? accounts.find(
+        (acc) =>
+          acc.id === `li_${cleanUserId}` ||
+          (acc as LinkedinAccountRecord & { owner_user_id?: string }).owner_user_id === cleanUserId,
+      ) ?? (isPrimaryFounderEmail(userEmail) ? accounts[0] : undefined)
+    : accounts[0];
+  if (!target) return;
   await putRecord(
     d1,
     tenantId,
     'linkedin_accounts',
-    primary.id,
+    target.id,
     {
-      ...primary,
-      invites_today: kind === 'invite' ? primary.invites_today + 1 : primary.invites_today,
-      invites_7d: kind === 'invite' ? primary.invites_7d + 1 : primary.invites_7d,
-      dms_today: kind === 'dm' ? primary.dms_today + 1 : primary.dms_today,
+      ...target,
+      invites_today: kind === 'invite' ? target.invites_today + 1 : target.invites_today,
+      invites_7d: kind === 'invite' ? target.invites_7d + 1 : target.invites_7d,
+      dms_today: kind === 'dm' ? target.dms_today + 1 : target.dms_today,
     },
-    { createdAt: primary.created_at, updatedAt: nowStr },
+    { createdAt: target.created_at, updatedAt: nowStr },
   );
 }
 
@@ -4007,6 +4274,7 @@ async function createAutomaticFallbackJob(opts: {
   const childJob: LinkedinBridgeJobRecord = {
     id: childJobId,
     tenant_id: tenantId,
+    owner_user_id: failedJob.owner_user_id ?? null,
     op: 'send_invite',
     status: 'queued',
     conversation_id: failedJob.conversation_id,
@@ -4202,24 +4470,37 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
   // Ensure initial workspace conversations & clipped candidates exist if brand new
   await seedLinkedinBridgeWorkspace(d1, tenantId, nowMs);
 
+  const userBridgeKey = bridgeConfigKey(user.id);
+
   // 1. GET /linkedin/bridge/status
   if (segs.length === 3 && segs[1] === 'bridge' && segs[2] === 'status' && method === 'GET') {
     await recoverExpiredLeases(d1, tenantId, nowMs);
-    const [config, tokens, usage, jobs, conversations] = await Promise.all([
-      getOrInitBridgeConfig(d1, tenantId, nowMs),
+    const [config, allTokens, usage, allJobs, allConversations] = await Promise.all([
+      getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email),
       listRecords<LinkedinBridgeTokenRecord>(d1, tenantId, 'linkedin_tokens'),
-      computeLinkedinUsage(d1, tenantId, nowMs),
+      computeLinkedinUsage(d1, tenantId, nowMs, user.id, user.email),
       listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs'),
       listRecords<LinkedinConversationRecord>(d1, tenantId, 'linkedin_conversations'),
     ]);
 
-    const activeTokens = tokens
-      .filter((t) => t.revoked_at === null)
+    const activeTokens = allTokens
+      .filter((t) => t.revoked_at === null && t.user_id === user.id)
       .sort((a, b) => (b.last_seen_at ?? b.created_at).localeCompare(a.last_seen_at ?? a.created_at));
     const activeToken = activeTokens[0] ?? null;
     const connectionHealth = deriveConnectionHealth(activeTokens, config, nowMs);
+    const latestSeenMs = activeTokens
+      .map((t) => (t.last_seen_at ? Date.parse(t.last_seen_at) : 0))
+      .concat(config.last_heartbeat_at ? [Date.parse(config.last_heartbeat_at)] : [])
+      .concat(config.last_seen_at ? [Date.parse(config.last_seen_at)] : [])
+      .reduce((max, ts) => (Number.isFinite(ts) && ts > max ? ts : max), 0);
+    const heartbeatAgeSeconds =
+      latestSeenMs > 0 ? Math.max(0, Math.round((nowMs - latestSeenMs) / 1000)) : null;
+    const capturedQueryCount = countCapturedQueries(config.captured_queries);
     const dayAgo = nowMs - 24 * 60 * 60 * 1000;
     const endpointBase = resolveEndpointBase(c);
+
+    const jobs = allJobs.filter((j) => isJobVisibleToUser(j, user.id, user.email));
+    const conversations = allConversations.filter((conv) => isConversationVisibleToUser(conv, user.id));
 
     const queuedCount = jobs.filter((j) => j.status === 'queued').length;
     const leasedCount = jobs.filter((j) => j.status === 'leased').length;
@@ -4236,10 +4517,13 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
 
     return jsonRes({
       ok: true,
+      owner_user_id: user.id,
       connection_health: connectionHealth,
       paired: activeTokens.length > 0,
       connected: connectionHealth === 'connected',
       session_present: config.session_present,
+      heartbeat_age_seconds: heartbeatAgeSeconds,
+      captured_query_count: capturedQueryCount,
       active_token: activeToken
         ? {
             id: activeToken.id,
@@ -4306,7 +4590,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
         'linkedin_tokens',
       );
       for (const tok of existingTokens) {
-        if (tok.revoked_at === null) {
+        if (tok.revoked_at === null && tok.user_id === user.id) {
           await putRecord(
             d1,
             tenantId,
@@ -4339,14 +4623,16 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       updatedAt: nowStr,
     });
 
-    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs);
+    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email);
     await putRecord(
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
+      userBridgeKey,
       {
         ...config,
+        id: userBridgeKey,
+        owner_user_id: user.id,
         paired: true,
         mode: 'bridge',
         pair_token_hash: null,
@@ -4362,7 +4648,12 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       actorId: user.email,
       entityType: 'linkedin_token',
       entityId: tokenRecord.id,
-      payload: { token_prefix: tokenRecord.token_prefix, rotated: rotate },
+      payload: {
+        user_id: user.id,
+        bridge_key: userBridgeKey,
+        token_prefix: tokenRecord.token_prefix,
+        rotated: rotate,
+      },
       createdAt: nowStr,
     });
 
@@ -4388,18 +4679,23 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
 
   // 3. POST /linkedin/bridge/revoke
   if (segs.length === 3 && segs[1] === 'bridge' && segs[2] === 'revoke' && method === 'POST') {
-    let body: { token_id?: string };
+    let body: { token_id?: string; all_users?: boolean };
     try {
-      body = await readOptionalJson<{ token_id?: string }>(c);
+      body = await readOptionalJson<{ token_id?: string; all_users?: boolean }>(c);
     } catch {
       return errorRes(400, 'invalid_json', 'Malformed JSON body.');
     }
 
+    const revokeAllUsers = user.role === 'admin' && body.all_users === true;
     const tokens = await listRecords<LinkedinBridgeTokenRecord>(d1, tenantId, 'linkedin_tokens');
     let revokedCount = 0;
     let remainingActive = 0;
+    let userRemainingActive = 0;
     for (const tok of tokens) {
       if (tok.revoked_at !== null) continue;
+      const isOwnToken = tok.user_id === user.id;
+      if (!revokeAllUsers && !isOwnToken) continue;
+
       if (!body.token_id || tok.id === body.token_id) {
         await putRecord(
           d1,
@@ -4412,20 +4708,23 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
         revokedCount += 1;
       } else {
         remainingActive += 1;
+        if (isOwnToken) userRemainingActive += 1;
       }
     }
 
-    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs);
+    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email);
     await putRecord(
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
+      userBridgeKey,
       {
         ...config,
-        paired: remainingActive > 0,
-        mode: remainingActive > 0 ? 'bridge' : 'assisted_manual',
-        session_present: remainingActive > 0 ? config.session_present : false,
+        id: userBridgeKey,
+        owner_user_id: user.id,
+        paired: userRemainingActive > 0,
+        mode: userRemainingActive > 0 ? 'bridge' : 'assisted_manual',
+        session_present: userRemainingActive > 0 ? config.session_present : false,
         updated_at: nowStr,
       },
       { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
@@ -4436,8 +4735,13 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       action: 'linkedin.bridge_token_revoked',
       actorId: user.email,
       entityType: 'linkedin_bridge',
-      entityId: body.token_id ?? 'all',
-      payload: { revoked_count: revokedCount, remaining_active: remainingActive },
+      entityId: body.token_id ?? (revokeAllUsers ? 'all_users' : userBridgeKey),
+      payload: {
+        user_id: user.id,
+        all_users: revokeAllUsers,
+        revoked_count: revokedCount,
+        remaining_active: remainingActive,
+      },
       createdAt: nowStr,
     });
 
@@ -4455,7 +4759,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       return errorRes(400, 'invalid_json', 'Malformed JSON body.');
     }
 
-    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs);
+    const config = await getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email);
     const prev = config.policy;
     const rawGap = body.min_gap_seconds ?? body.min_jitter_gap_seconds;
     const nextPolicy: LinkedinBridgePolicy = {
@@ -4489,11 +4793,14 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
+      userBridgeKey,
       {
         ...config,
+        id: userBridgeKey,
+        owner_user_id: user.id,
         policy: nextPolicy,
         backoff_until: body.paused === false ? null : config.backoff_until,
+        consecutive_errors: body.paused === false ? 0 : (config.consecutive_errors ?? 0),
         updated_at: nowStr,
       },
       { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
@@ -4504,22 +4811,265 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       action: 'linkedin.bridge_policy_updated',
       actorId: user.email,
       entityType: 'linkedin_bridge',
-      entityId: 'policy',
-      payload: nextPolicy,
+      entityId: userBridgeKey,
+      payload: { user_id: user.id, ...nextPolicy },
       createdAt: nowStr,
     });
 
     return jsonRes({ ok: true, policy: nextPolicy });
   }
 
+  // 4b. POST /linkedin/bridge/verify -> live connection diagnostics + priority sync_me probe
+  if (segs.length === 3 && segs[1] === 'bridge' && segs[2] === 'verify' && method === 'POST') {
+    await recoverExpiredLeases(d1, tenantId, nowMs);
+    const [config, allTokens, usage, allJobs, bridgeEnabled] = await Promise.all([
+      getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email),
+      listRecords<LinkedinBridgeTokenRecord>(d1, tenantId, 'linkedin_tokens'),
+      computeLinkedinUsage(d1, tenantId, nowMs, user.id, user.email),
+      listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs'),
+      isFeatureEnabled(d1, tenantId, 'linkedin_bridge'),
+    ]);
+
+    const activeTokens = allTokens
+      .filter((t) => t.revoked_at === null && t.user_id === user.id)
+      .sort((a, b) => (b.last_seen_at ?? b.created_at).localeCompare(a.last_seen_at ?? a.created_at));
+    const activeToken = activeTokens[0] ?? null;
+    const isPaired = activeTokens.length > 0;
+
+    const latestSeenMs = activeTokens
+      .map((t) => (t.last_seen_at ? Date.parse(t.last_seen_at) : 0))
+      .concat(config.last_heartbeat_at ? [Date.parse(config.last_heartbeat_at)] : [])
+      .concat(config.last_seen_at ? [Date.parse(config.last_seen_at)] : [])
+      .reduce((max, ts) => (Number.isFinite(ts) && ts > max ? ts : max), 0);
+    const heartbeatAgeSeconds =
+      latestSeenMs > 0 ? Math.max(0, Math.round((nowMs - latestSeenMs) / 1000)) : null;
+    const heartbeatFresh =
+      heartbeatAgeSeconds !== null && heartbeatAgeSeconds <= HEARTBEAT_CONNECTED_WINDOW_MS / 1000;
+
+    const capturedQueryCount = countCapturedQueries(config.captured_queries);
+    const invitesRemaining = Math.max(0, config.policy.daily_invite_limit - usage.invites_today);
+    const dmsRemaining = Math.max(0, config.policy.daily_dm_limit - usage.dms_today);
+    const backoffActive =
+      config.backoff_until !== null &&
+      Number.isFinite(Date.parse(config.backoff_until)) &&
+      Date.parse(config.backoff_until) > nowMs;
+    const identityResolved = Boolean(config.member_id && isMemberId(config.member_id));
+
+    // Enqueue a priority `sync_me` probe when paired and no identity/sync probe is already active
+    let probeJobId: string | null = null;
+    if (isPaired) {
+      const userJobs = allJobs.filter((j) => isJobVisibleToUser(j, user.id, user.email));
+      const existingProbe = userJobs.find(
+        (j) =>
+          (j.op === 'sync_me' || j.op === 'resolve_identity') &&
+          (j.status === 'queued' || j.status === 'leased'),
+      );
+      if (existingProbe) {
+        probeJobId = existingProbe.id;
+      } else {
+        const probeJob: LinkedinBridgeJobRecord = {
+          id: newPrefixedId('ljob'),
+          tenant_id: tenantId,
+          owner_user_id: user.id,
+          op: 'sync_me',
+          status: 'queued',
+          conversation_id: null,
+          conversation_urn: null,
+          message_id: null,
+          outbox_id: null,
+          candidate_id: null,
+          contact_id: null,
+          recipient_name: 'Live Connection Verification Probe',
+          recipient_public_id: null,
+          recipient_member_id: null,
+          body_text: null,
+          is_fallback: false,
+          fallback_from_job_id: null,
+          fallback_child_job_id: null,
+          lease_id: null,
+          leased_until: null,
+          leased_by_token_id: null,
+          attempts: 0,
+          max_attempts: DEFAULT_MAX_JOB_ATTEMPTS,
+          outcome_kind: null,
+          error_detail: null,
+          created_by: user.email,
+          created_at: nowStr,
+          updated_at: nowStr,
+          completed_at: null,
+        };
+        await putRecord(d1, tenantId, 'linkedin_jobs', probeJob.id, probeJob, {
+          isSample: false,
+          createdAt: nowStr,
+          updatedAt: nowStr,
+        });
+        probeJobId = probeJob.id;
+      }
+    }
+
+    const extVersion = activeToken?.extension_version ?? config.extension_version;
+    const checks: LinkedinBridgeVerifyCheck[] = [
+      {
+        id: 'connect_token',
+        label: 'Connect Token',
+        status: isPaired ? 'pass' : 'fail',
+        detail: activeToken
+          ? `Active token ${activeToken.token_prefix} (${activeTokens.length} active for your account).`
+          : 'No active Connect Token found for your user account.',
+      },
+      {
+        id: 'extension_heartbeat',
+        label: 'Chrome Extension Heartbeat',
+        status: heartbeatFresh
+          ? 'pass'
+          : heartbeatAgeSeconds !== null && heartbeatAgeSeconds <= 600
+            ? 'warn'
+            : 'fail',
+        detail: heartbeatFresh
+          ? `Last seen ${heartbeatAgeSeconds}s ago${extVersion ? ` on v${extVersion}` : ''}.`
+          : heartbeatAgeSeconds !== null
+            ? `Last seen ${heartbeatAgeSeconds}s ago (over 120s window). Click Sync LinkedIn Now in Chrome.`
+            : 'No extension heartbeat received yet. Load the Chrome extension and pair your Connect Token.',
+      },
+      {
+        id: 'linkedin_session',
+        label: 'LinkedIn Browser Session',
+        status:
+          config.session_present && heartbeatFresh
+            ? 'pass'
+            : config.session_present
+              ? 'warn'
+              : 'fail',
+        detail:
+          config.session_present && heartbeatFresh
+            ? 'Active LinkedIn browser session cookie (li_at) confirmed by Chrome.'
+            : config.session_present
+              ? 'LinkedIn session was active on the previous poll, but heartbeat is stale.'
+              : 'No active LinkedIn session reported. Sign in to https://www.linkedin.com in Chrome.',
+      },
+      {
+        id: 'resolved_identity',
+        label: 'Resolved LinkedIn Identity',
+        status: identityResolved ? 'pass' : isPaired && config.session_present ? 'warn' : 'fail',
+        detail: identityResolved
+          ? `Verified ${config.account_name || 'LinkedIn member'}${config.public_identifier ? ` (/in/${config.public_identifier})` : ''} [${config.member_id}].`
+          : isPaired
+            ? 'Live identity probe queued. Your LinkedIn profile will resolve on the next extension poll.'
+            : 'LinkedIn member identity has not been resolved yet.',
+      },
+      {
+        id: 'captured_queries',
+        label: 'Captured Messaging Queries',
+        status: capturedQueryCount >= 2 ? 'pass' : 'warn',
+        detail:
+          capturedQueryCount >= 2
+            ? `${capturedQueryCount} live messaging GraphQL query IDs captured from your browser.`
+            : capturedQueryCount === 1
+              ? '1 live messaging query ID captured. Open linkedin.com/messaging/ once to refresh both inbox and thread queries.'
+              : '0 live messaging query IDs captured yet (fallback IDs active). Open linkedin.com/messaging/ in Chrome once.',
+      },
+      {
+        id: 'daily_headroom',
+        label: 'Daily Safety Headroom',
+        status:
+          !bridgeEnabled || config.policy.paused || backoffActive
+            ? 'fail'
+            : invitesRemaining > 0 && dmsRemaining > 0
+              ? 'pass'
+              : 'warn',
+        detail: !bridgeEnabled
+          ? 'LinkedIn bridge is temporarily paused by a workspace administrator.'
+          : config.policy.paused
+            ? config.policy.paused_reason || 'LinkedIn outreach is paused in your workspace settings.'
+            : backoffActive
+              ? `Safety cooldown active until ${config.backoff_until}.${config.last_error ? ` ${config.last_error}` : ''}`
+              : `${invitesRemaining}/${config.policy.daily_invite_limit} invites and ${dmsRemaining}/${config.policy.daily_dm_limit} messages remaining today.${config.last_error ? ` Last notice: ${config.last_error}` : ''}`,
+      },
+    ];
+
+    const readyForLiveSend =
+      bridgeEnabled &&
+      isPaired &&
+      heartbeatFresh &&
+      config.session_present &&
+      identityResolved &&
+      !config.policy.paused &&
+      !backoffActive &&
+      (invitesRemaining > 0 || dmsRemaining > 0);
+
+    let nextAction = 'Your LinkedIn connection is verified and ready for live sending.';
+    if (!bridgeEnabled) {
+      nextAction = 'Ask a workspace admin to re-enable the LinkedIn bridge feature flag.';
+    } else if (!isPaired) {
+      nextAction = 'Generate a Connect Token below, then click Auto-Pair Now or paste it into the extension popup.';
+    } else if (!heartbeatFresh) {
+      nextAction = 'Open Chrome with Elephant LinkedIn Sync loaded and click Sync LinkedIn Now.';
+    } else if (!config.session_present) {
+      nextAction = 'Sign in to https://www.linkedin.com in Chrome, then click Sync LinkedIn Now.';
+    } else if (backoffActive) {
+      nextAction = 'Wait for the safety cooldown window to expire or resolve any LinkedIn security prompt in Chrome.';
+    } else if (config.policy.paused) {
+      nextAction = 'Switch LinkedIn outreach back to Active using the toggle in the top status strip.';
+    } else if (!identityResolved) {
+      nextAction = 'A priority identity probe was queued. Click Sync LinkedIn Now in Chrome, then run Verify Live Connection again.';
+    } else if (invitesRemaining === 0 && dmsRemaining === 0) {
+      nextAction = 'Daily invite and message caps are reached for today. Sending resumes automatically after the 24h window.';
+    } else if (capturedQueryCount === 0) {
+      nextAction = 'Ready for live sending. Open linkedin.com/messaging/ once in Chrome so fresh messaging queries stay captured.';
+    }
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'linkedin.bridge_verified',
+      actorId: user.email,
+      entityType: 'linkedin_bridge',
+      entityId: userBridgeKey,
+      payload: {
+        user_id: user.id,
+        ready_for_live_send: readyForLiveSend,
+        probe_job_id: probeJobId,
+        heartbeat_age_seconds: heartbeatAgeSeconds,
+        captured_query_count: capturedQueryCount,
+      },
+      createdAt: nowStr,
+    });
+
+    const verifyPayload: LinkedinBridgeVerifyResult = {
+      ok: true,
+      ready_for_live_send: readyForLiveSend,
+      heartbeat_age_seconds: heartbeatAgeSeconds,
+      session_present: config.session_present,
+      captured_query_count: capturedQueryCount,
+      identity: {
+        member_id: config.member_id,
+        account_name: config.account_name,
+        public_identifier: config.public_identifier,
+      },
+      headroom: {
+        invites_remaining: invitesRemaining,
+        daily_invite_limit: config.policy.daily_invite_limit,
+        dms_remaining: dmsRemaining,
+        daily_dm_limit: config.policy.daily_dm_limit,
+      },
+      backoff_until: config.backoff_until,
+      last_error: config.last_error,
+      checks,
+      probe_job_id: probeJobId,
+      next_action: nextAction,
+    };
+
+    return jsonRes(verifyPayload);
+  }
+
   // 5. GET /linkedin/conversations
   if (segs.length === 2 && segs[1] === 'conversations' && method === 'GET') {
     const search = new URL(c.req.url).searchParams.get('search')?.trim().toLowerCase() ?? '';
-    let conversations = await listRecords<LinkedinConversationRecord>(
+    const allConversations = await listRecords<LinkedinConversationRecord>(
       d1,
       tenantId,
       'linkedin_conversations',
     );
+    let conversations = allConversations.filter((conv) => isConversationVisibleToUser(conv, user.id));
     if (search) {
       conversations = conversations.filter(
         (conv) =>
@@ -4534,35 +5084,28 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
     return jsonRes({ ok: true, conversations, unread_count: unreadCount });
   }
 
-  // 5b. POST /linkedin/conversations/start (create/open a thread for a CRM contact or candidate)
-  if (segs.length === 3 && segs[1] === 'conversations' && segs[2] === 'start' && method === 'POST') {
-    let body: {
-      contact_id?: string;
-      candidate_id?: string;
-      participant_name?: string;
-      profile_url?: string;
-      headline?: string;
-      company?: string;
-    };
-    try {
-      body = await readOptionalJson(c);
-    } catch {
-      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
-    }
-
-    let name = body.participant_name?.trim() ?? '';
-    let headline = body.headline?.trim() ?? null;
-    let company = body.company?.trim() ?? null;
-    let profileUrl = canonicalLinkedInProfileUrl(body.profile_url);
-    let publicId = extractPublicIdentifier(body.profile_url);
+  // Helper to resolve or create a user-scoped conversation thread
+  const resolveOrCreateConversation = async (input: {
+    contact_id?: string | undefined;
+    candidate_id?: string | undefined;
+    participant_name?: string | undefined;
+    profile_url?: string | undefined;
+    headline?: string | undefined;
+    company?: string | undefined;
+  }): Promise<{ ok: true; conversation: LinkedinConversationRecord; created: boolean } | { ok: false; response: Response }> => {
+    let name = input.participant_name?.trim() ?? '';
+    let headline = input.headline?.trim() ?? null;
+    let company = input.company?.trim() ?? null;
+    let profileUrl = canonicalLinkedInProfileUrl(input.profile_url);
+    let publicId = extractPublicIdentifier(input.profile_url);
     let memberId: string | null = null;
     let relationship: LinkedinRelationship = 'unknown';
-    let contactId: string | null = body.contact_id?.trim() || null;
-    const candidateId: string | null = body.candidate_id?.trim() || null;
+    let contactId: string | null = input.contact_id?.trim() || null;
+    const candidateId: string | null = input.candidate_id?.trim() || null;
 
     if (contactId) {
       const ct = await getRecord<ContactRecord>(d1, tenantId, 'contacts', contactId);
-      if (!ct) return errorRes(404, 'not_found', 'CRM contact not found.');
+      if (!ct) return { ok: false, response: errorRes(404, 'not_found', 'CRM contact not found.') };
       name = name || ct.full_name;
       headline = headline ?? (ct.title || null);
       publicId = publicId ?? extractPublicIdentifier(ct.linkedin_slug ?? ct.linkedin_url);
@@ -4578,7 +5121,9 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
         'linkedin_candidates',
         candidateId,
       );
-      if (!cand) return errorRes(404, 'not_found', 'LinkedIn candidate not found.');
+      if (!cand) {
+        return { ok: false, response: errorRes(404, 'not_found', 'LinkedIn candidate not found.') };
+      }
       name = name || cand.full_name;
       headline = headline ?? cand.headline;
       company = company ?? cand.company_name;
@@ -4590,32 +5135,38 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
     }
 
     if (!name && !publicId) {
-      return errorRes(400, 'validation_error', 'Provide contact_id, candidate_id, or profile_url.');
+      return {
+        ok: false,
+        response: errorRes(400, 'validation_error', 'Provide contact_id, candidate_id, or profile_url.'),
+      };
     }
 
-    const existingList = await listRecords<LinkedinConversationRecord>(
-      d1,
-      tenantId,
-      'linkedin_conversations',
-    );
-    const existing = existingList.find(
-      (conv) =>
+    const existingList = (
+      await listRecords<LinkedinConversationRecord>(d1, tenantId, 'linkedin_conversations')
+    ).filter((conv) => isConversationVisibleToUser(conv, user.id));
+    const matchesTarget = (conv: LinkedinConversationRecord): boolean =>
+      Boolean(
         (contactId && conv.contact_id === contactId) ||
-        (candidateId && conv.candidate_id === candidateId) ||
-        (publicId &&
-          conv.participant_public_id &&
-          conv.participant_public_id.toLowerCase() === publicId.toLowerCase()),
-    );
+          (candidateId && conv.candidate_id === candidateId) ||
+          (publicId &&
+            conv.participant_public_id &&
+            conv.participant_public_id.toLowerCase() === publicId.toLowerCase()),
+      );
+    const existing =
+      existingList.find((conv) => conv.owner_user_id === user.id && matchesTarget(conv)) ??
+      existingList.find(matchesTarget);
     if (existing) {
-      return jsonRes({ ok: true, conversation: existing, created: false });
+      return { ok: true, conversation: existing, created: false };
     }
 
+    const userConfig = await getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email);
     const convId = newPrefixedId('lconv');
     const slugKey = (publicId ?? convId).replace(/[^A-Za-z0-9_-]/g, '');
     const conversation: LinkedinConversationRecord = {
       id: convId,
       tenant_id: tenantId,
-      conversation_urn: `urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAElephantOwner01,2-${slugKey})`,
+      owner_user_id: user.id,
+      conversation_urn: `urn:li:msg_conversation:(urn:li:fsd_profile:${userConfig.member_id ?? 'ACoAAElephantOwner01'},2-${slugKey})`,
       contact_id: contactId,
       candidate_id: candidateId,
       participant_name: name || publicId || 'LinkedIn Prospect',
@@ -4653,7 +5204,31 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       createdAt: nowStr,
       updatedAt: nowStr,
     });
-    return jsonRes({ ok: true, conversation, created: true }, 201);
+    return { ok: true, conversation, created: true };
+  };
+
+  // 5b. POST /linkedin/conversations/start (create/open a thread for a CRM contact or candidate)
+  if (segs.length === 3 && segs[1] === 'conversations' && segs[2] === 'start' && method === 'POST') {
+    let body: {
+      contact_id?: string;
+      candidate_id?: string;
+      participant_name?: string;
+      profile_url?: string;
+      headline?: string;
+      company?: string;
+    };
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    const resolved = await resolveOrCreateConversation(body);
+    if (!resolved.ok) return resolved.response;
+    return jsonRes(
+      { ok: true, conversation: resolved.conversation, created: resolved.created },
+      resolved.created ? 201 : 200,
+    );
   }
 
   // 6. GET /linkedin/conversations/:id/messages
@@ -4670,7 +5245,9 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       'linkedin_conversations',
       convId,
     );
-    if (!conversation) return errorRes(404, 'not_found', 'Conversation not found.');
+    if (!conversation || !isConversationVisibleToUser(conversation, user.id)) {
+      return errorRes(404, 'not_found', 'Conversation not found.');
+    }
 
     let activeConv = conversation;
     if (conversation.unread) {
@@ -4689,34 +5266,25 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       .filter((m) => m.conversation_id === convId)
       .sort((a, b) => a.sent_at.localeCompare(b.sent_at));
     const jobs = allJobs
-      .filter((j) => j.conversation_id === convId)
+      .filter((j) => j.conversation_id === convId && isJobVisibleToUser(j, user.id, user.email))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     return jsonRes({ ok: true, conversation: activeConv, messages, jobs });
   }
 
-  // 7. POST /linkedin/conversations/:id/send
-  if (segs.length === 4 && segs[1] === 'conversations' && segs[3] === 'send' && method === 'POST') {
-    const convId = segs[2]!;
-    const conversation = await getRecord<LinkedinConversationRecord>(
-      d1,
-      tenantId,
-      'linkedin_conversations',
-      convId,
-    );
-    if (!conversation) return errorRes(404, 'not_found', 'Conversation not found.');
-
-    let body: { body_text?: string; text?: string; mode?: 'dm' | 'invite' };
-    try {
-      body = await readOptionalJson(c);
-    } catch {
-      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+  // Shared per-user send/invite queueing logic used by `/conversations/:id/send`, `/send`, and `/invite`
+  const queueDirectLinkedinMessage = async (
+    conversation: LinkedinConversationRecord,
+    rawText: string,
+    mode: 'dm' | 'invite',
+    allowEmptyInviteNote = false,
+  ): Promise<Response> => {
+    const convId = conversation.id;
+    const text = rawText.trim();
+    if (!text && !(mode === 'invite' && allowEmptyInviteNote)) {
+      return errorRes(400, 'validation_error', 'Message text is required.');
     }
 
-    const text = (body.body_text ?? body.text ?? '').trim();
-    if (!text) return errorRes(400, 'validation_error', 'Message text is required.');
-
-    const mode: 'dm' | 'invite' = body.mode === 'invite' ? 'invite' : 'dm';
     if (mode === 'invite' && text.length > INVITE_NOTE_MAX_CHARS) {
       return errorRes(
         400,
@@ -4728,40 +5296,40 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       return errorRes(400, 'message_too_long', `Message exceeds ${DM_MAX_CHARS} characters.`);
     }
 
-    // Run Anti-AI-Tell Humanizer (blocking em dashes, AI clichés, fake urgency, unresolved tags)
     const humanizer = evaluateHumanizer({
       channel: mode === 'invite' ? 'linkedin_invite' : 'linkedin_dm',
       subject: '',
-      body: text,
+      body: text || 'Connection invitation',
       requireBookingUrl: false,
       requireObservation: false,
     });
-    const blockingViolations = humanizer.violations.filter(
-      (v) => v.severity === 'block' && v.code !== 'copy_too_long',
-    );
-    if (blockingViolations.length > 0) {
-      return errorRes(
-        422,
-        'humanizer_gate_failed',
-        `Blocked by Anti-AI-Tell Humanizer: ${blockingViolations.map((v) => v.detail).join(' ')}`,
-        { humanizer_report: humanizer },
+    if (text) {
+      const blockingViolations = humanizer.violations.filter(
+        (v) => v.severity === 'block' && v.code !== 'copy_too_long',
       );
-    }
+      if (blockingViolations.length > 0) {
+        return errorRes(
+          422,
+          'humanizer_gate_failed',
+          `Blocked by Anti-AI-Tell Humanizer: ${blockingViolations.map((v) => v.detail).join(' ')}`,
+          { humanizer_report: humanizer },
+        );
+      }
 
-    // Run Elephant safety threat scan
-    const threats = scanTextForThreats('linkedin-conversation-send', text);
-    if (threats.length > 0) {
-      return errorRes(
-        422,
-        'safety_threat_blocked',
-        `Blocked by Elephant safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
-      );
+      const threats = scanTextForThreats('linkedin-conversation-send', text);
+      if (threats.length > 0) {
+        return errorRes(
+          422,
+          'safety_threat_blocked',
+          `Blocked by Elephant safety rule ${threats[0]!.rule_id}: ${threats[0]!.reason}`,
+        );
+      }
     }
 
     const op: LinkedinJobOp = mode === 'invite' ? 'send_invite' : 'send_dm';
     const [config, usage] = await Promise.all([
-      getOrInitBridgeConfig(d1, tenantId, nowMs),
-      computeLinkedinUsage(d1, tenantId, nowMs),
+      getOrInitBridgeConfig(d1, tenantId, nowMs, user.id, user.email),
+      computeLinkedinUsage(d1, tenantId, nowMs, user.id, user.email),
     ]);
     const policyEval = evaluateLinkedinPolicy({
       policy: config.policy,
@@ -4784,7 +5352,6 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
     const jobId = newPrefixedId('ljob');
     const outboxId = newPrefixedId('out');
 
-    // Create optimistic outbound message
     const message: LinkedinMessageRecord = {
       id: msgId,
       tenant_id: tenantId,
@@ -4808,10 +5375,10 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       updatedAt: nowStr,
     });
 
-    // Queue bridge job for extension pickup
     const job: LinkedinBridgeJobRecord = {
       id: jobId,
       tenant_id: tenantId,
+      owner_user_id: user.id,
       op,
       status: 'queued',
       conversation_id: convId,
@@ -4845,7 +5412,6 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       updatedAt: nowStr,
     });
 
-    // Mirror into unified GTM outbox & activities
     const recipientCanonical =
       conversation.participant_public_id ??
       conversation.participant_profile_url ??
@@ -4873,7 +5439,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       company_id: null,
       channel,
       step_number: 1,
-      sender_account_id: 'default_linkedin',
+      sender_account_id: `li_${user.id}`,
       recipient_canonical: recipientCanonical,
       subject: '',
       body_text: text,
@@ -4904,7 +5470,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       ...conversation,
       unread: false,
       unread_count: 0,
-      last_message_preview: previewText(text),
+      last_message_preview: previewText(text || 'Connection invitation sent'),
       last_message_direction: 'outbound',
       last_message_sender: config.account_name ?? user.name ?? 'You',
       last_activity_at: nowStr,
@@ -4931,7 +5497,12 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
         kind: mode === 'invite' ? 'linkedin_invite_queued' : 'linkedin_dm_queued',
         channel,
         summary: `Queued LinkedIn ${mode === 'invite' ? 'connection invite' : 'direct message'} for ${conversation.participant_name}.`,
-        metadata_json: { job_id: jobId, conversation_id: convId, outbox_id: outboxId },
+        metadata_json: {
+          job_id: jobId,
+          conversation_id: convId,
+          outbox_id: outboxId,
+          owner_user_id: user.id,
+        },
         occurred_at: nowStr,
       },
       { isSample: false, createdAt: nowStr, updatedAt: nowStr },
@@ -4943,7 +5514,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       actorId: user.email,
       entityType: 'linkedin_job',
       entityId: jobId,
-      payload: { conversation_id: convId, mode, chars: text.length },
+      payload: { conversation_id: convId, mode, chars: text.length, owner_user_id: user.id },
       createdAt: nowStr,
     });
 
@@ -4957,6 +5528,80 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       },
       201,
     );
+  };
+
+  // 7. POST /linkedin/conversations/:id/send
+  if (segs.length === 4 && segs[1] === 'conversations' && segs[3] === 'send' && method === 'POST') {
+    const convId = segs[2]!;
+    const conversation = await getRecord<LinkedinConversationRecord>(
+      d1,
+      tenantId,
+      'linkedin_conversations',
+      convId,
+    );
+    if (!conversation || !isConversationVisibleToUser(conversation, user.id)) {
+      return errorRes(404, 'not_found', 'Conversation not found.');
+    }
+
+    let body: { body_text?: string; text?: string; mode?: 'dm' | 'invite' };
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    const mode: 'dm' | 'invite' = body.mode === 'invite' ? 'invite' : 'dm';
+    return queueDirectLinkedinMessage(conversation, body.body_text ?? body.text ?? '', mode);
+  }
+
+  // 7b. POST /linkedin/send & 7c. POST /linkedin/invite (user-scoped direct endpoints)
+  if (segs.length === 2 && (segs[1] === 'send' || segs[1] === 'invite') && method === 'POST') {
+    let body: {
+      conversation_id?: string;
+      contact_id?: string;
+      candidate_id?: string;
+      profile_url?: string;
+      recipient_public_id?: string;
+      participant_name?: string;
+      recipient_name?: string;
+      body_text?: string;
+      text?: string;
+      note?: string;
+      mode?: 'dm' | 'invite';
+    };
+    try {
+      body = await readOptionalJson(c);
+    } catch {
+      return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+    }
+
+    let conversation: LinkedinConversationRecord;
+    if (body.conversation_id) {
+      const found = await getRecord<LinkedinConversationRecord>(
+        d1,
+        tenantId,
+        'linkedin_conversations',
+        body.conversation_id,
+      );
+      if (!found || !isConversationVisibleToUser(found, user.id)) {
+        return errorRes(404, 'not_found', 'Conversation not found.');
+      }
+      conversation = found;
+    } else {
+      const resolved = await resolveOrCreateConversation({
+        contact_id: body.contact_id,
+        candidate_id: body.candidate_id,
+        participant_name: body.participant_name ?? body.recipient_name,
+        profile_url: body.profile_url ?? body.recipient_public_id,
+      });
+      if (!resolved.ok) return resolved.response;
+      conversation = resolved.conversation;
+    }
+
+    const mode: 'dm' | 'invite' =
+      segs[1] === 'invite' || body.mode === 'invite' ? 'invite' : 'dm';
+    const rawText = body.body_text ?? body.text ?? body.note ?? '';
+    return queueDirectLinkedinMessage(conversation, rawText, mode, segs[1] === 'invite');
   }
 
   // 8. POST /linkedin/profiles/lookup
@@ -5051,12 +5696,13 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       });
     }
 
-    // Reuse an already queued/leased read_profile job for this public_identifier if present
+    // Reuse an already queued/leased read_profile job for this public_identifier if present for this user
     let job =
       jobs.find(
         (j) =>
           j.op === 'read_profile' &&
           (j.status === 'queued' || j.status === 'leased') &&
+          isJobVisibleToUser(j, user.id, user.email) &&
           j.recipient_public_id?.toLowerCase() === normPublicId,
       ) ?? null;
 
@@ -5064,6 +5710,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       job = {
         id: newPrefixedId('ljob'),
         tenant_id: tenantId,
+        owner_user_id: user.id,
         op: 'read_profile',
         status: 'queued',
         conversation_id: null,
@@ -5337,7 +5984,8 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
   if (segs.length === 2 && segs[1] === 'jobs' && method === 'GET') {
     await recoverExpiredLeases(d1, tenantId, nowMs);
     const statusFilter = new URL(c.req.url).searchParams.get('status')?.trim().toLowerCase() ?? '';
-    let jobs = await listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs');
+    const allJobs = await listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs');
+    let jobs = allJobs.filter((j) => isJobVisibleToUser(j, user.id, user.email));
     const summary = {
       total: jobs.length,
       queued: jobs.filter((j) => j.status === 'queued').length,
@@ -5358,7 +6006,9 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
   if (segs.length === 4 && segs[1] === 'jobs' && segs[3] === 'retry' && method === 'POST') {
     const jobId = segs[2]!;
     const job = await getRecord<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs', jobId);
-    if (!job) return errorRes(404, 'not_found', 'Bridge job not found.');
+    if (!job || (user.role !== 'admin' && !isJobVisibleToUser(job, user.id, user.email))) {
+      return errorRes(404, 'not_found', 'Bridge job not found.');
+    }
     if (job.status === 'completed') {
       return errorRes(409, 'already_completed', 'Completed jobs cannot be retried.');
     }
@@ -5416,7 +6066,9 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
   if (segs.length === 4 && segs[1] === 'jobs' && segs[3] === 'withdraw' && method === 'POST') {
     const jobId = segs[2]!;
     const job = await getRecord<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs', jobId);
-    if (!job) return errorRes(404, 'not_found', 'Bridge job not found.');
+    if (!job || (user.role !== 'admin' && !isJobVisibleToUser(job, user.id, user.email))) {
+      return errorRes(404, 'not_found', 'Bridge job not found.');
+    }
 
     if (job.status === 'queued' || job.status === 'leased' || job.status === 'failed') {
       const cancelled: LinkedinBridgeJobRecord = {
@@ -5487,6 +6139,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       const withdrawJob: LinkedinBridgeJobRecord = {
         id: newPrefixedId('ljob'),
         tenant_id: tenantId,
+        owner_user_id: job.owner_user_id ?? user.id,
         op: 'withdraw_invite',
         status: 'queued',
         conversation_id: job.conversation_id,
@@ -5552,7 +6205,8 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
 
   // 15. POST /linkedin/bridge/test-sync -> queues live sync_me + sync_conversations jobs
   if (segs.length === 3 && segs[1] === 'bridge' && segs[2] === 'test-sync' && method === 'POST') {
-    const existingJobs = await listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs');
+    const allJobs = await listRecords<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs');
+    const existingJobs = allJobs.filter((j) => isJobVisibleToUser(j, user.id, user.email));
     const queuedJobs: LinkedinBridgeJobRecord[] = [];
 
     for (const op of ['sync_me', 'sync_conversations'] as const) {
@@ -5566,6 +6220,7 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       const job: LinkedinBridgeJobRecord = {
         id: newPrefixedId('ljob'),
         tenant_id: tenantId,
+        owner_user_id: user.id,
         op,
         status: 'queued',
         conversation_id: null,
@@ -5606,8 +6261,8 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       action: 'linkedin.bridge_test_sync',
       actorId: user.email,
       entityType: 'linkedin_bridge',
-      entityId: 'default',
-      payload: { queued_job_ids: queuedJobs.map((j) => j.id) },
+      entityId: userBridgeKey,
+      payload: { user_id: user.id, queued_job_ids: queuedJobs.map((j) => j.id) },
       createdAt: nowStr,
     });
 
@@ -6043,6 +6698,15 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
     segs[4] === 'run-now' &&
     method === 'POST'
   ) {
+    const autopilotEnabled = await isFeatureEnabled(d1, tenantId, 'linkedin_autopilot');
+    if (!autopilotEnabled) {
+      return errorRes(
+        503,
+        'feature_disabled',
+        'LinkedIn autopilot is temporarily paused by workspace administrator.',
+      );
+    }
+
     const campaignId = segs[3]!;
     const campaign = await getRecord<LinkedinAutopilotCampaign>(
       d1,
@@ -6058,6 +6722,8 @@ export async function handleLinkedinBridgeStaffRoute(opts: {
       forceQueued: true,
       actorId: user.email,
       appOrigin: resolveEndpointBase(c),
+      userId: user.id,
+      userEmail: user.email,
     });
 
     const [freshCampaign, allEnrollments] = await Promise.all([
@@ -6155,12 +6821,21 @@ export async function handleBridgePoll(
   nowMs: number,
 ): Promise<Record<string, unknown>> {
   const nowStr = nowIso(nowMs);
-  const config = await getOrInitBridgeConfig(d1, tenantId, nowMs);
+  const configKey = bridgeConfigKey(tokenCtx.userId);
+  const config = await getOrInitBridgeConfig(
+    d1,
+    tenantId,
+    nowMs,
+    tokenCtx.userId,
+    tokenCtx.userEmail,
+  );
   const sessionPresent = body.sessionPresent === true;
   const mergedQueries = mergeCapturedQueries(config.captured_queries, body.queries);
 
   const nextConfig: LinkedinBridgeConfigRecord = {
     ...config,
+    id: configKey,
+    owner_user_id: tokenCtx.userId,
     paired: true,
     mode: 'bridge',
     session_present: sessionPresent,
@@ -6171,7 +6846,7 @@ export async function handleBridgePoll(
     captured_queries: mergedQueries,
     updated_at: nowStr,
   };
-  await putRecord(d1, tenantId, 'linkedin_bridge', 'default', nextConfig, {
+  await putRecord(d1, tenantId, 'linkedin_bridge', configKey, nextConfig, {
     isSample: false,
     createdAt: config.updated_at,
     updatedAt: nowStr,
@@ -6186,11 +6861,16 @@ export async function handleBridgePoll(
     nextConfig.backoff_until !== null && Date.parse(nextConfig.backoff_until) > nowMs;
 
   if (sessionPresent && !nextConfig.policy.paused && !backoffActive) {
-    // 0. Automatically advance any due Automatic Reach-Out sequence steps
-    await tickAutopilotSequences(d1, tenantId, nowMs, {
-      maxDispatch: 5,
-      actorId: tokenCtx.userEmail,
-    });
+    // 0. Automatically advance any due Automatic Reach-Out sequence steps when autopilot flag is enabled
+    const autopilotEnabled = await isFeatureEnabled(d1, tenantId, 'linkedin_autopilot');
+    if (autopilotEnabled) {
+      await tickAutopilotSequences(d1, tenantId, nowMs, {
+        maxDispatch: 5,
+        actorId: tokenCtx.userEmail,
+        userId: tokenCtx.userId,
+        userEmail: tokenCtx.userEmail,
+      });
+    }
 
     // 1. Identity resolution if member_id missing or stale (> 12h)
     const identityAge = nextConfig.identity_checked_at
@@ -6205,13 +6885,15 @@ export async function handleBridgePoll(
       });
     }
 
-    // 2. CAS lease at most 1 queued job
+    // 2. CAS lease at most 1 queued job belonging to this user
     const claimed = await claimNextBridgeJob({
       d1,
       tenantId,
       tokenId: tokenCtx.tokenId,
       nowMs,
       config: nextConfig,
+      userId: tokenCtx.userId,
+      userEmail: tokenCtx.userEmail,
     });
     leasedJob = claimed.job;
     if (claimed.blockedPolicy?.retry_at) {
@@ -6343,7 +7025,12 @@ export async function handleBridgePoll(
         'linkedin_conversations',
       );
       const toRefresh = conversations
-        .filter((conv) => conv.needs_message_sync && isConversationUrn(conv.conversation_urn))
+        .filter(
+          (conv) =>
+            conv.owner_user_id === tokenCtx.userId &&
+            conv.needs_message_sync &&
+            isConversationUrn(conv.conversation_urn),
+        )
         .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at))
         .slice(0, 2);
       for (const conv of toRefresh) {
@@ -6357,11 +7044,13 @@ export async function handleBridgePoll(
     }
   }
 
-  const [usage, conversations] = await Promise.all([
-    computeLinkedinUsage(d1, tenantId, nowMs),
+  const [usage, allConversations] = await Promise.all([
+    computeLinkedinUsage(d1, tenantId, nowMs, tokenCtx.userId, tokenCtx.userEmail),
     listRecords<LinkedinConversationRecord>(d1, tenantId, 'linkedin_conversations'),
   ]);
-  const unread = conversations.filter((conv) => conv.unread).length;
+  const unread = allConversations.filter(
+    (conv) => isConversationVisibleToUser(conv, tokenCtx.userId) && conv.unread,
+  ).length;
 
   return {
     ok: true,
@@ -6413,29 +7102,104 @@ export async function handleBridgeResult(
   nowMs: number,
 ): Promise<Record<string, unknown>> {
   const nowStr = nowIso(nowMs);
-  const config = await getOrInitBridgeConfig(d1, tenantId, nowMs);
+  const configKey = bridgeConfigKey(tokenCtx.userId);
+  const config = await getOrInitBridgeConfig(
+    d1,
+    tenantId,
+    nowMs,
+    tokenCtx.userId,
+    tokenCtx.userEmail,
+  );
+  const rawStatus = Number(body.status ?? 0);
   const outcome = classifyVoyagerOutcome({
-    status: Number(body.status ?? 0),
+    status: rawStatus,
     body: typeof body.body === 'string' ? body.body : JSON.stringify(body.body ?? {}),
     finalUrl: body.finalUrl ?? null,
     error: body.error ?? null,
   });
 
-  const recordSessionBackoff = async (detail: string, minutes: number) => {
+  const isAlertableVoyagerFailure = (
+    o: ClassifiedVoyagerOutcome,
+  ): o is Exclude<ClassifiedVoyagerOutcome, { kind: 'ok' | 'not_connected' }> => {
+    if (o.kind === 'ok' || o.kind === 'not_connected') return false;
+    return (
+      o.kind === 'session' ||
+      o.kind === 'throttled' ||
+      o.kind === 'challenge' ||
+      o.status === 401 ||
+      o.status === 403 ||
+      o.status === 429 ||
+      o.status === 999
+    );
+  };
+
+  const recordSessionBackoff = async (detail: string, baseMinutes: number) => {
+    const nextErrors = (config.consecutive_errors ?? 0) + 1;
+    const base =
+      outcome.status === 999 || outcome.kind === 'challenge'
+        ? Math.max(baseMinutes, 30)
+        : outcome.status === 429 || outcome.kind === 'throttled'
+          ? Math.max(baseMinutes, 15)
+          : Math.max(baseMinutes, 10);
+    const backoffMinutes = Math.min(360, base * Math.pow(2, Math.min(nextErrors - 1, 4)));
+    const backoffUntil = nowIso(nowMs + backoffMinutes * 60 * 1000);
+
     await putRecord(
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
+      configKey,
       {
         ...config,
+        id: configKey,
+        owner_user_id: tokenCtx.userId,
+        consecutive_errors: nextErrors,
         last_error: detail,
         last_error_at: nowStr,
-        backoff_until: nowIso(nowMs + minutes * 60 * 1000),
+        backoff_until: backoffUntil,
         updated_at: nowStr,
       },
       { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
     );
+
+    if (isAlertableVoyagerFailure(outcome)) {
+      const severity: 'warning' | 'critical' =
+        outcome.status === 999 || outcome.kind === 'challenge' || nextErrors >= 3
+          ? 'critical'
+          : 'warning';
+      const title =
+        outcome.status === 999
+          ? 'LinkedIn security block (HTTP 999)'
+          : outcome.status === 429 || outcome.kind === 'throttled'
+            ? 'LinkedIn rate limit hit (HTTP 429)'
+            : outcome.kind === 'challenge'
+              ? 'LinkedIn security checkpoint or sign-in challenge'
+              : `LinkedIn session error (HTTP ${outcome.status || rawStatus})`;
+      try {
+        await recordOpsAlert(d1, tenantId, {
+          severity,
+          kind: 'linkedin_voyager_error',
+          title,
+          detail,
+          actor_id: tokenCtx.userEmail,
+          metadata: {
+            user_id: tokenCtx.userId,
+            token_id: tokenCtx.tokenId,
+            op: body.op,
+            status: outcome.status,
+            outcome_kind: outcome.kind,
+            consecutive_errors: nextErrors,
+            backoff_minutes: backoffMinutes,
+            backoff_until: backoffUntil,
+            member_id: config.member_id,
+            account_name: config.account_name,
+          },
+          nowMs,
+        });
+      } catch {
+        // Alert persistence is best-effort and must not fail extension result handling
+      }
+    }
   };
 
   const finishSyncJobIfPresent = async (
@@ -6452,6 +7216,7 @@ export async function handleBridgeResult(
       syncJobId,
     );
     if (!syncJob) return;
+    if (syncJob.owner_user_id && syncJob.owner_user_id !== tokenCtx.userId) return;
     await putRecord(
       d1,
       tenantId,
@@ -6487,15 +7252,18 @@ export async function handleBridgeResult(
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
+      configKey,
       {
         ...config,
+        id: configKey,
+        owner_user_id: tokenCtx.userId,
         member_id: parsed.member_id,
         public_identifier: parsed.public_identifier,
         account_name: parsed.full_name,
         headline: parsed.headline,
         identity_checked_at: nowStr,
         backoff_until: null,
+        consecutive_errors: 0,
         last_error: null,
         last_error_at: null,
         updated_at: nowStr,
@@ -6512,12 +7280,18 @@ export async function handleBridgeResult(
       d1,
       tenantId,
       'linkedin_bridge',
-      'default',
-      { ...config, last_inbox_sync_at: nowStr, updated_at: nowStr },
+      configKey,
+      {
+        ...config,
+        id: configKey,
+        owner_user_id: tokenCtx.userId,
+        last_inbox_sync_at: nowStr,
+        updated_at: nowStr,
+      },
       { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
     );
     if (outcome.kind !== 'ok') {
-      if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
+      if (isAlertableVoyagerFailure(outcome)) {
         await recordSessionBackoff(outcome.detail, outcome.kind === 'throttled' ? 30 : 10);
       }
       await finishSyncJobIfPresent('failed', outcome.kind, outcome.detail);
@@ -6531,9 +7305,11 @@ export async function handleBridgeResult(
         d1,
         tenantId,
         'linkedin_bridge',
-        'default',
+        configKey,
         {
           ...config,
+          id: configKey,
+          owner_user_id: tokenCtx.userId,
           captured_queries: nextQueries,
           last_error: `Inbox sync failed: ${gqlErr}`,
           last_error_at: nowStr,
@@ -6545,12 +7321,13 @@ export async function handleBridgeResult(
     }
 
     const parsedConvs = parseVoyagerConversations(outcome.json, config.member_id ?? '');
-    const existingConvs = await listRecords<LinkedinConversationRecord>(
+    const allExistingConvs = await listRecords<LinkedinConversationRecord>(
       d1,
       tenantId,
       'linkedin_conversations',
     );
-    const byUrn = new Map(existingConvs.map((c) => [c.conversation_urn, c]));
+    const ownedConvs = allExistingConvs.filter((c) => c.owner_user_id === tokenCtx.userId);
+    const byUrn = new Map(ownedConvs.map((c) => [c.conversation_urn, c]));
     let syncedCount = 0;
 
     for (const pc of parsedConvs) {
@@ -6565,6 +7342,7 @@ export async function handleBridgeResult(
       const convRecord: LinkedinConversationRecord = {
         id: convId,
         tenant_id: tenantId,
+        owner_user_id: tokenCtx.userId,
         conversation_urn: pc.urn,
         contact_id: known?.contact_id ?? null,
         candidate_id: known?.candidate_id ?? null,
@@ -6606,7 +7384,7 @@ export async function handleBridgeResult(
       syncedCount += 1;
 
       for (const m of pc.messages) {
-        const msgId = `lmsg_${(await sha256Hex(m.urn)).slice(0, 16)}`;
+        const msgId = `lmsg_${(await sha256Hex(`${tokenCtx.userId}:${m.urn}`)).slice(0, 16)}`;
         const sentStr = nowIso(m.sent_at_ms);
         await putRecord<LinkedinMessageRecord>(
           d1,
@@ -6634,6 +7412,26 @@ export async function handleBridgeResult(
         );
       }
     }
+    if ((config.consecutive_errors ?? 0) > 0) {
+      await putRecord(
+        d1,
+        tenantId,
+        'linkedin_bridge',
+        configKey,
+        {
+          ...config,
+          id: configKey,
+          owner_user_id: tokenCtx.userId,
+          last_inbox_sync_at: nowStr,
+          consecutive_errors: 0,
+          backoff_until: null,
+          last_error: null,
+          last_error_at: null,
+          updated_at: nowStr,
+        },
+        { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
+      );
+    }
     await finishSyncJobIfPresent('completed', 'ok', null);
     return { ok: true, outcome: 'ok', synced_conversations: syncedCount };
   }
@@ -6646,7 +7444,11 @@ export async function handleBridgeResult(
       tenantId,
       'linkedin_conversations',
     );
-    const conv = existingConvs.find((c) => c.conversation_urn === convUrn);
+    const conv =
+      existingConvs.find(
+        (c) => c.conversation_urn === convUrn && c.owner_user_id === tokenCtx.userId,
+      ) ??
+      existingConvs.find((c) => c.conversation_urn === convUrn && !c.owner_user_id);
     if (!conv) return { ok: true, outcome: 'conversation_not_found' };
 
     if (outcome.kind !== 'ok') {
@@ -6658,7 +7460,7 @@ export async function handleBridgeResult(
         { ...conv, needs_message_sync: false, messages_synced_at: nowStr, updated_at: nowStr },
         { createdAt: conv.created_at, updatedAt: nowStr },
       );
-      if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
+      if (isAlertableVoyagerFailure(outcome)) {
         await recordSessionBackoff(outcome.detail, 15);
       }
       return { ok: true, outcome: outcome.kind };
@@ -6666,7 +7468,7 @@ export async function handleBridgeResult(
 
     const parsedMsgs = parseVoyagerMessages(outcome.json, config.member_id ?? '', convUrn);
     for (const m of parsedMsgs) {
-      const msgId = `lmsg_${(await sha256Hex(m.urn)).slice(0, 16)}`;
+      const msgId = `lmsg_${(await sha256Hex(`${tokenCtx.userId}:${m.urn}`)).slice(0, 16)}`;
       const sentStr = nowIso(m.sent_at_ms);
       await putRecord<LinkedinMessageRecord>(
         d1,
@@ -6702,6 +7504,7 @@ export async function handleBridgeResult(
       conv.id,
       {
         ...conv,
+        owner_user_id: conv.owner_user_id ?? tokenCtx.userId,
         needs_message_sync: false,
         messages_synced_at: nowStr,
         last_message_preview: latest ? previewText(latest.body) : conv.last_message_preview,
@@ -6721,6 +7524,9 @@ export async function handleBridgeResult(
     ? await getRecord<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs', jobId)
     : null;
   if (!job) return { ok: true, outcome: 'job_not_found' };
+  if (job.owner_user_id && job.owner_user_id !== tokenCtx.userId) {
+    return { ok: true, outcome: 'job_owner_mismatch' };
+  }
   if (body.leaseId && job.lease_id && job.lease_id !== body.leaseId) {
     return { ok: true, outcome: 'stale_lease_ignored' };
   }
@@ -6741,7 +7547,7 @@ export async function handleBridgeResult(
         createdAt: job.created_at,
         updatedAt: nowStr,
       });
-      if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
+      if (isAlertableVoyagerFailure(outcome)) {
         await recordSessionBackoff(outcome.detail, 15);
       }
       return { ok: true, outcome: outcome.kind };
@@ -6898,7 +7704,7 @@ export async function handleBridgeResult(
           );
         }
       }
-      if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
+      if (isAlertableVoyagerFailure(outcome)) {
         await recordSessionBackoff(outcome.detail, outcome.kind === 'throttled' ? 30 : 10);
       }
       return { ok: true, outcome: outcome.kind, detail: outcome.detail };
@@ -6997,7 +7803,34 @@ export async function handleBridgeResult(
       }
     }
 
-    await incrementLinkedinAccountCounter(d1, tenantId, 'dm', nowStr);
+    if ((config.consecutive_errors ?? 0) > 0) {
+      await putRecord(
+        d1,
+        tenantId,
+        'linkedin_bridge',
+        configKey,
+        {
+          ...config,
+          id: configKey,
+          owner_user_id: tokenCtx.userId,
+          consecutive_errors: 0,
+          backoff_until: null,
+          last_error: null,
+          last_error_at: null,
+          updated_at: nowStr,
+        },
+        { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
+      );
+    }
+
+    await incrementLinkedinAccountCounter(
+      d1,
+      tenantId,
+      'dm',
+      nowStr,
+      tokenCtx.userId,
+      tokenCtx.userEmail,
+    );
     await appendAudit(d1, {
       tenantId,
       action: 'linkedin.dm_sent',
@@ -7005,7 +7838,11 @@ export async function handleBridgeResult(
       principalKind: 'extension',
       entityType: 'linkedin_job',
       entityId: job.id,
-      payload: { conversation_id: job.conversation_id, message_urn: sent.messageUrn },
+      payload: {
+        user_id: tokenCtx.userId,
+        conversation_id: job.conversation_id,
+        message_urn: sent.messageUrn,
+      },
       createdAt: nowStr,
     });
     return { ok: true, outcome: 'sent', message_urn: sent.messageUrn };
@@ -7013,7 +7850,7 @@ export async function handleBridgeResult(
 
   // 6. Connection Invitation (`invite` / `send_invite`)
   if (body.op === 'invite' || body.op === 'send_invite') {
-    if (outcome.kind === 'session' || outcome.kind === 'throttled' || outcome.kind === 'challenge') {
+    if (isAlertableVoyagerFailure(outcome)) {
       await recordSessionBackoff(outcome.detail, outcome.kind === 'throttled' ? 30 : 10);
       await putRecord(
         d1,
@@ -7113,7 +7950,33 @@ export async function handleBridgeResult(
           );
         }
       }
-      await incrementLinkedinAccountCounter(d1, tenantId, 'invite', nowStr);
+      if ((config.consecutive_errors ?? 0) > 0) {
+        await putRecord(
+          d1,
+          tenantId,
+          'linkedin_bridge',
+          configKey,
+          {
+            ...config,
+            id: configKey,
+            owner_user_id: tokenCtx.userId,
+            consecutive_errors: 0,
+            backoff_until: null,
+            last_error: null,
+            last_error_at: null,
+            updated_at: nowStr,
+          },
+          { isSample: false, createdAt: config.updated_at, updatedAt: nowStr },
+        );
+      }
+      await incrementLinkedinAccountCounter(
+        d1,
+        tenantId,
+        'invite',
+        nowStr,
+        tokenCtx.userId,
+        tokenCtx.userEmail,
+      );
       await appendAudit(d1, {
         tenantId,
         action: 'linkedin.invite_sent',
@@ -7121,7 +7984,11 @@ export async function handleBridgeResult(
         principalKind: 'extension',
         entityType: 'linkedin_job',
         entityId: job.id,
-        payload: { is_fallback: job.is_fallback, invitation_urn: invOutcome.invitationUrn },
+        payload: {
+          user_id: tokenCtx.userId,
+          is_fallback: job.is_fallback,
+          invitation_urn: invOutcome.invitationUrn,
+        },
         createdAt: nowStr,
       });
       return { ok: true, outcome: 'sent', invitation_urn: invOutcome.invitationUrn };
@@ -7166,6 +8033,9 @@ export async function handleBridgeResult(
 
   // 7. Withdraw Invite
   if (body.op === 'withdraw_invite') {
+    if (isAlertableVoyagerFailure(outcome)) {
+      await recordSessionBackoff(outcome.detail, 15);
+    }
     await putRecord(
       d1,
       tenantId,
@@ -7212,10 +8082,16 @@ export async function handleBridgeProfileRead(
   nowMs: number,
 ): Promise<Record<string, unknown>> {
   const nowStr = nowIso(nowMs);
+  await getOrInitBridgeConfig(d1, tenantId, nowMs, tokenCtx.userId, tokenCtx.userEmail);
   const jobId = body.jobId ?? body.readId ?? null;
-  const job = jobId
+  const rawJob = jobId
     ? await getRecord<LinkedinBridgeJobRecord>(d1, tenantId, 'linkedin_jobs', jobId)
     : null;
+  const job =
+    rawJob && (!rawJob.owner_user_id || rawJob.owner_user_id === tokenCtx.userId) ? rawJob : null;
+  if (rawJob && !job) {
+    return { ok: true, status: 'ignored', outcome: 'job_owner_mismatch' };
+  }
 
   if (body.error && !body.page && !body.profile) {
     if (job) {
@@ -7327,7 +8203,11 @@ export async function handleBridgeProfileRead(
     principalKind: 'extension',
     entityType: 'linkedin_candidate',
     entityId: candidate.id,
-    payload: { public_identifier: candidate.public_identifier, lines: candidate.summary_lines.length },
+    payload: {
+      user_id: tokenCtx.userId,
+      public_identifier: candidate.public_identifier,
+      lines: candidate.summary_lines.length,
+    },
     createdAt: nowStr,
   });
 
@@ -7361,6 +8241,7 @@ export async function handleBridgeClip(
   nowMs: number,
 ): Promise<Record<string, unknown>> {
   const nowStr = nowIso(nowMs);
+  await getOrInitBridgeConfig(d1, tenantId, nowMs, tokenCtx.userId, tokenCtx.userEmail);
 
   // 1. Return available campaigns for the Chrome extension popup picker
   if (body.action === 'campaigns') {

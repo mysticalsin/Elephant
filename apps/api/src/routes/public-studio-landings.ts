@@ -6,6 +6,7 @@ import {
   getPublicStudioLandingBySlug,
   submitPublicStudioLandingLead,
 } from '../gtm-embedded/ai-gateway.js';
+import { isFeatureEnabled } from '../gtm-embedded/governance.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from '../gtm-embedded/seed.js';
 import { ensureInitialized, extractD1Client } from '../gtm-embedded/store.js';
 import type { AppEnv } from '../types.js';
@@ -86,8 +87,17 @@ export function publicStudioLandingRoutes(deps: AppDeps): Hono<AppEnv> {
     }
 
     const slug = validatePublicSlug(c.req.param('slug'));
-    const body = await parseJson(c, PublicStudioLandingLeadBody);
     const { d1, tenantId, nowMs } = await initEmbeddedStore();
+    if (!(await isFeatureEnabled(d1, tenantId, 'public_leads'))) {
+      return c.json(
+        {
+          code: 'feature_disabled',
+          error: 'Public lead capture is temporarily disabled by an administrator.',
+        },
+        503,
+      );
+    }
+    const body = await parseJson(c, PublicStudioLandingLeadBody);
 
     const result = await submitPublicStudioLandingLead(d1, tenantId, slug, body, nowMs);
     if (!result) {

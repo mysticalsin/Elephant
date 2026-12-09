@@ -8,6 +8,7 @@ import {
   seedDocuSignWorkspace,
   SignPublicError,
 } from '../gtm-embedded/docusign.js';
+import { isFeatureEnabled } from '../gtm-embedded/governance.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from '../gtm-embedded/seed.js';
 import { ensureInitialized, ensureSchema, extractD1Client } from '../gtm-embedded/store.js';
 import type { AppEnv } from '../types.js';
@@ -131,8 +132,21 @@ export function publicSignRoutes(deps: AppDeps): Hono<AppEnv> {
       return c.json({ error: { code: 'unavailable', message: 'E-signature service is not configured.' } }, 503);
     }
 
-    const body = await parseJson(c, PublicSignCompleteBody);
     const { d1, tenantId, nowMs } = await initSignStore();
+    if (!(await isFeatureEnabled(d1, tenantId, 'public_sign'))) {
+      return c.json(
+        {
+          code: 'feature_disabled',
+          error: {
+            code: 'feature_disabled',
+            message: 'Public agreement signing is temporarily disabled by an administrator.',
+          },
+        },
+        503,
+      );
+    }
+
+    const body = await parseJson(c, PublicSignCompleteBody);
 
     try {
       const result = await completePublicEnvelopeSignature(

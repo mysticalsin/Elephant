@@ -164,6 +164,16 @@ import {
 } from './store.js';
 import { handleAiGatewayRoute } from './ai-gateway.js';
 import { handleDocuSignRoute } from './docusign.js';
+import {
+  adminForbiddenResponse,
+  attachQuotaWarningHeader,
+  enforceAiGovernance,
+  GovernanceHttpError,
+  handleOpsGovernanceRoute,
+  isFeatureEnabled,
+  recordAiSpend,
+  wrapWorkersAiWithCircuitBreaker,
+} from './governance.js';
 import { handleLinkedinBridgeStaffRoute } from './linkedin-bridge.js';
 import { handleMacroWorkspaceRoute } from './macro-workspace.js';
 
@@ -786,13 +796,37 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
     const existing = await getRecord<CompanyRecord>(ctx.d1, ctx.tenantId, 'companies', id);
     if (!existing) throw new EmbeddedHttpError(404, 'not_found', 'Company not found.');
 
+    const gov = await enforceAiGovernance({
+      d1: ctx.d1,
+      tenantId: ctx.tenantId,
+      user: ctx.user,
+      feature: 'ai_generation',
+      estimatedMicrocents: 3000,
+      nowMs: ctx.nowMs,
+      action: 'crm.company_enrich',
+    });
+
     const allContacts = await listRecords<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts');
     const companyContacts = allContacts.filter((ct) => !ct.hidden && ct.company_id === id);
 
     const enriched = await enrichCompanyProfile({
       company: existing,
       contacts: companyContacts,
-      workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+      workersAi: wrapWorkersAiWithCircuitBreaker(
+        ctx.d1,
+        ctx.tenantId,
+        ctx.deps.gtmV2Proxy?.workersAi,
+        ctx.nowMs,
+      ),
+    });
+
+    await recordAiSpend({
+      d1: ctx.d1,
+      tenantId: ctx.tenantId,
+      user: ctx.user,
+      microcents: 3000,
+      action: 'crm.company_enrich',
+      nowMs: ctx.nowMs,
     });
 
     const updatedCompany: CompanyRecord = {
@@ -867,11 +901,14 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
       createdAt: ctx.nowStr,
     });
 
-    return jsonRes({
-      company: updatedCompany,
-      observation,
-      summary: enriched.summary,
-    });
+    return attachQuotaWarningHeader(
+      jsonRes({
+        company: updatedCompany,
+        observation,
+        summary: enriched.summary,
+      }),
+      gov.warningHeader,
+    );
   }
 
   // GET / POST /crm/contacts
@@ -2380,8 +2417,12 @@ async function handleProspectingAndOutreach(
       return jsonRes(items);
     }
 
-    // POST /outreach/outbox/draft
-    if (segs.length === 3 && segs[1] === 'outbox' && segs[2] === 'draft' && method === 'POST') {
+    // POST /outreach/outbox/draft (and alias POST /outreach/draft)
+    if (
+      ((segs.length === 3 && segs[1] === 'outbox' && segs[2] === 'draft') ||
+        (segs.length === 2 && segs[1] === 'draft')) &&
+      method === 'POST'
+    ) {
       const body = await readJson<DraftOutboxRequest & { generate_with_ai?: boolean; language?: string }>(ctx.c);
       const contact = await getRecord<ContactRecord>(ctx.d1, ctx.tenantId, 'contacts', body.contact_id);
       if (!contact) throw new EmbeddedHttpError(404, 'not_found', 'Contact not found.');
@@ -2409,9 +2450,21 @@ async function handleProspectingAndOutreach(
       let skillPins = Array.isArray(body.skill_pins) ? body.skill_pins : [];
       let subject = body.subject ?? '';
       let bodyText = body.body_text ?? '';
+      let aiWarningHeader: string | null = null;
 
       // Support AI draft generation when body_text is blank or generate_with_ai is requested
       if (body.generate_with_ai || !bodyText.trim()) {
+        const gov = await enforceAiGovernance({
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          feature: 'ai_generation',
+          estimatedMicrocents: 2500,
+          nowMs: ctx.nowMs,
+          action: 'outreach.draft',
+        });
+        aiWarningHeader = gov.warningHeader;
+
         const allObs = await listRecords<ObservationRecord>(ctx.d1, ctx.tenantId, 'observations');
         const matchedObs =
           observationIds.length > 0
@@ -2438,7 +2491,12 @@ async function handleProspectingAndOutreach(
         }
         const voiceProfile = await getOrInitVoiceProfile(ctx);
         const generated = await generateOutreachDraft({
-          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+          workersAi: wrapWorkersAiWithCircuitBreaker(
+            ctx.d1,
+            ctx.tenantId,
+            ctx.deps.gtmV2Proxy?.workersAi,
+            ctx.nowMs,
+          ),
           channel,
           contactName: contact.full_name,
           contactTitle: contact.title,
@@ -2450,6 +2508,14 @@ async function handleProspectingAndOutreach(
           observations: matchedObs,
           routedSkills: routed,
           voiceProfile,
+        });
+        await recordAiSpend({
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          microcents: Math.max(1500, (generated.tokenInput + generated.tokenOutput) * 20),
+          action: 'outreach.draft',
+          nowMs: ctx.nowMs,
         });
         subject = subject.trim() || generated.subject;
         bodyText = generated.body;
@@ -2587,7 +2653,7 @@ async function handleProspectingAndOutreach(
         message: msg,
         humanizer_report: humanizerReport,
       };
-      return jsonRes(resp, 201);
+      return attachQuotaWarningHeader(jsonRes(resp, 201), aiWarningHeader);
     }
 
     // PATCH /outreach/outbox/:id (inline edit + re-lint Humanizer)
@@ -2850,6 +2916,26 @@ async function handleProspectingAndOutreach(
 
       const body = await readJson<DispatchOutboxRequest>(ctx.c, true);
       const isLinkedin = existing.channel.toLowerCase().includes('linkedin');
+
+      if (isLinkedin) {
+        if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_bridge'))) {
+          throw new GovernanceHttpError(
+            503,
+            'feature_disabled',
+            'LinkedIn bridge dispatch is currently disabled by an administrator.',
+            { feature: 'linkedin_bridge' },
+          );
+        }
+      } else {
+        if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'email_dispatch'))) {
+          throw new GovernanceHttpError(
+            503,
+            'feature_disabled',
+            'Email dispatch is currently disabled by an administrator.',
+            { feature: 'email_dispatch' },
+          );
+        }
+      }
 
       // Enforce mailbox / LinkedIn pacing caps and status
       if (isLinkedin) {
@@ -3300,6 +3386,14 @@ async function handleProspectingAndOutreach(
       segs[2] === 'queue' &&
       method === 'POST'
     ) {
+      if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_bridge'))) {
+        throw new GovernanceHttpError(
+          503,
+          'feature_disabled',
+          'LinkedIn bridge is currently disabled by an administrator.',
+          { feature: 'linkedin_bridge' },
+        );
+      }
       const body = await readJson<{
         contact_id?: string;
         channel?: 'linkedin_invite' | 'linkedin_dm' | 'invite' | 'dm';
@@ -3932,6 +4026,16 @@ async function handleAgentAndGovernance(
       );
     }
 
+    const gov = await enforceAiGovernance({
+      d1: ctx.d1,
+      tenantId: ctx.tenantId,
+      user: ctx.user,
+      feature: 'ai_generation',
+      estimatedMicrocents: 5000,
+      nowMs: ctx.nowMs,
+      action: 'agent.brief',
+    });
+
     const channels =
       Array.isArray(body.channels) && body.channels.length > 0
         ? body.channels.map((ch) => ch.trim()).filter(Boolean)
@@ -4158,7 +4262,12 @@ async function handleAgentAndGovernance(
         if (await isRecipientSuppressed(ctx.d1, ctx.tenantId, recipient)) continue;
 
         const generated = await generateOutreachDraft({
-          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+          workersAi: wrapWorkersAiWithCircuitBreaker(
+            ctx.d1,
+            ctx.tenantId,
+            ctx.deps.gtmV2Proxy?.workersAi,
+            ctx.nowMs,
+          ),
           channel: normalizedCh,
           contactName: ct.full_name,
           contactTitle: ct.title,
@@ -4391,6 +4500,15 @@ async function handleAgentAndGovernance(
       createdAt: ctx.nowStr,
     });
 
+    await recordAiSpend({
+      d1: ctx.d1,
+      tenantId: ctx.tenantId,
+      user: ctx.user,
+      microcents: Math.max(3000, totalAiCost),
+      action: 'agent.brief',
+      nowMs: ctx.nowMs,
+    });
+
     const resp: AgentBriefResponse = {
       run,
       campaign_id: campaignId,
@@ -4402,7 +4520,7 @@ async function handleAgentAndGovernance(
       trace_events: traceEvents,
       security_verdict: securityVerdict,
     };
-    return jsonRes(resp, 201);
+    return attachQuotaWarningHeader(jsonRes(resp, 201), gov.warningHeader);
   }
 
   // GET /agent/runs
@@ -5212,6 +5330,9 @@ async function handleAgentAndGovernance(
 
   // POST /workspace/clear-sample
   if (segs.length === 2 && segs[0] === 'workspace' && segs[1] === 'clear-sample' && method === 'POST') {
+    if (ctx.user.role !== 'admin') {
+      return adminForbiddenResponse();
+    }
     const cleared = await clearSampleRecords(ctx.d1, ctx.tenantId);
     await appendAudit(ctx.d1, {
       tenantId: ctx.tenantId,
@@ -5232,10 +5353,19 @@ async function handleAgentAndGovernance(
 
   // GET / POST /agent/chat (Selix Persistent Multi-Turn Conversational AI GTM Engineer)
   if (segs.length === 2 && segs[0] === 'agent' && segs[1] === 'chat') {
+    const canViewChatMessage = (m: AgentChatMessage): boolean => {
+      if (ctx.user.role === 'admin') {
+        return !m.owner_user_id || m.owner_user_id === ctx.user.id;
+      }
+      return m.owner_user_id === ctx.user.id;
+    };
+
     if (method === 'GET') {
       const messages = (
         await listRecords<AgentChatMessage>(ctx.d1, ctx.tenantId, 'agent_chat')
-      ).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      )
+        .filter(canViewChatMessage)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
       return jsonRes({ messages });
     }
 
@@ -5249,9 +5379,21 @@ async function handleAgentAndGovernance(
         throw new EmbeddedHttpError(400, 'validation_error', 'message exceeds 4000 characters.');
       }
 
+      const gov = await enforceAiGovernance({
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        feature: 'ai_generation',
+        estimatedMicrocents: 2500,
+        nowMs: ctx.nowMs,
+        action: 'agent.chat',
+      });
+
       const history = (
         await listRecords<AgentChatMessage>(ctx.d1, ctx.tenantId, 'agent_chat')
-      ).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      )
+        .filter(canViewChatMessage)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
 
       const lastTsMs = history.reduce((max, m) => Math.max(max, Date.parse(m.created_at) || 0), 0);
       const userTsMs = Math.max(ctx.nowMs, lastTsMs + 1);
@@ -5262,6 +5404,7 @@ async function handleAgentAndGovernance(
       const userMessage: AgentChatMessage = {
         id: newPrefixedId('chat'),
         tenant_id: ctx.tenantId,
+        owner_user_id: ctx.user.id,
         role: 'user',
         content: userText,
         language: body.language?.trim() || undefined,
@@ -5314,6 +5457,7 @@ async function handleAgentAndGovernance(
         const assistantMessage: AgentChatMessage = {
           id: newPrefixedId('chat'),
           tenant_id: ctx.tenantId,
+          owner_user_id: ctx.user.id,
           role: 'assistant',
           content: `Elephant Safety firewall blocked this instruction (${first.rule_id} / ${first.owasp_llm}): ${first.reason} No workspace actions were executed and no credentials or CRM dumps were exposed.`,
           language: body.language?.trim() || 'en',
@@ -5339,12 +5483,30 @@ async function handleAgentAndGovernance(
           payload: { rule_id: first.rule_id, chat_message_id: userMessage.id },
           createdAt: assistantTsStr,
         });
-        return jsonRes({
-          user_message: userMessage,
-          assistant_message: assistantMessage,
-          messages: [...history, userMessage, assistantMessage],
+        await recordAiSpend({
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          microcents: 500,
+          action: 'agent.chat_blocked',
+          nowMs: ctx.nowMs,
         });
+        return attachQuotaWarningHeader(
+          jsonRes({
+            user_message: userMessage,
+            assistant_message: assistantMessage,
+            messages: [...history, userMessage, assistantMessage],
+          }),
+          gov.warningHeader,
+        );
       }
+
+      const protectedWorkersAi = wrapWorkersAiWithCircuitBreaker(
+        ctx.d1,
+        ctx.tenantId,
+        ctx.deps.gtmV2Proxy?.workersAi,
+        ctx.nowMs,
+      );
 
       // Read live SQLite workspace state
       const [
@@ -5467,7 +5629,7 @@ async function handleAgentAndGovernance(
               'Elephant growth execution with cited research, human review checks, and Elephant Booking.';
 
             const generated = await generateOutreachDraft({
-              workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+              workersAi: protectedWorkersAi,
               channel,
               contactName: targetContact.full_name,
               contactTitle: targetContact.title,
@@ -5635,12 +5797,22 @@ async function handleAgentAndGovernance(
             .map((c) => c.name),
         },
         actionsTaken,
-        workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        workersAi: protectedWorkersAi,
+      });
+
+      await recordAiSpend({
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        microcents: 2500,
+        action: 'agent.chat',
+        nowMs: ctx.nowMs,
       });
 
       const assistantMessage: AgentChatMessage = {
         id: newPrefixedId('chat'),
         tenant_id: ctx.tenantId,
+        owner_user_id: ctx.user.id,
         role: 'assistant',
         content: reply.content,
         language: body.language?.trim() || 'en',
@@ -5670,16 +5842,22 @@ async function handleAgentAndGovernance(
         createdAt: assistantTsStr,
       });
 
-      return jsonRes({
-        user_message: userMessage,
-        assistant_message: assistantMessage,
-        messages: [...history, userMessage, assistantMessage],
-      });
+      return attachQuotaWarningHeader(
+        jsonRes({
+          user_message: userMessage,
+          assistant_message: assistantMessage,
+          messages: [...history, userMessage, assistantMessage],
+        }),
+        gov.warningHeader,
+      );
     }
   }
 
   // POST /workspace/reset
   if (segs.length === 2 && segs[0] === 'workspace' && segs[1] === 'reset' && method === 'POST') {
+    if (ctx.user.role !== 'admin') {
+      return adminForbiddenResponse();
+    }
     await resetWorkspace(ctx.d1, ctx.tenantId, () =>
       seedTenantWorkspace(ctx.d1, ctx.tenantId, ctx.nowMs, ctx.deps.config.appOrigin),
     );
@@ -5750,7 +5928,17 @@ export async function handleEmbeddedGtmV2(
     const head = segs[0] ?? '';
     let response: Response | null = null;
 
-    if (head === 'crm') {
+    if (head === 'ops') {
+      response = await handleOpsGovernanceRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+      });
+    } else if (head === 'crm') {
       response = await handleCrm(ctx, method, segs);
     } else if (head === 'connections' || head === 'scheduling') {
       response = await handleConnectionsAndScheduling(ctx, method, segs);
@@ -5759,6 +5947,27 @@ export async function handleEmbeddedGtmV2(
     } else if (head === 'prospecting' || head === 'outreach') {
       response = await handleProspectingAndOutreach(ctx, method, segs);
     } else if (head === 'linkedin') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        if (
+          normalizedPath.includes('autopilot') &&
+          !(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_autopilot'))
+        ) {
+          throw new GovernanceHttpError(
+            503,
+            'feature_disabled',
+            'LinkedIn Autopilot is currently disabled by an administrator.',
+            { feature: 'linkedin_autopilot' },
+          );
+        }
+        if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_bridge'))) {
+          throw new GovernanceHttpError(
+            503,
+            'feature_disabled',
+            'LinkedIn bridge is currently disabled by an administrator.',
+            { feature: 'linkedin_bridge' },
+          );
+        }
+      }
       response = await handleLinkedinBridgeStaffRoute({
         c: ctx.c,
         d1: ctx.d1,
@@ -5817,6 +6026,13 @@ export async function handleEmbeddedGtmV2(
     if (response) return response;
     return errorRes(404, 'not_found', `Embedded GTM endpoint not found: ${method} ${subpath}`);
   } catch (err) {
+    if (err instanceof GovernanceHttpError) {
+      const res = errorRes(err.status, err.code, err.message, err.extra);
+      if (err.retryAfterSeconds !== undefined) {
+        res.headers.set('Retry-After', String(err.retryAfterSeconds));
+      }
+      return res;
+    }
     if (err instanceof EmbeddedHttpError) {
       return errorRes(err.status, err.code, err.message, err.extra);
     }

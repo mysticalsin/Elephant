@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { AppDeps } from '../deps.js';
+import { isFeatureEnabled } from '../gtm-embedded/governance.js';
 import {
   handleBridgeClip,
   handleBridgePoll,
@@ -23,6 +24,10 @@ const POLL_MAX_BYTES = 64 * 1024;
 const CLIP_MAX_BYTES = 512 * 1024;
 const PROFILE_READ_MAX_BYTES = 512 * 1024;
 const RESULT_MAX_BYTES = 4 * 1024 * 1024;
+
+const BRIDGE_RATE_WINDOW_MS = 60_000;
+const BRIDGE_TOKEN_LIMIT_PER_MINUTE = 60;
+const BRIDGE_IP_LIMIT_PER_MINUTE = 120;
 
 function isAllowedBridgeOrigin(
   origin: string,
@@ -53,7 +58,36 @@ function applyBridgeCorsHeaders(c: Context<AppEnv>, origin: string): void {
     'Access-Control-Allow-Headers',
     'Authorization, Content-Type, X-Elephant-Extension-Version',
   );
+  c.header('Access-Control-Expose-Headers', 'Retry-After');
   c.header('Access-Control-Max-Age', '600');
+}
+
+function resolveBridgeClientIp(c: Context<AppEnv>): string {
+  const fromVar = c.var.ipPrefix;
+  if (fromVar && fromVar !== 'unknown') return fromVar;
+  const cfIp = c.req.header('CF-Connecting-IP')?.trim();
+  if (cfIp) return cfIp;
+  const forwarded = c.req.header('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (forwarded) return forwarded;
+  return 'unknown';
+}
+
+function rateLimitExceededResponse(
+  c: Context<AppEnv>,
+  retryAfterMs: number,
+  message: string,
+): Response {
+  const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  c.header('Retry-After', String(retryAfterSeconds));
+  return c.json(
+    {
+      ok: false,
+      code: 'rate_limited',
+      error: message,
+      retry_after_seconds: retryAfterSeconds,
+    },
+    429,
+  );
 }
 
 function limitBytes(maxSize: number) {
@@ -92,6 +126,25 @@ async function authenticateExtension(
   | { ok: true; d1: D1Database; tenantId: string; tokenCtx: VerifiedBridgeTokenContext; nowMs: number }
   | { ok: false; response: Response }
 > {
+  if (deps.rateLimiter) {
+    const clientIp = resolveBridgeClientIp(c);
+    const ipHit = await deps.rateLimiter.hit(
+      `bridge:linkedin:ip:${clientIp}`,
+      BRIDGE_IP_LIMIT_PER_MINUTE,
+      BRIDGE_RATE_WINDOW_MS,
+    );
+    if (!ipHit.allowed) {
+      return {
+        ok: false,
+        response: rateLimitExceededResponse(
+          c,
+          ipHit.retryAfterMs,
+          'Too many LinkedIn bridge requests from this IP. Please retry shortly.',
+        ),
+      };
+    }
+  }
+
   const d1 = extractD1Client(deps.db);
   await ensureSchema(d1);
   const tenantId = deps.gtmV2Proxy?.tenantId?.trim() || DEFAULT_TENANT_ID;
@@ -118,6 +171,40 @@ async function authenticateExtension(
       ),
     };
   }
+
+  const bridgeEnabled = await isFeatureEnabled(d1, tenantId, 'linkedin_bridge');
+  if (!bridgeEnabled) {
+    return {
+      ok: false,
+      response: c.json(
+        {
+          ok: false,
+          code: 'feature_disabled',
+          error: 'LinkedIn bridge is temporarily paused by workspace administrator.',
+        },
+        503,
+      ),
+    };
+  }
+
+  if (deps.rateLimiter) {
+    const tokenHit = await deps.rateLimiter.hit(
+      `bridge:linkedin:tok:${tokenCtx.tokenId}`,
+      BRIDGE_TOKEN_LIMIT_PER_MINUTE,
+      BRIDGE_RATE_WINDOW_MS,
+    );
+    if (!tokenHit.allowed) {
+      return {
+        ok: false,
+        response: rateLimitExceededResponse(
+          c,
+          tokenHit.retryAfterMs,
+          'Too many LinkedIn bridge requests for this Connect Token. Please retry shortly.',
+        ),
+      };
+    }
+  }
+
   return { ok: true, d1, tenantId, tokenCtx, nowMs };
 }
 
@@ -126,7 +213,8 @@ async function authenticateExtension(
  *
  * - Bypasses `/api/*` cookie CSRF cleanly while enforcing strict `chrome-extension://*` (or same-origin)
  *   CORS headers and rejecting any other Origin with HTTP 403.
- * - Enforces SHA-256 constant-time verification of long-lived `Authorization: Bearer elbr_...` tokens
+ * - Enforces SHA-256 constant-time verification of long-lived `Authorization: Bearer elbr_...` tokens,
+ *   the runtime `linkedin_bridge` kill-switch (HTTP 503), and per-IP / per-token rate limits (HTTP 429)
  *   on every endpoint before touching workspace state.
  */
 export function linkedinBridgePublicRoutes(deps: AppDeps): Hono<AppEnv> {

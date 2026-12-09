@@ -37,6 +37,10 @@ function render(data) {
 
   if (!validToken) {
     setCheck("check-elephant", "warn", "Not connected: paste Connect Token below");
+  } else if (status.state === "paused") {
+    setCheck("check-elephant", "warn", "Paused by workspace administrator");
+  } else if (status.state === "rate-limited") {
+    setCheck("check-elephant", "warn", "Rate limited, waiting to retry");
   } else if (status.state === "error") {
     setCheck("check-elephant", "err", "Connection needs attention");
   } else if (status.state === "pairing" || (!name && status.running)) {
@@ -46,10 +50,17 @@ function render(data) {
   }
 
   const last = ago(status.lastPollAt);
+  const latencySuffix =
+    typeof status.lastLatencyMs === "number" ? ` (${status.lastLatencyMs} ms)` : "";
   if (status.running) setCheck("check-sync", "busy", "Syncing with Elephant...");
   else if (!validToken) setCheck("check-sync", "", "Waiting for Connect Token");
+  else if (status.state === "paused") setCheck("check-sync", "warn", "Paused by workspace admin");
   else if (last) {
-    setCheck("check-sync", status.state === "error" ? "warn" : "ok", `Last synced ${last}`);
+    setCheck(
+      "check-sync",
+      status.state === "error" || status.state === "rate-limited" ? "warn" : "ok",
+      `Last synced ${last}${latencySuffix}`,
+    );
   } else {
     setCheck("check-sync", "", "Not synced yet");
   }

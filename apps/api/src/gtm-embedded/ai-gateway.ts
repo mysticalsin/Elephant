@@ -10,6 +10,17 @@ import type { WorkersAiRunner } from '../deps.js';
 import type { AppEnv, StaffUser } from '../types.js';
 import { extractWorkersAiText, isSafeHttpUrl } from './ai-engine.js';
 import {
+  adminForbiddenResponse,
+  attachQuotaWarningHeader,
+  checkProviderCircuit,
+  enforceAiGovernance,
+  GovernanceHttpError,
+  isForbiddenByOwnership,
+  ownerForbiddenResponse,
+  recordAiSpend,
+  recordProviderOutcome,
+} from './governance.js';
+import {
   appendAudit,
   deleteRecord,
   ensureSchema,
@@ -88,6 +99,7 @@ export interface StudioLandingRecord {
   generated_by_model: string;
   views_count: number;
   leads_count: number;
+  owner_user_id?: string | null | undefined;
   created_at: string;
   updated_at: string;
   published_at: string | null;
@@ -1223,31 +1235,60 @@ async function runEdgeAiModel(
   messages: Array<{ role: string; content: string }>,
   temperature: number,
   maxTokens: number,
+  circuitCtx?: { d1: D1Database; tenantId: string; nowMs: number },
 ): Promise<{ content: string; model: string }> {
   const selectedModel =
     model && model.startsWith('@cf/') ? model : EDGE_AI_PRIMARY_MODEL;
 
   if (ai && typeof (ai as { run?: unknown }).run === 'function') {
-    const runner = ai as {
-      run: (modelName: string, input: Record<string, unknown>) => Promise<unknown>;
-    };
-    const candidates =
-      selectedModel === EDGE_AI_COMPACT_MODEL
-        ? [selectedModel]
-        : [selectedModel, EDGE_AI_COMPACT_MODEL];
-    for (const candidateModel of candidates) {
-      try {
-        const raw = await runner.run(candidateModel, {
-          messages,
-          temperature,
-          max_tokens: maxTokens,
-        });
-        const text = sanitizeCopy(extractWorkersAiText(raw));
-        if (text) {
-          return { content: text, model: candidateModel };
+    const circuitCheck = circuitCtx
+      ? await checkProviderCircuit(circuitCtx.d1, circuitCtx.tenantId, 'workers_ai', circuitCtx.nowMs)
+      : null;
+
+    if (!circuitCheck?.open) {
+      const runner = ai as {
+        run: (modelName: string, input: Record<string, unknown>) => Promise<unknown>;
+      };
+      const candidates =
+        selectedModel === EDGE_AI_COMPACT_MODEL
+          ? [selectedModel]
+          : [selectedModel, EDGE_AI_COMPACT_MODEL];
+      let lastErrMsg = 'Edge AI returned empty output';
+      for (const candidateModel of candidates) {
+        try {
+          const raw = await runner.run(candidateModel, {
+            messages,
+            temperature,
+            max_tokens: maxTokens,
+          });
+          const text = sanitizeCopy(extractWorkersAiText(raw));
+          if (text) {
+            if (circuitCtx) {
+              await recordProviderOutcome(
+                circuitCtx.d1,
+                circuitCtx.tenantId,
+                'workers_ai',
+                true,
+                candidateModel,
+                circuitCtx.nowMs,
+              );
+            }
+            return { content: text, model: candidateModel };
+          }
+        } catch (err) {
+          lastErrMsg = err instanceof Error ? err.message : String(err);
+          // Try compact edge model or fall through cleanly to deterministic Rain synthesis
         }
-      } catch {
-        // Try compact edge model or fall through cleanly to deterministic Rain synthesis
+      }
+      if (circuitCtx) {
+        await recordProviderOutcome(
+          circuitCtx.d1,
+          circuitCtx.tenantId,
+          'workers_ai',
+          false,
+          lastErrMsg,
+          circuitCtx.nowMs,
+        );
       }
     }
   }
@@ -1632,6 +1673,9 @@ export async function handleAiGatewayRoute(opts: {
 
     // PUT /ai/profile
     if (segs.length === 2 && segs[1] === 'profile' && method === 'PUT') {
+      if (user.role !== 'admin') {
+        return adminForbiddenResponse();
+      }
       const body = await readBodyJson(c);
       if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
 
@@ -1843,6 +1887,16 @@ export async function handleAiGatewayRoute(opts: {
         return errorRes(400, 'validation_error', 'Either messages or prompt is required.');
       }
 
+      const gov = await enforceAiGovernance({
+        d1,
+        tenantId,
+        user,
+        feature: 'ai_generation',
+        estimatedMicrocents: 2500,
+        nowMs,
+        action: segs[1] === 'generate' ? 'ai.generate' : 'ai.complete',
+      });
+
       const startedAt = Date.now();
 
       if (requestedProvider === 'lmstudio_remote') {
@@ -1859,53 +1913,109 @@ export async function handleAiGatewayRoute(opts: {
           );
         }
 
-        const remoteModel =
-          typeof body.model === 'string' && body.model.trim()
-            ? body.model.trim()
-            : profile.default_model || 'local-model';
-        const transientApiKey = typeof body.api_key === 'string' ? body.api_key.trim() : '';
-
-        try {
-          const headers: Record<string, string> = {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          };
-          if (transientApiKey) {
-            headers.Authorization = `Bearer ${transientApiKey}`;
-          }
-          const endpoint = safeRemote.endsWith('/chat/completions')
-            ? safeRemote
-            : `${safeRemote}/chat/completions`;
-          const res = await fetchWithTimeout(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              model: remoteModel,
-              messages,
-              temperature,
-              max_tokens: maxTokens,
-              stream: false,
-            }),
-          });
-
-          if (res.ok) {
-            const payload = (await res.json()) as unknown;
-            const content = sanitizeCopy(extractWorkersAiText(payload));
-            if (content) {
-              const latencyMs = Math.max(1, Date.now() - startedAt);
-              return jsonRes({
-                content,
-                model: remoteModel,
-                provider: 'lmstudio_remote',
-                latency_ms: latencyMs,
-                tokens_estimate: estimateTokens(content),
-              });
-            }
-          }
-        } catch {
-          // If fallback_to_edge is disabled, return 502; otherwise fall through to Edge AI
+        const remoteCircuit = await checkProviderCircuit(d1, tenantId, 'lmstudio_remote', nowMs);
+        if (remoteCircuit.open) {
           if (!profile.fallback_to_edge) {
-            return errorRes(502, 'remote_ai_unavailable', 'Remote AI endpoint could not complete request.');
+            throw new GovernanceHttpError(
+              503,
+              'provider_circuit_open',
+              'Remote AI provider circuit is temporarily open due to repeated failures.',
+              {
+                provider: 'lmstudio_remote',
+                retry_after_seconds: remoteCircuit.retryAfterSeconds,
+              },
+            );
+          }
+        } else {
+          const remoteModel =
+            typeof body.model === 'string' && body.model.trim()
+              ? body.model.trim()
+              : profile.default_model || 'local-model';
+          const transientApiKey = typeof body.api_key === 'string' ? body.api_key.trim() : '';
+
+          try {
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            };
+            if (transientApiKey) {
+              headers.Authorization = `Bearer ${transientApiKey}`;
+            }
+            const endpoint = safeRemote.endsWith('/chat/completions')
+              ? safeRemote
+              : `${safeRemote}/chat/completions`;
+            const res = await fetchWithTimeout(endpoint, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                model: remoteModel,
+                messages,
+                temperature,
+                max_tokens: maxTokens,
+                stream: false,
+              }),
+            });
+
+            if (res.ok) {
+              const payload = (await res.json()) as unknown;
+              const content = sanitizeCopy(extractWorkersAiText(payload));
+              if (content) {
+                await recordProviderOutcome(d1, tenantId, 'lmstudio_remote', true, remoteModel, nowMs);
+                const tokensEst = estimateTokens(content);
+                await recordAiSpend({
+                  d1,
+                  tenantId,
+                  user,
+                  microcents: Math.max(1500, tokensEst * 20),
+                  action: segs[1] === 'generate' ? 'ai.generate' : 'ai.complete',
+                  nowMs,
+                });
+                const latencyMs = Math.max(1, Date.now() - startedAt);
+                return attachQuotaWarningHeader(
+                  jsonRes({
+                    content,
+                    model: remoteModel,
+                    provider: 'lmstudio_remote',
+                    latency_ms: latencyMs,
+                    tokens_estimate: tokensEst,
+                  }),
+                  gov.warningHeader,
+                );
+              }
+              await recordProviderOutcome(
+                d1,
+                tenantId,
+                'lmstudio_remote',
+                false,
+                'Remote AI returned empty completion.',
+                nowMs,
+              );
+            } else {
+              await recordProviderOutcome(
+                d1,
+                tenantId,
+                'lmstudio_remote',
+                false,
+                `Remote AI returned HTTP ${res.status}.`,
+                nowMs,
+              );
+            }
+            if (!profile.fallback_to_edge) {
+              return errorRes(502, 'remote_ai_unavailable', 'Remote AI endpoint could not complete request.');
+            }
+          } catch (err) {
+            await recordProviderOutcome(
+              d1,
+              tenantId,
+              'lmstudio_remote',
+              false,
+              err instanceof Error ? err.message : String(err),
+              nowMs,
+            );
+            // If fallback_to_edge is disabled, return 502; otherwise fall through to Edge AI
+            if (!profile.fallback_to_edge) {
+              return errorRes(502, 'remote_ai_unavailable', 'Remote AI endpoint could not complete request.');
+            }
           }
         }
       }
@@ -1917,15 +2027,34 @@ export async function handleAiGatewayRoute(opts: {
             ? profile.default_model
             : EDGE_AI_PRIMARY_MODEL;
 
-      const edgeResult = await runEdgeAiModel(ai, edgeModel, messages, temperature, maxTokens);
-      const latencyMs = Math.max(1, Date.now() - startedAt);
-      return jsonRes({
-        content: edgeResult.content,
-        model: edgeResult.model,
-        provider: 'edge_ai',
-        latency_ms: latencyMs,
-        tokens_estimate: estimateTokens(edgeResult.content),
+      const edgeResult = await runEdgeAiModel(
+        ai,
+        edgeModel,
+        messages,
+        temperature,
+        maxTokens,
+        { d1, tenantId, nowMs },
+      );
+      const tokensEst = estimateTokens(edgeResult.content);
+      await recordAiSpend({
+        d1,
+        tenantId,
+        user,
+        microcents: Math.max(1500, tokensEst * 20),
+        action: segs[1] === 'generate' ? 'ai.generate' : 'ai.complete',
+        nowMs,
       });
+      const latencyMs = Math.max(1, Date.now() - startedAt);
+      return attachQuotaWarningHeader(
+        jsonRes({
+          content: edgeResult.content,
+          model: edgeResult.model,
+          provider: 'edge_ai',
+          latency_ms: latencyMs,
+          tokens_estimate: tokensEst,
+        }),
+        gov.warningHeader,
+      );
     }
 
     return null;
@@ -1937,7 +2066,10 @@ export async function handleAiGatewayRoute(opts: {
 
   // GET /landings
   if (segs.length === 1 && method === 'GET') {
-    const items = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
+    const allItems = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
+    const items = allItems.filter(
+      (r) => !(r.status === 'draft' && isForbiddenByOwnership(user, r.owner_user_id)),
+    );
     const sorted = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return jsonRes({ items: sorted, total: sorted.length });
   }
@@ -1946,6 +2078,16 @@ export async function handleAiGatewayRoute(opts: {
   if (segs.length === 2 && segs[1] === 'generate' && method === 'POST') {
     const body = await readBodyJson(c);
     if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
+
+    const gov = await enforceAiGovernance({
+      d1,
+      tenantId,
+      user,
+      feature: 'ai_generation',
+      estimatedMicrocents: 4000,
+      nowMs,
+      action: 'landings.generate',
+    });
 
     const targetCompany =
       typeof body.target_company === 'string' && body.target_company.trim()
@@ -2045,6 +2187,7 @@ export async function handleAiGatewayRoute(opts: {
         ],
         0.45,
         1500,
+        { d1, tenantId, nowMs },
       );
       generatedByModel = aiRes.model;
       const parsed = tryExtractJsonObject(aiRes.content);
@@ -2052,6 +2195,15 @@ export async function handleAiGatewayRoute(opts: {
         blueprint = mergeAiJsonIntoBlueprint(parsed, blueprint);
       }
     }
+
+    await recordAiSpend({
+      d1,
+      tenantId,
+      user,
+      microcents: 4000,
+      action: 'landings.generate',
+      nowMs,
+    });
 
     const desiredSlug =
       typeof body.slug === 'string' && isValidStudioSlug(body.slug)
@@ -2067,6 +2219,7 @@ export async function handleAiGatewayRoute(opts: {
       generated_by_model: generatedByModel,
       views_count: 0,
       leads_count: 0,
+      owner_user_id: user.id,
       created_at: nowStr,
       updated_at: nowStr,
       published_at: null,
@@ -2093,7 +2246,7 @@ export async function handleAiGatewayRoute(opts: {
       });
     }
 
-    return jsonRes(record, 201);
+    return attachQuotaWarningHeader(jsonRes(record, 201), gov.warningHeader);
   }
 
   // POST /landings
@@ -2216,6 +2369,7 @@ export async function handleAiGatewayRoute(opts: {
           : 'Rain Editorial Core',
       views_count: 0,
       leads_count: 0,
+      owner_user_id: user.id,
       created_at: nowStr,
       updated_at: nowStr,
       published_at: status === 'published' ? nowStr : null,
@@ -2239,7 +2393,7 @@ export async function handleAiGatewayRoute(opts: {
     return jsonRes(record, 201);
   }
 
-  // GET / PATCH / DELETE /landings/:id
+  // GET / PATCH / PUT / DELETE /landings/:id
   if (segs.length === 2) {
     const idOrSlug = segs[1]!;
     let existing = await getRecord<StudioLandingRecord>(d1, tenantId, 'studio_landings', idOrSlug);
@@ -2252,10 +2406,16 @@ export async function handleAiGatewayRoute(opts: {
     }
 
     if (method === 'GET') {
+      if (existing.status === 'draft' && isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('landing page draft');
+      }
       return jsonRes(existing);
     }
 
-    if (method === 'PATCH') {
+    if (method === 'PATCH' || method === 'PUT') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('landing page');
+      }
       const body = await readBodyJson(c);
       if (!body) return errorRes(400, 'invalid_json', 'Request body must be valid JSON.');
 
@@ -2409,6 +2569,9 @@ export async function handleAiGatewayRoute(opts: {
     }
 
     if (method === 'DELETE') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('landing page');
+      }
       await deleteRecord(d1, tenantId, 'studio_landings', existing.id);
       await appendAudit(d1, {
         tenantId,

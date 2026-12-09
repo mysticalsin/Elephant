@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Elephant LinkedIn Sync",
   "short_name": "Elephant LinkedIn",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Connects Elephant and Rain with your LinkedIn session using a private Connect Token to automate warm sequences, sync conversations, and save profiles to CRM.",
   "minimum_chrome_version": "120",
   "icons": {
@@ -11,9 +11,10 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["storage", "alarms", "scripting", "cookies", "webRequest"],
+  "permissions": ["storage", "alarms", "scripting", "cookies", "webRequest", "tabs"],
   "host_permissions": [
     "https://www.linkedin.com/*",
+    "https://*.linkedin.com/*",
     "https://elephant.tony-walteur.workers.dev/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
@@ -34,7 +35,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.linkedin.com/*"],
+      "matches": ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
       "js": ["linkedin-page.js"],
       "run_at": "document_idle"
     }

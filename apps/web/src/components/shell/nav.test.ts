@@ -105,7 +105,9 @@ describe('unifiedSidebarFor', () => {
       'Integrations',
       'Rain Playbooks',
       'Knowledge',
+      'Security & Ops',
     ]);
+    expect(sidebar.settings.find((item) => item.to === '/gtm/ops')?.adminOnly).toBe(true);
     expect(sidebar.admin.length).toBeGreaterThan(0);
 
     const allPaths = [
@@ -121,6 +123,20 @@ describe('unifiedSidebarFor', () => {
       ...sidebar.growth,
       ...sidebar.closingMedia,
     ].map((item) => item.to));
+  });
+
+  it('hides Security & Ops from non-admin GTM members while keeping Workspace Settings intact', () => {
+    const sidebar = unifiedSidebarFor(
+      ['gtm.crm', 'gtm.connections', 'gtm.skills', 'gtm.outreach', 'gtm.inbox', 'gtm.agent', 'knowledge'],
+      { isGtmRuntime: true },
+    );
+    expect(sidebar.settings.map((item) => item.label)).toEqual([
+      'Integrations',
+      'Rain Playbooks',
+      'Knowledge',
+    ]);
+    expect(sidebar.settings.some((item) => item.to === '/gtm/ops')).toBe(false);
+    expect(sidebar.admin).toEqual([]);
   });
 
   it('never duplicates the root path when GTM sections exist without embedded GTM runtime', () => {

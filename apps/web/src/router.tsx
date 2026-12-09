@@ -332,29 +332,32 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
           {
             path: 'gtm',
             errorElement: <RouteError />,
-            children: (
-              [
-                { path: 'crm', section: 'gtm.crm', load: () => import('@/routes/gtm/crm') },
-                {
-                  path: 'connections',
-                  section: 'gtm.connections',
-                  load: () => import('@/routes/gtm/connections'),
-                },
-                { path: 'skills', section: 'gtm.skills', load: () => import('@/routes/gtm/skills') },
-                {
-                  path: 'outbound',
-                  section: 'gtm.outreach',
-                  load: () => import('@/routes/gtm/outbound'),
-                },
-                { path: 'inbox', section: 'gtm.inbox', load: () => import('@/routes/gtm/inbox') },
-                { path: 'agent', section: 'gtm.agent', load: () => import('@/routes/gtm/agent') },
-              ] as const
-            ).map((entry) => ({
-              path: entry.path,
-              loader: () => assertSection(client, entry.section),
-              errorElement: <RouteError />,
-              Component: lazyGatedComponent(entry.load),
-            })),
+            children: [
+              ...(
+                [
+                  { path: 'crm', section: 'gtm.crm', load: () => import('@/routes/gtm/crm') },
+                  {
+                    path: 'connections',
+                    section: 'gtm.connections',
+                    load: () => import('@/routes/gtm/connections'),
+                  },
+                  { path: 'skills', section: 'gtm.skills', load: () => import('@/routes/gtm/skills') },
+                  {
+                    path: 'outbound',
+                    section: 'gtm.outreach',
+                    load: () => import('@/routes/gtm/outbound'),
+                  },
+                  { path: 'inbox', section: 'gtm.inbox', load: () => import('@/routes/gtm/inbox') },
+                  { path: 'agent', section: 'gtm.agent', load: () => import('@/routes/gtm/agent') },
+                ] as const
+              ).map((entry) => ({
+                path: entry.path,
+                loader: () => assertSection(client, entry.section),
+                errorElement: <RouteError />,
+                Component: lazyGatedComponent(entry.load),
+              })),
+              lazyPage('ops', () => import('@/routes/gtm/ops')),
+            ],
           },
           {
             path: 'knowledge',

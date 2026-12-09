@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { canActForSection } from '@vision/core';
 import type {
   DnsHealthReport,
@@ -18,10 +18,12 @@ import {
   Mail,
   MessageSquare,
   Mic,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
   ThumbsDown,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -42,6 +44,7 @@ import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import {
+  gtmV2Fetch,
   type GtmSendWindow,
   useApproveGtmOutbox,
   useCheckMailboxHealth,
@@ -61,12 +64,31 @@ import {
 } from '@/lib/gtm-v2';
 import {
   downloadExtensionZipUrl,
+  LINKEDIN_BRIDGE_KEYS,
   useBridgeStatus,
   useUpdateBridgePolicy,
 } from '@/lib/linkedin-bridge';
 import { listStudioLandings } from '@/lib/lm-studio';
 
 type OutboundTab = 'autopilot' | 'messages' | 'setup' | 'review';
+
+interface BridgeVerifyCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+interface BridgeVerifyResponse {
+  ok: boolean;
+  ready_for_live_send: boolean;
+  heartbeat_age_seconds: number | null;
+  session_present: boolean;
+  captured_query_count: number;
+  probe_job_id: string | null;
+  next_action: string;
+  checks: BridgeVerifyCheck[];
+}
 
 const DEFAULT_SEND_WINDOW: GtmSendWindow = {
   start_hour: 8,
@@ -222,8 +244,44 @@ export default function GtmOutboundPage() {
   }
 
   // LinkedIn connection status + pause switch for Top Status Strip
+  const queryClient = useQueryClient();
   const bridgeStatus = useBridgeStatus();
   const updateBridgePolicy = useUpdateBridgePolicy();
+  const [verifyReport, setVerifyReport] = useState<BridgeVerifyResponse | null>(null);
+  const verifyBridgeMutation = useMutation({
+    mutationFn: () =>
+      gtmV2Fetch<BridgeVerifyResponse>('/linkedin/bridge/verify', {
+        method: 'POST',
+        body: {},
+      }),
+    onSuccess: (data) => {
+      setVerifyReport(data);
+      void queryClient.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.status() });
+      void queryClient.invalidateQueries({ queryKey: LINKEDIN_BRIDGE_KEYS.jobs() });
+    },
+  });
+
+  async function handleVerifyLiveConnection() {
+    try {
+      const report = await verifyBridgeMutation.mutateAsync();
+      if (report.ready_for_live_send) {
+        toast.success({
+          title: 'LinkedIn connection verified',
+          description: report.next_action,
+        });
+      } else {
+        toast.success({
+          title: 'Live diagnostics updated',
+          description: report.next_action,
+        });
+      }
+    } catch (err) {
+      toast.error({
+        title: 'Could not verify LinkedIn connection',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    }
+  }
 
   // Review Queue & Email queries
   const outbox = useGtmOutbox();
@@ -809,7 +867,104 @@ export default function GtmOutboundPage() {
         </TabsContent>
 
         {/* Tab 3: Setup & Connect Token */}
-        <TabsContent value="setup" className="mt-5">
+        <TabsContent value="setup" className="mt-5 space-y-5">
+          {/* Live Connection Diagnostics */}
+          <section
+            aria-label="Live LinkedIn connection diagnostics"
+            className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="inline-flex items-center gap-2 text-sm font-bold text-heading">
+                    <ShieldCheck className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                    Live Connection Diagnostics
+                  </h2>
+                  {verifyReport ? (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                        verifyReport.ready_for_live_send
+                          ? 'bg-pousse text-averse'
+                          : 'bg-eclaircie-soft text-averse',
+                      )}
+                    >
+                      {verifyReport.ready_for_live_send ? 'Ready for Live Sending' : 'Setup Incomplete'}
+                    </span>
+                  ) : null}
+                  {verifyReport?.probe_job_id ? (
+                    <span className="rounded-full bg-bruine/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-averse dark:bg-muted dark:text-foreground">
+                      Probe queued
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Checks your private Connect Token, Chrome extension heartbeat, LinkedIn session,
+                  verified identity, messaging queries, and daily safety limits in one click.
+                </p>
+              </div>
+
+              <Button
+                size="sm"
+                variant="primary"
+                loading={verifyBridgeMutation.isPending}
+                onClick={() => void handleVerifyLiveConnection()}
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Verify Live Connection
+              </Button>
+            </div>
+
+            {verifyReport ? (
+              <div className="space-y-3">
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {verifyReport.checks.map((chk) => {
+                    const pillClass =
+                      chk.status === 'pass'
+                        ? 'bg-pousse-soft text-averse'
+                        : chk.status === 'warn'
+                          ? 'bg-eclaircie-soft text-averse'
+                          : 'bg-danger-soft text-danger';
+                    const pillLabel =
+                      chk.status === 'pass' ? 'Pass' : chk.status === 'warn' ? 'Warn' : 'Fail';
+                    return (
+                      <div
+                        key={chk.id}
+                        className="rounded-2xl border border-border bg-background/60 p-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-heading">{chk.label}</span>
+                          <span
+                            className={cn(
+                              'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                              pillClass,
+                            )}
+                          >
+                            {chk.status === 'pass' ? (
+                              <CheckCircle2 className="size-3" aria-hidden="true" />
+                            ) : chk.status === 'warn' ? (
+                              <AlertTriangle className="size-3" aria-hidden="true" />
+                            ) : (
+                              <XCircle className="size-3" aria-hidden="true" />
+                            )}
+                            {pillLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                          {chk.detail}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-border bg-bruine/50 px-4 py-3 text-xs text-heading dark:bg-muted/40">
+                  <span className="font-bold">Next step:</span> {verifyReport.next_action}
+                </div>
+              </div>
+            ) : null}
+          </section>
+
           <LinkedInOutreachPanel
             contacts={contactList}
             bookingUrl={activeBookingUrl}

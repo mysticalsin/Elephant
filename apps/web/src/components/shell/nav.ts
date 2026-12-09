@@ -30,6 +30,7 @@ import {
   Send,
   Settings,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -206,6 +207,7 @@ export interface SidebarEntry {
   altSection?: Section | undefined;
   end?: boolean | undefined;
   splitRoute?: string | undefined;
+  adminOnly?: boolean | undefined;
 }
 
 export interface UnifiedSidebarNav {
@@ -239,9 +241,13 @@ export function unifiedSidebarFor(
     hasSection(sections, 'gtm.skills') ||
     hasSection(sections, 'gtm.agent');
 
-  const allow = (entry: SidebarEntry) =>
-    hasSection(sections, entry.section) ||
-    (entry.altSection ? hasSection(sections, entry.altSection) : false);
+  const allow = (entry: SidebarEntry) => {
+    if (entry.adminOnly && !hasSection(sections, 'platform.admin')) return false;
+    return (
+      hasSection(sections, entry.section) ||
+      (entry.altSection ? hasSection(sections, entry.altSection) : false)
+    );
+  };
 
   const workspace: SidebarEntry[] = hasAnyGtm
     ? (
@@ -400,6 +406,13 @@ export function unifiedSidebarFor(
             label: 'Knowledge',
             icon: Library,
             section: 'knowledge' as Section,
+          },
+          {
+            to: '/gtm/ops',
+            label: 'Security & Ops',
+            icon: ShieldAlert,
+            section: 'platform.admin' as Section,
+            adminOnly: true,
           },
         ] satisfies SidebarEntry[]
       ).filter(allow)

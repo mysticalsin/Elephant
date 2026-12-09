@@ -1568,9 +1568,21 @@ export async function ensureMediaShowcaseSeeded(
   const recheck = schemaEnsured ? marker : await getMeta(d1, tenantId, MEDIA_SHOWCASE_META_KEY);
   if (recheck === MEDIA_SHOWCASE_DONE) return;
 
+  const nowMs = deps.clock.now();
+  const existingLock = await getMeta(d1, tenantId, MEDIA_SHOWCASE_LOCK_KEY);
+  if (existingLock !== null) {
+    const parsedLockTs = Number(existingLock);
+    if (!Number.isFinite(parsedLockTs) || parsedLockTs < 1_000_000_000_000 || parsedLockTs < nowMs - 20_000) {
+      await d1
+        .prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ? AND value = ?')
+        .bind(tenantId, MEDIA_SHOWCASE_LOCK_KEY, existingLock)
+        .run();
+    }
+  }
+
   const lockRes = await d1
     .prepare('INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, ?, ?)')
-    .bind(tenantId, MEDIA_SHOWCASE_LOCK_KEY, String(deps.clock.now()))
+    .bind(tenantId, MEDIA_SHOWCASE_LOCK_KEY, String(nowMs))
     .run();
 
   if ((lockRes.meta.changes ?? 0) === 0) {
@@ -1581,17 +1593,11 @@ export async function ensureMediaShowcaseSeeded(
   try {
     await runMediaShowcaseSeed(deps, ownerUserId);
     await setMeta(d1, tenantId, MEDIA_SHOWCASE_META_KEY, MEDIA_SHOWCASE_DONE);
+  } finally {
     await d1
       .prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ?')
       .bind(tenantId, MEDIA_SHOWCASE_LOCK_KEY)
       .run()
       .catch(() => undefined);
-  } catch (err) {
-    await d1
-      .prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ?')
-      .bind(tenantId, MEDIA_SHOWCASE_LOCK_KEY)
-      .run()
-      .catch(() => undefined);
-    throw err;
   }
 }

@@ -53,7 +53,12 @@ export type GtmCollection =
   | 'sign_envelopes'
   | 'sign_events'
   | 'ai_profiles'
-  | 'studio_landings';
+  | 'studio_landings'
+  | 'ops_quotas'
+  | 'ops_flags'
+  | 'ops_alerts'
+  | 'ops_circuit_breakers'
+  | 'ops_snapshots';
 
 export interface StoredRecordRow<T> {
   id: string;
@@ -243,6 +248,42 @@ async function waitForSeedCompletion(
   }
 }
 
+const STALE_LOCK_TTL_MS = 20_000;
+
+async function acquireExpiringLock(
+  d1: D1Database,
+  tenantId: string,
+  lockKey: string,
+): Promise<boolean> {
+  const now = Date.now();
+  const staleBefore = now - STALE_LOCK_TTL_MS;
+  // Reclaim any legacy non-timestamp lock ('1') or expired lease from a previously evicted isolate.
+  const existing = await getMeta(d1, tenantId, lockKey);
+  if (existing !== null) {
+    const parsedTs = Number(existing);
+    const isStale = !Number.isFinite(parsedTs) || parsedTs < 1_000_000_000_000 || parsedTs < staleBefore;
+    if (isStale) {
+      await d1
+        .prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ? AND value = ?')
+        .bind(tenantId, lockKey, existing)
+        .run();
+    }
+  }
+  const res = await d1
+    .prepare('INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, ?, ?)')
+    .bind(tenantId, lockKey, String(now))
+    .run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+async function releaseLock(d1: D1Database, tenantId: string, lockKey: string): Promise<void> {
+  await d1
+    .prepare('DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ?')
+    .bind(tenantId, lockKey)
+    .run()
+    .catch(() => undefined);
+}
+
 async function runInitialize(
   d1: D1Database,
   tenantId: string,
@@ -275,39 +316,23 @@ async function runInitialize(
     recheck === 'v4' ||
     recheck === 'v5'
   ) {
-    const upgradeLock = await d1
-      .prepare(
-        "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_upgrade_v6_lock', '1')",
-      )
-      .bind(tenantId)
-      .run();
-    if ((upgradeLock.meta.changes ?? 0) === 0) {
+    const acquired = await acquireExpiringLock(d1, tenantId, '_upgrade_v6_lock');
+    if (!acquired) {
       await waitForSeedCompletion(d1, tenantId, '_upgrade_v6_lock');
       return;
     }
     try {
       if (upgradeFn) await upgradeFn();
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
-    } catch (err) {
-      await d1
-        .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_upgrade_v6_lock'")
-        .bind(tenantId)
-        .run()
-        .catch(() => undefined);
-      throw err;
+    } finally {
+      await releaseLock(d1, tenantId, '_upgrade_v6_lock');
     }
     return;
   }
 
-  // Atomic SQLite-level lock prevents duplicate seeding across concurrent requests and isolates
-  const lockRes = await d1
-    .prepare(
-      "INSERT OR IGNORE INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, '_seed_lock', '1')",
-    )
-    .bind(tenantId)
-    .run();
-
-  if ((lockRes.meta.changes ?? 0) === 0) {
+  // Atomic SQLite-level expiring lease prevents duplicate seeding and self-heals after isolate drops
+  const acquired = await acquireExpiringLock(d1, tenantId, '_seed_lock');
+  if (!acquired) {
     await waitForSeedCompletion(d1, tenantId, '_seed_lock');
     return;
   }
@@ -315,13 +340,8 @@ async function runInitialize(
   try {
     await seedFn();
     await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
-  } catch (err) {
-    await d1
-      .prepare("DELETE FROM _gtm_edge_meta WHERE tenant_id = ? AND key = '_seed_lock'")
-      .bind(tenantId)
-      .run()
-      .catch(() => undefined);
-    throw err;
+  } finally {
+    await releaseLock(d1, tenantId, '_seed_lock');
   }
 }
 

@@ -21,12 +21,10 @@ export function GtmCoreStatusBanner({ errors }: GtmCoreStatusBannerProps) {
       >
         <PlugZap className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <div className="min-w-0 space-y-1">
-          <p className="font-semibold">GTM Core service is not connected yet.</p>
+          <p className="font-semibold">Workspace backend is not connected yet.</p>
           <p className="text-xs leading-relaxed opacity-90">
-            Configure <code className="rounded bg-card/70 px-1.5 py-0.5 font-mono">GTM_CORE_URL</code>{' '}
-            and{' '}
-            <code className="rounded bg-card/70 px-1.5 py-0.5 font-mono">GTM_EDGE_HMAC_SECRET</code>{' '}
-            to activate live workspaces.
+            Ask your workspace administrator to finish configuring the Elephant GTM backend
+            connection in server settings to activate live workspaces.
           </p>
         </div>
       </div>

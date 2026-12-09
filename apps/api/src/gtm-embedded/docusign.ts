@@ -4,6 +4,15 @@ import type { Context } from 'hono';
 import type { WorkersAiRunner } from '../deps.js';
 import type { AppEnv, StaffUser } from '../types.js';
 import {
+  attachQuotaWarningHeader,
+  checkProviderCircuit,
+  enforceAiGovernance,
+  isForbiddenByOwnership,
+  ownerForbiddenResponse,
+  recordAiSpend,
+  recordProviderOutcome,
+} from './governance.js';
+import {
   appendAudit,
   DEFAULT_ELEPHANT_ORIGIN,
   deleteRecord,
@@ -85,6 +94,7 @@ export interface SignEnvelopeRecord {
   message: string;
   expires_at: string | null;
   created_by: string;
+  owner_user_id?: string | null | undefined;
   created_at: string;
   sent_at: string | null;
   completed_at: string | null;
@@ -1495,6 +1505,7 @@ async function generateLegalDraftMarkdown(opts: {
   jurisdiction: string;
   templateKind: SignTemplateKind;
   ai?: DocuSignAiBinding | undefined;
+  circuitCtx?: { d1: D1Database; tenantId: string; nowMs: number } | undefined;
 }): Promise<{ markdown: string; modelUsed: string }> {
   const baseTemplate = buildRainAgreementTemplate(opts.templateKind, {
     companyName: opts.companyName,
@@ -1505,55 +1516,96 @@ async function generateLegalDraftMarkdown(opts: {
   });
 
   if (opts.ai) {
-    const systemPrompt = [
-      'You are Senior Commercial Counsel for Rain SAS, operator of the Elephant Enterprise platform.',
-      'Draft or refine crisp, executive-ready B2B legal agreement clauses in clean Markdown.',
-      'STRICT RULES:',
-      '- Always refer to the provider as Rain (or Rain SAS) and the platform as Elephant.',
-      '- NEVER use em dashes or en dashes. Use commas, colons, or parentheses instead.',
-      '- Return ONLY the clean Markdown document starting with a level-1 heading (# ...). No preamble or code fences.',
-      '- Keep numbering clear (## 1. ..., ## 2. ...) and legally precise.',
-    ].join('\n');
+    const circuitCheck = opts.circuitCtx
+      ? await checkProviderCircuit(
+          opts.circuitCtx.d1,
+          opts.circuitCtx.tenantId,
+          'workers_ai',
+          opts.circuitCtx.nowMs,
+        )
+      : null;
 
-    const userPrompt = [
-      `Agreement Title: ${opts.envelope.title}`,
-      `Template Type: ${opts.templateKind}`,
-      `Counterparty: ${opts.companyName}`,
-      `Commercial Value: ${formatEurPlain(opts.envelope.deal_value_eur)}`,
-      opts.scope ? `Scope: ${opts.scope}` : '',
-      opts.commercialTerms ? `Commercial Terms: ${opts.commercialTerms}` : '',
-      opts.jurisdiction ? `Governing Jurisdiction: ${opts.jurisdiction}` : '',
-      opts.instructions ? `Counsel Instructions: ${opts.instructions}` : 'Refine and strengthen the clauses for enterprise procurement readiness.',
-      '',
-      'Current Agreement Draft:',
-      opts.envelope.document_markdown.slice(0, 4500),
-    ]
-      .filter(Boolean)
-      .join('\n');
+    if (!circuitCheck?.open) {
+      const systemPrompt = [
+        'You are Senior Commercial Counsel for Rain SAS, operator of the Elephant Enterprise platform.',
+        'Draft or refine crisp, executive-ready B2B legal agreement clauses in clean Markdown.',
+        'STRICT RULES:',
+        '- Always refer to the provider as Rain (or Rain SAS) and the platform as Elephant.',
+        '- NEVER use em dashes or en dashes. Use commas, colons, or parentheses instead.',
+        '- Return ONLY the clean Markdown document starting with a level-1 heading (# ...). No preamble or code fences.',
+        '- Keep numbering clear (## 1. ..., ## 2. ...) and legally precise.',
+      ].join('\n');
 
-    try {
-      const runner = opts.ai as unknown as {
-        run(model: string, input: Record<string, unknown>): Promise<unknown>;
-      };
-      const raw = await runner.run(WORKERS_AI_LEGAL_MODEL, {
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        max_tokens: 1400,
-        temperature: 0.25,
-      });
-      const text = sanitizeNoEmDashes(
-        extractAiText(raw)
-          .replace(/^```(?:markdown|md)?\n?/i, '')
-          .replace(/\n?```$/i, '')
-          .trim(),
-      );
-      if (text.length >= 160 && text.includes('#')) {
-        return { markdown: text, modelUsed: WORKERS_AI_LEGAL_MODEL };
+      const userPrompt = [
+        `Agreement Title: ${opts.envelope.title}`,
+        `Template Type: ${opts.templateKind}`,
+        `Counterparty: ${opts.companyName}`,
+        `Commercial Value: ${formatEurPlain(opts.envelope.deal_value_eur)}`,
+        opts.scope ? `Scope: ${opts.scope}` : '',
+        opts.commercialTerms ? `Commercial Terms: ${opts.commercialTerms}` : '',
+        opts.jurisdiction ? `Governing Jurisdiction: ${opts.jurisdiction}` : '',
+        opts.instructions ? `Counsel Instructions: ${opts.instructions}` : 'Refine and strengthen the clauses for enterprise procurement readiness.',
+        '',
+        'Current Agreement Draft:',
+        opts.envelope.document_markdown.slice(0, 4500),
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      try {
+        const runner = opts.ai as unknown as {
+          run(model: string, input: Record<string, unknown>): Promise<unknown>;
+        };
+        const raw = await runner.run(WORKERS_AI_LEGAL_MODEL, {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          max_tokens: 1400,
+          temperature: 0.25,
+        });
+        const text = sanitizeNoEmDashes(
+          extractAiText(raw)
+            .replace(/^```(?:markdown|md)?\n?/i, '')
+            .replace(/\n?```$/i, '')
+            .trim(),
+        );
+        if (text.length >= 160 && text.includes('#')) {
+          if (opts.circuitCtx) {
+            await recordProviderOutcome(
+              opts.circuitCtx.d1,
+              opts.circuitCtx.tenantId,
+              'workers_ai',
+              true,
+              WORKERS_AI_LEGAL_MODEL,
+              opts.circuitCtx.nowMs,
+            );
+          }
+          return { markdown: text, modelUsed: WORKERS_AI_LEGAL_MODEL };
+        }
+        if (opts.circuitCtx) {
+          await recordProviderOutcome(
+            opts.circuitCtx.d1,
+            opts.circuitCtx.tenantId,
+            'workers_ai',
+            true,
+            WORKERS_AI_LEGAL_MODEL,
+            opts.circuitCtx.nowMs,
+          );
+        }
+      } catch (err) {
+        if (opts.circuitCtx) {
+          await recordProviderOutcome(
+            opts.circuitCtx.d1,
+            opts.circuitCtx.tenantId,
+            'workers_ai',
+            false,
+            err instanceof Error ? err.message : String(err),
+            opts.circuitCtx.nowMs,
+          );
+        }
+        // Fall back cleanly to structured legal clause builder below.
       }
-    } catch {
-      // Fall back cleanly to structured legal clause builder below.
     }
   }
 
@@ -1606,7 +1658,10 @@ export async function handleDocuSignRoute(opts: {
 
   // GET /sign/envelopes
   if (sub.length === 1 && sub[0] === 'envelopes' && method === 'GET') {
-    const envelopes = await listRecords<SignEnvelopeRecord>(d1, tenantId, 'sign_envelopes');
+    const allEnvelopes = await listRecords<SignEnvelopeRecord>(d1, tenantId, 'sign_envelopes');
+    const envelopes = allEnvelopes.filter(
+      (env) => !(env.status === 'draft' && isForbiddenByOwnership(user, env.owner_user_id)),
+    );
     envelopes.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
     let draft = 0;
@@ -1745,6 +1800,7 @@ export async function handleDocuSignRoute(opts: {
       message,
       expires_at: expiresAt,
       created_by: user.email,
+      owner_user_id: user.id,
       created_at: nowStr,
       sent_at: null,
       completed_at: null,
@@ -1797,12 +1853,18 @@ export async function handleDocuSignRoute(opts: {
 
     // GET /sign/envelopes/:id
     if (sub.length === 2 && method === 'GET') {
+      if (existing.status === 'draft' && isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('draft agreement envelope');
+      }
       const events = await listEnvelopeEvents(d1, tenantId, id);
       return jsonResponse({ envelope: existing, events });
     }
 
     // PATCH /sign/envelopes/:id
     if (sub.length === 2 && method === 'PATCH') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('agreement envelope');
+      }
       if (existing.status === 'signed' || existing.status === 'voided') {
         return errorResponse(
           409,
@@ -1964,6 +2026,9 @@ export async function handleDocuSignRoute(opts: {
 
     // DELETE /sign/envelopes/:id
     if (sub.length === 2 && method === 'DELETE') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('agreement envelope');
+      }
       if (existing.status !== 'draft' && existing.status !== 'voided') {
         return errorResponse(
           409,
@@ -1990,6 +2055,9 @@ export async function handleDocuSignRoute(opts: {
 
     // POST /sign/envelopes/:id/send
     if (sub.length === 3 && sub[2] === 'send' && method === 'POST') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('agreement envelope');
+      }
       if (existing.status === 'signed' || existing.status === 'voided') {
         return errorResponse(
           409,
@@ -2086,6 +2154,9 @@ export async function handleDocuSignRoute(opts: {
 
     // POST /sign/envelopes/:id/void
     if (sub.length === 3 && sub[2] === 'void' && method === 'POST') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('agreement envelope');
+      }
       if (existing.status === 'signed') {
         return errorResponse(409, 'already_signed', 'Signed agreements cannot be voided.');
       }
@@ -2151,6 +2222,9 @@ export async function handleDocuSignRoute(opts: {
 
     // POST /sign/envelopes/:id/draft-ai
     if (sub.length === 3 && sub[2] === 'draft-ai' && method === 'POST') {
+      if (isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('agreement envelope');
+      }
       if (existing.status !== 'draft') {
         return errorResponse(
           409,
@@ -2166,6 +2240,16 @@ export async function handleDocuSignRoute(opts: {
       } catch {
         return errorResponse(400, 'invalid_json', 'Request body must be valid JSON.');
       }
+
+      const gov = await enforceAiGovernance({
+        d1,
+        tenantId,
+        user,
+        feature: 'ai_generation',
+        estimatedMicrocents: 3500,
+        nowMs,
+        action: 'sign.draft_ai',
+      });
 
       const instructions = typeof body.instructions === 'string' ? body.instructions.trim() : '';
       const companyName =
@@ -2189,6 +2273,16 @@ export async function handleDocuSignRoute(opts: {
         jurisdiction,
         templateKind,
         ai,
+        circuitCtx: { d1, tenantId, nowMs },
+      });
+
+      await recordAiSpend({
+        d1,
+        tenantId,
+        user,
+        microcents: 3500,
+        action: 'sign.draft_ai',
+        nowMs,
       });
 
       const nextDocSha = await computeDocumentSha256({
@@ -2237,16 +2331,22 @@ export async function handleDocuSignRoute(opts: {
       });
 
       const events = await listEnvelopeEvents(d1, tenantId, id);
-      return jsonResponse({
-        envelope: updated,
-        events,
-        document_markdown: drafted.markdown,
-        model_used: drafted.modelUsed,
-      });
+      return attachQuotaWarningHeader(
+        jsonResponse({
+          envelope: updated,
+          events,
+          document_markdown: drafted.markdown,
+          model_used: drafted.modelUsed,
+        }),
+        gov.warningHeader,
+      );
     }
 
     // GET /sign/envelopes/:id/certificate
     if (sub.length === 3 && sub[2] === 'certificate' && method === 'GET') {
+      if (existing.status === 'draft' && isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('draft agreement envelope');
+      }
       const events = await listEnvelopeEvents(d1, tenantId, id);
       const certificate = await buildCertificate(existing, events);
       return jsonResponse({ certificate });

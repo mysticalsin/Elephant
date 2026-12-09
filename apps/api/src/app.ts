@@ -68,6 +68,8 @@ const SIGN_ENVELOPE_PATH = /^\/api\/v2\/gtm\/sign\/envelopes(?:\/[^/]+)?$/;
 const PUBLIC_SIGN_COMPLETE_PATH = /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}\/complete$/;
 const STUDIO_LANDING_WRITE_PATH = /^\/api\/v2\/gtm\/landings(?:\/[^/]+)?$/;
 const AI_COMPLETE_PATH = '/api/v2/gtm/ai/complete';
+const AI_GENERATE_PATH = '/api/v2/gtm/ai/generate';
+const OPS_RESTORE_PATH = '/api/v2/gtm/ops/restore';
 const MACRO_DOC_PATH = /^\/api\/v2\/gtm\/macro\/docs(?:\/[^/]+)?$/;
 const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
 const ASSET_BODY_BYTES = 8 * 1024 * 1024 + 64 * 1024;
@@ -80,6 +82,11 @@ const uploadCompleteBodyLimit = bodyLimit({
   maxSize: UPLOAD_COMPLETE_BODY_BYTES,
   onError: (c) =>
     c.json({ error: { code: 'payload_too_large', message: 'Request body is too large' } }, 413),
+});
+const backupRestoreBodyLimit = bodyLimit({
+  maxSize: KNOWLEDGE_BODY_BYTES,
+  onError: (c) =>
+    c.json({ error: { code: 'payload_too_large', message: 'Backup snapshot exceeds maximum restore size' } }, 413),
 });
 const knowledgeBodyLimit = bodyLimit({
   maxSize: KNOWLEDGE_BODY_BYTES,
@@ -126,6 +133,9 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     if (c.req.method === 'POST' && c.req.path === LANDING_GENERATE_PATH) {
       return knowledgeBodyLimit(c, next);
     }
+    if (c.req.method === 'POST' && c.req.path === OPS_RESTORE_PATH) {
+      return backupRestoreBodyLimit(c, next);
+    }
     if (
       (c.req.method === 'POST' || c.req.method === 'PATCH') &&
       SIGN_ENVELOPE_PATH.test(c.req.path)
@@ -136,7 +146,8 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
       (c.req.method === 'POST' && PUBLIC_SIGN_COMPLETE_PATH.test(c.req.path)) ||
       ((c.req.method === 'POST' || c.req.method === 'PATCH') &&
         (STUDIO_LANDING_WRITE_PATH.test(c.req.path) || MACRO_DOC_PATH.test(c.req.path))) ||
-      (c.req.method === 'POST' && c.req.path === AI_COMPLETE_PATH)
+      (c.req.method === 'POST' &&
+        (c.req.path === AI_COMPLETE_PATH || c.req.path === AI_GENERATE_PATH))
     ) {
       return uploadCompleteBodyLimit(c, next);
     }

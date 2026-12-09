@@ -19,8 +19,10 @@ import {
 
 const VERSION = chrome.runtime.getManifest().version;
 const ALARM = "elephant-linkedin-poll";
+const RETRY_ALARM = "elephant-linkedin-retry";
 const DEFAULT_ELEPHANT_URL = "https://elephant.tony-walteur.workers.dev";
 const LOCAL_ORIGIN_PATTERN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const LINKEDIN_HOST_ORIGIN_PATTERN = /^https:\/\/(?:[a-z0-9-]+\.)?linkedin\.com$/i;
 const MAX_POLLS_PER_CYCLE = 4;
 const MAX_RESPONSE_CHARS = 3000000;
 const TAB_LOAD_TIMEOUT_MS = 30000;
@@ -61,6 +63,10 @@ function originOf(url) {
   }
 }
 
+function isLinkedInOrigin(origin) {
+  return typeof origin === "string" && LINKEDIN_HOST_ORIGIN_PATTERN.test(origin);
+}
+
 async function elephantOrigin() {
   return originOf((await settings()).elephantUrl);
 }
@@ -77,7 +83,15 @@ async function isTrustedElephantOrigin(senderOrigin) {
 
 /** What the Elephant page and popup may read: never the bearer token itself. */
 async function publicStatus() {
-  const [{ status = {} }, cfg] = await Promise.all([chrome.storage.local.get("status"), settings()]);
+  const [{ status = {} }, cfg, queries] = await Promise.all([
+    chrome.storage.local.get("status"),
+    settings(),
+    capturedQueries(),
+  ]);
+  const capturedQueryCount = Object.values(queries).reduce(
+    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+    0,
+  );
   return {
     version: VERSION,
     paired: BRIDGE_TOKEN_PATTERN.test(cfg.token),
@@ -88,6 +102,8 @@ async function publicStatus() {
     accountName: (status.account && status.account.displayName) || null,
     lastPollAt: status.lastPollAt || null,
     lastRunAt: status.lastRunAt || null,
+    lastLatencyMs: typeof status.lastLatencyMs === "number" ? status.lastLatencyMs : null,
+    capturedQueryCount,
     stats: status.stats || null,
   };
 }
@@ -124,6 +140,14 @@ async function setBadge(state, unread) {
       await chrome.action.setBadgeText({ text: "!" });
       return;
     }
+    if (state === "paused" || state === "rate-limited") {
+      await chrome.action.setBadgeBackgroundColor({ color: "#5B6B70" });
+      if (chrome.action.setBadgeTextColor) {
+        await chrome.action.setBadgeTextColor({ color: "#FFFFFF" });
+      }
+      await chrome.action.setBadgeText({ text: "" });
+      return;
+    }
     await chrome.action.setBadgeBackgroundColor({ color: "#16232A" });
     if (chrome.action.setBadgeTextColor) {
       await chrome.action.setBadgeTextColor({ color: "#C7DF4E" });
@@ -155,7 +179,7 @@ chrome.webRequest.onBeforeRequest.addListener(
   (details) => {
     void captureQuery(details.url);
   },
-  { urls: [`${LINKEDIN_ORIGIN}/voyager/api/voyagerMessagingGraphQL/*`] },
+  { urls: ["https://*.linkedin.com/voyager/api/voyagerMessagingGraphQL/*"] },
 );
 
 async function capturedQueries() {
@@ -196,9 +220,19 @@ function waitForTab(tabId) {
 }
 
 async function linkedInTab(autoOpen) {
-  const tabs = await chrome.tabs.query({ url: `${LINKEDIN_ORIGIN}/*` });
+  const tabs = await chrome.tabs.query({
+    url: ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
+  });
   const usable =
-    tabs.find((t) => t.status === "complete" && !t.discarded) || tabs.find((t) => !t.discarded);
+    tabs.find(
+      (t) =>
+        t.status === "complete" &&
+        !t.discarded &&
+        typeof t.url === "string" &&
+        t.url.startsWith(`${LINKEDIN_ORIGIN}/`),
+    ) ||
+    tabs.find((t) => t.status === "complete" && !t.discarded) ||
+    tabs.find((t) => !t.discarded);
   if (usable) {
     if (usable.status !== "complete") await waitForTab(usable.id);
     return usable.id;
@@ -215,7 +249,13 @@ async function linkedInTab(autoOpen) {
 /** Runs inside the LinkedIn tab (isolated world): a same-origin Voyager fetch with JSESSIONID CSRF. */
 async function fetchInPage(origin, request, csrf, maxChars) {
   try {
-    const response = await fetch(origin + request.path, {
+    const pageOrigin =
+      typeof window !== "undefined" &&
+      window.location &&
+      /^https:\/\/(?:[a-z0-9-]+\.)?linkedin\.com$/i.test(window.location.origin)
+        ? window.location.origin
+        : origin;
+    const response = await fetch(pageOrigin + request.path, {
       method: request.method,
       headers: { ...(request.headers || {}), "csrf-token": csrf },
       body: request.method === "POST" ? request.body : undefined,
@@ -284,7 +324,28 @@ async function runTask(task, session, cfg) {
 
 // -- Elephant Public Bridge API calls (/bridge/linkedin/*) -------------------
 
-class ElephantError extends Error {}
+class ElephantError extends Error {
+  constructor(message, opts = {}) {
+    super(message);
+    this.status = opts.status || 0;
+    this.code = opts.code || null;
+    this.retryAfterSeconds = opts.retryAfterSeconds || null;
+  }
+}
+
+function parseRetryAfterSeconds(raw) {
+  if (!raw) return 60;
+  const trimmed = String(raw).trim();
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric) && numeric > 0) {
+    return Math.max(5, Math.min(3600, Math.ceil(numeric)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(5, Math.min(3600, Math.ceil((dateMs - Date.now()) / 1000)));
+  }
+  return 60;
+}
 
 async function callElephant(cfg, path, body) {
   let response;
@@ -305,7 +366,28 @@ async function callElephant(cfg, path, body) {
   if (response.status === 401) {
     throw new ElephantError(
       "Connect Token was rejected or revoked. Generate a fresh Connect Token in Elephant LinkedIn & Outreach.",
+      { status: 401, code: json.code || "unauthorized" },
     );
+  }
+  if (response.status === 503 && (!json.code || json.code === "feature_disabled")) {
+    throw new ElephantError("Paused by Elephant workspace administrator.", {
+      status: 503,
+      code: json.code || "feature_disabled",
+    });
+  }
+  if (response.status === 429) {
+    const retryAfterSeconds = parseRetryAfterSeconds(
+      response.headers.get("Retry-After") || json.retry_after_seconds,
+    );
+    const errText =
+      typeof json.error === "string"
+        ? json.error
+        : `Sync rate limited. Waiting ${retryAfterSeconds}s before retrying.`;
+    throw new ElephantError(errText, {
+      status: 429,
+      code: json.code || "rate_limited",
+      retryAfterSeconds,
+    });
   }
   if (!response.ok || json.ok === false) {
     const errText =
@@ -314,7 +396,7 @@ async function callElephant(cfg, path, body) {
         : json.error && typeof json.error.message === "string"
           ? json.error.message
           : `Elephant answered HTTP ${response.status}.`;
-    throw new ElephantError(errText);
+    throw new ElephantError(errText, { status: response.status, code: json.code || null });
   }
   return json;
 }
@@ -465,17 +547,41 @@ let rerun = false;
 let scheduled = false;
 let lastCycleAt = 0;
 let liveUntil = 0;
+let rateLimitedUntil = 0;
 let activityPending = false;
 let lastActivityAt = 0;
 
+function scheduleRetryAlarm(delayMs) {
+  try {
+    void chrome.alarms.create(RETRY_ALARM, { when: Date.now() + Math.max(5000, delayMs) });
+  } catch {
+    // fallback timer below if alarms unavailable
+  }
+}
+
 function requestCycle() {
   if (running) {
-    rerun = true;
+    if (Date.now() >= rateLimitedUntil) rerun = true;
+    return;
+  }
+  const now = Date.now();
+  if (now < rateLimitedUntil) {
+    const remainingMs = rateLimitedUntil - now;
+    if (remainingMs >= 60000) {
+      scheduleRetryAlarm(remainingMs);
+      return;
+    }
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => {
+      scheduled = false;
+      void cycle();
+    }, remainingMs);
     return;
   }
   if (scheduled) return;
   scheduled = true;
-  const wait = Math.max(0, lastCycleAt + MIN_CYCLE_GAP_MS - Date.now());
+  const wait = Math.max(0, lastCycleAt + MIN_CYCLE_GAP_MS - now);
   setTimeout(() => {
     scheduled = false;
     void cycle();
@@ -484,6 +590,10 @@ function requestCycle() {
 
 async function cycle() {
   if (running) return;
+  if (Date.now() < rateLimitedUntil) {
+    requestCycle();
+    return;
+  }
   running = true;
   lastCycleAt = Date.now();
   try {
@@ -501,6 +611,7 @@ async function cycle() {
     let ran = 0;
     let readsThisCycle = 0;
     for (let i = 0; i < MAX_POLLS_PER_CYCLE; i += 1) {
+      const pollStartedAt = Date.now();
       const poll = await callElephant(cfg, BRIDGE_ENDPOINTS.poll, {
         extensionVersion: VERSION,
         sessionPresent: session.present,
@@ -508,6 +619,8 @@ async function cycle() {
         activity: activityPending,
         queries: await capturedQueries(),
       });
+      const lastLatencyMs = Math.max(0, Date.now() - pollStartedAt);
+      rateLimitedUntil = 0;
       activityPending = false;
       const state = session.present ? "connected" : "no-session";
       await setStatus({
@@ -516,6 +629,7 @@ async function cycle() {
         account: poll.account || null,
         stats: poll.stats || null,
         lastPollAt: Date.now(),
+        lastLatencyMs,
       });
       await setBadge(
         poll.account && poll.account.lastError ? "error" : state,
@@ -560,15 +674,37 @@ async function cycle() {
     }
     if (ran) await setStatus({ lastRunAt: Date.now(), lastRunTasks: ran });
   } catch (err) {
-    await setStatus({
-      state: "error",
-      message: err instanceof ElephantError ? err.message : String((err && err.message) || err),
-    });
-    await setBadge("error", 0);
+    if (err instanceof ElephantError && (err.status === 503 || err.code === "feature_disabled")) {
+      rerun = false;
+      await setStatus({
+        state: "paused",
+        message: "Paused by Elephant workspace administrator.",
+      });
+      await setBadge("paused", 0);
+    } else if (err instanceof ElephantError && err.status === 429) {
+      const retrySec = Math.max(5, Math.min(3600, Number(err.retryAfterSeconds) || 60));
+      rateLimitedUntil = Date.now() + retrySec * 1000;
+      rerun = false;
+      await setStatus({
+        state: "rate-limited",
+        message: `Sync rate limited by Elephant. Waiting ${retrySec}s before next poll.`,
+      });
+      await setBadge("rate-limited", 0);
+      scheduleRetryAlarm(retrySec * 1000);
+    } else {
+      await setStatus({
+        state: "error",
+        message: err instanceof ElephantError ? err.message : String((err && err.message) || err),
+      });
+      await setBadge("error", 0);
+    }
   } finally {
     running = false;
     await setStatus({ running: false }).catch(() => undefined);
-    if (rerun) {
+    if (rerun && Date.now() >= rateLimitedUntil) {
+      rerun = false;
+      requestCycle();
+    } else if (Date.now() < rateLimitedUntil) {
       rerun = false;
       requestCycle();
     }
@@ -601,6 +737,7 @@ async function handleMessage(message, sender) {
       if (typeof message.token !== "string" || !BRIDGE_TOKEN_PATTERN.test(message.token.trim())) {
         return { ok: false, error: "Invalid Connect Token. Copy a fresh token from Elephant." };
       }
+      rateLimitedUntil = 0;
       await chrome.storage.local.set({ token: message.token.trim(), elephantUrl: senderOrigin });
       await setStatus({ state: "pairing", message: "", account: null, stats: null });
       requestCycle();
@@ -619,7 +756,7 @@ async function handleMessage(message, sender) {
         message.lawfulBasis === "consent" ? "consent" : "legitimate_interest",
       );
     case "linkedin-activity":
-      if (!fromTab || senderOrigin !== LINKEDIN_ORIGIN) return { ok: false };
+      if (!fromTab || !isLinkedInOrigin(senderOrigin)) return { ok: false };
       activityPending = true;
       if (Date.now() - lastActivityAt > ACTIVITY_MIN_GAP_MS) {
         lastActivityAt = Date.now();
@@ -680,6 +817,6 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 chrome.runtime.onStartup.addListener(() => void ensureAlarm());
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) requestCycle();
+  if (alarm.name === ALARM || alarm.name === RETRY_ALARM) requestCycle();
 });
 void ensureAlarm();

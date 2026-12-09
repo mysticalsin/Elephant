@@ -30,6 +30,9 @@ jobs:
       - run: npm run lint
       - name: Verify @vision/gtm-contract OpenAPI TypeScript sync
         run: node scripts/gen-gtm-contract.mjs --check
+      - run: npm run build -w @vision/web
+      - name: Bundle Secret Scan
+        run: npm run factory:bundle-scan
       - name: Install WebKit for the root checks
         run: npx playwright install --with-deps webkit
         env:

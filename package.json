@@ -24,6 +24,9 @@
     "e2e:full": "node scripts/full-app-e2e.mjs",
     "security:attack": "node --import tsx scripts/security/attack-tests.ts",
     "security:semgrep": "scripts/security/semgrep.sh",
+    "factory:bundle-scan": "node scripts/security/bundle-secret-scan.mjs",
+    "factory:verify": "node --import tsx scripts/security/production-harness.ts",
+    "factory:stress": "node --import tsx scripts/security/production-harness.ts --stress-concurrency=20 --stress-requests=120",
     "deploy": "npm run build -w @vision/web && npm exec -w @vision/api -- wrangler deploy",
     "showcase": "node --import tsx scripts/showcase/capture.ts"
   },

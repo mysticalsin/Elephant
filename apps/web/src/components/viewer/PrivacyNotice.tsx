@@ -83,7 +83,9 @@ export function PrivacyNoticeFull({
       <Section title="Who is responsible">
         <p className={body}>
           Rain is the controller of the personal data described here. Elephant is the secure video
-          library Rain uses to share videos with customers.
+          library and customer workspace platform Rain uses to share videos, manage business
+          relationships, schedule meetings, collect e-signatures, and coordinate outreach with
+          customers.
         </p>
       </Section>
       <Section title="What we collect">
@@ -124,6 +126,58 @@ export function PrivacyNoticeFull({
           <li>{cookies.map((cookie) => cookieSentence(cookie)).join(' ')}</li>
         </ul>
       </Section>
+      <Section title="Workspace and CRM records">
+        <p className={body}>
+          Across Elephant workspaces, Rain staff store business contacts, companies, deal notes,
+          pipeline stages, tasks, collaborative docs, internal messages, and submissions sent
+          through public Elephant landing page forms (such as your name, work email address,
+          company, and inquiry message).
+        </p>
+      </Section>
+      <Section title="LinkedIn Sync Chrome Extension">
+        <p className={body}>
+          When a workspace member connects the LinkedIn Sync Chrome Extension, LinkedIn session
+          cookies (
+          <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm text-white">
+            li_at
+          </code>{' '}
+          and{' '}
+          <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm text-white">
+            JSESSIONID
+          </code>
+          ) stay strictly inside the user&apos;s Chrome browser and are never transmitted to or
+          stored on Elephant servers. Elephant stores only a one-way SHA-256 hash of the
+          user&apos;s Connect Token (
+          <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm text-white">
+            elbr_
+          </code>
+          ), per-user synced conversation metadata and messages, and profile clips that the user
+          explicitly saves.
+        </p>
+      </Section>
+      <Section title="Elephant Sign (E-Signature)">
+        <p className={body}>
+          When you sign a document through Elephant Sign, we store your signer name, email address,
+          signature mark (drawn, typed, or uploaded), completed field values, the document SHA-256
+          digest, a shortened IP prefix, your browser user agent, your electronic consent record,
+          and a timestamped legal audit certificate sealing the signed agreement.
+        </p>
+      </Section>
+      <Section title="Public Booking">
+        <p className={body}>
+          When you book a meeting through an Elephant public booking link, we collect your attendee
+          name, email address, timezone, selected time slot, optional meeting notes, and preferred
+          video conferencing option so we can schedule the meeting and deliver calendar invitations.
+        </p>
+      </Section>
+      <Section title="Cloud AI Synthesis and Quota Metering">
+        <p className={body}>
+          When staff use AI drafting, chat, or synthesis tools in Elephant, prompts and selected
+          workspace context are sent to the configured AI provider. Elephant also records per-user
+          daily AI call counts and spend quota counters to prevent abuse, enforce cost caps, and
+          raise alerts before unexpected spend occurs.
+        </p>
+      </Section>
       <Section title="Why we collect it">
         <p className={body}>
           So the person who shared the screening can see that the videos were seen, and by whom, and
@@ -159,6 +213,16 @@ export function PrivacyNoticeFull({
           its own sign-in log for as long as its own schedule says, which we do not control, and
           only when that provider sends the code; ask us if you want it erased. Your session ends
           when the screening does, or after 7 days.
+        </p>
+      </Section>
+      <Section title="Backup, retention and erasure">
+        <p className={body}>
+          Workspace administrators can export verified SHA-256 workspace snapshots for backup and
+          disaster recovery, dry-run checksum verification before restoring a snapshot, immediately
+          revoke LinkedIn Connect Tokens, MCP API keys, or remote AI provider credentials, and
+          execute GDPR erasure requests for CRM contacts or screening viewers. Erasure removes
+          personal identifiers while retaining only minimal tamper-evident audit metadata needed to
+          prove compliance.
         </p>
       </Section>
       <Section title="Cookies">

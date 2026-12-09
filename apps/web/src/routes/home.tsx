@@ -169,7 +169,7 @@ export function VisionLibraryView() {
 
   return (
     <>
-      <h1 className="sr-only">{libraryEnabled ? 'Video Library' : 'No access yet'}</h1>
+      <h1 className="sr-only">{libraryEnabled ? 'Library' : 'No access yet'}</h1>
       {!libraryEnabled && me.data ? (
         <EmptyState
           icon={Clapperboard}

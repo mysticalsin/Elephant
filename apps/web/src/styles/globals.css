@@ -1,6 +1,50 @@
 @import 'tailwindcss';
 @import './tokens.css';
 
+/* Self-hosted Geist & Geist Mono (@fontsource, OFL) for calm studio UI and tabular data. */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/geist/files/geist-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2') format('woff2');
+}
+
 /* Self-hosted Bricolage Grotesque (@fontsource, OFL) for display headings and wordmark. */
 @font-face {
   font-family: 'Bricolage Grotesque';
@@ -332,6 +376,222 @@
   }
   .vx-shake {
     animation: vx-shake 320ms ease-in-out;
+  }
+
+  /* ========================================================================
+   * Elephant Studio Hairline Primitives (Gr8r Studio architectural geometry)
+   * ======================================================================== */
+  .studio-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  @media (max-width: 900px) {
+    .studio-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 520px) {
+    .studio-stats {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .studio-stat {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    transition: background-color 140ms var(--ease-standard);
+  }
+  .studio-stat + .studio-stat {
+    border-left: 1px solid var(--border);
+  }
+  @media (max-width: 900px) {
+    .studio-stat + .studio-stat {
+      border-left: 0;
+    }
+    .studio-stat:nth-child(even) {
+      border-left: 1px solid var(--border);
+    }
+    .studio-stat:nth-child(n + 3) {
+      border-top: 1px solid var(--border);
+    }
+  }
+  @media (max-width: 520px) {
+    .studio-stat:nth-child(even) {
+      border-left: 0;
+    }
+    .studio-stat + .studio-stat {
+      border-top: 1px solid var(--border);
+    }
+  }
+  .studio-stat:hover {
+    background: var(--surface-2);
+  }
+  .studio-stat-k {
+    font-size: 12.5px;
+    font-weight: 450;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .studio-stat-v {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    color: var(--heading);
+  }
+  .studio-stat-d {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+
+  .studio-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .studio-panel-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 10px;
+  }
+  .studio-panel-h h2,
+  .studio-panel-h h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+    color: var(--heading);
+  }
+  .studio-panel-b {
+    padding: 0 14px 14px;
+  }
+
+  .studio-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .studio-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    transition:
+      background-color 140ms var(--ease-standard),
+      color 140ms var(--ease-standard),
+      box-shadow 140ms var(--ease-standard);
+  }
+  .studio-seg-btn:hover {
+    color: var(--foreground);
+  }
+  .studio-seg-btn[data-active='true'] {
+    background: var(--card);
+    color: var(--heading);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .studio-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .studio-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .studio-row {
+    min-height: var(--row-h);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--divider);
+    transition: background-color 140ms var(--ease-standard);
+  }
+  .studio-row:hover {
+    background: var(--surface-2);
+  }
+
+  .studio-feed-lined {
+    display: flex;
+    flex-direction: column;
+  }
+  .studio-feed-item {
+    display: flex;
+    gap: 10px;
+    padding: 8px 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    position: relative;
+  }
+  .studio-feed-lined .studio-feed-item:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 11px;
+    top: 30px;
+    bottom: -4px;
+    width: 1px;
+    background: var(--border);
+  }
+
+  .studio-tbl {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12.5px;
+  }
+  .studio-tbl th {
+    height: 34px;
+    text-align: left;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--text-3);
+    border-bottom: 1px solid var(--border);
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+  .studio-tbl td {
+    height: var(--row-h);
+    border-bottom: 1px solid var(--divider);
+    padding: 0 12px;
+    vertical-align: middle;
+  }
+  .studio-tbl tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .studio-tbl tbody tr:hover td {
+    background: var(--surface-2);
   }
 }
 

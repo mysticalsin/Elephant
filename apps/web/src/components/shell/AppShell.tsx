@@ -1,6 +1,7 @@
 import {
   Bot,
   Calendar,
+  CalendarRange,
   CheckSquare,
   FilePenLine,
   FileText,
@@ -30,11 +31,11 @@ import { useWorkspace, WorkspaceProvider } from './WorkspaceContext';
 
 export function PageSkeleton() {
   return (
-    <div role="status" aria-live="polite" className="grid gap-6">
+    <div role="status" aria-live="polite" className="grid gap-5">
       <span className="sr-only">Loading</span>
-      <Skeleton className="h-10 w-64" />
-      <Skeleton className="h-5 w-96 max-w-full" />
-      <Skeleton className="h-64 w-full rounded-3xl" />
+      <Skeleton className="h-8 w-56 rounded-[6px]" />
+      <Skeleton className="h-4 w-80 max-w-full rounded-[6px]" />
+      <Skeleton className="h-56 w-full rounded-[10px]" />
     </div>
   );
 }
@@ -49,6 +50,7 @@ const SHORTCUTS_LIST = [
 ] as const;
 
 const QUICK_SPLIT_DESTINATIONS = [
+  { label: 'Event Planning', route: '/gtm/events', icon: CalendarRange },
   { label: 'Messages', route: '/chat', icon: MessageSquare },
   { label: 'Contacts & Deals', route: '/gtm/crm', icon: Kanban },
   { label: 'E-Signature', route: '/sign', icon: FilePenLine },
@@ -82,14 +84,14 @@ function FloatingInspectorPanel() {
   return (
     <aside
       aria-label="Elephant Workspace Inspector"
-      className="fixed bottom-3 right-3 top-14 z-30 flex w-80 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-pop"
+      className="fixed bottom-3 right-3 top-[54px] z-30 flex w-80 flex-col overflow-hidden rounded-[10px] border border-border bg-card shadow-pop"
     >
-      <div className="flex items-center justify-between border-b border-border bg-averse px-4 py-3 text-white">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-subtle px-4 py-3">
         <div className="min-w-0">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-pousse">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             Elephant Workspace Inspector
           </p>
-          <p className="truncate text-xs font-semibold text-white">
+          <p className="mt-0.5 truncate text-[13px] font-semibold text-heading">
             {inspectorTarget ? inspectorTarget.label : `Context: ${pathname}`}
           </p>
         </div>
@@ -97,7 +99,7 @@ function FloatingInspectorPanel() {
           type="button"
           onClick={() => setInfoPanelOpen(false)}
           aria-label="Close inspector"
-          className="inline-flex size-7 items-center justify-center rounded-lg text-white/75 hover:bg-white/10 hover:text-white"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <X className="size-3.5" aria-hidden="true" />
         </button>
@@ -107,11 +109,12 @@ function FloatingInspectorPanel() {
         {/* Split View Launcher */}
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
               Split View (\)
             </h2>
             {splitRoute ? (
-              <span className="rounded-full bg-pousse-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-averse">
+              <span className="studio-pill">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
                 Active
               </span>
             ) : null}
@@ -125,13 +128,16 @@ function FloatingInspectorPanel() {
                   type="button"
                   onClick={() => openSplit(route)}
                   className={cn(
-                    'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors',
+                    'flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
                     active
-                      ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                      : 'border-border bg-bruine/40 text-foreground hover:border-averse/40 hover:bg-card dark:bg-muted/40',
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
                   )}
                 >
-                  <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                  <Icon
+                    className={cn('size-3.5 shrink-0', !active && 'text-muted-foreground')}
+                    aria-hidden="true"
+                  />
                   <span className="truncate">{label}</span>
                 </button>
               );
@@ -140,9 +146,9 @@ function FloatingInspectorPanel() {
         </section>
 
         {/* Bidirectional Entity Backlinks */}
-        <section className="space-y-2">
+        <section className="space-y-2 border-t border-border pt-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+            <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
               <Link2 className="size-3" aria-hidden="true" />
               <span>Entity Backlinks</span>
             </h2>
@@ -150,26 +156,26 @@ function FloatingInspectorPanel() {
               <button
                 type="button"
                 onClick={() => setInspectorTarget(null)}
-                className="font-mono text-[10px] text-link hover:underline"
+                className="text-[11px] font-medium text-link hover:underline"
               >
                 Reset
               </button>
             ) : null}
           </div>
-          <p className="text-[11px] text-ardoise dark:text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             References for{' '}
-            <span className="font-semibold text-heading">
+            <span className="font-medium text-heading">
               {inspectorTarget ? inspectorTarget.label : 'Spendesk EMEA RevOps'}
             </span>{' '}
             across Messages, Docs, and Tasks:
           </p>
           {refsQuery.isLoading ? (
             <div className="grid gap-2">
-              <Skeleton className="h-12 w-full rounded-xl" />
-              <Skeleton className="h-12 w-full rounded-xl" />
+              <Skeleton className="h-12 w-full rounded-[8px]" />
+              <Skeleton className="h-12 w-full rounded-[8px]" />
             </div>
           ) : (refsQuery.data?.references ?? []).length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-ardoise dark:text-muted-foreground">
+            <p className="rounded-[8px] border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
               Click any @mention chip in Messages or Docs to inspect its cross-workspace references.
             </p>
           ) : (
@@ -178,15 +184,15 @@ function FloatingInspectorPanel() {
                 <li key={`${ref.source_kind}-${ref.source_id}`}>
                   <Link
                     to={ref.href}
-                    className="block rounded-xl border border-border bg-bruine/40 p-2.5 transition-colors hover:border-averse/40 hover:bg-card dark:bg-muted/40"
+                    className="block rounded-[8px] border border-border bg-card p-2.5 transition-colors hover:border-border-strong hover:bg-surface-subtle"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-heading">{ref.title}</span>
-                      <span className="shrink-0 rounded bg-pousse-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-averse">
+                      <span className="truncate text-xs font-medium text-heading">{ref.title}</span>
+                      <span className="shrink-0 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
                         {ref.source_kind}
                       </span>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-ardoise dark:text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
                       {ref.snippet}
                     </p>
                   </Link>
@@ -197,8 +203,8 @@ function FloatingInspectorPanel() {
         </section>
 
         {/* Keyboard Cheatsheet */}
-        <section className="space-y-2">
-          <h2 className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+        <section className="space-y-2 border-t border-border pt-4">
+          <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             <Keyboard className="size-3" aria-hidden="true" />
             <span>Keyboard Shortcuts</span>
           </h2>
@@ -206,10 +212,10 @@ function FloatingInspectorPanel() {
             {SHORTCUTS_LIST.map((item) => (
               <li
                 key={item.keys}
-                className="flex items-center justify-between rounded-lg px-2 py-1 text-xs"
+                className="flex items-center justify-between rounded-[6px] px-1.5 py-1 text-xs"
               >
-                <span className="text-ardoise dark:text-muted-foreground">{item.label}</span>
-                <kbd className="rounded border border-border bg-bruine px-1.5 py-0.5 font-mono text-[10px] font-semibold text-averse dark:bg-muted dark:text-foreground">
+                <span className="text-muted-foreground">{item.label}</span>
+                <kbd className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-heading">
                   {item.keys}
                 </kbd>
               </li>
@@ -247,8 +253,8 @@ function AppShellInner() {
   const prevSplitOpenRef = useRef(false);
   const sidebarBeforeSplitRef = useRef<boolean | null>(null);
 
-  // Auto-collapse the unified sidebar from 256px to 64px compact icon mode when Split View opens
-  // (+192px for split panes) and restore the user's prior sidebar preference when Split View closes.
+  // Auto-collapse the unified sidebar from 252px to 52px compact icon mode when Split View opens
+  // and restore the user's prior sidebar preference when Split View closes.
   useEffect(() => {
     if (isSplit && !prevSplitOpenRef.current) {
       prevSplitOpenRef.current = true;
@@ -313,14 +319,14 @@ function AppShellInner() {
   const stagePaddingClass = focusMode
     ? 'lg:pl-0'
     : sidebarCollapsed
-      ? 'lg:pl-16'
-      : 'lg:pl-64';
+      ? 'lg:pl-[52px]'
+      : 'lg:pl-[var(--side-w)]';
 
   return (
     <div className="min-h-dvh bg-background">
       <a
         href="#main"
-        className="fixed left-4 top-4 z-[60] -translate-y-24 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground shadow-pop transition-transform focus:translate-y-0"
+        className="fixed left-4 top-4 z-[60] -translate-y-24 rounded-[6px] bg-primary px-4 py-2 text-xs font-medium text-primary-foreground shadow-pop transition-transform focus:translate-y-0"
       >
         Skip to content
       </a>
@@ -330,6 +336,7 @@ function AppShellInner() {
       <Sheet open={navOpen} onOpenChange={setNavOpen}>
         <SheetContent
           side="left"
+          className="bg-surface-side p-0"
           onCloseAutoFocus={(event) => {
             if (!leftByLink.current) return;
             leftByLink.current = false;
@@ -360,7 +367,7 @@ function AppShellInner() {
             <div
               ref={stageRef}
               className={cn(
-                'flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-3rem)] lg:flex-row lg:overflow-hidden',
+                'flex min-h-0 flex-1 flex-col lg:h-[calc(100dvh-var(--topbar-h))] lg:flex-row lg:overflow-hidden',
                 focusMode && 'lg:h-dvh',
                 draggingSplit && 'select-none',
               )}
@@ -379,7 +386,7 @@ function AppShellInner() {
                   ref={main}
                   tabIndex={-1}
                   className={cn(
-                    'mx-auto w-full max-w-[78rem] px-4 py-6 outline-none sm:px-6',
+                    'mx-auto w-full max-w-[78rem] px-[var(--gutter)] py-5 outline-none',
                     reelCount > 0 && 'pb-28',
                   )}
                 >
@@ -398,11 +405,11 @@ function AppShellInner() {
                 onPointerDown={startResize}
                 onDoubleClick={() => setSplitRatio(0.5)}
                 className={cn(
-                  'hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-pousse lg:flex',
-                  draggingSplit && 'bg-pousse',
+                  'hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-border transition-colors hover:bg-primary/50 lg:flex',
+                  draggingSplit && 'bg-primary',
                 )}
               >
-                <span className="h-8 w-0.5 rounded-full bg-ardoise/45" aria-hidden="true" />
+                <span className="h-8 w-0.5 rounded-full bg-muted-foreground/40" aria-hidden="true" />
               </div>
 
               {/* Right Split Pane */}
@@ -419,7 +426,7 @@ function AppShellInner() {
               ref={main}
               tabIndex={-1}
               className={cn(
-                'mx-auto w-full max-w-[92rem] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-7',
+                'mx-auto w-full max-w-[90rem] flex-1 px-[var(--gutter)] py-5 outline-none',
                 reelCount > 0 && 'pb-28 lg:pb-32',
               )}
             >
@@ -438,11 +445,11 @@ function AppShellInner() {
         <button
           type="button"
           onClick={() => setFocusMode(false)}
-          className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-full border border-averse-mid bg-averse px-4 py-2 text-xs font-semibold text-white shadow-pop transition-transform hover:scale-105"
+          className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-[8px] border border-border-strong bg-card px-3.5 py-2 text-xs font-medium text-heading shadow-pop transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <Maximize2 className="size-3.5 text-pousse" aria-hidden="true" />
+          <Maximize2 className="size-3.5 text-primary" aria-hidden="true" />
           <span>Exit Focus Mode</span>
-          <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-pousse">
+          <kbd className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
             ⇧Esc
           </kbd>
         </button>
@@ -454,7 +461,7 @@ function AppShellInner() {
   );
 }
 
-/** Elephant OS staff layout: single collapsible unified sidebar (256px expanded / 64px compact), split-view stage, floating inspector, and universal keyboard controls. */
+/** Elephant staff layout: single collapsible unified sidebar (252px expanded / 52px compact), split-view stage, floating inspector, and universal keyboard controls. */
 export function AppShell() {
   return (
     <WorkspaceProvider>

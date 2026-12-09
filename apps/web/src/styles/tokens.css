@@ -1,100 +1,222 @@
 /*
- * Elephant Enterprise design tokens (Soul/Rain brand system).
- * Palette: Averse (#16232A), Ardoise (#5B6B70), Bruine (#E9EEEA),
- * Blanc (#FFFFFF), Pousse (#C7DF4E), Éclaircie (#FF9A62).
- * Contrast invariant: Pousse and Éclaircie surfaces carry only Averse (#16232A) text.
+ * Elephant Studio Design Tokens (Warm Stone + Rain Forest / Graphite).
+ * Combines Gr8r Studio's calm, hairline-structured architecture with Rain identity.
+ * Zero purple anywhere. Light palette on :root; warm charcoal dark redefined on .dark.
  */
 
 :root {
-  /* Core Elephant brand palette */
+  /* Core Rain / Elephant brand tokens */
   --averse: #16232a;
   --averse-deep: #0e171c;
   --averse-mid: #243843;
-  --ardoise: #5b6b70;
-  --bruine: #e9eeea;
+  --ardoise: #6b6760;
+  --ardoise-rain: #5b6b70;
+  --bruine: #f4f3f0;
+  --bruine-rain: #e9eeea;
   --blanc: #ffffff;
   --pousse: #c7df4e;
   --pousse-soft: #eef5c7;
   --eclaircie: #ff9a62;
   --eclaircie-soft: #ffe5d5;
 
-  /* Legacy alias tokens remapped to the Elephant palette (zero purple anywhere) */
-  --purple: #16232a;
-  --purple-dark: #0e171c;
-  --purple-bright: #243843;
+  /* Calm warm-stone surfaces (Gr8r Studio architecture) */
+  --bg: #fbfaf8;
+  --bg-side: #f4f3f0;
+  --surface: #ffffff;
+  --surface-2: #f6f5f2;
+  --surface-3: #eeede9;
+  --sunken: #f7f6f3;
+  --border-strong: #dad7d0;
+  --divider: #f0eeea;
+  --text-2: #57544e;
+  --text-3: #6b6760;
+  --text-4: #8c8880;
+
+  /* Layout & density geometry (shared vertical gutter rail) */
+  --gutter: 24px;
+  --side-w: 252px;
+  --side-row: 30px;
+  --row-h: 40px;
+  --topbar-h: 46px;
+
+  /* Semantic accents (zero purple) */
+  --studio-green: #25754b;
+  --studio-amber: #8f5e0e;
+  --studio-red: #b23c30;
+  --studio-blue: #2f6cd4;
+  --studio-teal: #1a7f7a;
+  --studio-orange: #c0612b;
+  --studio-gray: #8a867e;
+
+  /* Legacy alias tokens remapped to Elephant palette (zero purple) */
+  --purple: #174e43;
+  --purple-dark: #123e35;
+  --purple-bright: #1f6457;
   --purple-soft: #c7df4e;
   --yellow: #ff9a62;
-  --black: #16232a;
-  --gray-deep: #39484f;
-  --gray: #ccd5d0;
-  --bg-light: #e9eeea;
+  --black: #1d1c1a;
+  --gray-deep: #57544e;
+  --gray: #dad7d0;
+  --bg-light: #fbfaf8;
 
   --gradient-impact: radial-gradient(120% 120% at 0% 100%, #0e171c 0%, #16232a 48%, #243843 100%);
-  --gradient-hero: radial-gradient(120% 120% at 0% 100%, #0e171c 0%, #16232a 60%, #1d2f38 100%);
+  --gradient-hero: radial-gradient(120% 120% at 0% 100%, #141918 0%, #16232a 58%, #1d2f38 100%);
 
-  /* Semantic, light theme (Bruine canvas, Blanc cards, Averse structure) */
-  --background: #e9eeea;
-  --foreground: #16232a;
+  /* Semantic light theme (Warm Stone canvas, Pure White hairline cards, Rain Forest accent) */
+  --background: #fbfaf8;
+  --foreground: #1d1c1a;
   --card: #ffffff;
-  --card-foreground: #16232a;
-  --muted: #dde4df;
-  --muted-foreground: #5b6b70;
-  --border: #ccd5d0;
-  --input: #7c8d92;
-  --primary: #16232a;
-  --primary-hover: #243843;
+  --card-foreground: #1d1c1a;
+  --muted: #f2f0ec;
+  --muted-foreground: #6b6760;
+  --border: #e9e7e2;
+  --input: #dad7d0;
+  --primary: #174e43;
+  --primary-hover: #123e35;
   --primary-foreground: #ffffff;
-  --accent: #dfe7e2;
-  --accent-foreground: #16232a;
-  --heading: #16232a;
-  --link: #243843;
-  --ring: #16232a;
-  --danger: #b42318;
+  --accent: #f0eeea;
+  --accent-foreground: #1d1c1a;
+  --heading: #1d1c1a;
+  --link: #174e43;
+  --ring: #174e43;
+  --danger: #b23c30;
   --danger-foreground: #ffffff;
-  --danger-soft: #fdecea;
-  --success-soft: #c7df4e;
-  --success-text: #16232a;
-  --warning-soft: #ffe5d5;
-  --warning-text: #8c3b10;
-  --overlay: rgb(22 35 42 / 0.55);
-  --shadow-card: 0 1px 2px rgb(22 35 42 / 0.05), 0 8px 24px -12px rgb(22 35 42 / 0.16);
-  --shadow-pop: 0 12px 40px -8px rgb(14 23 28 / 0.34);
-  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --danger-soft: #fceeed;
+  --success-soft: #e6f4ec;
+  --success-text: #1c5c3a;
+  --warning-soft: #fdf3e3;
+  --warning-text: #8f5e0e;
+  --overlay: rgba(24, 22, 19, 0.28);
+  --shadow-sm: 0 1px 2px rgba(28, 25, 20, 0.05);
+  --shadow-card: 0 1px 2px rgba(28, 25, 20, 0.04);
+  --shadow-pop: 0 12px 32px -8px rgba(28, 25, 20, 0.16), 0 2px 6px -2px rgba(28, 25, 20, 0.06);
+  --ease-standard: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .dark {
-  --background: #0e171c;
-  --foreground: #e9eeea;
-  --card: #16232a;
-  --card-foreground: #e9eeea;
-  --muted: #1e2f38;
-  --muted-foreground: #9fb0b5;
-  --border: #2a3e48;
-  --input: #5b6b70;
-  --primary: #c7df4e;
-  --primary-hover: #d4e870;
-  --primary-foreground: #16232a;
-  --accent: #22353f;
-  --accent-foreground: #e9eeea;
-  --heading: #ffffff;
-  --link: #c7df4e;
-  --ring: #c7df4e;
-  --danger: #f97066;
-  --danger-foreground: #16232a;
-  --danger-soft: #3a1d1b;
-  --success-soft: #223519;
-  --success-text: #c7df4e;
-  --warning-soft: #3a2419;
-  --warning-text: #ff9a62;
-  --overlay: rgb(14 23 28 / 0.72);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -12px rgb(0 0 0 / 0.6);
-  --shadow-pop: 0 12px 40px -8px rgb(0 0 0 / 0.7);
+  --bg: #1a1a19;
+  --bg-side: #151514;
+  --surface: #1d1d1c;
+  --surface-2: #252524;
+  --surface-3: #2d2d2b;
+  --sunken: #181817;
+  --border-strong: #3a3936;
+  --divider: #252523;
+  --text-2: #b5b2ab;
+  --text-3: #9a968f;
+  --text-4: #6f6c66;
+  --ardoise: #9a968f;
+  --bruine: #252524;
+
+  --studio-green: #5cba86;
+  --studio-amber: #d8a443;
+  --studio-red: #e57d70;
+  --studio-blue: #72a5ea;
+  --studio-teal: #58c0b6;
+  --studio-orange: #e3925f;
+  --studio-gray: #8f8b84;
+
+  --background: #1a1a19;
+  --foreground: #eceae5;
+  --card: #1d1d1c;
+  --card-foreground: #eceae5;
+  --muted: #252524;
+  --muted-foreground: #9a968f;
+  --border: #2c2b29;
+  --input: #3a3936;
+  --primary: #5cba86;
+  --primary-hover: #71cb99;
+  --primary-foreground: #121714;
+  --accent: #252524;
+  --accent-foreground: #eceae5;
+  --heading: #f5f3ee;
+  --link: #71cb99;
+  --ring: #5cba86;
+  --danger: #e57d70;
+  --danger-foreground: #181515;
+  --danger-soft: #35201e;
+  --success-soft: #1b2d23;
+  --success-text: #72cf9a;
+  --warning-soft: #332717;
+  --warning-text: #e2b45b;
+  --overlay: rgba(0, 0, 0, 0.58);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 16px 40px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* Swappable calm accents (zero purple anywhere) */
+:root[data-accent='forest'] {
+  --primary: #174e43;
+  --primary-hover: #123e35;
+  --primary-foreground: #ffffff;
+  --link: #174e43;
+  --ring: #174e43;
+}
+:root.dark[data-accent='forest'] {
+  --primary: #5cba86;
+  --primary-hover: #71cb99;
+  --primary-foreground: #121714;
+  --link: #71cb99;
+  --ring: #5cba86;
+}
+
+:root[data-accent='graphite'] {
+  --primary: #2a2926;
+  --primary-hover: #191816;
+  --primary-foreground: #ffffff;
+  --link: #2a2926;
+  --ring: #2a2926;
+}
+:root.dark[data-accent='graphite'] {
+  --primary: #e4e1da;
+  --primary-hover: #f3f1eb;
+  --primary-foreground: #151514;
+  --link: #e4e1da;
+  --ring: #e4e1da;
+}
+
+:root[data-accent='teal'] {
+  --primary: #1a7f7a;
+  --primary-hover: #146662;
+  --primary-foreground: #ffffff;
+  --link: #1a7f7a;
+  --ring: #1a7f7a;
+}
+:root.dark[data-accent='teal'] {
+  --primary: #5cc4ba;
+  --primary-hover: #73d2c9;
+  --primary-foreground: #0f1b1a;
+  --link: #5cc4ba;
+  --ring: #5cc4ba;
+}
+
+:root[data-accent='slate'] {
+  --primary: #2f6cd4;
+  --primary-hover: #2457b0;
+  --primary-foreground: #ffffff;
+  --link: #2f6cd4;
+  --ring: #2f6cd4;
+}
+:root.dark[data-accent='slate'] {
+  --primary: #74a7f0;
+  --primary-hover: #8cb7f4;
+  --primary-foreground: #101622;
+  --link: #74a7f0;
+  --ring: #74a7f0;
+}
+
+/* Workspace density mode */
+:root[data-density='compact'] {
+  --side-row: 26px;
+  --row-h: 34px;
+  --gutter: 20px;
 }
 
 @theme inline {
-  --font-display: 'Bricolage Grotesque', 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'Geist', 'Bricolage Grotesque', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Core Elephant brand tokens */
   --color-averse: var(--averse);
@@ -107,6 +229,13 @@
   --color-pousse-soft: var(--pousse-soft);
   --color-eclaircie: var(--eclaircie);
   --color-eclaircie-soft: var(--eclaircie-soft);
+
+  /* Studio warm-stone semantic tokens */
+  --color-surface-side: var(--bg-side);
+  --color-surface-subtle: var(--surface-2);
+  --color-surface-sunken: var(--sunken);
+  --color-border-strong: var(--border-strong);
+  --color-divider: var(--divider);
 
   /* Legacy alias tokens mapped to Elephant palette */
   --color-purple: var(--purple);
@@ -143,6 +272,6 @@
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
 
-  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out-soft: cubic-bezier(0.23, 1, 0.32, 1);
 }

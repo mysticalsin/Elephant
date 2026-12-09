@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
+  ArrowUpDown,
   Bookmark,
   BookmarkPlus,
   CalendarClock,
@@ -16,6 +18,7 @@ import {
   List,
   Plus,
   Search,
+  Table2,
   Trash2,
   Users,
   X,
@@ -47,8 +50,10 @@ import {
   type MacroTaskStatus,
 } from '@/lib/macro-workspace';
 
-type ViewMode = 'list' | 'kanban' | 'timeline';
+type ViewMode = 'list' | 'kanban' | 'table' | 'timeline';
 type DueWindowFilter = 'all' | 'due_soon' | 'overdue';
+type StatusFilter = 'all' | 'open' | 'in_progress' | 'done';
+type TableSortField = 'title' | 'status' | 'priority' | 'assignee' | 'due_date';
 
 interface TaskSavedViewFilters {
   assignee?: string | null;
@@ -118,17 +123,68 @@ const STATUS_COLUMNS: readonly { id: MacroTaskStatus; label: string }[] = [
 
 const PRIORITIES: readonly MacroTaskPriority[] = ['urgent', 'high', 'medium', 'low'];
 
-function priorityBadgeClass(priority: MacroTaskPriority): string {
+const PRIORITY_RANK: Record<MacroTaskPriority, number> = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
+const STATUS_RANK: Record<MacroTaskStatus, number> = {
+  in_progress: 0,
+  todo: 1,
+  done: 2,
+};
+
+function statusMeta(status: MacroTaskStatus): { label: string; dotClass: string } {
+  switch (status) {
+    case 'done':
+      return { label: 'Done', dotClass: 'bg-[var(--studio-green)]' };
+    case 'in_progress':
+      return { label: 'In Progress', dotClass: 'bg-[var(--studio-amber)]' };
+    default:
+      return { label: 'To Do', dotClass: 'bg-[var(--studio-gray)]' };
+  }
+}
+
+function priorityMeta(priority: MacroTaskPriority): {
+  label: string;
+  dotClass: string;
+  pillClass: string;
+} {
   switch (priority) {
     case 'urgent':
-      return 'bg-eclaircie text-averse font-bold';
+      return {
+        label: 'Urgent',
+        dotClass: 'bg-[var(--studio-red)]',
+        pillClass: 'border-danger/35 bg-danger-soft/70 text-danger',
+      };
     case 'high':
-      return 'bg-averse text-white dark:bg-pousse dark:text-averse font-semibold';
+      return {
+        label: 'High',
+        dotClass: 'bg-[var(--studio-orange)]',
+        pillClass: 'border-eclaircie/50 bg-warning-soft/75 text-warning-text',
+      };
     case 'medium':
-      return 'bg-pousse-soft text-averse font-medium';
+      return {
+        label: 'Medium',
+        dotClass: 'bg-[var(--studio-teal)]',
+        pillClass: 'border-border bg-card text-foreground',
+      };
     default:
-      return 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground';
+      return {
+        label: 'Low',
+        dotClass: 'bg-[var(--studio-gray)]',
+        pillClass: 'border-border bg-surface-subtle text-muted-foreground',
+      };
   }
+}
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '??';
+  if (parts.length === 1) return (parts[0] ?? '').slice(0, 2).toUpperCase();
+  return `${(parts[0] ?? '')[0] ?? ''}${(parts[parts.length - 1] ?? '')[0] ?? ''}`.toUpperCase();
 }
 
 function nextStatus(status: MacroTaskStatus): MacroTaskStatus {
@@ -269,9 +325,14 @@ export default function MacroTasksPage() {
   const [view, setView] = useState<ViewMode>('kanban');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [dueWindowFilter, setDueWindowFilter] = useState<DueWindowFilter>('all');
   const [activeViewId, setActiveViewId] = useState<string>('builtin_all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [tableSort, setTableSort] = useState<{
+    field: TableSortField;
+    dir: 'asc' | 'desc';
+  } | null>(null);
 
   // Save Current View dialog state
   const [saveViewOpen, setSaveViewOpen] = useState(false);
@@ -299,6 +360,7 @@ export default function MacroTasksPage() {
     setActiveViewId(builtin.id);
     setAssigneeFilter(builtin.assignee);
     setPriorityFilter(builtin.priority);
+    setStatusFilter('all');
     setDueWindowFilter(builtin.dueWindow);
   }
 
@@ -307,10 +369,22 @@ export default function MacroTasksPage() {
     const nextAssignee = sv.filters.assignee ?? 'all';
     setAssigneeFilter(nextAssignee);
     setPriorityFilter(sv.filters.priority ?? 'all');
+    const savedStatus = sv.filters.status;
+    if (
+      savedStatus === 'open' ||
+      savedStatus === 'in_progress' ||
+      savedStatus === 'done' ||
+      savedStatus === 'all'
+    ) {
+      setStatusFilter(savedStatus);
+    } else {
+      setStatusFilter('all');
+    }
     setDueWindowFilter(sv.filters.due_window ?? 'all');
     if (
       sv.filters.layout === 'list' ||
       sv.filters.layout === 'kanban' ||
+      sv.filters.layout === 'table' ||
       sv.filters.layout === 'timeline'
     ) {
       setView(sv.filters.layout);
@@ -339,6 +413,7 @@ export default function MacroTasksPage() {
         filters: {
           assignee: storedAssignee,
           priority: priorityFilter,
+          status: statusFilter,
           due_window: dueWindowFilter,
           layout: view,
         },
@@ -374,6 +449,41 @@ export default function MacroTasksPage() {
     }
   }
 
+  const workspaceStats = useMemo(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let todo = 0;
+    let inProgress = 0;
+    let done = 0;
+    let overdue = 0;
+    let openMine = 0;
+    let timeBlocked = 0;
+
+    for (const t of tasks) {
+      if (t.status === 'todo') todo += 1;
+      else if (t.status === 'in_progress') inProgress += 1;
+      else done += 1;
+
+      if (t.status !== 'done') {
+        if (t.assignee_email.toLowerCase() === viewerEmail) openMine += 1;
+        if (t.due_date) {
+          const due = parseLocalIsoDate(t.due_date);
+          if (due) {
+            const diffDays = Math.round((due.getTime() - today.getTime()) / 86_400_000);
+            if (diffDays < 0) overdue += 1;
+          }
+        }
+      }
+      if (t.scheduled_slot) timeBlocked += 1;
+    }
+
+    const open = todo + inProgress;
+    const total = tasks.length;
+    const completionPct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    return { todo, inProgress, done, open, overdue, openMine, timeBlocked, total, completionPct };
+  }, [tasks, viewerEmail]);
+
   const filteredTasks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const now = new Date();
@@ -389,6 +499,14 @@ export default function MacroTasksPage() {
         if (task.priority !== 'urgent' && task.priority !== 'high') return false;
       } else if (priorityFilter !== 'all' && task.priority !== priorityFilter) {
         return false;
+      }
+
+      if (statusFilter === 'open') {
+        if (task.status === 'done') return false;
+      } else if (statusFilter === 'in_progress') {
+        if (task.status !== 'in_progress') return false;
+      } else if (statusFilter === 'done') {
+        if (task.status !== 'done') return false;
       }
 
       if (dueWindowFilter !== 'all') {
@@ -414,21 +532,30 @@ export default function MacroTasksPage() {
       }
       return true;
     });
-  }, [tasks, assigneeFilter, viewerEmail, priorityFilter, dueWindowFilter, searchQuery]);
+  }, [tasks, assigneeFilter, viewerEmail, priorityFilter, statusFilter, dueWindowFilter, searchQuery]);
 
-  const counts = useMemo(() => {
-    let todo = 0;
-    let inProgress = 0;
-    let done = 0;
-    let timeBlocked = 0;
-    for (const t of filteredTasks) {
-      if (t.status === 'todo') todo += 1;
-      else if (t.status === 'in_progress') inProgress += 1;
-      else done += 1;
-      if (t.scheduled_slot) timeBlocked += 1;
-    }
-    return { todo, inProgress, done, timeBlocked };
-  }, [filteredTasks]);
+  const sortedTableTasks = useMemo(() => {
+    if (!tableSort) return filteredTasks;
+    const { field, dir } = tableSort;
+    const mult = dir === 'asc' ? 1 : -1;
+    return [...filteredTasks].sort((a, b) => {
+      switch (field) {
+        case 'title':
+          return a.title.localeCompare(b.title) * mult;
+        case 'status':
+          return (STATUS_RANK[a.status] - STATUS_RANK[b.status]) * mult;
+        case 'priority':
+          return (PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]) * mult;
+        case 'assignee':
+          return a.assignee_name.localeCompare(b.assignee_name) * mult;
+        case 'due_date': {
+          const da = a.due_date ?? '9999-12-31';
+          const db = b.due_date ?? '9999-12-31';
+          return da.localeCompare(db) * mult;
+        }
+      }
+    });
+  }, [filteredTasks, tableSort]);
 
   const timelineGroups = useMemo(() => {
     const groups = new Map<string, MacroTask[]>();
@@ -445,6 +572,26 @@ export default function MacroTasksPage() {
       return a.localeCompare(b);
     });
   }, [filteredTasks]);
+
+  function toggleTableSort(field: TableSortField) {
+    setTableSort((prev) => {
+      if (!prev || prev.field !== field) return { field, dir: 'asc' };
+      if (prev.dir === 'asc') return { field, dir: 'desc' };
+      return null;
+    });
+  }
+
+  function handleStatTileClick(kind: 'open' | 'in_progress' | 'done' | 'overdue') {
+    setActiveViewId('custom');
+    if (kind === 'overdue') {
+      const nextOverdue = dueWindowFilter === 'overdue' ? 'all' : 'overdue';
+      setDueWindowFilter(nextOverdue);
+      setStatusFilter('all');
+      return;
+    }
+    setDueWindowFilter('all');
+    setStatusFilter((prev) => (prev === kind ? 'all' : kind));
+  }
 
   async function handleCreateTask(event: FormEvent) {
     event.preventDefault();
@@ -475,6 +622,17 @@ export default function MacroTasksPage() {
     } catch (err) {
       toast.error({
         title: 'Could not update status',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleChangePriority(task: MacroTask, priority: MacroTaskPriority) {
+    try {
+      await updateTask.mutateAsync({ id: task.id, input: { priority } });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update priority',
         description: err instanceof Error ? err.message : 'Try again.',
       });
     }
@@ -527,54 +685,53 @@ export default function MacroTasksPage() {
     const dueBadge = formatDueDateBadge(task.due_date, task.status);
     const highlighted = highlightedTaskId === task.id;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
+    const prio = priorityMeta(task.priority);
 
     return (
       <article
         key={task.id}
         className={cn(
-          'grid gap-2.5 rounded-xl border bg-card p-3.5 transition-all',
+          'grid gap-2 rounded-[8px] border bg-card p-3 shadow-card transition-colors',
           highlighted
-            ? 'border-pousse ring-2 ring-pousse/50'
-            : 'border-border hover:border-averse/40',
+            ? 'border-primary ring-2 ring-primary/25'
+            : 'border-border hover:border-border-strong',
         )}
       >
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2">
           <button
             type="button"
             onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
             title="Cycle task status"
             aria-label={`Change status for ${task.title}`}
             className={cn(
-              'mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+              'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
               task.status === 'done'
-                ? 'border-pousse bg-pousse text-averse'
+                ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
                 : task.status === 'in_progress'
-                  ? 'border-eclaircie bg-eclaircie-soft text-averse'
-                  : 'border-border text-transparent hover:border-averse',
+                  ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
+                  : 'border-border-strong text-transparent hover:border-primary',
             )}
           >
             {task.status === 'done' ? (
-              <Check className="size-3" aria-hidden="true" />
+              <Check className="size-2.5" aria-hidden="true" />
             ) : task.status === 'in_progress' ? (
-              <Clock className="size-3" aria-hidden="true" />
+              <Clock className="size-2.5" aria-hidden="true" />
             ) : (
-              <Circle className="size-3" aria-hidden="true" />
+              <Circle className="size-2.5" aria-hidden="true" />
             )}
           </button>
 
           <div className="min-w-0 flex-1 space-y-1">
             <p
               className={cn(
-                'text-sm font-semibold leading-snug text-heading',
-                task.status === 'done' && 'line-through opacity-65',
+                'text-[13px] font-medium leading-snug text-heading',
+                task.status === 'done' && 'line-through opacity-60',
               )}
             >
               {task.title}
             </p>
             {!compact && task.description ? (
-              <p className="line-clamp-2 text-xs text-ardoise dark:text-muted-foreground">
-                {task.description}
-              </p>
+              <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>
             ) : null}
           </div>
 
@@ -582,148 +739,355 @@ export default function MacroTasksPage() {
             type="button"
             onClick={() => deleteTask.mutate(task.id)}
             aria-label={`Delete ${task.title}`}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ardoise opacity-60 transition-opacity hover:bg-danger-soft hover:text-danger hover:opacity-100"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground opacity-60 transition-opacity hover:bg-danger-soft hover:text-danger hover:opacity-100"
           >
             <Trash2 className="size-3" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Metadata Chips */}
+        {/* Hairline Metadata Pills */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={cn(
-              'rounded-full px-2 py-0.5 font-mono text-[10px] uppercase',
-              priorityBadgeClass(task.priority),
-            )}
-          >
-            {task.priority}
+          <span className={cn('studio-pill', prio.pillClass)}>
+            <span className={cn('studio-pill-dot', prio.dotClass)} aria-hidden="true" />
+            <span>{prio.label}</span>
           </span>
-          <span className="rounded-full bg-bruine px-2 py-0.5 text-[11px] font-medium text-averse dark:bg-muted dark:text-foreground">
-            {task.assignee_name}
+          <span className="studio-pill">
+            <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-surface-subtle font-mono text-[8.5px] font-semibold text-heading">
+              {initialsFor(task.assignee_name)}
+            </span>
+            <span>{task.assignee_name.split(' ')[0]}</span>
           </span>
           {dueBadge ? (
             <span
               title={task.due_date ?? undefined}
               className={cn(
-                'font-mono text-[10px]',
+                'font-mono text-[11px] tabular-nums',
                 dueBadge.isOverdue
-                  ? 'rounded-full border border-eclaircie/50 bg-warning-soft px-2 py-0.5 font-semibold text-warning-text'
+                  ? 'studio-pill border-danger/35 bg-danger-soft/60 text-danger'
                   : dueBadge.isToday
-                    ? 'rounded-full bg-pousse-soft/80 px-2 py-0.5 font-semibold text-averse dark:bg-pousse/20 dark:text-pousse'
-                    : 'text-ardoise dark:text-muted-foreground',
+                    ? 'studio-pill border-eclaircie/50 bg-warning-soft/75 text-warning-text'
+                    : 'text-muted-foreground',
               )}
             >
               {dueBadge.label}
             </span>
           ) : null}
           {slotLabel ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-averse">
+            <span className="studio-pill border-primary/25 bg-success-soft/60 text-success-text">
               <CalendarClock className="size-3" aria-hidden="true" />
-              <span>{slotLabel}</span>
+              <span className="font-mono text-[10.5px] tabular-nums">{slotLabel}</span>
             </span>
           ) : null}
         </div>
 
         {/* Origin Source Link & Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {task.source_ref ? (
-              <div className="inline-flex items-center gap-1 rounded-full border border-border bg-bruine/55 px-2 py-0.5 text-[11px] font-medium text-heading dark:bg-muted">
-                <Link2 className="size-3 text-ardoise" aria-hidden="true" />
-                <Link to={task.source_ref.href} className="hover:underline">
+              <div className="studio-pill max-w-[190px]">
+                <Link2 className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <Link to={task.source_ref.href} className="truncate hover:underline">
                   {task.source_ref.label}
                 </Link>
-                  <button
-                    type="button"
-                    onClick={() => openSplit(normalizeSplitRoute(task.source_ref!.href))}
-                    title="Open source in Split View"
-                    className="ml-0.5 text-ardoise hover:text-heading"
-                  >
-                    <Columns2 className="size-2.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => openSplit(normalizeSplitRoute(task.source_ref!.href))}
+                  title="Open source in Split View"
+                  aria-label={`Open ${task.source_ref.label} in Split View`}
+                  className="ml-0.5 shrink-0 text-muted-foreground hover:text-heading"
+                >
+                  <Columns2 className="size-2.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+          </div>
 
-            <div className="flex items-center gap-1">
-              {colIdx > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx - 1]!.id)}
-                  title={`Move to ${STATUS_COLUMNS[colIdx - 1]!.label}`}
-                  aria-label={`Move ${task.title} back`}
-                  className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
-                >
-                  <ArrowLeft className="size-3" aria-hidden="true" />
-                </button>
-              ) : null}
-              {colIdx < STATUS_COLUMNS.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx + 1]!.id)}
-                  title={`Move to ${STATUS_COLUMNS[colIdx + 1]!.label}`}
-                  aria-label={`Advance ${task.title}`}
-                  className="inline-flex size-6 items-center justify-center rounded-md border border-border text-ardoise hover:bg-accent hover:text-heading"
-                >
-                  <ArrowRight className="size-3" aria-hidden="true" />
-                </button>
-              ) : null}
+          <div className="flex items-center gap-1">
+            {colIdx > 0 ? (
               <button
                 type="button"
-                onClick={() => {
-                  setTimeBlockTask(task);
-                  setSlotDate(task.due_date || todayDateInput());
-                }}
-                className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-bruine/60 px-2.5 text-[11px] font-semibold text-averse transition-colors hover:border-pousse hover:bg-pousse dark:bg-muted dark:text-foreground dark:hover:text-averse"
+                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx - 1]!.id)}
+                title={`Move to ${STATUS_COLUMNS[colIdx - 1]!.label}`}
+                aria-label={`Move ${task.title} back`}
+                className="inline-flex size-6 items-center justify-center rounded-[6px] border border-border text-muted-foreground hover:bg-surface-subtle hover:text-heading"
               >
-                <CalendarClock className="size-3" aria-hidden="true" />
-                <span>{slotLabel ? 'Reschedule' : 'Time-block'}</span>
+                <ArrowLeft className="size-3" aria-hidden="true" />
               </button>
-              {slotLabel ? (
-                <button
-                  type="button"
-                  onClick={() => void handleClearTimeBlock(task)}
-                  className="text-[10px] font-medium text-ardoise hover:underline"
-                >
-                  Clear
-                </button>
-              ) : null}
-            </div>
+            ) : null}
+            {colIdx < STATUS_COLUMNS.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx + 1]!.id)}
+                title={`Move to ${STATUS_COLUMNS[colIdx + 1]!.label}`}
+                aria-label={`Advance ${task.title}`}
+                className="inline-flex size-6 items-center justify-center rounded-[6px] border border-border text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+              >
+                <ArrowRight className="size-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setTimeBlockTask(task);
+                setSlotDate(task.due_date || todayDateInput());
+              }}
+              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
+            >
+              <CalendarClock className="size-3 text-muted-foreground" aria-hidden="true" />
+              <span>{slotLabel ? 'Reschedule' : 'Time-block'}</span>
+            </button>
+            {slotLabel ? (
+              <button
+                type="button"
+                onClick={() => void handleClearTimeBlock(task)}
+                className="rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+              >
+                Clear
+              </button>
+            ) : null}
           </div>
+        </div>
       </article>
     );
   }
 
+  function renderHairlineTaskRow(task: MacroTask) {
+    const slotLabel = formatSlotLabel(task);
+    const dueBadge = formatDueDateBadge(task.due_date, task.status);
+    const highlighted = highlightedTaskId === task.id;
+    const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
+    const prio = priorityMeta(task.priority);
+    const st = statusMeta(task.status);
+
+    return (
+      <div
+        key={task.id}
+        className={cn(
+          'studio-row group min-h-[var(--row-h)] flex-wrap justify-between gap-x-3 gap-y-2 border-t border-divider px-3.5 py-2 first:border-t-0 sm:flex-nowrap',
+          highlighted && 'bg-primary/5 ring-1 ring-inset ring-primary/30',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
+            title="Cycle task status"
+            aria-label={`Change status for ${task.title}`}
+            className={cn(
+              'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+              task.status === 'done'
+                ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
+                : task.status === 'in_progress'
+                  ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
+                  : 'border-border-strong text-transparent hover:border-primary',
+            )}
+          >
+            {task.status === 'done' ? (
+              <Check className="size-2.5" aria-hidden="true" />
+            ) : task.status === 'in_progress' ? (
+              <Clock className="size-2.5" aria-hidden="true" />
+            ) : (
+              <Circle className="size-2.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p
+                className={cn(
+                  'truncate text-[13px] font-medium text-heading',
+                  task.status === 'done' && 'line-through opacity-60',
+                )}
+              >
+                {task.title}
+              </p>
+              {slotLabel ? (
+                <span className="studio-pill border-primary/25 bg-success-soft/60 text-success-text">
+                  <CalendarClock className="size-3" aria-hidden="true" />
+                  <span className="font-mono text-[10.5px] tabular-nums">{slotLabel}</span>
+                </span>
+              ) : null}
+            </div>
+            {task.description ? (
+              <p className="truncate text-[11.5px] text-muted-foreground">{task.description}</p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {task.source_ref ? (
+            <div className="studio-pill max-w-[160px]">
+              <Link2 className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <Link to={task.source_ref.href} className="truncate hover:underline">
+                {task.source_ref.label}
+              </Link>
+              <button
+                type="button"
+                onClick={() => openSplit(normalizeSplitRoute(task.source_ref!.href))}
+                title="Open source in Split View"
+                aria-label={`Open ${task.source_ref.label} in Split View`}
+                className="ml-0.5 shrink-0 text-muted-foreground hover:text-heading"
+              >
+                <Columns2 className="size-2.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+
+          <span className="studio-pill">
+            <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+            <span>{st.label}</span>
+          </span>
+
+          <span className={cn('studio-pill', prio.pillClass)}>
+            <span className={cn('studio-pill-dot', prio.dotClass)} aria-hidden="true" />
+            <span>{prio.label}</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-flex size-5 items-center justify-center rounded-full border border-border bg-surface-subtle font-mono text-[9.5px] font-semibold text-heading">
+              {initialsFor(task.assignee_name)}
+            </span>
+            <span className="hidden md:inline">{task.assignee_name.split(' ')[0]}</span>
+          </span>
+
+          <span
+            title={task.due_date ?? undefined}
+            className={cn(
+              'min-w-[78px] text-right font-mono text-[11.5px] tabular-nums',
+              dueBadge?.isOverdue
+                ? 'font-medium text-[var(--studio-red)]'
+                : dueBadge?.isToday
+                  ? 'font-medium text-[var(--studio-amber)]'
+                  : 'text-muted-foreground',
+            )}
+          >
+            {dueBadge ? dueBadge.label : '-'}
+          </span>
+
+          <div className="flex items-center gap-1">
+            {colIdx > 0 ? (
+              <button
+                type="button"
+                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx - 1]!.id)}
+                title={`Move to ${STATUS_COLUMNS[colIdx - 1]!.label}`}
+                aria-label={`Move ${task.title} back`}
+                className="inline-flex size-6 items-center justify-center rounded-[6px] border border-border text-muted-foreground hover:bg-card hover:text-heading"
+              >
+                <ArrowLeft className="size-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            {colIdx < STATUS_COLUMNS.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => void handleMoveStatus(task, STATUS_COLUMNS[colIdx + 1]!.id)}
+                title={`Move to ${STATUS_COLUMNS[colIdx + 1]!.label}`}
+                aria-label={`Advance ${task.title}`}
+                className="inline-flex size-6 items-center justify-center rounded-[6px] border border-border text-muted-foreground hover:bg-card hover:text-heading"
+              >
+                <ArrowRight className="size-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setTimeBlockTask(task);
+                setSlotDate(task.due_date || todayDateInput());
+              }}
+              title={slotLabel ? 'Reschedule calendar time-block' : 'Time-block on calendar'}
+              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:border-border-strong hover:bg-surface-subtle"
+            >
+              <CalendarClock className="size-3 text-muted-foreground" aria-hidden="true" />
+              <span className="hidden xl:inline">{slotLabel ? 'Reschedule' : 'Schedule'}</span>
+            </button>
+            {slotLabel ? (
+              <button
+                type="button"
+                onClick={() => void handleClearTimeBlock(task)}
+                className="rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:bg-card hover:text-heading"
+              >
+                Clear
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => deleteTask.mutate(task.id)}
+              aria-label={`Delete ${task.title}`}
+              className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-70 transition-opacity hover:bg-danger-soft hover:text-danger hover:opacity-100"
+            >
+              <Trash2 className="size-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderSortableHeader(field: TableSortField, label: string, sticky = false) {
+    const active = tableSort?.field === field;
+    return (
+      <th
+        scope="col"
+        className={cn(
+          'sticky top-0 z-10 bg-surface-subtle',
+          sticky && 'left-0 z-20 border-r border-divider',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => toggleTableSort(field)}
+          className={cn(
+            'inline-flex items-center gap-1 text-left font-medium transition-colors hover:text-heading',
+            active && 'text-heading',
+          )}
+        >
+          <span>{label}</span>
+          <ArrowUpDown
+            className={cn('size-3', active ? 'text-primary' : 'opacity-45')}
+            aria-hidden="true"
+          />
+        </button>
+      </th>
+    );
+  }
+
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    assigneeFilter !== 'all' ||
+    priorityFilter !== 'all' ||
+    dueWindowFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-4 pb-8">
       {/* Header & View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
             Elephant Workspace
           </p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-heading">Tasks</h1>
+          <h1 className="font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading">
+            Tasks
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-full border border-border bg-card p-0.5">
+          <div className="studio-seg" role="tablist" aria-label="Task view mode">
             {(
               [
                 { id: 'list', label: 'List', icon: List },
-                { id: 'kanban', label: 'Kanban', icon: Kanban },
+                { id: 'kanban', label: 'Board', icon: Kanban },
+                { id: 'table', label: 'Table', icon: Table2 },
                 { id: 'timeline', label: 'Timeline', icon: GanttChart },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={view === id}
+                data-active={view === id ? 'true' : 'false'}
                 onClick={() => setView(id)}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
-                  view === id
-                    ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                    : 'text-ardoise hover:text-heading dark:text-muted-foreground',
-                )}
+                className="studio-seg-btn"
               >
                 <Icon className="size-3.5" aria-hidden="true" />
                 <span>{label}</span>
@@ -734,36 +1098,131 @@ export default function MacroTasksPage() {
           <button
             type="button"
             onClick={() => openSplit('/calendar')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-surface-subtle"
           >
-            <Columns2 className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
+            <Columns2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
             <span>Split Calendar</span>
           </button>
         </div>
       </div>
 
+      {/* Connected 4-Column Hairline Stat Strip (Clickable to filter) */}
+      <section aria-label="Task status summary" className="studio-stats">
+        <button
+          type="button"
+          aria-pressed={statusFilter === 'open'}
+          onClick={() => handleStatTileClick('open')}
+          className={cn(
+            'studio-stat',
+            statusFilter === 'open' && 'bg-surface-subtle ring-1 ring-inset ring-primary/35',
+          )}
+        >
+          <span className="studio-stat-k">
+            <Circle className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Open tasks</span>
+          </span>
+          <span className="studio-stat-v">{workspaceStats.open}</span>
+          <span className="studio-stat-d">
+            {workspaceStats.openMine} assigned to you · {workspaceStats.todo} to do
+          </span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={statusFilter === 'in_progress'}
+          onClick={() => handleStatTileClick('in_progress')}
+          className={cn(
+            'studio-stat',
+            statusFilter === 'in_progress' && 'bg-surface-subtle ring-1 ring-inset ring-primary/35',
+          )}
+        >
+          <span className="studio-stat-k">
+            <Clock className="size-3.5 text-[var(--studio-amber)]" aria-hidden="true" />
+            <span>In progress</span>
+          </span>
+          <span className="studio-stat-v">{workspaceStats.inProgress}</span>
+          <span className="studio-stat-d">{workspaceStats.timeBlocked} time-blocked</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={statusFilter === 'done'}
+          onClick={() => handleStatTileClick('done')}
+          className={cn(
+            'studio-stat',
+            statusFilter === 'done' && 'bg-surface-subtle ring-1 ring-inset ring-primary/35',
+          )}
+        >
+          <span className="studio-stat-k">
+            <CheckCircle2 className="size-3.5 text-[var(--studio-green)]" aria-hidden="true" />
+            <span>Completed</span>
+          </span>
+          <span className="studio-stat-v">{workspaceStats.done}</span>
+          <span className="studio-stat-d text-[var(--studio-green)]">
+            {workspaceStats.completionPct}% of {workspaceStats.total} total
+          </span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={dueWindowFilter === 'overdue'}
+          onClick={() => handleStatTileClick('overdue')}
+          className={cn(
+            'studio-stat',
+            dueWindowFilter === 'overdue' && 'bg-surface-subtle ring-1 ring-inset ring-danger/35',
+          )}
+        >
+          <span className="studio-stat-k">
+            <AlertCircle
+              className={cn(
+                'size-3.5',
+                workspaceStats.overdue > 0 ? 'text-[var(--studio-red)]' : 'text-muted-foreground',
+              )}
+              aria-hidden="true"
+            />
+            <span>Overdue</span>
+          </span>
+          <span
+            className={cn(
+              'studio-stat-v',
+              workspaceStats.overdue > 0 && '!text-[var(--studio-red)]',
+            )}
+          >
+            {workspaceStats.overdue}
+          </span>
+          <span
+            className={cn(
+              'studio-stat-d',
+              workspaceStats.overdue > 0 && '!text-[var(--studio-red)]',
+            )}
+          >
+            {workspaceStats.overdue > 0 ? 'Need attention' : 'All deadlines on track'}
+          </span>
+        </button>
+      </section>
+
       {/* Saved Views Strip */}
       <div
         aria-label="Saved task views"
-        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-bruine/40 px-3.5 py-2.5 dark:bg-averse-deep/50"
+        className="studio-panel flex flex-wrap items-center gap-1.5 px-3 py-2"
       >
-        <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+        <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
           <Bookmark className="size-3" aria-hidden="true" />
           <span>Views</span>
         </span>
 
         {BUILTIN_TASK_VIEWS.map((builtin) => {
-          const active = activeViewId === builtin.id;
+          const active = activeViewId === builtin.id && statusFilter === 'all';
           return (
             <button
               key={builtin.id}
               type="button"
               onClick={() => applyBuiltinView(builtin)}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                'inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors',
                 active
-                  ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                  : 'border border-border bg-card text-foreground hover:border-averse/40',
+                  ? 'bg-primary text-primary-foreground'
+                  : 'border border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
               )}
             >
               <span>{builtin.label}</span>
@@ -779,10 +1238,10 @@ export default function MacroTasksPage() {
             <div
               key={sv.id}
               className={cn(
-                'inline-flex h-7 items-center overflow-hidden rounded-full border transition-colors',
+                'inline-flex h-7 items-center overflow-hidden rounded-[6px] border transition-colors',
                 active
-                  ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                  : 'border-border bg-card text-foreground hover:border-averse/40',
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-surface-subtle text-foreground hover:border-border-strong',
               )}
             >
               <button
@@ -793,7 +1252,7 @@ export default function MacroTasksPage() {
                     ? `Matches whoever opens this view (${sv.resolved_assignee_email ?? viewerEmail})`
                     : `Saved by ${sv.owner_name}`
                 }
-                className="inline-flex h-full items-center gap-1.5 px-3 text-xs font-semibold"
+                className="inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-medium"
               >
                 {sv.shared ? (
                   <Users className="size-3 shrink-0 opacity-80" aria-hidden="true" />
@@ -809,7 +1268,7 @@ export default function MacroTasksPage() {
                   title="Delete saved view"
                   className={cn(
                     'inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 transition-opacity hover:opacity-100',
-                    active ? 'text-current' : 'text-ardoise hover:text-danger',
+                    active ? 'text-current' : 'text-muted-foreground hover:text-danger',
                   )}
                 >
                   <X className="size-3" aria-hidden="true" />
@@ -822,15 +1281,15 @@ export default function MacroTasksPage() {
         <button
           type="button"
           onClick={openSaveViewDialog}
-          className="ml-auto inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-averse/45 bg-pousse-soft/75 px-3 text-xs font-semibold text-averse transition-colors hover:bg-pousse dark:border-pousse/50 dark:bg-pousse/20 dark:text-pousse dark:hover:bg-pousse dark:hover:text-averse"
+          className="ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-surface-subtle"
         >
-          <BookmarkPlus className="size-3.5" aria-hidden="true" />
-          <span>+ Save Current View</span>
+          <BookmarkPlus className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          <span>Save View</span>
         </button>
       </div>
 
-      {/* Summary & Filters + Inline Add Bar */}
-      <div className="grid gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
+      {/* Inline Add Bar & Hairline Filter Toolbar */}
+      <div className="studio-panel grid gap-3 p-3.5">
         <form onSubmit={(e) => void handleCreateTask(e)} className="flex flex-wrap items-center gap-2">
           <input
             type="text"
@@ -838,13 +1297,13 @@ export default function MacroTasksPage() {
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder="Add a founder action (e.g. Send Qonto mutual NDA via Elephant Sign)..."
             aria-label="New task title"
-            className="h-9 min-w-[14rem] flex-1 rounded-xl border border-border bg-bruine/40 px-3 text-sm text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40"
+            className="h-8 min-w-[14rem] flex-1 rounded-[6px] border border-border bg-surface-subtle px-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
           />
           <select
             value={newAssigneeEmail}
             onChange={(e) => setNewAssigneeEmail(e.target.value)}
             aria-label="Task assignee"
-            className="h-9 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-foreground"
+            className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
           >
             {FOUNDERS.map((f) => (
               <option key={f.email} value={f.email}>
@@ -856,7 +1315,7 @@ export default function MacroTasksPage() {
             value={newPriority}
             onChange={(e) => setNewPriority(e.target.value as MacroTaskPriority)}
             aria-label="Task priority"
-            className="h-9 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-foreground"
+            className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
           >
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
@@ -869,72 +1328,63 @@ export default function MacroTasksPage() {
             value={newDueDate}
             onChange={(e) => setNewDueDate(e.target.value)}
             aria-label="Due date"
-            className="h-9 rounded-xl border border-border bg-card px-2.5 font-mono text-xs text-foreground"
+            className="h-8 rounded-[6px] border border-border bg-card px-2.5 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
           />
           <button
             type="submit"
             disabled={!newTitle.trim() || createTask.isPending}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pousse px-4 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:cursor-not-allowed disabled:border disabled:border-border disabled:bg-bruine disabled:text-ardoise disabled:opacity-100 dark:disabled:bg-muted dark:disabled:text-muted-foreground"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             <span>Add Task</span>
           </button>
         </form>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
-              Owner:
+            <span className="font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground">
+              Owner
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                setAssigneeFilter('all');
-                setActiveViewId('custom');
-              }}
-              className={cn(
-                'rounded-full px-2.5 py-1 text-xs font-medium',
-                assigneeFilter === 'all'
-                  ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                  : 'bg-bruine/60 text-foreground hover:bg-bruine dark:bg-muted',
-              )}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              title={`Matches whoever opens this view (${viewerEmail})`}
-              onClick={() => {
-                setAssigneeFilter('me');
-                setActiveViewId('builtin_me');
-              }}
-              className={cn(
-                'rounded-full px-2.5 py-1 text-xs font-medium',
-                assigneeFilter === 'me'
-                  ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                  : 'bg-bruine/60 text-foreground hover:bg-bruine dark:bg-muted',
-              )}
-            >
-              Me
-            </button>
-            {FOUNDERS.map((f) => (
+            <div className="studio-seg">
               <button
-                key={f.email}
                 type="button"
+                data-active={assigneeFilter === 'all' ? 'true' : 'false'}
                 onClick={() => {
-                  setAssigneeFilter(f.email);
+                  setAssigneeFilter('all');
                   setActiveViewId('custom');
                 }}
-                className={cn(
-                  'rounded-full px-2.5 py-1 text-xs font-medium',
-                  assigneeFilter === f.email
-                    ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                    : 'bg-bruine/60 text-foreground hover:bg-bruine dark:bg-muted',
-                )}
+                className="studio-seg-btn"
               >
-                {f.name.split(' ')[0]}
+                All
               </button>
-            ))}
+              <button
+                type="button"
+                data-active={assigneeFilter === 'me' ? 'true' : 'false'}
+                title={`Matches whoever opens this view (${viewerEmail})`}
+                onClick={() => {
+                  setAssigneeFilter('me');
+                  setActiveViewId('builtin_me');
+                }}
+                className="studio-seg-btn"
+              >
+                Me
+              </button>
+              {FOUNDERS.map((f) => (
+                <button
+                  key={f.email}
+                  type="button"
+                  data-active={assigneeFilter === f.email ? 'true' : 'false'}
+                  onClick={() => {
+                    setAssigneeFilter(f.email);
+                    setActiveViewId('custom');
+                  }}
+                  className="studio-seg-btn"
+                >
+                  {f.name.split(' ')[0]}
+                </button>
+              ))}
+            </div>
+
             <select
               value={priorityFilter}
               onChange={(e) => {
@@ -942,7 +1392,7 @@ export default function MacroTasksPage() {
                 setActiveViewId('custom');
               }}
               aria-label="Filter by priority"
-              className="ml-1 h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
+              className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
             >
               <option value="all">All priorities</option>
               <option value="high_plus">High &amp; Urgent</option>
@@ -952,6 +1402,7 @@ export default function MacroTasksPage() {
                 </option>
               ))}
             </select>
+
             <select
               value={dueWindowFilter}
               onChange={(e) => {
@@ -959,15 +1410,16 @@ export default function MacroTasksPage() {
                 setActiveViewId('custom');
               }}
               aria-label="Filter by due window"
-              className="h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
+              className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
             >
               <option value="all">Any due date</option>
               <option value="due_soon">Due soon (3d)</option>
               <option value="overdue">Overdue only</option>
             </select>
-            <div className="relative ml-1 flex items-center">
+
+            <div className="relative flex items-center">
               <Search
-                className="pointer-events-none absolute left-2.5 size-3 text-ardoise dark:text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 size-3 text-muted-foreground"
                 aria-hidden="true"
               />
               <input
@@ -976,14 +1428,14 @@ export default function MacroTasksPage() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search tasks..."
                 aria-label="Search tasks"
-                className="h-7 w-44 rounded-full border border-border bg-bruine/40 pl-7 pr-6 text-xs text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none sm:w-52 dark:bg-muted/40 dark:placeholder:text-muted-foreground"
+                className="h-7 w-44 rounded-[6px] border border-border bg-surface-subtle pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none sm:w-52"
               />
               {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear task search"
-                  className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-full text-ardoise hover:text-heading"
+                  className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-[4px] text-muted-foreground hover:text-heading"
                 >
                   <X className="size-3" aria-hidden="true" />
                 </button>
@@ -991,54 +1443,57 @@ export default function MacroTasksPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 font-mono text-[11px] text-ardoise dark:text-muted-foreground">
-            <span>{counts.todo} To Do</span>
-            <span>{counts.inProgress} In Progress</span>
-            <span>{counts.done} Done</span>
-            <span className="font-semibold text-heading">{counts.timeBlocked} Time-blocked</span>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-mono text-[11px] tabular-nums">
+              Showing {filteredTasks.length} of {tasks.length}
+            </span>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={() => {
+                  applyBuiltinView(BUILTIN_TASK_VIEWS[0]);
+                  setSearchQuery('');
+                }}
+                className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
+              >
+                <X className="size-3" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
 
       {/* Main Tasks Views */}
       {tasksQuery.isLoading ? (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Skeleton className="h-64 w-full rounded-2xl" />
-          <Skeleton className="h-64 w-full rounded-2xl" />
-          <Skeleton className="h-64 w-full rounded-2xl" />
+        <div className="grid gap-3 md:grid-cols-3">
+          <Skeleton className="h-64 w-full rounded-[10px]" />
+          <Skeleton className="h-64 w-full rounded-[10px]" />
+          <Skeleton className="h-64 w-full rounded-[10px]" />
         </div>
       ) : view === 'kanban' ? (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-3 lg:grid-cols-3">
           {STATUS_COLUMNS.map((col) => {
             const colTasks = filteredTasks.filter((t) => t.status === col.id);
+            const st = statusMeta(col.id);
             return (
               <section
                 key={col.id}
                 aria-label={col.label}
-                className="flex flex-col gap-3 rounded-2xl border border-border bg-bruine/40 p-3.5 dark:bg-averse-deep/50"
+                className="flex flex-col gap-2 rounded-[10px] border border-divider bg-surface-sunken p-2.5"
               >
-                <div className="flex items-center justify-between px-1">
+                <div className="flex items-center justify-between px-1.5 py-1">
                   <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        'size-2 rounded-full',
-                        col.id === 'done'
-                          ? 'bg-pousse'
-                          : col.id === 'in_progress'
-                            ? 'bg-eclaircie'
-                            : 'bg-ardoise',
-                      )}
-                      aria-hidden="true"
-                    />
-                    <h2 className="font-display text-sm font-bold text-heading">{col.label}</h2>
+                    <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                    <h2 className="text-[13px] font-semibold text-heading">{col.label}</h2>
+                    <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                      {colTasks.length}
+                    </span>
                   </div>
-                  <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-ardoise">
-                    {colTasks.length}
-                  </span>
                 </div>
-                <div className="grid gap-2.5">
+                <div className="grid gap-2">
                   {colTasks.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-ardoise dark:text-muted-foreground">
+                    <p className="rounded-[8px] border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
                       No tasks in {col.label}
                     </p>
                   ) : (
@@ -1049,53 +1504,277 @@ export default function MacroTasksPage() {
             );
           })}
         </div>
-      ) : view === 'list' ? (
-        filteredTasks.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center text-xs text-ardoise dark:text-muted-foreground">
+      ) : view === 'table' ? (
+        sortedTableTasks.length === 0 ? (
+          <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
             No matching tasks found. Clear filters or search to view all tasks.
           </div>
         ) : (
-          <div className="grid gap-5">
+          <div className="studio-panel overflow-hidden">
+            <div className="max-h-[68vh] overflow-auto">
+              <table className="studio-tbl w-full min-w-[820px]" aria-label="Tasks table">
+                <thead>
+                  <tr>
+                    {renderSortableHeader('title', 'Task', true)}
+                    {renderSortableHeader('status', 'Status')}
+                    {renderSortableHeader('priority', 'Priority')}
+                    {renderSortableHeader('assignee', 'Assignee')}
+                    {renderSortableHeader('due_date', 'Due Date')}
+                    <th scope="col" className="sticky top-0 z-10 bg-surface-subtle">
+                      Linked Entity
+                    </th>
+                    <th scope="col" className="sticky top-0 z-10 bg-surface-subtle text-right">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedTableTasks.map((task) => {
+                    const st = statusMeta(task.status);
+                    const prio = priorityMeta(task.priority);
+                    const dueBadge = formatDueDateBadge(task.due_date, task.status);
+                    const slotLabel = formatSlotLabel(task);
+                    const highlighted = highlightedTaskId === task.id;
+
+                    return (
+                      <tr
+                        key={task.id}
+                        className={cn('group', highlighted && 'bg-primary/5')}
+                      >
+                        <td className="sticky left-0 z-[1] max-w-[240px] border-r border-divider bg-card transition-colors group-hover:bg-surface-subtle">
+                          <div className="flex items-center gap-2 py-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
+                              title="Cycle task status"
+                              aria-label={`Change status for ${task.title}`}
+                              className={cn(
+                                'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                task.status === 'done'
+                                  ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
+                                  : task.status === 'in_progress'
+                                    ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
+                                    : 'border-border-strong text-transparent hover:border-primary',
+                              )}
+                            >
+                              {task.status === 'done' ? (
+                                <Check className="size-2.5" aria-hidden="true" />
+                              ) : task.status === 'in_progress' ? (
+                                <Clock className="size-2.5" aria-hidden="true" />
+                              ) : (
+                                <Circle className="size-2.5" aria-hidden="true" />
+                              )}
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <p
+                                title={task.title}
+                                className={cn(
+                                  'truncate text-[13px] font-medium text-heading',
+                                  task.status === 'done' && 'line-through opacity-60',
+                                )}
+                              >
+                                {task.title}
+                              </p>
+                              {slotLabel ? (
+                                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-success-text">
+                                  <CalendarClock className="size-2.5" aria-hidden="true" />
+                                  {slotLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="whitespace-nowrap">
+                          <label className="studio-pill cursor-pointer pr-1">
+                            <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                            <select
+                              aria-label={`Status for ${task.title}`}
+                              value={task.status}
+                              onChange={(e) =>
+                                void handleMoveStatus(task, e.target.value as MacroTaskStatus)
+                              }
+                              className="cursor-pointer bg-transparent text-[11.5px] font-medium text-foreground focus:outline-none"
+                            >
+                              {STATUS_COLUMNS.map((col) => (
+                                <option
+                                  key={col.id}
+                                  value={col.id}
+                                  className="bg-card text-foreground"
+                                >
+                                  {col.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </td>
+
+                        <td className="whitespace-nowrap">
+                          <label className={cn('studio-pill cursor-pointer pr-1', prio.pillClass)}>
+                            <span
+                              className={cn('studio-pill-dot', prio.dotClass)}
+                              aria-hidden="true"
+                            />
+                            <select
+                              aria-label={`Priority for ${task.title}`}
+                              value={task.priority}
+                              onChange={(e) =>
+                                void handleChangePriority(task, e.target.value as MacroTaskPriority)
+                              }
+                              className="cursor-pointer bg-transparent text-[11.5px] font-medium text-current focus:outline-none"
+                            >
+                              {PRIORITIES.map((p) => (
+                                <option key={p} value={p} className="bg-card text-foreground">
+                                  {priorityMeta(p).label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </td>
+
+                        <td className="whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle font-mono text-[9.5px] font-semibold text-heading">
+                              {initialsFor(task.assignee_name)}
+                            </span>
+                            <span className="max-w-[100px] truncate text-xs text-foreground">
+                              {task.assignee_name}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="whitespace-nowrap font-mono text-[11.5px] tabular-nums">
+                          <span
+                            title={task.due_date ?? undefined}
+                            className={cn(
+                              dueBadge?.isOverdue
+                                ? 'font-medium text-[var(--studio-red)]'
+                                : dueBadge?.isToday
+                                  ? 'font-medium text-[var(--studio-amber)]'
+                                  : 'text-muted-foreground',
+                            )}
+                          >
+                            {dueBadge ? dueBadge.label : '-'}
+                          </span>
+                        </td>
+
+                        <td className="max-w-[155px]">
+                          {task.source_ref ? (
+                            <div className="studio-pill max-w-full">
+                              <Link2
+                                className="size-3 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <Link
+                                to={task.source_ref.href}
+                                className="truncate hover:underline"
+                              >
+                                {task.source_ref.label}
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSplit(normalizeSplitRoute(task.source_ref!.href))
+                                }
+                                title="Open source in Split View"
+                                aria-label={`Open ${task.source_ref.label} in Split View`}
+                                className="ml-0.5 shrink-0 text-muted-foreground hover:text-heading"
+                              >
+                                <Columns2 className="size-2.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
+                        </td>
+
+                        <td className="whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTimeBlockTask(task);
+                                setSlotDate(task.due_date || todayDateInput());
+                              }}
+                              title={slotLabel ? 'Reschedule calendar time-block' : 'Time-block on calendar'}
+                              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
+                            >
+                              <CalendarClock
+                                className="size-3 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span>{slotLabel ? 'Move' : 'Block'}</span>
+                            </button>
+                            {slotLabel ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleClearTimeBlock(task)}
+                                className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                              >
+                                Clear
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => deleteTask.mutate(task.id)}
+                              aria-label={`Delete ${task.title}`}
+                              className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                            >
+                              <Trash2 className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      ) : view === 'list' ? (
+        filteredTasks.length === 0 ? (
+          <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
+            No matching tasks found. Clear filters or search to view all tasks.
+          </div>
+        ) : (
+          <div className="grid gap-3">
             {STATUS_COLUMNS.map((col) => {
               const colTasks = filteredTasks.filter((t) => t.status === col.id);
               if (colTasks.length === 0) return null;
+              const st = statusMeta(col.id);
               return (
-                <section key={col.id} className="grid gap-2.5">
-                  <div className="flex items-center gap-2 px-1">
-                    <CheckCircle2 className="size-4 text-ardoise" aria-hidden="true" />
-                    <h2 className="font-display text-sm font-bold text-heading">{col.label}</h2>
-                    <span className="font-mono text-xs text-ardoise">({colTasks.length})</span>
+                <section key={col.id} className="studio-panel overflow-hidden">
+                  <div className="flex h-9 items-center gap-2 border-b border-border bg-surface-sunken px-3.5">
+                    <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                    <h2 className="text-[12.5px] font-semibold text-heading">{col.label}</h2>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {colTasks.length}
+                    </span>
                   </div>
-                  <div className="grid gap-2">
-                    {colTasks.map((task) => renderTaskCard(task, false))}
-                  </div>
+                  <div>{colTasks.map((task) => renderHairlineTaskRow(task))}</div>
                 </section>
               );
             })}
           </div>
         )
       ) : timelineGroups.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center text-xs text-ardoise dark:text-muted-foreground">
+        <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
           No matching tasks found. Clear filters or search to view all tasks.
         </div>
       ) : (
-        <div className="grid gap-4">
+        <div className="grid gap-3">
           {timelineGroups.map(([dateKey, groupTasks]) => (
-            <section
-              key={dateKey}
-              className="rounded-2xl border border-border bg-card p-4 shadow-xs"
-            >
-              <div className="mb-3 flex items-center justify-between border-b border-border pb-2">
-                <h2 className="font-mono text-xs font-bold uppercase tracking-[0.12em] text-heading">
+            <section key={dateKey} className="studio-panel overflow-hidden">
+              <div className="flex h-9 items-center justify-between border-b border-border bg-surface-sunken px-3.5">
+                <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.08em] text-heading">
                   {formatTimelineHeading(dateKey)}
                 </h2>
-                <span className="font-mono text-[11px] text-ardoise dark:text-muted-foreground">
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                   {groupTasks.length} {groupTasks.length === 1 ? 'task' : 'tasks'}
                 </span>
               </div>
-              <div className="grid gap-2.5 md:grid-cols-2">
-                {groupTasks.map((task) => renderTaskCard(task, false))}
-              </div>
+              <div>{groupTasks.map((task) => renderHairlineTaskRow(task))}</div>
             </section>
           ))}
         </div>
@@ -1103,11 +1782,11 @@ export default function MacroTasksPage() {
 
       {/* Time-block on Calendar Dialog */}
       <Dialog open={Boolean(timeBlockTask)} onOpenChange={(open) => !open && setTimeBlockTask(null)}>
-        <DialogContent className="max-w-md rounded-2xl border border-border bg-card p-6">
-          <DialogTitle className="font-display text-lg font-bold text-heading">
+        <DialogContent className="max-w-md rounded-[10px] border border-border bg-card p-5">
+          <DialogTitle className="font-display text-base font-semibold text-heading">
             Time-block on Calendar
           </DialogTitle>
-          <DialogDescription className="text-xs text-ardoise dark:text-muted-foreground">
+          <DialogDescription className="text-xs text-muted-foreground">
             Reserve a focus block for &ldquo;{timeBlockTask?.title}&rdquo; directly on the shared Elephant Calendar.
           </DialogDescription>
           <form onSubmit={(e) => void handleSaveTimeBlock(e)} className="mt-4 grid gap-3.5">
@@ -1118,7 +1797,7 @@ export default function MacroTasksPage() {
                 required
                 value={slotDate}
                 onChange={(e) => setSlotDate(e.target.value)}
-                className="h-9 rounded-xl border border-border bg-background px-3 font-mono text-xs text-foreground"
+                className="h-9 rounded-[6px] border border-border bg-background px-3 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
               />
             </label>
             <div className="grid grid-cols-2 gap-3">
@@ -1129,7 +1808,7 @@ export default function MacroTasksPage() {
                   required
                   value={slotTime}
                   onChange={(e) => setSlotTime(e.target.value)}
-                  className="h-9 rounded-xl border border-border bg-background px-3 font-mono text-xs text-foreground"
+                  className="h-9 rounded-[6px] border border-border bg-background px-3 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
                 />
               </label>
               <label className="grid gap-1 text-xs font-medium text-heading">
@@ -1137,7 +1816,7 @@ export default function MacroTasksPage() {
                 <select
                   value={slotDuration}
                   onChange={(e) => setSlotDuration(Number(e.target.value))}
-                  className="h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground"
+                  className="h-9 rounded-[6px] border border-border bg-background px-3 text-xs text-foreground focus:border-primary focus:outline-none"
                 >
                   <option value={30}>30 minutes</option>
                   <option value={45}>45 minutes</option>
@@ -1150,14 +1829,14 @@ export default function MacroTasksPage() {
               <button
                 type="button"
                 onClick={() => setTimeBlockTask(null)}
-                className="h-9 rounded-full border border-border px-4 text-xs font-medium text-foreground hover:bg-accent"
+                className="h-8 rounded-[6px] border border-border-strong bg-card px-3 text-xs font-medium text-foreground hover:bg-surface-subtle"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={updateTask.isPending}
-                className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+                className="h-8 rounded-[6px] bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
               >
                 Save Time-Block
               </button>
@@ -1168,12 +1847,12 @@ export default function MacroTasksPage() {
 
       {/* Save Current View Dialog */}
       <Dialog open={saveViewOpen} onOpenChange={setSaveViewOpen}>
-        <DialogContent className="max-w-md rounded-2xl border border-border bg-card p-6">
-          <DialogTitle className="font-display text-lg font-bold text-heading">
+        <DialogContent className="max-w-md rounded-[10px] border border-border bg-card p-5">
+          <DialogTitle className="font-display text-base font-semibold text-heading">
             Save Current View
           </DialogTitle>
-          <DialogDescription className="text-xs text-ardoise dark:text-muted-foreground">
-            Store your active owner, priority, due window, and layout ({view}) as a reusable view.
+          <DialogDescription className="text-xs text-muted-foreground">
+            Store your active owner, priority, status, due window, and layout ({view}) as a reusable view.
             Opening a saved view always queries live tasks.
           </DialogDescription>
           <form onSubmit={(e) => void handleSaveCurrentView(e)} className="mt-4 grid gap-3.5">
@@ -1187,25 +1866,26 @@ export default function MacroTasksPage() {
                 value={saveViewName}
                 onChange={(e) => setSaveViewName(e.target.value)}
                 placeholder="e.g. Q2 Closing Sprints"
-                className="h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:border-averse focus:outline-none"
+                className="h-9 rounded-[6px] border border-border bg-background px-3 text-xs text-foreground focus:border-primary focus:outline-none"
               />
             </label>
 
-            <div className="grid gap-1.5 rounded-xl border border-border bg-bruine/40 p-3 text-xs dark:bg-muted/40">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+            <div className="grid gap-1.5 rounded-[8px] border border-border bg-surface-sunken p-3 text-xs">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Captured Filters
               </p>
               <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-heading">
-                <span className="rounded-full bg-card px-2 py-0.5">
+                <span className="studio-pill">
                   Owner: {saveViewRelativeMe ? 'Me (viewer-relative)' : assigneeFilter}
                 </span>
-                <span className="rounded-full bg-card px-2 py-0.5">
+                <span className="studio-pill">
+                  Status: {statusFilter}
+                </span>
+                <span className="studio-pill">
                   Priority: {priorityFilter === 'high_plus' ? 'High & Urgent' : priorityFilter}
                 </span>
-                <span className="rounded-full bg-card px-2 py-0.5">
-                  Due: {dueWindowFilter}
-                </span>
-                <span className="rounded-full bg-card px-2 py-0.5">Layout: {view}</span>
+                <span className="studio-pill">Due: {dueWindowFilter}</span>
+                <span className="studio-pill">Layout: {view}</span>
               </div>
             </div>
 
@@ -1214,13 +1894,13 @@ export default function MacroTasksPage() {
                 type="checkbox"
                 checked={saveViewRelativeMe}
                 onChange={(e) => setSaveViewRelativeMe(e.target.checked)}
-                className="mt-0.5 size-4 accent-averse"
+                className="mt-0.5 size-4 accent-primary"
               />
               <span>
-                <strong className="block font-semibold text-heading">
+                <strong className="block font-medium text-heading">
                   Use viewer-relative &ldquo;Me&rdquo; assignee
                 </strong>
-                <span className="text-[11px] text-ardoise dark:text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground">
                   Matches whoever opens this saved view instead of fixing one person.
                 </span>
               </span>
@@ -1231,11 +1911,11 @@ export default function MacroTasksPage() {
                 type="checkbox"
                 checked={saveViewShared}
                 onChange={(e) => setSaveViewShared(e.target.checked)}
-                className="mt-0.5 size-4 accent-averse"
+                className="mt-0.5 size-4 accent-primary"
               />
               <span>
-                <strong className="block font-semibold text-heading">Share with team</strong>
-                <span className="text-[11px] text-ardoise dark:text-muted-foreground">
+                <strong className="block font-medium text-heading">Share with team</strong>
+                <span className="text-[11px] text-muted-foreground">
                   Teammates can open this filter definition; only you can delete it.
                 </span>
               </span>
@@ -1245,14 +1925,14 @@ export default function MacroTasksPage() {
               <button
                 type="button"
                 onClick={() => setSaveViewOpen(false)}
-                className="h-9 rounded-full border border-border px-4 text-xs font-medium text-foreground hover:bg-accent"
+                className="h-8 rounded-[6px] border border-border-strong bg-card px-3 text-xs font-medium text-foreground hover:bg-surface-subtle"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!saveViewName.trim() || createSavedView.isPending}
-                className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+                className="h-8 rounded-[6px] bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
               >
                 {createSavedView.isPending ? 'Saving...' : 'Save View'}
               </button>

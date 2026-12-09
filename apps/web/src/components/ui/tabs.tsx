@@ -1,4 +1,4 @@
-/* Pattern adapted from shadcn/ui (MIT, Copyright (c) 2023 shadcn) over Radix Tabs, restyled for Vision. */
+/* Pattern adapted from shadcn/ui (MIT, Copyright (c) 2023 shadcn) over Radix Tabs, restyled for Elephant Studio. */
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { forwardRef, type ComponentPropsWithoutRef } from 'react';
 import { cn } from '@/lib/cn';
@@ -12,7 +12,10 @@ export const TabsList = forwardRef<
   return (
     <TabsPrimitive.List
       ref={ref}
-      className={cn('inline-flex items-center gap-1 rounded-full bg-muted p-1', className)}
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded-[7px] border border-border bg-surface-subtle p-0.5',
+        className,
+      )}
       {...props}
     />
   );
@@ -26,7 +29,7 @@ export const TabsTrigger = forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cn(
-        'inline-flex h-9 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-medium text-muted-foreground transition-[background-color,color,box-shadow] duration-150 ease-standard hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-card data-[state=active]:text-heading data-[state=active]:shadow-sm',
+        'inline-flex h-7 items-center justify-center whitespace-nowrap rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground transition-[background-color,color,box-shadow] duration-150 ease-standard hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-card data-[state=active]:text-heading data-[state=active]:shadow-[0_1px_2px_rgba(28,25,20,0.06)]',
         className,
       )}
       {...props}
@@ -42,7 +45,7 @@ export const TabsContent = forwardRef<
     <TabsPrimitive.Content
       ref={ref}
       className={cn(
-        'mt-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring',
+        'mt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring',
         className,
       )}
       {...props}

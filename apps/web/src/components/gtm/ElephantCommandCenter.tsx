@@ -15,25 +15,27 @@ import type {
 } from '@vision/gtm-contract';
 import {
   ArrowRight,
+  ArrowUpRight,
   Bot,
+  Briefcase,
   Calendar,
   CalendarRange,
   Check,
+  CheckSquare,
+  ChevronDown,
   Clapperboard,
   Columns2,
   Copy,
-  ExternalLink,
   FilePenLine,
   Globe,
-  Hash,
   Inbox,
   Kanban,
   Loader2,
   MessageSquare,
   Plug,
+  Plus,
   RotateCcw,
   Send,
-  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -45,12 +47,12 @@ import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import {
   RainActivityHeatmap,
   RainFunnelChart,
-  RainScoreConstellation,
 } from '@/components/insights/RainInsightsCharts';
 import { useWorkspace } from '@/components/shell/WorkspaceContext';
 import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
+import { initialsOf } from '@/lib/format';
 import {
   gtmV2Fetch,
   gtmV2Keys,
@@ -58,9 +60,16 @@ import {
   useRejectGtmOutbox,
   useRunGtmAgentBrief,
 } from '@/lib/gtm-v2';
-import { useMacroChannels, useMacroTasks } from '@/lib/macro-workspace';
+import {
+  useMacroChannels,
+  useMacroTasks,
+  useUpdateMacroTask,
+  type MacroTask,
+  type MacroTaskPriority,
+} from '@/lib/macro-workspace';
 
 type OutreachLanguage = 'EN' | 'FR' | 'ES' | 'PT';
+type PriorityTab = 'approvals' | 'tasks' | 'replies';
 
 interface BriefPreset {
   label: string;
@@ -71,77 +80,17 @@ interface BriefPreset {
   region: string;
 }
 
-interface LaunchCardSpec {
+interface ModuleTileSpec {
   label: string;
   subtitle: string;
   to: string;
   splitRoute: string;
   icon: LucideIcon;
-  tone: 'averse' | 'pousse' | 'eclaircie';
 }
-
-const LAUNCH_CARDS: readonly LaunchCardSpec[] = [
-  {
-    label: 'Team Messages',
-    subtitle: 'Channels, inline threads & @Elephant',
-    to: '/chat',
-    splitRoute: '/chat',
-    icon: MessageSquare,
-    tone: 'pousse',
-  },
-  {
-    label: 'LinkedIn Autopilot',
-    subtitle: 'Safe outreach sequences & approvals',
-    to: '/gtm/outbound',
-    splitRoute: '/gtm/outbound',
-    icon: Send,
-    tone: 'averse',
-  },
-  {
-    label: 'Event Planning',
-    subtitle: 'Live web attendee radar & VIP dinners',
-    to: '/gtm/events',
-    splitRoute: '/gtm/events',
-    icon: CalendarRange,
-    tone: 'pousse',
-  },
-  {
-    label: 'Landing Pages',
-    subtitle: 'Custom buyer rooms with proof reels',
-    to: '/landings',
-    splitRoute: '/landings',
-    icon: Globe,
-    tone: 'pousse',
-  },
-  {
-    label: 'E-Signature',
-    subtitle: 'NDAs, MSAs & native Elephant Sign',
-    to: '/sign',
-    splitRoute: '/sign',
-    icon: FilePenLine,
-    tone: 'eclaircie',
-  },
-  {
-    label: 'Videos & Reels',
-    subtitle: 'Customer proof & tracked screenings',
-    to: '/library',
-    splitRoute: '/library',
-    icon: Clapperboard,
-    tone: 'averse',
-  },
-  {
-    label: 'Elephant AI',
-    subtitle: 'Campaign briefs & Rain playbooks',
-    to: '/gtm/agent',
-    splitRoute: '/gtm/agent',
-    icon: Bot,
-    tone: 'eclaircie',
-  },
-];
 
 const BRIEF_PRESETS: readonly BriefPreset[] = [
   {
-    label: 'Launch LinkedIn outreach to FinTech CROs',
+    label: 'FinTech CROs',
     brief:
       'Target Series B FinTech CROs in Europe scaling enterprise outbound with verified proof rooms and human-approved Email and LinkedIn outreach.',
     campaignName: 'Europe Series B FinTech CROs',
@@ -150,16 +99,16 @@ const BRIEF_PRESETS: readonly BriefPreset[] = [
     region: 'Europe',
   },
   {
-    label: 'Draft follow-up for warm replies',
+    label: 'Event Follow-Up',
     brief:
-      'Draft concise, grounded follow-ups for interested enterprise buyers with direct founder booking links and tailored customer proof videos.',
-    campaignName: 'Warm Replies Follow-Up',
+      'Draft concise post-event follow-ups for VIP executive attendees with tailored customer proof videos and direct founder booking links.',
+    campaignName: 'Executive Event Follow-Up',
     industry: 'SaaS',
     persona: 'VP RevOps',
     region: 'EMEA',
   },
   {
-    label: 'Prepare Q2 pipeline brief',
+    label: 'Q2 Pipeline Brief',
     brief:
       'Synthesize active Q2 enterprise opportunities, score top target buyers, and queue cited Email and LinkedIn drafts ready for founder approval.',
     campaignName: 'Q2 Enterprise Pipeline Brief',
@@ -187,21 +136,41 @@ const SKILL_ACRONYMS: Readonly<Record<string, string>> = {
   meddpicc: 'MEDDPICC',
   revops: 'RevOps',
   saas: 'SaaS',
+  sql: 'SQL',
   wasm: 'WASM',
 };
 
-const SKILL_CATEGORY_LABELS: Readonly<Record<string, string>> = {
-  account_research: 'Account Research',
-  email_framework: 'Email Framework',
-  icp_offer: 'ICP & Offer',
-  linkedin_etiquette: 'LinkedIn',
-  objection_handling: 'Objection Handling',
-  vertical_playbook: 'Vertical Playbook',
-  sales_methodology: 'Sales Methodology',
-  prospecting: 'Prospecting',
-  signals: 'Buying Signals',
-  outbound: 'Outbound',
-  booking: 'Booking',
+const STAGE_META: Readonly<
+  Record<string, { label: string; dot: string; progress: number; bar: string }>
+> = {
+  new: { label: 'New', dot: 'var(--studio-gray)', progress: 15, bar: 'var(--studio-gray)' },
+  talking: {
+    label: 'Talking',
+    dot: 'var(--studio-amber)',
+    progress: 32,
+    bar: 'var(--studio-amber)',
+  },
+  meeting_booked: {
+    label: 'Meeting Booked',
+    dot: 'var(--studio-orange)',
+    progress: 52,
+    bar: 'var(--studio-orange)',
+  },
+  sql: { label: 'SQL', dot: 'var(--studio-blue)', progress: 70, bar: 'var(--studio-blue)' },
+  proposal: {
+    label: 'Proposal',
+    dot: 'var(--studio-teal)',
+    progress: 86,
+    bar: 'var(--primary)',
+  },
+  won: { label: 'Won', dot: 'var(--studio-green)', progress: 100, bar: 'var(--studio-green)' },
+};
+
+const PRIORITY_RANK: Readonly<Record<MacroTaskPriority, number>> = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
 };
 
 function formatChannelLabel(channel: string): string {
@@ -236,14 +205,26 @@ function formatSkillLabel(skillId: string): string {
     .join(' ');
 }
 
-function formatSkillCategory(category: string): string {
-  const key = category.trim().toLowerCase();
-  if (SKILL_CATEGORY_LABELS[key]) return SKILL_CATEGORY_LABELS[key]!;
-  return key
+function formatStageMeta(stage: string): {
+  label: string;
+  dot: string;
+  progress: number;
+  bar: string;
+} {
+  const key = stage.trim().toLowerCase();
+  const known = STAGE_META[key];
+  if (known) return known;
+  const label = key
     .split(/[_\s-]+/)
     .filter(Boolean)
     .map((word) => SKILL_ACRONYMS[word] ?? `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
     .join(' ');
+  return {
+    label: label || 'Active',
+    dot: 'var(--studio-blue)',
+    progress: 45,
+    bar: 'var(--primary)',
+  };
 }
 
 function formatDraftFallbackTitle(channel: string, recipient: string): string {
@@ -290,28 +271,6 @@ function isPendingApproval(status: string): boolean {
   return status === 'needs_approval' || status === 'pending_approval';
 }
 
-function parseCitedSkills(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const entry of raw) {
-    if (typeof entry === 'string') {
-      const [idAndVer] = entry.split('#');
-      const [skillId] = (idAndVer ?? entry).split('@');
-      if (skillId) out.push(skillId);
-    } else if (entry && typeof entry === 'object') {
-      const obj = entry as Record<string, unknown>;
-      const id =
-        typeof obj.skill_id === 'string'
-          ? obj.skill_id
-          : typeof obj.id === 'string'
-            ? obj.id
-            : null;
-      if (id) out.push(id);
-    }
-  }
-  return out;
-}
-
 function parseHumanizerPassed(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object') return true;
   const obj = raw as Record<string, unknown>;
@@ -324,18 +283,19 @@ function parseHumanizerPassed(raw: unknown): boolean {
   return true;
 }
 
-function intentToneClass(intent: string): string {
-  if (intent === 'interested' || intent === 'referral') {
-    return 'bg-pousse-soft text-averse';
-  }
-  if (intent === 'objection' || intent === 'unsubscribe') {
-    return 'bg-eclaircie-soft text-averse';
-  }
-  return 'bg-bruine text-averse dark:bg-muted dark:text-foreground';
+function formatIntentLabel(intent: string): string {
+  return intent
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
 }
 
-function formatIntentLabel(intent: string): string {
-  return intent.replaceAll('_', ' ');
+function intentDotColor(intent: string): string {
+  if (intent === 'interested' || intent === 'referral') return 'var(--studio-green)';
+  if (intent === 'objection' || intent === 'unsubscribe') return 'var(--studio-red)';
+  if (intent === 'ooo' || intent === 'not_now') return 'var(--studio-amber)';
+  return 'var(--studio-blue)';
 }
 
 function deriveCampaignName(briefText: string, preset: BriefPreset | null): string {
@@ -356,18 +316,131 @@ function safeArrayCount(raw: unknown): number {
   return 0;
 }
 
+function startOfLocalDayMs(now: Date): number {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+}
+
+function parseDueDayMs(dueDate: string | null): number | null {
+  if (!dueDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dueDate.trim());
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
+  }
+  const parsed = Date.parse(dueDate);
+  if (Number.isNaN(parsed)) return null;
+  const dt = new Date(parsed);
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+}
+
+function diffDaysFromToday(dueDate: string | null, todayStartMs: number): number | null {
+  const dueMs = parseDueDayMs(dueDate);
+  if (dueMs === null) return null;
+  return Math.round((dueMs - todayStartMs) / 86_400_000);
+}
+
+function formatDueBadge(
+  dueDate: string | null,
+  todayStartMs: number,
+): { label: string; tone: 'bad' | 'warn' | 'muted' } | null {
+  const diff = diffDaysFromToday(dueDate, todayStartMs);
+  if (diff === null) return null;
+  if (diff < 0) return { label: `${Math.abs(diff)}d late`, tone: 'bad' };
+  if (diff === 0) return { label: 'Today', tone: 'warn' };
+  if (diff === 1) return { label: 'Tomorrow', tone: 'muted' };
+  const dueMs = parseDueDayMs(dueDate);
+  if (dueMs === null) return null;
+  const label = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
+    new Date(dueMs),
+  );
+  return { label, tone: 'muted' };
+}
+
+function formatCompactRelative(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return 'Recent';
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return 'Recent';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(ts));
+}
+
+function taskDotColor(task: MacroTask): string {
+  if (task.priority === 'urgent') return 'var(--studio-red)';
+  if (task.source_ref?.kind === 'deal') return 'var(--studio-teal)';
+  if (task.source_ref?.kind === 'chat') return 'var(--studio-blue)';
+  if (task.source_ref?.kind === 'envelope') return 'var(--studio-orange)';
+  if (task.priority === 'high') return 'var(--studio-amber)';
+  return 'var(--studio-blue)';
+}
+
+function dealOwnerInitials(
+  ownerUserId: string,
+  currentUser: { id: string; name: string; email: string } | null | undefined,
+): string {
+  if (currentUser && ownerUserId === currentUser.id) {
+    return initialsOf(currentUser.name, currentUser.email);
+  }
+  const clean = ownerUserId.trim();
+  if (!clean || /^[0-9a-f-]{16,}$/i.test(clean) || clean.startsWith('usr_')) {
+    return currentUser ? initialsOf(currentUser.name, currentUser.email) : 'EL';
+  }
+  const spaced = clean.replace(/[._-]+/g, ' ');
+  return initialsOf(spaced, clean);
+}
+
+function PriorityBars({ priority }: { priority: MacroTaskPriority }) {
+  if (priority === 'urgent') {
+    return (
+      <span
+        title="Urgent priority"
+        aria-label="Urgent priority"
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-[var(--studio-red)] text-[10px] font-bold leading-none text-white"
+      >
+        !
+      </span>
+    );
+  }
+  const activeBars = priority === 'high' ? 3 : priority === 'medium' ? 2 : 1;
+  return (
+    <span
+      title={`${priority.charAt(0).toUpperCase()}${priority.slice(1)} priority`}
+      aria-label={`${priority} priority`}
+      className="inline-flex h-3.5 shrink-0 items-end gap-[2px]"
+    >
+      {[5, 8, 11].map((heightPx, idx) => (
+        <span
+          key={heightPx}
+          style={{ height: `${heightPx}px` }}
+          className={cn(
+            'w-[2.5px] rounded-[1px]',
+            idx < activeBars ? 'bg-[var(--text-2)]' : 'bg-border-strong',
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function ElephantCommandCenter() {
   const qc = useQueryClient();
   const { data: user } = useMe();
-  const { openSplit } = useWorkspace();
+  const { openSplit, setCreateOpen } = useWorkspace();
   const sections = user?.sections ?? [];
   const mountedAtRef = useRef(Date.now());
+  const nowDate = useMemo(() => new Date(mountedAtRef.current), []);
+  const todayStartMs = useMemo(() => startOfLocalDayMs(nowDate), [nowDate]);
 
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Command Center · Elephant';
+    document.title = 'Home · Elephant';
     return () => {
-      if (document.title === 'Command Center · Elephant') {
+      if (document.title === 'Home · Elephant') {
         document.title = prevTitle || 'Elephant';
       }
     };
@@ -381,7 +454,12 @@ export function ElephantCommandCenter() {
   const canShares = hasSection(sections, 'shares');
   const canAdminVideos = hasSection(sections, 'platform.admin');
 
-  // Unified Elephant AI prompt state
+  // Interactive dashboard states
+  const [priorityTab, setPriorityTab] = useState<PriorityTab>('approvals');
+  const [analyticsExpanded, setAnalyticsExpanded] = useState(true);
+  const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
+
+  // Unified Elephant AI brief composer state
   const [briefText, setBriefText] = useState('');
   const [activePreset, setActivePreset] = useState<BriefPreset | null>(null);
   const [channelEmail, setChannelEmail] = useState(true);
@@ -465,9 +543,10 @@ export function ElephantCommandCenter() {
     retry: false,
   });
 
-  // Collaborative & closing queries (non-blocking)
+  // Collaborative & closing queries
   const channelsQuery = useMacroChannels(canCrm);
   const tasksQuery = useMacroTasks(canCrm);
+  const updateTask = useUpdateMacroTask();
 
   const envelopesQuery = useQuery({
     queryKey: ['home-cockpit', 'envelopes'],
@@ -538,7 +617,7 @@ export function ElephantCommandCenter() {
     },
   });
 
-  // Derived metrics & views
+  // Derived indexes & workspace views
   const contactById = useMemo(() => {
     const map = new Map<string, ContactRecord>();
     for (const contact of contactsQuery.data ?? []) {
@@ -546,6 +625,14 @@ export function ElephantCommandCenter() {
     }
     return map;
   }, [contactsQuery.data]);
+
+  const companyById = useMemo(() => {
+    const map = new Map<string, CompanyRecord>();
+    for (const company of companiesQuery.data ?? []) {
+      map.set(company.id, company);
+    }
+    return map;
+  }, [companiesQuery.data]);
 
   const pipelineStats = useMemo(() => {
     const aggs = aggregatesQuery.data ?? [];
@@ -570,9 +657,11 @@ export function ElephantCommandCenter() {
     let email = 0;
     let linkedin = 0;
     for (const draft of pendingDrafts) {
-      const channel = draft.channel.toLowerCase();
-      if (channel.includes('linkedin')) linkedin += 1;
-      else if (channel === 'email') email += 1;
+      const ch = draft.channel.trim().toLowerCase();
+      if (ch === 'email') email += 1;
+      else if (ch === 'linkedin' || ch === 'linkedin_dm' || ch === 'linkedin_invite') {
+        linkedin += 1;
+      }
     }
     return { email, linkedin };
   }, [pendingDrafts]);
@@ -586,6 +675,67 @@ export function ElephantCommandCenter() {
     () => openThreads.filter((thread) => thread.latest_intent === 'interested').length,
     [openThreads],
   );
+
+  const allTasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
+
+  const openTasks = useMemo(() => {
+    return allTasks
+      .filter((task) => task.status !== 'done')
+      .sort((a, b) => {
+        const da = parseDueDayMs(a.due_date);
+        const db = parseDueDayMs(b.due_date);
+        if (da !== null && db !== null && da !== db) return da - db;
+        if (da !== null && db === null) return -1;
+        if (da === null && db !== null) return 1;
+        return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      });
+  }, [allTasks]);
+
+  const doneTasksCount = useMemo(
+    () => allTasks.filter((task) => task.status === 'done').length,
+    [allTasks],
+  );
+
+  const dueSoonTasksCount = useMemo(() => {
+    return openTasks.filter((task) => {
+      const diff = diffDaysFromToday(task.due_date, todayStartMs);
+      return diff !== null && diff <= 3;
+    }).length;
+  }, [openTasks, todayStartMs]);
+
+  const deadlineGroups = useMemo(() => {
+    const today: MacroTask[] = [];
+    const thisWeek: MacroTask[] = [];
+    const upcoming: MacroTask[] = [];
+
+    for (const task of openTasks) {
+      const diff = diffDaysFromToday(task.due_date, todayStartMs);
+      if (diff !== null && diff <= 0) {
+        today.push(task);
+      } else if (diff !== null && diff <= 7) {
+        thisWeek.push(task);
+      } else if (diff === null && (task.priority === 'urgent' || task.priority === 'high')) {
+        thisWeek.push(task);
+      } else {
+        upcoming.push(task);
+      }
+    }
+
+    const byPriority = (a: MacroTask, b: MacroTask) =>
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+
+    return [
+      { label: 'Today', items: today.sort(byPriority) },
+      { label: 'This Week', items: thisWeek.sort(byPriority) },
+      { label: 'Upcoming', items: upcoming.sort(byPriority) },
+    ];
+  }, [openTasks, todayStartMs]);
+
+  const topDeals = useMemo(() => {
+    return [...(dealsQuery.data ?? [])]
+      .sort((a, b) => b.amount_minor - a.amount_minor)
+      .slice(0, 6);
+  }, [dealsQuery.data]);
 
   const activeSkills = useMemo(() => {
     const cached = (skillsQuery.data?.cached_skills ?? []).filter(
@@ -618,32 +768,45 @@ export function ElephantCommandCenter() {
     [royaltiesQuery.data],
   );
 
-  const activeChannels = channelsQuery.data ?? [];
-  const openTaskCount = (tasksQuery.data ?? []).filter((t) => t.status !== 'done').length;
+  const activeChannels = useMemo(() => channelsQuery.data ?? [], [channelsQuery.data]);
+  const companiesCount = companiesQuery.data?.length ?? 0;
   const envelopeCount = safeArrayCount(envelopesQuery.data);
   const landingCount = safeArrayCount(landingsQuery.data);
 
   const recentFeed = useMemo(() => {
     const entries: Array<{
       id: string;
-      kind: 'Messages' | 'Outreach' | 'Inbox';
-      title: string;
-      detail: string;
+      actor: string;
+      initials: string;
+      action: string;
+      subject: string;
       href: string;
+      occurredAt: string | null;
+      sortMs: number;
     }> = [];
+
+    const toMs = (iso: string | null | undefined) => {
+      if (!iso) return 0;
+      const parsed = Date.parse(iso);
+      return Number.isNaN(parsed) ? 0 : parsed;
+    };
 
     for (const ch of activeChannels.slice(0, 3)) {
       if (!ch.latest_message_preview) continue;
+      const actor = ch.latest_author || ch.name;
       entries.push({
         id: `feed-ch-${ch.id}`,
-        kind: 'Messages',
-        title: `${ch.name}${ch.latest_author ? ` · ${ch.latest_author}` : ''}`,
-        detail: humanizeActivityText(ch.latest_message_preview),
+        actor,
+        initials: initialsOf(actor, ch.slug),
+        action: `posted in #${ch.slug}`,
+        subject: humanizeActivityText(ch.latest_message_preview),
         href: `/chat?channel=${encodeURIComponent(ch.id)}`,
+        occurredAt: ch.latest_message_at || ch.updated_at,
+        sortMs: toMs(ch.latest_message_at || ch.updated_at),
       });
     }
 
-    for (const draft of pendingDrafts.slice(0, 2)) {
+    for (const draft of pendingDrafts.slice(0, 3)) {
       const contact = contactById.get(draft.contact_id);
       const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
       const rawTitle = draft.subject
@@ -651,27 +814,62 @@ export function ElephantCommandCenter() {
         : formatDraftFallbackTitle(draft.channel, recipientLabel);
       entries.push({
         id: `feed-out-${draft.id}`,
-        kind: 'Outreach',
-        title: rawTitle,
-        detail: humanizeActivityText(draft.body_text.slice(0, 110)),
+        actor: recipientLabel,
+        initials: initialsOf(recipientLabel, draft.recipient_canonical),
+        action: `queued ${formatChannelLabel(draft.channel)} draft`,
+        subject: rawTitle,
         href: '/gtm/outbound',
+        occurredAt: draft.created_at,
+        sortMs: toMs(draft.created_at),
       });
     }
 
     for (const thread of openThreads.slice(0, 2)) {
+      const contact = thread.contact_id ? contactById.get(thread.contact_id) : undefined;
+      const actor = contact?.full_name || 'Prospect';
       entries.push({
         id: `feed-in-${thread.id}`,
-        kind: 'Inbox',
-        title: thread.subject ? humanizeActivityText(thread.subject) : 'Open prospect thread',
-        detail: humanizeActivityText(
-          thread.suggested_reply || `${formatIntentLabel(thread.latest_intent)} reply awaiting response`,
-        ),
+        actor,
+        initials: initialsOf(actor, contact?.primary_email ?? ''),
+        action: `replied (${formatIntentLabel(thread.latest_intent)})`,
+        subject: thread.subject ? humanizeActivityText(thread.subject) : 'Open buyer thread',
         href: '/gtm/inbox',
+        occurredAt: thread.last_message_at,
+        sortMs: toMs(thread.last_message_at),
       });
     }
 
-    return entries.slice(0, 5);
-  }, [activeChannels, contactById, openThreads, pendingDrafts]);
+    for (const task of openTasks.slice(0, 2)) {
+      const actor = task.assignee_name || 'Workspace';
+      entries.push({
+        id: `feed-task-${task.id}`,
+        actor,
+        initials: initialsOf(actor, task.assignee_email),
+        action: task.status === 'in_progress' ? 'is working on' : 'assigned task',
+        subject: task.title,
+        href: '/tasks',
+        occurredAt: task.updated_at,
+        sortMs: toMs(task.updated_at),
+      });
+    }
+
+    for (const deal of topDeals.slice(0, 2)) {
+      const company = deal.company_id ? companyById.get(deal.company_id) : undefined;
+      const actor = company?.name || deal.title;
+      entries.push({
+        id: `feed-deal-${deal.id}`,
+        actor,
+        initials: initialsOf(actor, ''),
+        action: `in ${formatStageMeta(deal.stage).label}`,
+        subject: `${deal.title} (${formatMinorMoney(deal.amount_minor, deal.currency)})`,
+        href: '/gtm/crm',
+        occurredAt: deal.updated_at,
+        sortMs: toMs(deal.updated_at),
+      });
+    }
+
+    return entries.sort((a, b) => b.sortMs - a.sortMs).slice(0, 6);
+  }, [activeChannels, companyById, contactById, openTasks, openThreads, pendingDrafts, topDeals]);
 
   const errors = [
     pipelinesQuery.error,
@@ -716,7 +914,8 @@ export function ElephantCommandCenter() {
     } catch (err) {
       toast.error({
         title: 'Could not run Elephant AI brief',
-        description: err instanceof Error ? err.message : 'Check workspace connectivity and try again.',
+        description:
+          err instanceof Error ? err.message : 'Check workspace connectivity and try again.',
       });
     }
   }
@@ -765,9 +964,98 @@ export function ElephantCommandCenter() {
     }
   }
 
+  async function handleCompleteTask(task: MacroTask) {
+    setCompletingTaskId(task.id);
+    try {
+      await updateTask.mutateAsync({ id: task.id, input: { status: 'done' } });
+      toast.success({ title: 'Task completed', description: task.title });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update task',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    } finally {
+      setCompletingTaskId(null);
+    }
+  }
+
   const libraryHref = canAdminVideos ? '/library' : '/screenings';
   const bookingPath = '/book/founders-discovery';
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? null;
+
+  const hour = nowDate.getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const formattedToday = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      }).format(nowDate),
+    [nowDate],
+  );
+
+  const moduleTiles: readonly ModuleTileSpec[] = useMemo(
+    () => [
+      {
+        label: 'Event Planning',
+        subtitle: 'Attendee radar & VIP dinners',
+        to: '/gtm/events',
+        splitRoute: '/gtm/events',
+        icon: CalendarRange,
+      },
+      {
+        label: 'Contacts & Deals',
+        subtitle: 'Pipeline & org charts',
+        to: '/gtm/crm',
+        splitRoute: '/gtm/crm',
+        icon: Kanban,
+      },
+      {
+        label: 'LinkedIn & Outreach',
+        subtitle: 'Sequences & approvals',
+        to: '/gtm/outbound',
+        splitRoute: '/gtm/outbound',
+        icon: Send,
+      },
+      {
+        label: 'Messages',
+        subtitle: 'Channels & @Elephant',
+        to: '/chat',
+        splitRoute: '/chat',
+        icon: MessageSquare,
+      },
+      {
+        label: 'Videos & Reels',
+        subtitle: 'Customer proof & screenings',
+        to: libraryHref,
+        splitRoute: '/library',
+        icon: Clapperboard,
+      },
+      {
+        label: 'Landing Pages',
+        subtitle: 'Custom buyer proof rooms',
+        to: '/landings',
+        splitRoute: '/landings',
+        icon: Globe,
+      },
+      {
+        label: 'E-Signature',
+        subtitle: 'Agreements & signing rooms',
+        to: '/sign',
+        splitRoute: '/sign',
+        icon: FilePenLine,
+      },
+      {
+        label: 'Elephant AI',
+        subtitle: 'Briefs & Rain playbooks',
+        to: '/gtm/agent',
+        splitRoute: '/gtm/agent',
+        icon: Bot,
+      },
+    ],
+    [libraryHref],
+  );
 
   async function handleCopyBookingLink() {
     const fullUrl =
@@ -786,936 +1074,1042 @@ export function ElephantCommandCenter() {
     }
   }
 
+  const priorityOpenHref =
+    priorityTab === 'approvals'
+      ? '/gtm/outbound'
+      : priorityTab === 'tasks'
+        ? '/tasks'
+        : '/gtm/inbox';
+  const priorityOpenLabel =
+    priorityTab === 'approvals'
+      ? 'Open LinkedIn & Outreach'
+      : priorityTab === 'tasks'
+        ? 'Open Tasks'
+        : 'Open Inbox';
+
+  const hasTelemetryData =
+    canCrm &&
+    ((aggregatesQuery.data?.length ?? 0) > 0 ||
+      (companiesQuery.data?.length ?? 0) > 0 ||
+      (dealsQuery.data?.length ?? 0) > 0);
+
   return (
-    <div className="grid gap-7">
+    <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-4 pb-8">
       <GtmCoreStatusBanner errors={errors} />
 
-      {/* Top Hero Card: Calm Founder Cockpit & Unified Elephant AI Bar */}
-      <section
-        aria-label="Elephant AI Prompt Studio"
-        className="relative overflow-hidden rounded-3xl border border-averse-mid/60 bg-averse p-6 text-white shadow-card sm:p-8"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-pousse/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 left-1/3 size-64 rounded-full bg-eclaircie/10 blur-3xl"
-        />
-
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-pousse">
-                ELEPHANT · RAIN WORKSPACE
-              </p>
-              {firstName ? (
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-white/85">
-                  Welcome back, {firstName}
-                </span>
-              ) : null}
-            </div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              Elephant Command Center
-            </h1>
-            <p className="text-sm leading-relaxed text-white/75 sm:text-[15px]">
-              Run LinkedIn outreach, manage deals, build landing pages, share videos, and close
-              agreements from one calm workspace.
-            </p>
-          </div>
-
-          <div className="hidden items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3 py-1.5 font-mono text-[11px] text-white/75 lg:inline-flex">
-            <span>⌘K Search</span>
-            <span className="opacity-40">·</span>
-            <span>C Create</span>
-            <span className="opacity-40">·</span>
-            <span>\ Split</span>
-          </div>
+      {/* 1. Calm Executive Greeting Header */}
+      <header className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1
+            aria-label="Elephant Command Center"
+            className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading"
+          >
+            {firstName ? `${greeting}, ${firstName}` : greeting}
+          </h1>
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            <span className="tabular-nums">{formattedToday}</span> · Here is what is moving across
+            Elephant today.
+          </p>
         </div>
 
-        {/* Unified Elephant AI Prompt Bar */}
-        <form onSubmit={(e) => void handleBriefSubmit(e)} className="relative mt-6 grid gap-3.5">
-          <div className="rounded-2xl border border-white/15 bg-averse-deep/85 p-3 transition-colors focus-within:border-pousse/80">
-            <textarea
-              rows={2}
-              value={briefText}
-              onChange={(event) => {
-                setBriefText(event.target.value);
-                if (activePreset && event.target.value !== activePreset.brief) {
-                  setActivePreset(null);
-                }
-              }}
-              aria-label="Ask Elephant AI anything"
-              placeholder="Ask Elephant AI to launch LinkedIn outreach, draft warm follow-ups, or prepare a pipeline brief..."
-              className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-white placeholder:text-white/45 focus:outline-none"
-            />
-
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div role="group" aria-label="Outreach channels" className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={channelEmail}
-                    onClick={() => setChannelEmail((prev) => !prev)}
-                    className={cn(
-                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                      channelEmail
-                        ? 'border-pousse/80 bg-pousse/15 text-pousse'
-                        : 'border-white/15 text-white/60 hover:text-white/85',
-                    )}
-                  >
-                    Email
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={channelLinkedin}
-                    onClick={() => setChannelLinkedin((prev) => !prev)}
-                    className={cn(
-                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                      channelLinkedin
-                        ? 'border-pousse/80 bg-pousse/15 text-pousse'
-                        : 'border-white/15 text-white/60 hover:text-white/85',
-                    )}
-                  >
-                    LinkedIn
-                  </button>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Outreach language"
-                  className="flex items-center rounded-full border border-white/15 bg-averse/80 p-0.5"
-                >
-                  {LANGUAGES.map((lang) => (
-                    <button
-                      key={lang}
-                      type="button"
-                      aria-pressed={language === lang}
-                      onClick={() => setLanguage(lang)}
-                      className={cn(
-                        'rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
-                        language === lang
-                          ? 'bg-pousse text-averse'
-                          : 'text-white/70 hover:text-white',
-                      )}
-                    >
-                      {lang}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!canAgent || !briefText.trim() || runBrief.isPending}
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-transparent bg-pousse px-5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:pointer-events-none disabled:border-white/15 disabled:bg-white/12 disabled:text-white/55 disabled:opacity-100"
-              >
-                {runBrief.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="size-3.5" aria-hidden="true" />
-                )}
-                <span>Run with Elephant AI</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 1-Click Founder Presets */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-white/55">
-              Try a preset
-            </span>
-            {BRIEF_PRESETS.map((preset) => {
-              const selected = activePreset?.label === preset.label;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setActivePreset(preset);
-                    setBriefText(preset.brief);
-                  }}
-                  className={cn(
-                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                    selected
-                      ? 'border-pousse bg-pousse text-averse'
-                      : 'border-white/15 bg-white/6 text-white/85 hover:border-white/30 hover:bg-white/12',
-                  )}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </form>
-
-        {/* Quick Action Bar */}
-        <div className="relative mt-5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
-          <Link
-            to="/gtm/outbound"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-pousse/45 bg-pousse/15 px-3.5 text-xs font-semibold text-pousse transition-colors hover:bg-pousse/25"
-          >
-            <Send className="size-3.5" aria-hidden="true" />
-            <span>Start LinkedIn Autopilot</span>
-          </Link>
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/gtm/events"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <CalendarRange className="size-3.5 text-pousse" aria-hidden="true" />
-            <span>Plan Event</span>
+            <CalendarRange className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Event Planning</span>
           </Link>
           <Link
             to="/landings"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <Globe className="size-3.5 text-pousse" aria-hidden="true" />
-            <span>Build Landing Page</span>
-          </Link>
-          <Link
-            to="/sign"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
-          >
-            <FilePenLine className="size-3.5 text-eclaircie" aria-hidden="true" />
-            <span>Send Agreement</span>
+            <Globe className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>New Proof Page</span>
           </Link>
           <button
             type="button"
-            onClick={() => void handleCopyBookingLink()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3.5 text-xs font-medium text-white transition-colors hover:bg-white/14"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <Copy className="size-3.5 text-pousse" aria-hidden="true" />
-            <span>Copy Booking Link</span>
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>Quick Create</span>
           </button>
         </div>
+      </header>
 
-        {lastBriefResult ? (
-          <div
-            role="status"
-            className="relative mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-pousse/35 bg-averse-mid/65 px-4 py-3 text-sm"
+      {/* 2. Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="Key workspace metrics" className="studio-stats">
+        <Link to="/gtm/crm" className="studio-stat">
+          <span className="studio-stat-k">
+            <Kanban className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Active Pipeline
+          </span>
+          <span className="studio-stat-v">
+            {formatMinorMoney(pipelineStats.totalMinor, pipelineStats.currency)}
+          </span>
+          <span className="studio-stat-d">
+            {pipelineStats.dealCount} open {pipelineStats.dealCount === 1 ? 'deal' : 'deals'} ·{' '}
+            {companiesCount} {companiesCount === 1 ? 'account' : 'accounts'}
+          </span>
+        </Link>
+
+        <Link to="/gtm/outbound" className="studio-stat">
+          <span className="studio-stat-k">
+            <Send className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Pending Approvals
+          </span>
+          <span
+            className={cn(
+              'studio-stat-v',
+              pendingDrafts.length > 0 && 'text-[var(--studio-amber)]',
+            )}
           >
-            <div className="grid gap-1.5">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-white">
-                <span className="text-pousse">Run {lastBriefResult.run.id}</span>
-                <span>{lastBriefResult.contact_scores.length} contacts scored</span>
-                <span>{lastBriefResult.drafts.length} drafts queued</span>
-                <span>{lastBriefResult.routed_skills.length} Rain playbooks routed</span>
-              </div>
-              {lastBriefResult.routed_skills.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {lastBriefResult.routed_skills.map((skill) => (
-                    <span
-                      key={skill.skill_id}
-                      title={skill.skill_id}
-                      className="rounded-md border border-white/15 bg-averse-deep/70 px-2 py-0.5 text-[11px] font-medium text-white/90"
+            {pendingDrafts.length}
+          </span>
+          <span
+            className={cn(
+              'studio-stat-d',
+              pendingDrafts.length > 0
+                ? 'text-[var(--studio-amber)]'
+                : 'text-[var(--studio-green)]',
+            )}
+          >
+            {pendingDrafts.length > 0
+              ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
+              : 'Queue clear'}
+          </span>
+        </Link>
+
+        <Link to="/tasks" className="studio-stat">
+          <span className="studio-stat-k">
+            <CheckSquare className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Open Tasks
+          </span>
+          <span className="studio-stat-v">{openTasks.length}</span>
+          <span className="studio-stat-d">
+            {dueSoonTasksCount > 0
+              ? `${dueSoonTasksCount} due soon`
+              : `${doneTasksCount} completed`}
+          </span>
+        </Link>
+
+        <Link to="/gtm/inbox" className="studio-stat">
+          <span className="studio-stat-k">
+            <Inbox className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Warm Replies
+          </span>
+          <span
+            className={cn(
+              'studio-stat-v',
+              interestedRepliesCount > 0
+                ? 'text-[var(--studio-green)]'
+                : openThreads.length > 0
+                  ? 'text-[var(--studio-amber)]'
+                  : '',
+            )}
+          >
+            {openThreads.length}
+          </span>
+          <span
+            className={cn(
+              'studio-stat-d',
+              interestedRepliesCount > 0
+                ? 'text-[var(--studio-green)]'
+                : openThreads.length > 0
+                  ? 'text-[var(--studio-amber)]'
+                  : '',
+            )}
+          >
+            {interestedRepliesCount > 0
+              ? `${interestedRepliesCount} interested buyer${interestedRepliesCount === 1 ? '' : 's'}`
+              : 'Active buyer inbox'}
+          </span>
+        </Link>
+      </section>
+
+      {/* 3. Gr8r Studio 2-Column Structured Grid */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        {/* Left Column */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Panel 1: My priorities */}
+          <section className="studio-panel" aria-labelledby="h-priorities">
+            <div className="studio-panel-h flex-wrap">
+              <h2 id="h-priorities">My priorities</h2>
+              <div className="ml-auto flex items-center gap-1.5">
+                <div className="studio-seg" role="tablist" aria-label="Priority queues">
+                  {(
+                    [
+                      { key: 'approvals', label: 'Approvals', count: pendingDrafts.length },
+                      { key: 'tasks', label: 'Tasks', count: openTasks.length },
+                      { key: 'replies', label: 'Warm Replies', count: openThreads.length },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={priorityTab === item.key}
+                      data-active={priorityTab === item.key ? 'true' : 'false'}
+                      onClick={() => setPriorityTab(item.key)}
+                      className="studio-seg-btn"
                     >
-                      {formatSkillLabel(skill.skill_id)}
-                    </span>
+                      <span>{item.label}</span>
+                      <span className="tabular-nums text-muted-foreground">{item.count}</span>
+                    </button>
                   ))}
                 </div>
-              ) : null}
-            </div>
-            <Link
-              to="/gtm/outbound"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90"
-            >
-              <span>Review Drafts →</span>
-            </Link>
-          </div>
-        ) : null}
-      </section>
-
-      {/* 4 Clean, Spacious Executive Metric Cards */}
-      <section aria-label="Key workspace metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Link
-          to="/gtm/crm"
-          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
-              Active Pipeline
-            </p>
-            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
-              <Kanban className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
-            {formatMinorMoney(pipelineStats.totalMinor, pipelineStats.currency)}
-          </p>
-          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
-            <span>
-              {pipelineStats.dealCount} {pipelineStats.dealCount === 1 ? 'open deal' : 'open deals'}
-            </span>
-            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
-          </p>
-        </Link>
-
-        <Link
-          to="/gtm/outbound"
-          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
-              LinkedIn &amp; Outreach
-            </p>
-            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-pousse-soft text-averse dark:bg-pousse/20 dark:text-pousse">
-              <Send className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <p className="font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
-              {pendingDrafts.length}
-            </p>
-            <span className="text-xs font-medium text-ardoise dark:text-muted-foreground">
-              awaiting review
-            </span>
-          </div>
-          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
-            <span>
-              {pendingDrafts.length > 0
-                ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
-                : 'Autopilot ready'}
-            </span>
-            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
-          </p>
-        </Link>
-
-        <Link
-          to="/gtm/inbox"
-          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
-              Unread Replies
-            </p>
-            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-eclaircie-soft text-averse dark:bg-eclaircie/20 dark:text-eclaircie">
-              <Inbox className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <p className="font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
-              {openThreads.length}
-            </p>
-            <span className="text-xs font-medium text-ardoise dark:text-muted-foreground">
-              {openThreads.length === 1 ? 'open thread' : 'open threads'}
-            </span>
-          </div>
-          <p className="mt-1.5 flex items-center justify-between text-xs text-ardoise dark:text-muted-foreground">
-            <span>
-              {interestedRepliesCount > 0
-                ? `${interestedRepliesCount} interested`
-                : 'Inbox monitored'}
-            </span>
-            <ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
-          </p>
-        </Link>
-
-        <div className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs transition-all hover:border-averse/45 hover:shadow-card">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ardoise dark:text-muted-foreground">
-              Closing &amp; Pages
-            </p>
-            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
-              <FilePenLine className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-heading tabular-nums">
-            {landingCount} <span className="text-sm font-medium text-ardoise dark:text-muted-foreground">pages</span>
-            <span className="mx-1.5 text-border">·</span>
-            {envelopeCount} <span className="text-sm font-medium text-ardoise dark:text-muted-foreground">docs</span>
-          </p>
-          <div className="mt-1.5 flex items-center gap-3 text-xs font-medium">
-            <Link to="/landings" className="text-link hover:underline">
-              Landing Pages
-            </Link>
-            <span className="text-border">·</span>
-            <Link to="/sign" className="text-link hover:underline">
-              E-Signature
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Live Setup & Connections Strip */}
-      <section aria-label="Workspace setup and connections" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Link
-          to="/gtm/outbound?tab=setup"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-averse text-pousse">
-              <Send className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-heading">LinkedIn Sync</p>
-              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                Pair browser &amp; pacing limits
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
-        </Link>
-
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-3.5">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-pousse-soft text-averse">
-              <Calendar className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-heading">Booking Link</p>
-              <p className="truncate font-mono text-[10px] text-ardoise dark:text-muted-foreground">
-                {bookingPath}
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => void handleCopyBookingLink()}
-              title="Copy booking link"
-              aria-label="Copy booking URL"
-              className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-bruine/55 text-averse transition-colors hover:border-averse/40 hover:bg-pousse dark:bg-muted dark:text-foreground dark:hover:text-averse"
-            >
-              <Copy className="size-3.5" aria-hidden="true" />
-            </button>
-            <Link
-              to={bookingPath}
-              title="Open Booking Page"
-              aria-label="Open Booking Page"
-              className="inline-flex size-7 items-center justify-center rounded-lg bg-averse text-pousse transition-colors hover:bg-averse-mid"
-            >
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-
-        <Link
-          to="/sign"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-eclaircie-soft text-averse">
-              <FilePenLine className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-heading">Elephant Sign</p>
-              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                Agreements &amp; SHA-256 signing rooms
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
-        </Link>
-
-        <Link
-          to="/gtm/connections"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-averse/45 hover:bg-bruine/25 dark:hover:bg-muted/40"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-bruine text-averse dark:bg-muted dark:text-pousse">
-              <Plug className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-heading">Integrations</p>
-              <p className="truncate text-[11px] text-ardoise dark:text-muted-foreground">
-                Mailboxes, calendar &amp; sync
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="size-4 shrink-0 text-ardoise" aria-hidden="true" />
-        </Link>
-      </section>
-
-      {/* Quick Launch & Split-View Cards (3x2 spacious grid) */}
-      <section aria-label="Quick workspace launchers" className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-            Quick Launch &amp; Split View
-          </h2>
-          <span className="text-xs text-ardoise dark:text-muted-foreground">
-            Click to open, or use the split icon to work side by side
-          </span>
-        </div>
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {LAUNCH_CARDS.map((card) => {
-            const Icon = card.icon;
-            const iconBox =
-              card.tone === 'pousse'
-                ? 'bg-pousse text-averse'
-                : card.tone === 'eclaircie'
-                  ? 'bg-eclaircie-soft text-averse'
-                  : 'bg-averse text-white dark:bg-muted dark:text-pousse';
-
-            return (
-              <div
-                key={card.label}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs transition-all hover:border-averse/45 hover:shadow-card"
-              >
-                <Link to={card.to} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  <span className={cn('inline-flex size-10 shrink-0 items-center justify-center rounded-xl', iconBox)}>
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold text-heading">
-                      {card.label}
-                    </span>
-                    <span className="block truncate text-xs text-ardoise dark:text-muted-foreground">
-                      {card.subtitle}
-                    </span>
-                  </span>
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => openSplit(card.splitRoute)}
-                  title={`Open ${card.label} in split view`}
-                  aria-label={`Open ${card.label} in split view`}
-                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-bruine/55 text-ardoise transition-colors hover:border-pousse hover:bg-pousse hover:text-averse dark:bg-muted"
+                <Link
+                  to={priorityOpenHref}
+                  title={priorityOpenLabel}
+                  aria-label={priorityOpenLabel}
+                  className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                 >
-                  <Columns2 className="size-3.5" aria-hidden="true" />
-                </button>
+                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </Link>
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Clean 2-Column Action Feed */}
-      <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
-        {/* Left: Ready to Send + Recent Activity */}
-        <div className="grid content-start gap-6">
-          <section
-            aria-label="Approval Queue"
-            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-heading">Ready to Send</h2>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Review and approve drafts before anything leaves Elephant.
-                </p>
-              </div>
-              <Link
-                to="/gtm/outbound"
-                className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
-              >
-                <span>Open Outreach</span>
-                <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
             </div>
 
-            {pendingDrafts.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="text-sm font-medium text-heading">All caught up</p>
-                <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
-                  Ask Elephant AI above to generate fresh personalized Email and LinkedIn drafts.
-                </p>
-              </div>
-            ) : (
-              <ul className="mt-4 grid gap-3">
-                {pendingDrafts.slice(0, 4).map((draft) => {
-                  const contact = contactById.get(draft.contact_id);
-                  const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
-                  const citedSkills = parseCitedSkills(draft.skill_pins_json);
-                  const humanizerOk = parseHumanizerPassed(draft.gate_report_json);
-                  const busy = actingDraftId === draft.id;
-
-                  return (
-                    <li
-                      key={draft.id}
-                      className="grid gap-3 rounded-xl border border-border bg-bruine/40 p-4 dark:bg-muted/35"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-heading">
-                            {recipientLabel}
-                          </span>
-                          {contact?.title ? (
-                            <span className="truncate text-xs text-ardoise dark:text-muted-foreground">
-                              {contact.title}
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                            {formatChannelLabel(draft.channel)}
-                          </span>
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium',
-                              humanizerOk
-                                ? 'bg-pousse-soft text-averse'
-                                : 'bg-eclaircie-soft text-averse',
-                            )}
-                          >
-                            <ShieldCheck className="size-3" aria-hidden="true" />
-                            {humanizerOk ? 'Tone verified' : 'Review tone'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="grid gap-1">
-                        {draft.subject ? (
-                          <p className="text-sm font-medium text-foreground">{draft.subject}</p>
-                        ) : null}
-                        <p className="line-clamp-2 text-xs leading-relaxed text-ardoise dark:text-muted-foreground">
-                          {draft.body_text}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {citedSkills.slice(0, 3).map((skillId) => (
-                          <span
-                            key={skillId}
-                            title={skillId}
-                            className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
-                          >
-                            {formatSkillLabel(skillId)}
-                          </span>
-                        ))}
-                        {draft.booking_url ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ardoise dark:text-muted-foreground">
-                            <Calendar className="size-3" aria-hidden="true" />
-                            Booking link attached
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleApproveDraft(draft)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-3.5 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:opacity-50"
-                        >
-                          <Check className="size-3.5" aria-hidden="true" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleRejectDraft(draft)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                        >
-                          <X className="size-3.5" aria-hidden="true" />
-                          <span>Reject</span>
-                        </button>
-                        <Link
-                          to="/gtm/outbound"
-                          className="ml-auto inline-flex h-8 items-center gap-1 text-xs font-medium text-link hover:underline"
-                        >
-                          <span>Edit draft</span>
-                          <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          {/* Recent Activity Pulse */}
-          {recentFeed.length > 0 ? (
-            <section
-              aria-label="Recent Workspace Activity"
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-heading">
-                    Recent Activity
-                  </h2>
-                  <p className="text-xs text-ardoise dark:text-muted-foreground">
-                    Live updates across Messages, Outreach, and Inbox ({openTaskCount} open tasks).
+            {/* Priority Tab: Approvals */}
+            {priorityTab === 'approvals' ? (
+              pendingDrafts.length === 0 ? (
+                <div className="border-t border-divider px-4 py-8 text-center">
+                  <p className="text-[13px] font-medium text-heading">Approval queue is clear</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Use the Elephant AI campaign brief below to generate personalized outreach
+                    drafts.
                   </p>
                 </div>
-                <Link
-                  to="/chat"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
-                >
-                  <span>Open Messages</span>
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              </div>
-              <ul className="mt-3 divide-y divide-border">
-                {recentFeed.map((entry) => (
-                  <li key={entry.id}>
-                    <Link
-                      to={entry.href}
-                      className="flex items-start gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-bruine/55 dark:hover:bg-muted/50"
-                    >
-                      <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-lg bg-bruine text-averse dark:bg-muted dark:text-pousse">
-                        <Hash className="size-3" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-semibold text-heading">
-                            {entry.title}
-                          </span>
-                          <span className="rounded-full bg-bruine px-2 py-0.5 font-mono text-[9px] font-semibold uppercase text-averse dark:bg-muted dark:text-foreground">
-                            {entry.kind}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-ardoise dark:text-muted-foreground">
-                          {entry.detail}
-                        </p>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
+              ) : (
+                <div>
+                  {pendingDrafts.slice(0, 6).map((draft) => {
+                    const contact = contactById.get(draft.contact_id);
+                    const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
+                    const humanizerOk = parseHumanizerPassed(draft.gate_report_json);
+                    const busy = actingDraftId === draft.id;
+                    const summary = draft.subject
+                      ? humanizeActivityText(draft.subject)
+                      : humanizeActivityText(draft.body_text);
 
-        {/* Right: Warm Replies & Active Rain Playbooks */}
-        <div className="grid content-start gap-6">
-          <section
-            aria-label="Live Replies"
-            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-heading">Warm Replies</h2>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  Live prospect conversations ready for a response.
-                </p>
-              </div>
+                    return (
+                      <div key={draft.id} className="studio-row">
+                        <span
+                          aria-hidden="true"
+                          className="studio-pill-dot"
+                          style={{
+                            backgroundColor: humanizerOk
+                              ? 'var(--studio-green)'
+                              : 'var(--studio-amber)',
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Link
+                              to="/gtm/outbound"
+                              className="max-w-[140px] shrink-0 truncate text-[13px] font-medium text-heading hover:underline"
+                            >
+                              {recipientLabel}
+                            </Link>
+                            <span className="hidden min-w-0 flex-1 truncate text-[12px] text-muted-foreground sm:inline">
+                              {summary}
+                            </span>
+                          </div>
+                          <p className="truncate text-[11.5px] text-muted-foreground sm:hidden">
+                            {summary}
+                          </p>
+                        </div>
+                        <span className="studio-pill hidden sm:inline-flex">
+                          {formatChannelLabel(draft.channel)}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleApproveDraft(draft)}
+                            aria-label={`Approve draft for ${recipientLabel}`}
+                            className="inline-flex h-6 items-center gap-1 rounded-[5px] bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"
+                          >
+                            <Check className="size-3" aria-hidden="true" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRejectDraft(draft)}
+                            aria-label={`Reject draft for ${recipientLabel}`}
+                            className="inline-flex size-6 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading disabled:opacity-45"
+                          >
+                            <X className="size-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {pendingDrafts.length > 6 ? (
+                    <Link
+                      to="/gtm/outbound"
+                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                    >
+                      <span>View all {pendingDrafts.length} pending approvals</span>
+                      <ArrowRight className="size-3" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
+              )
+            ) : null}
+
+            {/* Priority Tab: Tasks */}
+            {priorityTab === 'tasks' ? (
+              openTasks.length === 0 ? (
+                <div className="border-t border-divider px-4 py-8 text-center">
+                  <p className="text-[13px] font-medium text-heading">No open tasks</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Press C or click Quick Create to add a task to your workspace.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  {openTasks.slice(0, 6).map((task) => {
+                    const due = formatDueBadge(task.due_date, todayStartMs);
+                    const busy = completingTaskId === task.id;
+                    return (
+                      <div key={task.id} className="studio-row">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleCompleteTask(task)}
+                          title="Mark task done"
+                          aria-label={`Mark "${task.title}" complete`}
+                          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong bg-card text-transparent transition-colors hover:border-primary hover:text-primary disabled:opacity-45"
+                        >
+                          <Check className="size-2.5" aria-hidden="true" />
+                        </button>
+                        <Link
+                          to="/tasks"
+                          className="min-w-0 flex-1 truncate text-[13px] font-medium text-heading hover:underline"
+                        >
+                          {task.title}
+                        </Link>
+                        {task.source_ref?.label ? (
+                          <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex">
+                            <span
+                              aria-hidden="true"
+                              className="studio-pill-dot"
+                              style={{ backgroundColor: taskDotColor(task) }}
+                            />
+                            <span className="max-w-32 truncate">{task.source_ref.label}</span>
+                          </span>
+                        ) : null}
+                        <PriorityBars priority={task.priority} />
+                        {due ? (
+                          <span
+                            className={cn(
+                              'w-14 shrink-0 text-right text-[11.5px] tabular-nums',
+                              due.tone === 'bad'
+                                ? 'font-medium text-[var(--studio-red)]'
+                                : due.tone === 'warn'
+                                  ? 'font-medium text-[var(--studio-amber)]'
+                                  : 'text-muted-foreground',
+                            )}
+                          >
+                            {due.label}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                  {openTasks.length > 6 ? (
+                    <Link
+                      to="/tasks"
+                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                    >
+                      <span>View all {openTasks.length} open tasks</span>
+                      <ArrowRight className="size-3" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
+              )
+            ) : null}
+
+            {/* Priority Tab: Warm Replies */}
+            {priorityTab === 'replies' ? (
+              openThreads.length === 0 ? (
+                <div className="border-t border-divider px-4 py-8 text-center">
+                  <p className="text-[13px] font-medium text-heading">No unread buyer replies</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Incoming replies from Email and LinkedIn will appear here for triage.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  {openThreads.slice(0, 6).map((thread) => {
+                    const contact = thread.contact_id
+                      ? contactById.get(thread.contact_id)
+                      : undefined;
+                    const title = thread.subject
+                      ? humanizeActivityText(thread.subject)
+                      : contact?.full_name || 'Buyer reply thread';
+                    return (
+                      <div key={thread.id} className="studio-row">
+                        <span
+                          aria-hidden="true"
+                          className="studio-pill-dot"
+                          style={{ backgroundColor: intentDotColor(thread.latest_intent) }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <Link
+                              to="/gtm/inbox"
+                              className="truncate text-[13px] font-medium text-heading hover:underline"
+                            >
+                              {title}
+                            </Link>
+                            {contact?.full_name && thread.subject ? (
+                              <span className="hidden truncate text-[12px] text-muted-foreground sm:inline">
+                                {contact.full_name}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <span className="studio-pill">
+                          <span
+                            aria-hidden="true"
+                            className="studio-pill-dot"
+                            style={{ backgroundColor: intentDotColor(thread.latest_intent) }}
+                          />
+                          {formatIntentLabel(thread.latest_intent)}
+                        </span>
+                        <Link
+                          to="/gtm/inbox"
+                          className="inline-flex h-6 shrink-0 items-center rounded-[5px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
+                        >
+                          Reply
+                        </Link>
+                      </div>
+                    );
+                  })}
+                  {openThreads.length > 6 ? (
+                    <Link
+                      to="/gtm/inbox"
+                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                    >
+                      <span>View all {openThreads.length} threads</span>
+                      <ArrowRight className="size-3" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
+              )
+            ) : null}
+          </section>
+
+          {/* Panel 2: Pipeline & deal progress */}
+          <section className="studio-panel" aria-labelledby="h-pipeline-progress">
+            <div className="studio-panel-h">
+              <h2 id="h-pipeline-progress">Pipeline &amp; deal progress</h2>
               <Link
-                to="/gtm/inbox"
-                className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+                to="/gtm/crm"
+                className="ml-auto inline-flex h-7 items-center rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
               >
-                <span>Open Inbox</span>
-                <ArrowRight className="size-3.5" aria-hidden="true" />
+                All deals
               </Link>
             </div>
 
-            {openThreads.length === 0 ? (
-              <p className="py-8 text-center text-xs text-ardoise dark:text-muted-foreground">
-                No unread reply threads right now.
-              </p>
+            {topDeals.length === 0 ? (
+              <div className="border-t border-divider px-4 py-8 text-center">
+                <p className="text-[13px] font-medium text-heading">No active deals in pipeline</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Create a deal in Contacts &amp; Deals or reload the starter workspace below.
+                </p>
+              </div>
             ) : (
-              <ul className="mt-3 divide-y divide-border">
-                {openThreads.slice(0, 4).map((thread) => {
-                  const contact = thread.contact_id
-                    ? contactById.get(thread.contact_id)
-                    : undefined;
-                  return (
-                    <li key={thread.id}>
-                      <Link
-                        to="/gtm/inbox"
-                        className="block rounded-xl px-2 py-3 transition-colors hover:bg-bruine/55 dark:hover:bg-muted/50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium text-heading">
-                            {thread.subject || contact?.full_name || 'Reply thread'}
-                          </span>
-                          <span
-                            className={cn(
-                              'shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase',
-                              intentToneClass(thread.latest_intent),
-                            )}
-                          >
-                            {formatIntentLabel(thread.latest_intent)}
-                          </span>
-                        </div>
-                        <p className="mt-1 line-clamp-2 text-xs text-ardoise dark:text-muted-foreground">
-                          {thread.suggested_reply || `${formatChannelLabel(thread.channel)} conversation`}
-                        </p>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="overflow-x-auto">
+                <table className="studio-tbl w-full table-fixed">
+                  <thead>
+                    <tr>
+                      <th className="w-[45%] pl-3.5">Deal</th>
+                      <th className="w-[18%]">Stage</th>
+                      <th className="w-[15%]">Progress</th>
+                      <th className="w-[14%] text-right">Value</th>
+                      <th className="w-[8%] pr-3.5 text-right">Owner</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topDeals.map((deal) => {
+                      const stage = formatStageMeta(deal.stage);
+                      const company = deal.company_id ? companyById.get(deal.company_id) : undefined;
+                      const ownerInit = dealOwnerInitials(deal.owner_user_id, user);
+                      return (
+                        <tr key={deal.id}>
+                          <td className="pl-3.5">
+                            <Link
+                              to="/gtm/crm"
+                              title={deal.title}
+                              className="flex min-w-0 items-center gap-2 text-left"
+                            >
+                              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-surface-subtle text-muted-foreground">
+                                <Briefcase className="size-3.5" aria-hidden="true" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12.5px] font-medium text-heading hover:underline">
+                                  {deal.title}
+                                </span>
+                                {company?.name ? (
+                                  <span className="block truncate text-[11px] text-muted-foreground">
+                                    {company.name}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </Link>
+                          </td>
+                          <td>
+                            <span className="studio-pill max-w-full">
+                              <span
+                                aria-hidden="true"
+                                className="studio-pill-dot"
+                                style={{ backgroundColor: stage.dot }}
+                              />
+                              <span className="truncate">{stage.label}</span>
+                            </span>
+                          </td>
+                          <td>
+                            <div className="flex items-center gap-1.5">
+                              <div
+                                aria-hidden="true"
+                                className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--surface-3)]"
+                              >
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${stage.progress}%`,
+                                    backgroundColor: stage.bar,
+                                  }}
+                                />
+                              </div>
+                              <span className="w-7 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+                                {stage.progress}%
+                              </span>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap text-right text-[12.5px] font-medium tabular-nums text-heading">
+                            {formatMinorMoney(deal.amount_minor, deal.currency)}
+                          </td>
+                          <td className="pr-3.5 text-right">
+                            <span
+                              title={deal.owner_user_id}
+                              className="inline-flex size-[22px] items-center justify-center rounded-full border border-border bg-surface-subtle text-[10px] font-semibold text-heading"
+                            >
+                              {ownerInit}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 
-          <section
-            aria-label="Active Rain Playbooks"
-            className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-heading">
-                  Active Rain Playbooks
-                </h2>
-                <p className="text-xs text-ardoise dark:text-muted-foreground">
-                  {activeSkills.length} active · {formatRoyaltiesUsd(totalRoyaltyMicrocents)} est. royalties
-                </p>
-              </div>
+          {/* Panel 3: Elephant AI Campaign Brief Composer */}
+          <section className="studio-panel" aria-label="Elephant AI Campaign Brief">
+            <div className="studio-panel-h border-b border-divider">
+              <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+              <h2>Elephant AI campaign brief</h2>
               <Link
                 to="/gtm/skills"
-                className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+                className="ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
               >
-                <span>Browse Playbooks</span>
-                <ArrowRight className="size-3.5" aria-hidden="true" />
+                <span>{activeSkills.length} Rain playbooks</span>
               </Link>
             </div>
 
-            {activeSkills.length === 0 ? (
-              <p className="py-8 text-center text-xs text-ardoise dark:text-muted-foreground">
-                No Rain playbooks synced yet.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-border">
-                {activeSkills.slice(0, 4).map((skill) => (
-                  <li key={skill.skillId}>
-                    <Link
-                      to="/gtm/skills"
-                      className="flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-bruine/55 dark:hover:bg-muted/50"
+            <div className="studio-panel-b pt-3">
+              {/* Preset Chips */}
+              <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">Presets</span>
+                {BRIEF_PRESETS.map((preset) => {
+                  const selected = activePreset?.label === preset.label;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setActivePreset(preset);
+                        setBriefText(preset.brief);
+                      }}
+                      className={cn(
+                        'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                        selected
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-heading',
+                      )}
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-heading">
-                          {formatSkillLabel(skill.skillId)}
-                        </p>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-ardoise/85 dark:text-muted-foreground">
-                          {skill.skillId}
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-ardoise dark:text-muted-foreground">
-                          {formatSkillCategory(skill.category)} · {skill.author}
-                        </p>
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={(e) => void handleBriefSubmit(e)} className="grid gap-2.5">
+                <div className="rounded-[8px] border border-border-strong bg-surface-sunken/70 p-2.5 transition-colors focus-within:border-primary focus-within:bg-card">
+                  <textarea
+                    rows={2}
+                    value={briefText}
+                    onChange={(event) => {
+                      setBriefText(event.target.value);
+                      if (activePreset && event.target.value !== activePreset.brief) {
+                        setActivePreset(null);
+                      }
+                    }}
+                    aria-label="Campaign brief for Elephant AI"
+                    placeholder="Describe your target audience, offer, or event follow-up to score contacts and queue cited drafts..."
+                    className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div
+                        role="group"
+                        aria-label="Outreach channels"
+                        className="flex items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={channelEmail}
+                          onClick={() => setChannelEmail((prev) => !prev)}
+                          className={cn(
+                            'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                            channelEmail
+                              ? 'border-border-strong bg-card text-heading shadow-xs'
+                              : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                          )}
+                        >
+                          Email
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={channelLinkedin}
+                          onClick={() => setChannelLinkedin((prev) => !prev)}
+                          className={cn(
+                            'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                            channelLinkedin
+                              ? 'border-border-strong bg-card text-heading shadow-xs'
+                              : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                          )}
+                        >
+                          LinkedIn
+                        </button>
                       </div>
-                      <span className="shrink-0 rounded-full bg-bruine px-2.5 py-0.5 font-mono text-[11px] font-medium text-averse tabular-nums dark:bg-muted dark:text-foreground">
-                        {(skill.royaltyBps / 100).toFixed(1)}%
+
+                      <div
+                        role="group"
+                        aria-label="Outreach language"
+                        className="studio-seg"
+                      >
+                        {LANGUAGES.map((lang) => (
+                          <button
+                            key={lang}
+                            type="button"
+                            aria-pressed={language === lang}
+                            data-active={language === lang ? 'true' : 'false'}
+                            onClick={() => setLanguage(lang)}
+                            className="studio-seg-btn !h-5 !px-1.5 font-mono !text-[10.5px]"
+                          >
+                            {lang}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!canAgent || !briefText.trim() || runBrief.isPending}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-45"
+                    >
+                      {runBrief.isPending ? (
+                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="size-3" aria-hidden="true" />
+                      )}
+                      <span>Run Brief</span>
+                    </button>
+                  </div>
+                </div>
+
+                {lastBriefResult ? (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle px-3 py-2.5 text-xs"
+                  >
+                    <div className="grid gap-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-heading">
+                        <span className="font-semibold">Brief ready</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {lastBriefResult.contact_scores.length} scored
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {lastBriefResult.drafts.length} drafts queued
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {lastBriefResult.routed_skills.length} Rain playbooks
+                        </span>
+                      </div>
+                      {lastBriefResult.routed_skills.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {lastBriefResult.routed_skills.map((skill) => (
+                            <span
+                              key={skill.skill_id}
+                              title={skill.skill_id}
+                              className="studio-pill"
+                            >
+                              {formatSkillLabel(skill.skill_id)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                    <Link
+                      to="/gtm/outbound"
+                      className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+                    >
+                      <span>Review Drafts</span>
+                      <ArrowRight className="size-3" aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : null}
+              </form>
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Panel 1: Quick Workspace Modules (2x4 hairline directory) */}
+          <section className="studio-panel overflow-hidden" aria-labelledby="h-workspace-modules">
+            <div className="studio-panel-h">
+              <h2 id="h-workspace-modules">Workspace modules</h2>
+              <span className="ml-auto text-[11px] text-muted-foreground">Hover to split</span>
+            </div>
+
+            <div className="grid grid-cols-1 border-t border-divider sm:grid-cols-2">
+              {moduleTiles.map((tile) => {
+                const Icon = tile.icon;
+                return (
+                  <div
+                    key={tile.label}
+                    className="group relative flex items-center gap-2 border-b border-divider px-3 py-2.5 transition-colors hover:bg-surface-subtle sm:odd:border-r"
+                  >
+                    <Link to={tile.to} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                      <Icon
+                        className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-heading"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12.5px] font-medium text-heading">
+                          {tile.label}
+                        </span>
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          {tile.subtitle}
+                        </span>
                       </span>
                     </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+                    <button
+                      type="button"
+                      onClick={() => openSplit(tile.splitRoute)}
+                      title={`Open ${tile.label} in split view`}
+                      aria-label={`Open ${tile.label} in split view`}
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground opacity-0 transition-opacity hover:border-border-strong hover:text-heading group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                    >
+                      <Columns2 className="size-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-subtle/50 px-3 py-2 text-[11.5px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  to={bookingPath}
+                  className="inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
+                >
+                  <Calendar className="size-3 text-muted-foreground" aria-hidden="true" />
+                  <span>Open Booking Page</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBookingLink()}
+                  className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
+                >
+                  <Copy className="size-3" aria-hidden="true" />
+                  <span>Copy Booking Link</span>
+                </button>
+              </div>
+              <Link
+                to="/gtm/connections"
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
+              >
+                <Plug className="size-3" aria-hidden="true" />
+                <span>Integrations</span>
+              </Link>
+            </div>
+          </section>
+
+          {/* Panel 2: Upcoming focus & deadlines */}
+          <section className="studio-panel" aria-labelledby="h-upcoming-focus">
+            <div className="studio-panel-h">
+              <h2 id="h-upcoming-focus">Upcoming focus &amp; deadlines</h2>
+              <Link
+                to="/calendar"
+                className="ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+              >
+                <Calendar className="size-3" aria-hidden="true" />
+                <span>Calendar</span>
+              </Link>
+            </div>
+
+            <div className="studio-panel-b min-w-0 space-y-3 overflow-hidden">
+              {deadlineGroups.map((group) => (
+                <div key={group.label} className="min-w-0">
+                  <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--text-2)]">
+                    <span>{group.label}</span>
+                    <span className="font-medium tabular-nums text-muted-foreground">
+                      {group.items.length}
+                    </span>
+                  </div>
+                  {group.items.length === 0 ? (
+                    <p className="py-1 text-[12px] text-muted-foreground">Nothing due</p>
+                  ) : (
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      {group.items.slice(0, 4).map((task) => {
+                        const assigneeInit = initialsOf(
+                          task.assignee_name || user?.name || 'EL',
+                          task.assignee_email || user?.email || '',
+                        );
+                        return (
+                          <Link
+                            key={task.id}
+                            to="/tasks"
+                            title={task.title}
+                            className="flex h-[30px] min-w-0 items-center gap-2 rounded-[6px] px-1.5 text-[12.5px] transition-colors hover:bg-surface-subtle"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="studio-pill-dot"
+                              style={{ backgroundColor: taskDotColor(task) }}
+                            />
+                            <span className="min-w-0 flex-1 truncate text-foreground">
+                              {task.title}
+                            </span>
+                            <PriorityBars priority={task.priority} />
+                            <span
+                              title={task.assignee_name || 'Assigned'}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle text-[9.5px] font-semibold text-heading"
+                            >
+                              {assigneeInit}
+                            </span>
+                          </Link>
+                        );
+                      })}
+                      {group.items.length > 4 ? (
+                        <Link
+                          to="/tasks"
+                          className="pl-4 pt-0.5 text-[11.5px] text-muted-foreground hover:text-heading"
+                        >
+                          +{group.items.length - 4} more
+                        </Link>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Panel 3: Recent activity */}
+          <section className="studio-panel" aria-labelledby="h-recent-activity">
+            <div className="studio-panel-h">
+              <h2 id="h-recent-activity">Recent activity</h2>
+              <Link
+                to="/chat"
+                className="ml-auto inline-flex h-7 items-center rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+              >
+                View all
+              </Link>
+            </div>
+
+            <div className="studio-panel-b">
+              {recentFeed.length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">
+                  Workspace activity from messages, drafts, and pipeline updates will appear here.
+                </p>
+              ) : (
+                <div className="studio-feed-lined">
+                  {recentFeed.map((entry) => (
+                    <Link
+                      key={entry.id}
+                      to={entry.href}
+                      className="studio-feed-item group rounded-[6px] px-1 transition-colors hover:bg-surface-subtle"
+                    >
+                      <span className="relative z-[1] mt-0.5 inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border border-border bg-card text-[9.5px] font-semibold text-heading">
+                        {entry.initials}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-[12.5px] leading-snug text-muted-foreground">
+                          <span className="font-medium text-heading">{entry.actor}</span>{' '}
+                          {entry.action}{' '}
+                          <span className="font-medium text-foreground group-hover:underline">
+                            {entry.subject}
+                          </span>
+                        </p>
+                      </div>
+                      <span className="shrink-0 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                        {formatCompactRelative(entry.occurredAt, mountedAtRef.current)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       </div>
 
-      {/* Rain Intelligence Pure-SVG Visuals */}
-      {canCrm &&
-      ((aggregatesQuery.data?.length ?? 0) > 0 || (companiesQuery.data?.length ?? 0) > 0) ? (
-        <section aria-label="Rain Intelligence Telemetry" className="grid gap-6">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-heading">
-                Rain Revenue Telemetry
-              </h2>
-              <p className="text-xs text-ardoise dark:text-muted-foreground">
-                Live pipeline stage conversion, ICP account constellation, and 12-week GTM cadence.
-              </p>
+      {/* 4. Collapsible Hairline Analytics Row */}
+      {hasTelemetryData ? (
+        <section className="studio-panel" aria-labelledby="h-rain-telemetry">
+          <div className="studio-panel-h">
+            <h2 id="h-rain-telemetry">Pipeline conversion &amp; activity cadence</h2>
+            <div className="ml-auto flex items-center gap-1.5">
+              <Link
+                to="/gtm/crm"
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+              >
+                <span>Open CRM</span>
+                <ArrowUpRight className="size-3" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                aria-expanded={analyticsExpanded}
+                onClick={() => setAnalyticsExpanded((prev) => !prev)}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading"
+              >
+                <span>{analyticsExpanded ? 'Hide' : 'Show'}</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn(
+                    'size-3.5 transition-transform duration-150',
+                    analyticsExpanded && 'rotate-180',
+                  )}
+                />
+              </button>
             </div>
-            <Link
-              to="/gtm/crm"
-              className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
-            >
-              <span>Inspect Org Charts &amp; Pipeline</span>
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Link>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <RainFunnelChart
-              title="Pipeline Stage Conversion"
-              subtitle="Live stage distribution and pass-through rates"
-              stages={(() => {
-                const STAGE_ORDER = ['new', 'talking', 'meeting_booked', 'sql', 'proposal', 'won'];
-                const byStage = new Map<
-                  string,
-                  { count: number; parts: string[] }
-                >();
-                for (const row of aggregatesQuery.data ?? []) {
-                  const key = row.stage.trim().toLowerCase();
-                  const cur = byStage.get(key) ?? { count: 0, parts: [] };
-                  cur.count += row.deal_count;
-                  cur.parts.push(formatMinorMoney(row.total_amount_minor, row.currency));
-                  byStage.set(key, cur);
-                }
-                return [...byStage.entries()]
-                  .sort(([a], [b]) => {
-                    const ia = STAGE_ORDER.indexOf(a);
-                    const ib = STAGE_ORDER.indexOf(b);
-                    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-                  })
-                  .map(([stage, info]) => ({
-                    key: stage,
-                    label: stage
-                      .split(/[_\s-]+/)
-                      .filter(Boolean)
-                      .map((w) =>
-                        w === 'sql' ? 'SQL' : `${w.charAt(0).toUpperCase()}${w.slice(1)}`,
-                      )
-                      .join(' '),
-                    count: info.count,
-                    valueLabel: info.parts.join(' + '),
+          {analyticsExpanded ? (
+            <div className="grid gap-4 border-t border-divider p-3.5 lg:grid-cols-2">
+              <RainFunnelChart
+                title="Pipeline Stage Conversion"
+                subtitle="Live stage distribution and pass-through rates"
+                className="rounded-[8px] border-border"
+                stages={(() => {
+                  const STAGE_ORDER = ['new', 'talking', 'meeting_booked', 'sql', 'proposal', 'won'];
+                  const byStage = new Map<string, { count: number; parts: string[] }>();
+                  for (const row of aggregatesQuery.data ?? []) {
+                    const key = row.stage.trim().toLowerCase();
+                    const cur = byStage.get(key) ?? { count: 0, parts: [] };
+                    cur.count += row.deal_count;
+                    cur.parts.push(formatMinorMoney(row.total_amount_minor, row.currency));
+                    byStage.set(key, cur);
+                  }
+                  return [...byStage.entries()]
+                    .sort(([a], [b]) => {
+                      const ia = STAGE_ORDER.indexOf(a);
+                      const ib = STAGE_ORDER.indexOf(b);
+                      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+                    })
+                    .map(([stage, info]) => ({
+                      key: stage,
+                      label: formatStageMeta(stage).label,
+                      count: info.count,
+                      valueLabel: info.parts.join(' + '),
+                    }));
+                })()}
+              />
+
+              <RainActivityHeatmap
+                title="12-Week Revenue & Outreach Cadence"
+                subtitle="Compiled from live deals, outbound drafts, and buyer replies"
+                className="rounded-[8px] border-border"
+                days={(() => {
+                  const byDate = new Map<string, number>();
+                  const bump = (iso: string | null | undefined) => {
+                    if (!iso || iso.length < 10) return;
+                    const key = iso.slice(0, 10);
+                    byDate.set(key, (byDate.get(key) ?? 0) + 1);
+                  };
+                  for (const deal of dealsQuery.data ?? []) bump(deal.updated_at || deal.created_at);
+                  for (const draft of outboxQuery.data ?? []) bump(draft.created_at);
+                  for (const thread of inboxQuery.data ?? []) bump(thread.last_message_at);
+                  for (const contact of contactsQuery.data ?? []) {
+                    bump(contact.updated_at || contact.created_at);
+                  }
+                  return [...byDate.entries()].map(([date, count]) => ({
+                    date,
+                    count,
+                    detail: `${count} live GTM event${count === 1 ? '' : 's'}`,
                   }));
-              })()}
-            />
-
-            <RainScoreConstellation
-              title="Account Fit Constellation"
-              subtitle="Higher-scoring ICP accounts orbit closer to the Rain core"
-              centerLabel="Rain ICP"
-              accounts={(companiesQuery.data ?? []).slice(0, 18).map((co) => ({
-                id: co.id,
-                name: co.name,
-                score: typeof co.fit_score === 'number' ? co.fit_score : 72,
-                sector: co.industry || 'Enterprise',
-                detail: co.primary_domain || undefined,
-              }))}
-            />
-          </div>
-
-          <RainActivityHeatmap
-            title="12-Week Revenue & Outreach Cadence"
-            subtitle="Compiled from live deals, outbound drafts, and buyer replies"
-            days={(() => {
-              const byDate = new Map<string, number>();
-              const bump = (iso: string | null | undefined) => {
-                if (!iso || iso.length < 10) return;
-                const key = iso.slice(0, 10);
-                byDate.set(key, (byDate.get(key) ?? 0) + 1);
-              };
-              for (const deal of dealsQuery.data ?? []) bump(deal.updated_at || deal.created_at);
-              for (const draft of outboxQuery.data ?? []) bump(draft.created_at);
-              for (const thread of inboxQuery.data ?? []) bump(thread.last_message_at);
-              for (const contact of contactsQuery.data ?? []) bump(contact.updated_at || contact.created_at);
-              return [...byDate.entries()].map(([date, count]) => ({
-                date,
-                count,
-                detail: `${count} live GTM event${count === 1 ? '' : 's'}`,
-              }));
-            })()}
-          />
+                })()}
+              />
+            </div>
+          ) : null}
         </section>
       ) : null}
 
       {/* Quiet Footer Utility Bar */}
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-ardoise dark:text-muted-foreground">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={clearSampleMutation.isPending}
             onClick={() => clearSampleMutation.mutate()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
           >
-            <Trash2 className="size-3.5" aria-hidden="true" />
+            <Trash2 className="size-3 text-muted-foreground" aria-hidden="true" />
             <span>Clear sample data</span>
           </button>
           <button
             type="button"
             disabled={resetWorkspaceMutation.isPending}
             onClick={() => resetWorkspaceMutation.mutate()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
           >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
+            <RotateCcw className="size-3 text-muted-foreground" aria-hidden="true" />
             <span>Reload starter workspace</span>
           </button>
         </div>
-        <Link
-          to={libraryHref}
-          className="inline-flex items-center gap-1 font-medium text-link hover:underline"
-        >
-          <span>Videos &amp; Proof Library</span>
-          <ArrowRight className="size-3.5" aria-hidden="true" />
-        </Link>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Link to="/gtm/skills" className="hover:text-heading hover:underline">
+            {activeSkills.length} Rain playbooks · {formatRoyaltiesUsd(totalRoyaltyMicrocents)}
+          </Link>
+          <span aria-hidden="true" className="text-border-strong">
+            ·
+          </span>
+          <span className="tabular-nums">
+            {landingCount} pages · {envelopeCount} agreements
+          </span>
+          <span aria-hidden="true" className="text-border-strong">
+            ·
+          </span>
+          <Link
+            to={libraryHref}
+            className="inline-flex items-center gap-1 font-medium text-link hover:underline"
+          >
+            <span>Videos &amp; Proof Library</span>
+            <ArrowRight className="size-3" aria-hidden="true" />
+          </Link>
+        </div>
       </footer>
     </div>
   );

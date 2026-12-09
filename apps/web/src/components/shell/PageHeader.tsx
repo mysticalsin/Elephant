@@ -31,21 +31,21 @@ export function PageHeader({ title, description, actions, level = 1, titleRef }:
     };
   }, [title]);
   return (
-    <header className="mb-8 flex min-w-0 max-w-full flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <header className="mb-5 flex min-w-0 max-w-full flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         <Title
           ref={titleRef}
           tabIndex={titleRef ? -1 : undefined}
-          className="min-w-0 break-words text-3xl leading-tight [overflow-wrap:anywhere] sm:text-4xl"
+          className="min-w-0 break-words text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading [overflow-wrap:anywhere]"
         >
           {title}
         </Title>
         {description ? (
-          <p className="mt-2 max-w-2xl text-base text-muted-foreground">{description}</p>
+          <p className="mt-1 max-w-2xl text-[13.5px] text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">{actions}</div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>
       ) : null}
     </header>
   );

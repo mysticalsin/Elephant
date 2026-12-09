@@ -160,7 +160,7 @@ export function PrivacyNoticeFull({
           When you sign a document through Elephant Sign, we store your signer name, email address,
           signature mark (drawn, typed, or uploaded), completed field values, the document SHA-256
           digest, a shortened IP prefix, your browser user agent, your electronic consent record,
-          and a timestamped legal audit certificate sealing the signed agreement.
+          and a timestamped legal audit record sealing the signed agreement.
         </p>
       </Section>
       <Section title="Public Booking">

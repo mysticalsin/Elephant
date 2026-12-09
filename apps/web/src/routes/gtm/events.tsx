@@ -41,7 +41,6 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -315,21 +314,39 @@ function signalTierLabel(raw: string | null | undefined): string {
   return match?.label ?? 'Publicly Attending';
 }
 
+function signalTierDotClass(raw: string | null | undefined): string {
+  const canonical = normalizeSignalTier(raw);
+  switch (canonical) {
+    case 'confirmed_speaker':
+      return 'bg-[var(--studio-green)]';
+    case 'sponsor':
+      return 'bg-[var(--studio-teal)]';
+    case 'side_event_host':
+      return 'bg-[var(--studio-amber)]';
+    case 'crm_target_overlap':
+      return 'bg-primary';
+    case 'prior_alumni':
+      return 'bg-[var(--studio-gray)]';
+    default:
+      return 'bg-[var(--studio-blue)]';
+  }
+}
+
 function signalTierBadgeClass(raw: string | null | undefined): string {
   const canonical = normalizeSignalTier(raw);
   switch (canonical) {
     case 'confirmed_speaker':
-      return 'border-emerald-300/80 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200';
+      return 'border-primary/25 bg-success-soft/70 text-success-text';
     case 'sponsor':
-      return 'border-teal-300/80 bg-teal-50 text-teal-800 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-200';
+      return 'border-teal-300/60 bg-teal-50/70 text-teal-800 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-200';
     case 'side_event_host':
-      return 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200';
+      return 'border-eclaircie/50 bg-warning-soft/80 text-warning-text';
     case 'crm_target_overlap':
-      return 'border-averse/25 bg-pousse-soft text-averse';
+      return 'border-primary/30 bg-pousse-soft/65 text-heading dark:bg-primary/15 dark:text-primary';
     case 'prior_alumni':
-      return 'border-stone-300 bg-stone-100 text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300';
+      return 'border-border bg-surface-subtle text-muted-foreground';
     default:
-      return 'border-border bg-bruine/75 text-averse dark:bg-muted dark:text-foreground';
+      return 'border-border bg-card text-foreground';
   }
 }
 
@@ -343,18 +360,32 @@ function buyingRoleLabel(raw: string | null | undefined): string {
     .join(' ');
 }
 
+function buyingRoleDotClass(raw: string | null | undefined): string {
+  const key = (raw ?? '').toLowerCase();
+  if (key.includes('economic') || key.includes('decision') || key.includes('exec')) {
+    return 'bg-primary';
+  }
+  if (key.includes('champion')) {
+    return 'bg-[var(--studio-green)]';
+  }
+  if (key.includes('technical') || key.includes('eval')) {
+    return 'bg-[var(--studio-teal)]';
+  }
+  return 'bg-[var(--studio-gray)]';
+}
+
 function buyingRoleBadgeClass(raw: string | null | undefined): string {
   const key = (raw ?? '').toLowerCase();
   if (key.includes('economic') || key.includes('decision') || key.includes('exec')) {
-    return 'bg-averse text-pousse';
+    return 'border-primary/30 bg-success-soft/60 text-heading dark:text-primary';
   }
   if (key.includes('champion')) {
-    return 'bg-emerald-700 text-white';
+    return 'border-primary/25 bg-card text-success-text';
   }
   if (key.includes('technical') || key.includes('eval')) {
-    return 'bg-teal-700 text-white';
+    return 'border-border bg-card text-foreground';
   }
-  return 'bg-bruine text-averse dark:bg-muted dark:text-foreground';
+  return 'border-border bg-surface-subtle text-muted-foreground';
 }
 
 function getProspectFitScore(p: EventProspectRecord): number {
@@ -423,43 +454,60 @@ function isProspectInCrm(p: EventProspectRecord): boolean {
 }
 
 function fitScoreToneClass(score: number): string {
-  if (score >= 85) return 'bg-pousse text-averse';
-  if (score >= 70) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200';
-  if (score >= 55) return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200';
-  return 'bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300';
+  if (score >= 85) return 'border-primary/30 bg-success-soft text-success-text';
+  if (score >= 70) return 'border-border bg-card text-heading';
+  if (score >= 55) return 'border-eclaircie/45 bg-warning-soft text-warning-text';
+  return 'border-border bg-surface-subtle text-muted-foreground';
+}
+
+function statusDotClass(status: string): string {
+  switch (status) {
+    case 'won':
+      return 'bg-[var(--studio-green)]';
+    case 'pilot_sent':
+      return 'bg-[var(--studio-teal)]';
+    case 'met_onsite':
+      return 'bg-[var(--studio-green)]';
+    case 'meeting_booked':
+      return 'bg-primary';
+    case 'outreach_queued':
+      return 'bg-[var(--studio-amber)]';
+    case 'shortlisted':
+      return 'bg-[var(--studio-blue)]';
+    default:
+      return 'bg-[var(--studio-gray)]';
+  }
 }
 
 function statusPillClass(status: string): string {
   switch (status) {
     case 'won':
-      return 'bg-emerald-700 text-white';
-    case 'pilot_sent':
-      return 'bg-teal-700 text-white';
     case 'met_onsite':
-      return 'bg-pousse text-averse';
+      return 'border-primary/30 bg-success-soft/75 text-success-text';
+    case 'pilot_sent':
     case 'meeting_booked':
-      return 'bg-pousse-soft text-averse';
+      return 'border-primary/25 bg-card text-heading';
     case 'outreach_queued':
-      return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200';
+      return 'border-eclaircie/50 bg-warning-soft/75 text-warning-text';
     case 'shortlisted':
-      return 'bg-averse text-white';
+      return 'border-border-strong bg-card text-heading';
     default:
-      return 'bg-bruine text-averse dark:bg-muted dark:text-foreground';
+      return 'border-border bg-surface-subtle text-muted-foreground';
   }
 }
 
 function rsvpBadgeClass(status: string): string {
   switch (status) {
     case 'confirmed':
-      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200';
+      return 'border-primary/30 bg-success-soft text-success-text';
     case 'invited':
-      return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200';
+      return 'border-eclaircie/50 bg-warning-soft text-warning-text';
     case 'waitlist':
-      return 'bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300';
+      return 'border-border bg-surface-subtle text-muted-foreground';
     case 'declined':
-      return 'bg-danger-soft text-danger';
+      return 'border-danger/30 bg-danger-soft text-danger';
     default:
-      return 'bg-bruine text-averse';
+      return 'border-border bg-surface-subtle text-foreground';
   }
 }
 
@@ -1542,27 +1590,27 @@ export default function GtmEventsPage() {
     roi?.roi_multiple ?? (roiBudgetMinor > 0 ? roiPipelineMinor / roiBudgetMinor : 0);
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-5 pb-10">
       {/* Top Command Header */}
       <PageHeader
         title="Event Planning"
         description="Reverse-engineer conference attendees from live web signals, coordinate on-site collisions & VIP dinners, and close deals in bespoke Rain Proof Rooms."
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => handleSelectTab('intel')}
               title={webIntelPill.subtext}
               className={cn(
-                'inline-flex flex-col items-start rounded-2xl border px-3.5 py-1.5 text-left transition-opacity hover:opacity-90',
+                'inline-flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left transition-opacity hover:opacity-90',
                 webIntelPill.pillClass,
               )}
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                <span className={cn('size-2 rounded-full', webIntelPill.dotClass)} aria-hidden="true" />
-                {webIntelPill.label}
+              <span className={cn('size-1.5 shrink-0 rounded-full', webIntelPill.dotClass)} aria-hidden="true" />
+              <span className="text-xs font-medium">{webIntelPill.label}</span>
+              <span className="hidden font-mono text-[10.5px] opacity-75 xl:inline">
+                {webIntelPill.subtext}
               </span>
-              <span className="font-mono text-[10px] opacity-80">{webIntelPill.subtext}</span>
             </button>
 
             <Button
@@ -1589,112 +1637,93 @@ export default function GtmEventsPage() {
 
       <GtmCoreStatusBanner errors={errors} />
 
-      {/* Portfolio KPI Strip (4 Crisp Executive Metric Cards) */}
-      <section aria-label="Event portfolio metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="flex flex-col justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
-              Events &amp; Buyers Radar
-            </p>
-            <span className="inline-flex size-9 items-center justify-center rounded-2xl bg-averse text-pousse">
-              <CalendarRange className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className="font-mono text-2xl font-bold tabular-nums text-heading">
-              {portfolioKpis.totalEvents}{' '}
-              <span className="text-sm font-normal text-muted-foreground">events</span>
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <span className="font-semibold text-heading tabular-nums">
-                {portfolioKpis.totalProspects}
-              </span>{' '}
-              reverse-engineered target buyers
-            </p>
-          </div>
+      {/* Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="Event portfolio metrics" className="studio-stats">
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <CalendarRange className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Events &amp; Buyers</span>
+          </p>
+          <p className="studio-stat-v">
+            {portfolioKpis.totalEvents}{' '}
+            <span className="text-xs font-normal text-muted-foreground">events</span>
+          </p>
+          <p className="studio-stat-d">
+            <span className="font-medium text-heading tabular-nums">
+              {portfolioKpis.totalProspects}
+            </span>{' '}
+            reverse-engineered target buyers
+          </p>
         </article>
 
-        <article className="flex flex-col justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <article className="studio-stat">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
-              Meeting SLA Pace
+            <p className="studio-stat-k">
+              <Target className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Meeting SLA Pace</span>
             </p>
-            <Badge
-              tone={portfolioKpis.slaPct >= 75 ? 'success' : portfolioKpis.slaPct >= 40 ? 'warning' : 'neutral'}
-              className="rounded-[6px] font-mono text-[0.65rem]"
+            <span
+              className={cn(
+                'studio-pill font-mono text-[10.5px] tabular-nums',
+                portfolioKpis.slaPct >= 75
+                  ? 'border-primary/25 bg-success-soft/75 text-success-text'
+                  : portfolioKpis.slaPct >= 40
+                    ? 'border-eclaircie/50 bg-warning-soft/75 text-warning-text'
+                    : '',
+              )}
             >
               {portfolioKpis.slaPct}% of goal
-            </Badge>
+            </span>
           </div>
-          <div className="space-y-2">
-            <p className="font-mono text-2xl font-bold tabular-nums text-heading">
-              {portfolioKpis.totalBooked}{' '}
-              <span className="text-sm font-normal text-muted-foreground">
-                / {portfolioKpis.totalTarget} booked
-              </span>
-            </p>
+          <p className="studio-stat-v">
+            {portfolioKpis.totalBooked}{' '}
+            <span className="text-xs font-normal text-muted-foreground">
+              / {portfolioKpis.totalTarget} booked
+            </span>
+          </p>
+          <div
+            role="progressbar"
+            aria-label="Portfolio meeting booking pace"
+            aria-valuenow={portfolioKpis.slaPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle"
+          >
             <div
-              role="progressbar"
-              aria-label="Portfolio meeting booking pace"
-              aria-valuenow={portfolioKpis.slaPct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="h-2 w-full overflow-hidden rounded-full bg-bruine dark:bg-muted"
-            >
-              <div
-                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                style={{ width: `${portfolioKpis.slaPct}%` }}
-              />
-            </div>
+              className="h-full rounded-full bg-primary transition-all duration-300"
+              style={{ width: `${portfolioKpis.slaPct}%` }}
+            />
           </div>
         </article>
 
-        <article className="flex flex-col justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
-              Event-Influenced Pipeline
-            </p>
-            <span className="inline-flex size-9 items-center justify-center rounded-2xl bg-pousse-soft text-averse">
-              <TrendingUp className="size-4" aria-hidden="true" />
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <TrendingUp className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Event-Influenced Pipeline</span>
+          </p>
+          <p className="studio-stat-v">{formatUsdMinor(portfolioKpis.totalPipelineMinor)}</p>
+          <p className="studio-stat-d">
+            Budget committed:{' '}
+            <span className="font-mono font-medium tabular-nums text-heading">
+              {formatUsdMinor(portfolioKpis.totalBudgetMinor)}
             </span>
-          </div>
-          <div>
-            <p className="font-mono text-2xl font-bold tabular-nums text-heading">
-              {formatUsdMinor(portfolioKpis.totalPipelineMinor)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Budget committed:{' '}
-              <span className="font-mono font-medium text-heading">
-                {formatUsdMinor(portfolioKpis.totalBudgetMinor)}
-              </span>
-            </p>
-          </div>
+          </p>
         </article>
 
-        <article className="flex flex-col justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
-              Blended Event ROI
-            </p>
-            <span className="inline-flex size-9 items-center justify-center rounded-2xl bg-eclaircie-soft text-averse">
-              <Award className="size-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className="font-mono text-2xl font-bold tabular-nums text-heading">
-              {portfolioKpis.roiMultiple.toFixed(1)}x
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Pipeline-to-spend attribution across all events
-            </p>
-          </div>
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Award className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Blended Event ROI</span>
+          </p>
+          <p className="studio-stat-v">{portfolioKpis.roiMultiple.toFixed(1)}x</p>
+          <p className="studio-stat-d">Pipeline-to-spend attribution across all events</p>
         </article>
       </section>
 
       {/* Event Selector Rail */}
-      <section aria-label="Event selector" className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+      <section aria-label="Event selector" className="space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
             Active Conference Portfolio ({events.length})
           </p>
           <button
@@ -1709,12 +1738,12 @@ export default function GtmEventsPage() {
 
         {eventsListQuery.isLoading ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Skeleton className="h-24 rounded-2xl" />
-            <Skeleton className="h-24 rounded-2xl" />
-            <Skeleton className="h-24 rounded-2xl" />
+            <Skeleton className="h-24 rounded-[10px]" />
+            <Skeleton className="h-24 rounded-[10px]" />
+            <Skeleton className="h-24 rounded-[10px]" />
           </div>
         ) : events.length === 0 ? (
-          <div className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          <div className="studio-panel p-6">
             <EmptyState
               icon={CalendarRange}
               title="No conferences planned yet"
@@ -1734,7 +1763,7 @@ export default function GtmEventsPage() {
             />
           </div>
         ) : (
-          <div className="flex gap-3 overflow-x-auto pb-1">
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
             {events.map((ev) => {
               const selected = ev.id === effectiveEventId;
               const booked = ev.meetings_booked ?? 0;
@@ -1743,10 +1772,10 @@ export default function GtmEventsPage() {
                 <div
                   key={ev.id}
                   className={cn(
-                    'group relative flex min-w-[270px] max-w-[320px] shrink-0 flex-col justify-between gap-2.5 rounded-2xl border p-4 text-left transition-all',
+                    'group relative flex min-w-[264px] max-w-[310px] shrink-0 flex-col justify-between gap-2 rounded-[10px] border bg-card p-3.5 text-left transition-colors',
                     selected
-                      ? 'border-averse bg-averse text-white shadow-card'
-                      : 'border-border bg-card text-foreground hover:border-averse/45',
+                      ? 'border-primary ring-1 ring-primary/25'
+                      : 'border-border hover:border-border-strong hover:bg-surface-subtle/50',
                   )}
                 >
                   <button
@@ -1755,32 +1784,28 @@ export default function GtmEventsPage() {
                     className="flex flex-1 flex-col gap-2 text-left"
                   >
                     <div className="flex items-start justify-between gap-2 pr-6">
-                      <p
-                        className={cn(
-                          'line-clamp-1 font-display text-sm font-bold',
-                          selected ? 'text-white' : 'text-heading',
-                        )}
-                      >
-                        {ev.name}
-                      </p>
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        {selected ? (
+                          <span
+                            className="size-2 shrink-0 rounded-full bg-[var(--studio-green)]"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        <span className="line-clamp-1 font-display text-[13.5px] font-semibold text-heading">
+                          {ev.name}
+                        </span>
+                      </span>
                       <span
                         className={cn(
-                          'shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase',
-                          selected
-                            ? 'bg-pousse text-averse'
-                            : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+                          'studio-pill shrink-0 font-mono text-[10px] uppercase',
+                          selected && 'border-primary/25 bg-success-soft/70 text-success-text',
                         )}
                       >
                         {ev.status || 'planning'}
                       </span>
                     </div>
 
-                    <div
-                      className={cn(
-                        'flex flex-wrap items-center gap-x-3 gap-y-1 text-xs',
-                        selected ? 'text-white/75' : 'text-muted-foreground',
-                      )}
-                    >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="size-3" aria-hidden="true" />
                         {ev.city}
@@ -1792,11 +1817,11 @@ export default function GtmEventsPage() {
                       </span>
                     </div>
 
-                    <div className="mt-0.5 flex items-center justify-between gap-2 border-t border-current/10 pt-2 font-mono text-[11px]">
-                      <span className={selected ? 'text-pousse' : 'text-emerald-700 dark:text-pousse'}>
+                    <div className="mt-0.5 flex items-center justify-between gap-2 border-t border-divider pt-2 font-mono text-[11px] tabular-nums">
+                      <span className="font-medium text-primary">
                         {booked}/{target} mtgs
                       </span>
-                      <span className={selected ? 'text-white/70' : 'text-ardoise'}>
+                      <span className="text-muted-foreground">
                         {ev.prospects_count ?? 0} buyers
                       </span>
                     </div>
@@ -1810,12 +1835,7 @@ export default function GtmEventsPage() {
                       event.stopPropagation();
                       setDeleteConfirmEvent(ev);
                     }}
-                    className={cn(
-                      'absolute right-2.5 top-2.5 inline-flex size-7 items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
-                      selected
-                        ? 'text-white/60 hover:bg-white/10 hover:text-white'
-                        : 'text-ardoise hover:bg-danger-soft hover:text-danger',
-                    )}
+                    className="absolute right-2 top-2 inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
@@ -1828,54 +1848,54 @@ export default function GtmEventsPage() {
 
       {/* Active Event 6-Tab Flagship Workspace */}
       <Tabs value={activeTab} onValueChange={handleSelectTab}>
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
           <TabsTrigger value="radar">
-            <Radar className="mr-1.5 size-4" aria-hidden="true" />
-            Command &amp; Attendee Radar
+            <Radar className="mr-1.5 size-3.5" aria-hidden="true" />
+            Attendee Radar
             {prospects.length > 0 ? (
-              <span className="ml-1.5 rounded-full bg-pousse px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+              <span className="ml-1.5 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.2 font-mono text-[10px] font-medium tabular-nums text-heading">
                 {prospects.length}
               </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="sequences">
-            <Send className="mr-1.5 size-4" aria-hidden="true" />
-            Sequences &amp; Meeting SLA
+            <Send className="mr-1.5 size-3.5" aria-hidden="true" />
+            Sequences &amp; SLA
           </TabsTrigger>
           <TabsTrigger value="sessions">
-            <Clock className="mr-1.5 size-4" aria-hidden="true" />
-            Agenda &amp; Booth Collisions
+            <Clock className="mr-1.5 size-3.5" aria-hidden="true" />
+            Collisions
             {sessions.length > 0 ? (
-              <span className="ml-1.5 rounded-full bg-bruine px-1.5 py-0.5 font-mono text-[10px] font-semibold text-averse dark:bg-muted dark:text-foreground">
+              <span className="ml-1.5 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.2 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
                 {sessions.length}
               </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="dinners">
-            <Utensils className="mr-1.5 size-4" aria-hidden="true" />
-            VIP Dinners &amp; Side-Events
+            <Utensils className="mr-1.5 size-3.5" aria-hidden="true" />
+            VIP Dinners
             {dinners.length > 0 ? (
-              <span className="ml-1.5 rounded-full bg-eclaircie-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+              <span className="ml-1.5 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.2 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
                 {dinners.length}
               </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="proof">
-            <Globe className="mr-1.5 size-4" aria-hidden="true" />
-            Event Proof Room &amp; Closing
+            <Globe className="mr-1.5 size-3.5" aria-hidden="true" />
+            Proof Room
           </TabsTrigger>
           <TabsTrigger value="intel">
-            <BarChart3 className="mr-1.5 size-4" aria-hidden="true" />
-            Live Web Intel &amp; Event ROI
+            <BarChart3 className="mr-1.5 size-3.5" aria-hidden="true" />
+            Web Intel &amp; ROI
           </TabsTrigger>
         </TabsList>
 
         {/* ================================================================= */}
         {/* TAB 1: COMMAND & ATTENDEE RADAR                                   */}
         {/* ================================================================= */}
-        <TabsContent value="radar" className="mt-5 space-y-6">
+        <TabsContent value="radar" className="mt-4 space-y-4">
           {!activeEvent ? (
-            <div className="rounded-3xl border border-border bg-card p-8 text-center">
+            <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
                 Select or create an event above to launch the Attendee Radar.
               </p>
@@ -1883,24 +1903,24 @@ export default function GtmEventsPage() {
           ) : (
             <>
               {/* Active Event Metadata Strip */}
-              <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-3.5 shadow-xs">
+              <section className="studio-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                  <span className="font-display text-base font-bold text-heading">
+                  <span className="font-display text-sm font-semibold text-heading">
                     {activeEvent.name}
                   </span>
                   <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <MapPin className="size-3.5 text-emerald-700" aria-hidden="true" />
+                    <MapPin className="size-3.5 text-primary" aria-hidden="true" />
                     {activeEvent.venue ? `${activeEvent.venue}, ` : ''}
                     {activeEvent.city}
                   </span>
                   <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <Calendar className="size-3.5 text-emerald-700" aria-hidden="true" />
+                    <Calendar className="size-3.5 text-primary" aria-hidden="true" />
                     {formatDateRange(activeEvent.start_date, activeEvent.end_date)}
                   </span>
                   {activeEvent.booth_number ? (
-                    <Badge tone="success" className="font-mono text-[11px]">
+                    <span className="studio-pill border-primary/25 bg-success-soft/75 font-mono text-[11px] text-success-text">
                       Booth {activeEvent.booth_number}
-                    </Badge>
+                    </span>
                   ) : null}
                 </div>
 
@@ -1910,7 +1930,7 @@ export default function GtmEventsPage() {
                       href={safeHttpUrl(activeEvent.website_url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-bruine/55 px-3 py-1 text-xs font-medium text-averse transition-colors hover:bg-bruine dark:bg-muted dark:text-foreground"
+                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
                     >
                       <Globe className="size-3" aria-hidden="true" />
                       Website
@@ -1922,7 +1942,7 @@ export default function GtmEventsPage() {
                       href={safeHttpUrl(activeEvent.luma_url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-bruine/55 px-3 py-1 text-xs font-medium text-averse transition-colors hover:bg-bruine dark:bg-muted dark:text-foreground"
+                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
                     >
                       <Compass className="size-3" aria-hidden="true" />
                       Luma Hub
@@ -1935,22 +1955,18 @@ export default function GtmEventsPage() {
               {/* Autonomous 6-Channel Reverse-Engineering Panel */}
               <section
                 aria-label="Autonomous 6-Channel Attendee Reverse-Engineering"
-                className="relative overflow-hidden rounded-3xl border border-averse-mid/60 bg-averse p-6 text-white shadow-card"
+                className="studio-panel border-t-2 border-t-primary p-5"
               >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-pousse/10 blur-3xl"
-                />
-                <div className="relative space-y-5">
+                <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="max-w-2xl space-y-1.5">
-                      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-pousse">
+                    <div className="max-w-2xl space-y-1">
+                      <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-primary">
                         LIVE WEB INTELLIGENCE (MONID FREE TIER) · 6-CHANNEL RADAR
                       </p>
-                      <h2 className="font-display text-xl font-bold tracking-tight text-white sm:text-2xl">
+                      <h2 className="font-display text-lg font-semibold tracking-tight text-heading">
                         Autonomous Attendee Reverse-Engineering
                       </h2>
-                      <p className="text-xs leading-relaxed text-white/75 sm:text-sm">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
                         Triangulate confirmed speakers, sponsors, social attendance announcements,
                         Luma side-event hosts, prior alumni, and Elephant CRM overlap with verbatim
                         evidence quotes.
@@ -1961,12 +1977,12 @@ export default function GtmEventsPage() {
                       type="button"
                       disabled={reverseEngineerMutation.isPending}
                       onClick={() => void handleRunReverseEngineer()}
-                      className="inline-flex h-11 items-center gap-2 rounded-full bg-pousse px-5 text-sm font-bold text-averse shadow-sm transition-all hover:bg-pousse/90 disabled:opacity-60"
+                      className="inline-flex h-9 items-center gap-2 rounded-[6px] bg-primary px-4 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:opacity-55"
                     >
                       {reverseEngineerMutation.isPending ? (
-                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                       ) : (
-                        <Radar className="size-4" aria-hidden="true" />
+                        <Radar className="size-3.5" aria-hidden="true" />
                       )}
                       <span>
                         {reverseEngineerMutation.isPending
@@ -1977,7 +1993,7 @@ export default function GtmEventsPage() {
                   </div>
 
                   {/* 6 Discovery Channel Toggles */}
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {DISCOVERY_CHANNELS.map((ch) => {
                       const active = selectedChannels.includes(ch.id);
                       return (
@@ -1987,25 +2003,29 @@ export default function GtmEventsPage() {
                           aria-pressed={active}
                           onClick={() => toggleDiscoveryChannel(ch.id)}
                           className={cn(
-                            'flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors',
+                            'flex items-start gap-2.5 rounded-[8px] border p-2.5 text-left transition-colors',
                             active
-                              ? 'border-pousse/70 bg-pousse/12 text-white'
-                              : 'border-white/12 bg-white/5 text-white/65 hover:border-white/25 hover:text-white',
+                              ? 'border-primary/45 bg-success-soft/45 text-heading dark:bg-primary/10'
+                              : 'border-border bg-surface-sunken text-muted-foreground hover:border-border-strong hover:text-foreground',
                           )}
                         >
                           <span
                             className={cn(
-                              'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded border text-[10px]',
+                              'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border text-[10px]',
                               active
-                                ? 'border-pousse bg-pousse text-averse'
-                                : 'border-white/30 bg-transparent',
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border-strong bg-card',
                             )}
                           >
-                            {active ? <Check className="size-3" aria-hidden="true" /> : null}
+                            {active ? <Check className="size-2.5" aria-hidden="true" /> : null}
                           </span>
                           <span className="min-w-0">
-                            <span className="block text-xs font-semibold">{ch.label}</span>
-                            <span className="block text-[11px] opacity-75">{ch.description}</span>
+                            <span className="block text-xs font-medium text-heading">
+                              {ch.label}
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {ch.description}
+                            </span>
                           </span>
                         </button>
                       );
@@ -2013,7 +2033,7 @@ export default function GtmEventsPage() {
                   </div>
 
                   {/* Optional Angle & Deep Page Extraction Controls */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-3.5">
                     <div className="min-w-[260px] flex-1">
                       <input
                         type="text"
@@ -2021,11 +2041,11 @@ export default function GtmEventsPage() {
                         onChange={(e) => setCustomAngle(e.target.value)}
                         aria-label="Optional custom search angle"
                         placeholder="Optional search angle (e.g. Series B FinTech CROs speaking on AI revenue)..."
-                        className="h-10 w-full rounded-xl border border-white/15 bg-averse-deep/85 px-3.5 text-xs text-white placeholder:text-white/45 focus:border-pousse focus:outline-none"
+                        className="h-8 w-full rounded-[6px] border border-border bg-surface-subtle px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-white/85">
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                       <label className="inline-flex cursor-pointer items-center gap-2">
                         <Switch
                           checked={fetchPages}
@@ -2047,17 +2067,17 @@ export default function GtmEventsPage() {
 
                   {/* Collapsible Autonomous Discovery Trace */}
                   {lastReverseResult ? (
-                    <div className="rounded-2xl border border-white/15 bg-averse-deep/90 p-4">
+                    <div className="rounded-[8px] border border-border bg-surface-sunken p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                          <span className="rounded-full bg-pousse px-2.5 py-0.5 font-mono text-[11px] font-bold text-averse">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="studio-pill border-primary/30 bg-success-soft/75 font-mono text-[10.5px] text-success-text">
                             {formatModeLabel(lastReverseResult.mode)}
                           </span>
-                          <span className="font-mono text-white">
+                          <span className="font-mono text-xs tabular-nums text-heading">
                             +{lastReverseResult.added_count} new · {lastReverseResult.updated_count}{' '}
                             updated · {lastReverseResult.total_prospects} total
                           </span>
-                          <span className="font-mono text-white/65">
+                          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                             {lastReverseResult.duration_ms}ms · Cost{' '}
                             {formatUsdAmount(lastReverseResult.cost_usd)}
                           </span>
@@ -2066,7 +2086,7 @@ export default function GtmEventsPage() {
                         <button
                           type="button"
                           onClick={() => setTraceExpanded((prev) => !prev)}
-                          className="inline-flex items-center gap-1 rounded-full border border-white/15 px-3 py-1 font-mono text-[11px] text-white/80 hover:bg-white/10"
+                          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2.5 font-mono text-[11px] text-foreground hover:bg-surface-subtle"
                         >
                           {traceExpanded ? (
                             <>
@@ -2082,7 +2102,7 @@ export default function GtmEventsPage() {
                       </div>
 
                       {traceExpanded && lastReverseResult.trace.length > 0 ? (
-                        <ul className="mt-3.5 grid gap-2">
+                        <ul className="mt-3 divide-y divide-divider rounded-[8px] border border-border bg-card">
                           {lastReverseResult.trace.map((step: DiscoveryTraceStep, idx: number) => {
                             const resultsCount = step.results_found ?? step.results_count ?? 0;
                             const peopleCount = step.people_extracted ?? step.prospects_extracted ?? 0;
@@ -2092,36 +2112,40 @@ export default function GtmEventsPage() {
                             return (
                               <li
                                 key={`${step.channel}-${idx}`}
-                                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs"
+                                className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 text-xs"
                               >
                                 <div className="min-w-0 flex-1 space-y-1">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-[11px] font-semibold uppercase text-pousse">
+                                    <span className="font-mono text-[11px] font-semibold uppercase text-primary">
                                       {step.label || step.channel}
                                     </span>
                                     <span
                                       className={cn(
-                                        'rounded-md px-1.5 py-0.5 font-mono text-[10px] uppercase',
+                                        'studio-pill font-mono text-[10px] uppercase',
                                         step.status === 'error'
-                                          ? 'bg-danger/30 text-white'
-                                          : 'bg-white/10 text-white/85',
+                                          ? 'border-danger/30 bg-danger-soft text-danger'
+                                          : 'border-border bg-surface-subtle text-muted-foreground',
                                       )}
                                     >
                                       {step.status}
                                     </span>
                                     {note ? (
-                                      <span className="text-[11px] text-white/70">{note}</span>
+                                      <span className="text-[11px] text-muted-foreground">
+                                        {note}
+                                      </span>
                                     ) : null}
                                   </div>
                                   {queryRun ? (
-                                    <p className="truncate font-mono text-[11px] text-white/60">
+                                    <p className="truncate font-mono text-[11px] text-muted-foreground">
                                       Query: {queryRun}
                                     </p>
                                   ) : null}
                                 </div>
-                                <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-white/80">
+                                <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] tabular-nums text-muted-foreground">
                                   <span>{resultsCount} hits</span>
-                                  <span className="text-pousse">{peopleCount} buyers</span>
+                                  <span className="font-medium text-primary">
+                                    {peopleCount} buyers
+                                  </span>
                                   <span>{step.duration_ms ?? 0}ms</span>
                                   <span>{formatUsdAmount(step.cost_usd ?? 0)}</span>
                                 </div>
@@ -2136,14 +2160,11 @@ export default function GtmEventsPage() {
               </section>
 
               {/* Attendee Radar Filter Bar & Table */}
-              <section
-                aria-label="Attendee Radar Table"
-                className="overflow-hidden rounded-3xl border border-border bg-card shadow-(--shadow-card)"
-              >
-                <div className="space-y-4 border-b border-border p-5">
+              <section aria-label="Attendee Radar Table" className="studio-panel overflow-hidden">
+                <div className="space-y-3 border-b border-border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-display text-lg font-bold text-heading">
+                      <h3 className="font-display text-base font-semibold text-heading">
                         Attendee Radar ({filteredProspects.length})
                       </h3>
                       <p className="text-xs text-muted-foreground">
@@ -2155,7 +2176,7 @@ export default function GtmEventsPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="relative">
                         <Search
-                          className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ardoise"
+                          className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                           aria-hidden="true"
                         />
                         <input
@@ -2163,7 +2184,7 @@ export default function GtmEventsPage() {
                           value={prospectQuery}
                           onChange={(e) => setProspectQuery(e.target.value)}
                           placeholder="Filter name, company, quote..."
-                          className="h-9 w-56 rounded-full border border-border bg-background pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                          className="h-8 w-56 rounded-[6px] border border-border bg-surface-subtle pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
                         />
                       </div>
                       <Button
@@ -2178,8 +2199,12 @@ export default function GtmEventsPage() {
                   </div>
 
                   {/* Signal Tier Filter Chips */}
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by signal tier">
-                    <Filter className="mr-1 size-3.5 text-ardoise" aria-hidden="true" />
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Filter by signal tier"
+                  >
+                    <Filter className="mr-0.5 size-3.5 text-muted-foreground" aria-hidden="true" />
                     {SIGNAL_TIER_FILTERS.map((chip) => {
                       const active = signalFilter === chip.id;
                       const count = signalCounts[chip.id];
@@ -2189,17 +2214,17 @@ export default function GtmEventsPage() {
                           type="button"
                           onClick={() => setSignalFilter(chip.id)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                            'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
                             active
-                              ? 'border-averse bg-averse text-white'
-                              : 'border-border bg-bruine/45 text-averse hover:bg-bruine dark:bg-muted/50 dark:text-foreground',
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
                           )}
                         >
                           <span>{chip.label}</span>
                           <span
                             className={cn(
-                              'font-mono text-[10px] tabular-nums',
-                              active ? 'text-pousse' : 'text-ardoise',
+                              'font-mono text-[10.5px] tabular-nums',
+                              active ? 'opacity-85' : 'text-muted-foreground',
                             )}
                           >
                             {count}
@@ -2213,7 +2238,7 @@ export default function GtmEventsPage() {
                   {showAddProspect ? (
                     <form
                       onSubmit={(e) => void handleAddProspect(e)}
-                      className="grid gap-3 rounded-2xl border border-border bg-bruine/35 p-4 dark:bg-muted/25 sm:grid-cols-2 lg:grid-cols-4"
+                      className="grid gap-2.5 rounded-[8px] border border-border bg-surface-sunken p-3.5 sm:grid-cols-2 lg:grid-cols-4"
                     >
                       <input
                         type="text"
@@ -2221,14 +2246,14 @@ export default function GtmEventsPage() {
                         value={newPName}
                         onChange={(e) => setNewPName(e.target.value)}
                         placeholder="Full name *"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <input
                         type="text"
                         value={newPTitle}
                         onChange={(e) => setNewPTitle(e.target.value)}
                         placeholder="Title (e.g. Chief Revenue Officer)"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <input
                         type="text"
@@ -2236,27 +2261,27 @@ export default function GtmEventsPage() {
                         value={newPCompany}
                         onChange={(e) => setNewPCompany(e.target.value)}
                         placeholder="Company *"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <input
                         type="email"
                         value={newPEmail}
                         onChange={(e) => setNewPEmail(e.target.value)}
                         placeholder="Work email (optional)"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <input
                         type="url"
                         value={newPLinkedin}
                         onChange={(e) => setNewPLinkedin(e.target.value)}
                         placeholder="LinkedIn URL (optional)"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <select
                         value={newPRole}
                         onChange={(e) => setNewPRole(e.target.value)}
                         aria-label="Buying role"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         <option value="economic_buyer">Economic Buyer</option>
                         <option value="champion">Champion</option>
@@ -2268,7 +2293,7 @@ export default function GtmEventsPage() {
                         value={newPSignal}
                         onChange={(e) => setNewPSignal(e.target.value)}
                         aria-label="Signal tier"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         <option value="confirmed_speaker">Confirmed Speaker</option>
                         <option value="sponsor_exhibitor">Sponsor</option>
@@ -2281,7 +2306,7 @@ export default function GtmEventsPage() {
                         value={newPFounder}
                         onChange={(e) => setNewPFounder(e.target.value)}
                         aria-label="Assigned founder"
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                       >
                         {RAIN_FOUNDERS.map((founder) => (
                           <option key={founder} value={founder}>
@@ -2294,7 +2319,7 @@ export default function GtmEventsPage() {
                         value={newPQuote}
                         onChange={(e) => setNewPQuote(e.target.value)}
                         placeholder="Evidence note or attendance signal..."
-                        className="h-9 rounded-xl border border-input bg-card px-3 text-xs text-foreground sm:col-span-2 lg:col-span-3"
+                        className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none sm:col-span-2 lg:col-span-3"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <Button
@@ -2319,14 +2344,14 @@ export default function GtmEventsPage() {
 
                 {/* Prospects Table Body */}
                 {eventDetailQuery.isLoading ? (
-                  <div className="space-y-3 p-6">
-                    <Skeleton className="h-14 w-full" />
-                    <Skeleton className="h-14 w-full" />
-                    <Skeleton className="h-14 w-full" />
+                  <div className="space-y-2.5 p-5">
+                    <Skeleton className="h-12 w-full rounded-[6px]" />
+                    <Skeleton className="h-12 w-full rounded-[6px]" />
+                    <Skeleton className="h-12 w-full rounded-[6px]" />
                   </div>
                 ) : filteredProspects.length === 0 ? (
                   <div className="p-10 text-center">
-                    <p className="text-sm font-semibold text-heading">
+                    <p className="text-sm font-medium text-heading">
                       No attendees match the current view
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -2336,18 +2361,20 @@ export default function GtmEventsPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1060px] border-collapse text-left text-xs">
+                    <table className="studio-tbl min-w-[1060px]">
                       <thead>
-                        <tr className="border-b border-border bg-bruine/55 font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise dark:bg-muted/40">
-                          <th className="px-4 py-3 font-semibold">Attendee &amp; Company</th>
-                          <th className="px-3 py-3 font-semibold">Role &amp; Fit</th>
-                          <th className="px-3 py-3 font-semibold">Signal &amp; Verbatim Evidence</th>
-                          <th className="px-3 py-3 font-semibold">Status</th>
-                          <th className="px-3 py-3 font-semibold">Owner</th>
-                          <th className="px-4 py-3 text-right font-semibold">CRM &amp; Draft</th>
+                        <tr className="bg-surface-subtle">
+                          <th scope="col">Attendee &amp; Company</th>
+                          <th scope="col">Role &amp; Fit</th>
+                          <th scope="col">Signal &amp; Verbatim Evidence</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Owner</th>
+                          <th scope="col" className="text-right">
+                            CRM &amp; Draft
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border/80">
+                      <tbody>
                         {filteredProspects.map((prospect) => {
                           const companyLabel = getProspectCompany(prospect);
                           const fit = getProspectFitScore(prospect);
@@ -2357,17 +2384,15 @@ export default function GtmEventsPage() {
                           const founder = getProspectFounder(prospect);
                           const inCrm = isProspectInCrm(prospect);
                           const isPromoting = promotingId === prospect.id;
+                          const signalRaw = prospect.signal_tier || prospect.signal_channel;
 
                           return (
-                            <tr
-                              key={prospect.id}
-                              className="transition-colors hover:bg-bruine/25 dark:hover:bg-muted/20"
-                            >
+                            <tr key={prospect.id}>
                               {/* Name + Title + Company */}
-                              <td className="px-4 py-3.5 align-top">
+                              <td className="py-2.5 align-top">
                                 <div className="space-y-0.5">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="font-semibold text-heading">
+                                    <span className="font-medium text-heading">
                                       {prospect.full_name}
                                     </span>
                                     {linkedinUrl ? (
@@ -2376,20 +2401,23 @@ export default function GtmEventsPage() {
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         title="Open LinkedIn profile"
-                                        className="text-ardoise hover:text-heading"
+                                        className="text-muted-foreground hover:text-heading"
                                       >
                                         <ExternalLink className="size-3" aria-hidden="true" />
                                       </a>
                                     ) : null}
                                   </div>
                                   {prospect.title ? (
-                                    <p className="text-[11px] text-muted-foreground">
+                                    <p className="text-[11.5px] text-muted-foreground">
                                       {prospect.title}
                                     </p>
                                   ) : null}
                                   {companyLabel ? (
-                                    <p className="inline-flex items-center gap-1 font-medium text-foreground">
-                                      <Building2 className="size-3 text-ardoise" aria-hidden="true" />
+                                    <p className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
+                                      <Building2
+                                        className="size-3 text-muted-foreground"
+                                        aria-hidden="true"
+                                      />
                                       {companyLabel}
                                     </p>
                                   ) : null}
@@ -2397,19 +2425,26 @@ export default function GtmEventsPage() {
                               </td>
 
                               {/* Buying Role + ICP Fit */}
-                              <td className="px-3 py-3.5 align-top">
+                              <td className="py-2.5 align-top">
                                 <div className="flex flex-col items-start gap-1.5">
                                   <span
                                     className={cn(
-                                      'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                      'studio-pill',
                                       buyingRoleBadgeClass(prospect.buying_role),
                                     )}
                                   >
-                                    {buyingRoleLabel(prospect.buying_role)}
+                                    <span
+                                      className={cn(
+                                        'studio-pill-dot',
+                                        buyingRoleDotClass(prospect.buying_role),
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{buyingRoleLabel(prospect.buying_role)}</span>
                                   </span>
                                   <span
                                     className={cn(
-                                      'rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums',
+                                      'studio-pill font-mono text-[10.5px] tabular-nums',
                                       fitScoreToneClass(fit),
                                     )}
                                   >
@@ -2419,20 +2454,24 @@ export default function GtmEventsPage() {
                               </td>
 
                               {/* Signal Tier + Verbatim Evidence Quote + Source Link */}
-                              <td className="max-w-[330px] px-3 py-3.5 align-top">
-                                <div className="space-y-1.5">
+                              <td className="max-w-[330px] py-2.5 align-top">
+                                <div className="space-y-1">
                                   <span
-                                    className={cn(
-                                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold',
-                                      signalTierBadgeClass(prospect.signal_tier || prospect.signal_channel),
-                                    )}
+                                    className={cn('studio-pill', signalTierBadgeClass(signalRaw))}
                                   >
-                                    {signalTierLabel(prospect.signal_tier || prospect.signal_channel)}
+                                    <span
+                                      className={cn(
+                                        'studio-pill-dot',
+                                        signalTierDotClass(signalRaw),
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{signalTierLabel(signalRaw)}</span>
                                   </span>
                                   {quote ? (
                                     <p
                                       title={quote}
-                                      className="line-clamp-2 text-[11px] italic leading-relaxed text-muted-foreground"
+                                      className="line-clamp-2 text-[11.5px] italic leading-relaxed text-muted-foreground"
                                     >
                                       "{quote}"
                                     </p>
@@ -2442,7 +2481,7 @@ export default function GtmEventsPage() {
                                       href={sourceUrl}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-emerald-700 hover:underline dark:text-pousse"
+                                      className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-link hover:underline"
                                     >
                                       <span>{prospect.source_title || 'Verified Source'}</span>
                                       <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -2452,42 +2491,53 @@ export default function GtmEventsPage() {
                               </td>
 
                               {/* Pipeline Status Dropdown */}
-                              <td className="px-3 py-3.5 align-top">
-                                <select
-                                  aria-label={`Status for ${prospect.full_name}`}
-                                  value={prospect.status}
-                                  onChange={(e) =>
-                                    void handleUpdateProspectStatus(
-                                      prospect,
-                                      e.target.value as EventProspectStatus,
-                                    )
-                                  }
+                              <td className="py-2.5 align-top">
+                                <label
                                   className={cn(
-                                    'h-8 rounded-full border border-transparent px-2.5 text-[11px] font-semibold focus:border-primary focus:outline-none',
+                                    'studio-pill h-7 cursor-pointer pr-1',
                                     statusPillClass(prospect.status),
                                   )}
                                 >
-                                  {PROSPECT_STATUSES.map((st) => (
-                                    <option
-                                      key={st.value}
-                                      value={st.value}
-                                      className="bg-card text-foreground"
-                                    >
-                                      {st.label}
-                                    </option>
-                                  ))}
-                                </select>
+                                  <span
+                                    className={cn(
+                                      'studio-pill-dot',
+                                      statusDotClass(prospect.status),
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                  <select
+                                    aria-label={`Status for ${prospect.full_name}`}
+                                    value={prospect.status}
+                                    onChange={(e) =>
+                                      void handleUpdateProspectStatus(
+                                        prospect,
+                                        e.target.value as EventProspectStatus,
+                                      )
+                                    }
+                                    className="cursor-pointer bg-transparent text-[11.5px] font-medium text-current focus:outline-none"
+                                  >
+                                    {PROSPECT_STATUSES.map((st) => (
+                                      <option
+                                        key={st.value}
+                                        value={st.value}
+                                        className="bg-card text-foreground"
+                                      >
+                                        {st.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
                               </td>
 
                               {/* Assigned Founder Dropdown */}
-                              <td className="px-3 py-3.5 align-top">
+                              <td className="py-2.5 align-top">
                                 <select
                                   aria-label={`Assigned founder for ${prospect.full_name}`}
                                   value={founder}
                                   onChange={(e) =>
                                     void handleUpdateProspectFounder(prospect, e.target.value)
                                   }
-                                  className="h-8 rounded-xl border border-border bg-background px-2 text-[11px] font-medium text-foreground focus:border-primary focus:outline-none"
+                                  className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
                                 >
                                   <option value="">Unassigned</option>
                                   {RAIN_FOUNDERS.map((name) => (
@@ -2499,12 +2549,12 @@ export default function GtmEventsPage() {
                               </td>
 
                               {/* Actions: Promote to CRM + Quick Draft + Delete */}
-                              <td className="px-4 py-3.5 text-right align-top">
+                              <td className="py-2.5 text-right align-top">
                                 <div className="flex items-center justify-end gap-1.5">
                                   {inCrm ? (
                                     <Link
                                       to="/gtm/crm"
-                                      className="inline-flex h-8 items-center gap-1 rounded-full bg-emerald-100 px-2.5 text-[11px] font-semibold text-emerald-800 transition-colors hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-primary/25 bg-success-soft px-2.5 text-[11.5px] font-medium text-success-text transition-colors hover:brightness-95"
                                     >
                                       <CheckCircle2 className="size-3.5" aria-hidden="true" />
                                       <span>In CRM</span>
@@ -2514,7 +2564,7 @@ export default function GtmEventsPage() {
                                       type="button"
                                       disabled={isPromoting}
                                       onClick={() => void handlePromoteProspect(prospect)}
-                                      className="inline-flex h-8 items-center gap-1 rounded-full bg-averse px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-averse-mid disabled:opacity-50"
+                                      className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-[11.5px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-50"
                                     >
                                       {isPromoting ? (
                                         <Loader2 className="size-3 animate-spin" aria-hidden="true" />
@@ -2529,9 +2579,9 @@ export default function GtmEventsPage() {
                                     type="button"
                                     onClick={() => handleQuickDraftForProspect(prospect)}
                                     title={`Draft outreach for ${prospect.full_name}`}
-                                    className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-averse/45 hover:bg-bruine/55"
+                                    className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-surface-subtle"
                                   >
-                                    <Send className="size-3" aria-hidden="true" />
+                                    <Send className="size-3 text-muted-foreground" aria-hidden="true" />
                                     <span>Draft</span>
                                   </button>
 
@@ -2539,7 +2589,7 @@ export default function GtmEventsPage() {
                                     type="button"
                                     aria-label={`Remove ${prospect.full_name}`}
                                     onClick={() => void deleteProspectMutation.mutateAsync(prospect.id)}
-                                    className="inline-flex size-8 items-center justify-center rounded-full text-ardoise transition-colors hover:bg-danger-soft hover:text-danger"
+                                    className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-danger-soft hover:text-danger"
                                   >
                                     <Trash2 className="size-3.5" aria-hidden="true" />
                                   </button>
@@ -2560,9 +2610,9 @@ export default function GtmEventsPage() {
         {/* ================================================================= */}
         {/* TAB 2: SEQUENCES & MEETING SLA                                    */}
         {/* ================================================================= */}
-        <TabsContent value="sequences" className="mt-5 space-y-6">
+        <TabsContent value="sequences" className="mt-4 space-y-4">
           {!activeEvent ? (
-            <div className="rounded-3xl border border-border bg-card p-8 text-center">
+            <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
                 Select or create an event to manage sequences and meeting SLAs.
               </p>
@@ -2570,23 +2620,29 @@ export default function GtmEventsPage() {
           ) : (
             <>
               {/* SLA Progress Bar + Founder Coverage Leaderboard */}
-              <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
-                <section className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+              <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+                <section className="studio-panel p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                      <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                         Event Meeting Booking SLA
                       </p>
-                      <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                      <h2 className="mt-1 font-display text-lg font-semibold text-heading">
                         {eventSlaStats.booked} / {eventSlaStats.target} Meetings Booked
                       </h2>
                     </div>
-                    <Badge
-                      tone={eventSlaStats.pct >= 75 ? 'success' : eventSlaStats.pct >= 40 ? 'warning' : 'neutral'}
-                      className="font-mono text-xs"
+                    <span
+                      className={cn(
+                        'studio-pill font-mono text-[11px] tabular-nums',
+                        eventSlaStats.pct >= 75
+                          ? 'border-primary/25 bg-success-soft/75 text-success-text'
+                          : eventSlaStats.pct >= 40
+                            ? 'border-eclaircie/50 bg-warning-soft/75 text-warning-text'
+                            : '',
+                      )}
                     >
                       {eventSlaStats.pct}% SLA Pace
-                    </Badge>
+                    </span>
                   </div>
 
                   <div
@@ -2595,15 +2651,15 @@ export default function GtmEventsPage() {
                     aria-valuenow={eventSlaStats.pct}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    className="mt-4 h-3 w-full overflow-hidden rounded-full bg-bruine dark:bg-muted"
+                    className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-surface-subtle"
                   >
                     <div
-                      className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                      className="h-full rounded-full bg-primary transition-all duration-300"
                       style={{ width: `${eventSlaStats.pct}%` }}
                     />
                   </div>
 
-                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="mt-4 grid grid-cols-2 divide-y divide-border overflow-hidden rounded-[8px] border border-border sm:grid-cols-5 sm:divide-x sm:divide-y-0">
                     {[
                       { label: 'Shortlisted', value: eventSlaStats.shortlistedCount },
                       { label: 'Queued', value: eventSlaStats.queuedCount },
@@ -2611,11 +2667,8 @@ export default function GtmEventsPage() {
                       { label: 'Met On-Site', value: eventSlaStats.met },
                       { label: 'Pilots Sent', value: eventSlaStats.pilots },
                     ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="rounded-2xl border border-border bg-bruine/40 p-3 text-center dark:bg-muted/35"
-                      >
-                        <p className="font-mono text-lg font-bold tabular-nums text-heading">
+                      <div key={stat.label} className="bg-surface-sunken/55 p-3 text-center">
+                        <p className="font-mono text-base font-semibold tabular-nums text-heading">
                           {stat.value}
                         </p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">{stat.label}</p>
@@ -2624,17 +2677,17 @@ export default function GtmEventsPage() {
                   </div>
                 </section>
 
-                <section className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+                <section className="studio-panel p-5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                      <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                         Founder Coverage
                       </p>
-                      <h2 className="mt-1 font-display text-lg font-bold text-heading">
+                      <h2 className="mt-1 font-display text-base font-semibold text-heading">
                         Rain Team Leaderboard
                       </h2>
                     </div>
-                    <Users className="size-4 text-ardoise" aria-hidden="true" />
+                    <Users className="size-4 text-muted-foreground" aria-hidden="true" />
                   </div>
 
                   <ul className="mt-4 space-y-3">
@@ -2646,15 +2699,15 @@ export default function GtmEventsPage() {
                       return (
                         <li key={row.founder} className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-heading">{row.founder}</span>
-                            <span className="font-mono text-[11px] text-ardoise">
+                            <span className="font-medium text-heading">{row.founder}</span>
+                            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                               {row.meetings_booked} booked / {row.prospects} owned ·{' '}
                               {row.met_onsite ?? 0} met
                             </span>
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-bruine dark:bg-muted">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                             <div
-                              className="h-full rounded-full bg-averse dark:bg-pousse"
+                              className="h-full rounded-full bg-primary"
                               style={{ width: `${Math.max(pct, row.prospects > 0 ? 8 : 0)}%` }}
                             />
                           </div>
@@ -2666,13 +2719,13 @@ export default function GtmEventsPage() {
               </div>
 
               {/* 3-Phase Sequence Studio */}
-              <section className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+              <section className="studio-panel p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
                   <div>
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                    <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                       V3 Anti-AI-Tell Firewall Engine
                     </p>
-                    <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                    <h2 className="mt-1 font-display text-lg font-semibold text-heading">
                       3-Phase Event Sequence Studio
                     </h2>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -2683,16 +2736,16 @@ export default function GtmEventsPage() {
 
                   <Link
                     to="/gtm/outbound"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bruine/55 px-3.5 py-1.5 text-xs font-semibold text-averse transition-colors hover:bg-bruine dark:bg-muted dark:text-foreground"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-3 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-surface-subtle"
                   >
-                    <ShieldCheck className="size-3.5 text-emerald-700" aria-hidden="true" />
+                    <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
                     Open Approval Queue
-                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                    <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   </Link>
                 </div>
 
                 {/* Phase Picker */}
-                <div className="mt-5 grid gap-3 md:grid-cols-3">
+                <div className="mt-4 grid gap-2.5 md:grid-cols-3">
                   {SEQUENCE_PHASES.map((phase) => {
                     const selected = sequencePhase === phase.id;
                     return (
@@ -2701,31 +2754,26 @@ export default function GtmEventsPage() {
                         type="button"
                         onClick={() => setSequencePhase(phase.id)}
                         className={cn(
-                          'flex flex-col gap-1.5 rounded-2xl border p-4 text-left transition-all',
+                          'flex flex-col gap-1.5 rounded-[8px] border p-3.5 text-left transition-colors',
                           selected
-                            ? 'border-averse bg-averse text-white shadow-xs'
-                            : 'border-border bg-bruine/35 text-foreground hover:border-averse/45 dark:bg-muted/25',
+                            ? 'border-primary bg-success-soft/35 ring-1 ring-primary/20 dark:bg-primary/10'
+                            : 'border-border bg-surface-sunken text-foreground hover:border-border-strong',
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-sm font-bold">{phase.label}</span>
+                          <span className="font-display text-sm font-semibold text-heading">
+                            {phase.label}
+                          </span>
                           <span
                             className={cn(
-                              'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold',
-                              selected
-                                ? 'bg-pousse text-averse'
-                                : 'bg-card text-ardoise dark:bg-muted',
+                              'studio-pill font-mono text-[10px]',
+                              selected && 'border-primary/25 bg-success-soft text-success-text',
                             )}
                           >
                             {phase.timing}
                           </span>
                         </div>
-                        <p
-                          className={cn(
-                            'text-xs leading-relaxed',
-                            selected ? 'text-white/75' : 'text-muted-foreground',
-                          )}
-                        >
+                        <p className="text-xs leading-relaxed text-muted-foreground">
                           {phase.goal}
                         </p>
                       </button>
@@ -2734,46 +2782,30 @@ export default function GtmEventsPage() {
                 </div>
 
                 {/* Channel, Language, Outbox Toggle & Target Attendee Selector */}
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-bruine/30 p-4 dark:bg-muted/25">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-sunken p-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <div
-                      role="group"
-                      aria-label="Outreach channel"
-                      className="inline-flex rounded-full border border-border bg-card p-0.5"
-                    >
+                    <div role="group" aria-label="Outreach channel" className="studio-seg">
                       {(['email', 'linkedin'] as const).map((ch) => (
                         <button
                           key={ch}
                           type="button"
+                          data-active={sequenceChannel === ch ? 'true' : 'false'}
                           onClick={() => setSequenceChannel(ch)}
-                          className={cn(
-                            'rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors',
-                            sequenceChannel === ch
-                              ? 'bg-averse text-white'
-                              : 'text-ardoise hover:text-heading',
-                          )}
+                          className="studio-seg-btn capitalize"
                         >
                           {ch === 'linkedin' ? 'LinkedIn' : 'Email'}
                         </button>
                       ))}
                     </div>
 
-                    <div
-                      role="group"
-                      aria-label="Draft language"
-                      className="inline-flex rounded-full border border-border bg-card p-0.5"
-                    >
+                    <div role="group" aria-label="Draft language" className="studio-seg">
                       {(['EN', 'FR', 'ES', 'PT'] as const).map((lang) => (
                         <button
                           key={lang}
                           type="button"
+                          data-active={sequenceLang === lang ? 'true' : 'false'}
                           onClick={() => setSequenceLang(lang)}
-                          className={cn(
-                            'rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors',
-                            sequenceLang === lang
-                              ? 'bg-pousse text-averse'
-                              : 'text-ardoise hover:text-heading',
-                          )}
+                          className="studio-seg-btn font-mono text-[11px]"
                         >
                           {lang}
                         </button>
@@ -2796,7 +2828,7 @@ export default function GtmEventsPage() {
                     loading={generateOutreachMutation.isPending}
                     onClick={() => void handleGenerateOutreach()}
                   >
-                    <Sparkles className="size-4" aria-hidden="true" />
+                    <Sparkles className="size-3.5" aria-hidden="true" />
                     Generate V3 Firewall Outreach
                   </Button>
                 </div>
@@ -2826,14 +2858,14 @@ export default function GtmEventsPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedProspectIds([])}
-                        className="text-xs font-medium text-ardoise hover:text-heading"
+                        className="text-xs font-medium text-muted-foreground hover:text-heading"
                       >
                         Clear
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-2xl border border-border bg-background/60 p-3">
+                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-[8px] border border-border bg-surface-sunken/70 p-2.5">
                     {prospects.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
                         No attendees discovered yet. Run Attendee Radar first.
@@ -2854,15 +2886,15 @@ export default function GtmEventsPage() {
                               )
                             }
                             className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                              'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[11.5px] font-medium transition-colors',
                               checked
-                                ? 'border-averse bg-averse text-white'
-                                : 'border-border bg-card text-foreground hover:border-averse/45',
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border bg-card text-foreground hover:border-border-strong',
                             )}
                           >
                             <span>{p.full_name}</span>
                             {companyLabel ? (
-                              <span className={checked ? 'text-pousse' : 'text-ardoise'}>
+                              <span className={checked ? 'opacity-85' : 'text-muted-foreground'}>
                                 · {companyLabel}
                               </span>
                             ) : null}
@@ -2875,15 +2907,15 @@ export default function GtmEventsPage() {
 
                 {/* Generated Drafts Deck */}
                 {latestOutreachBatch && latestOutreachBatch.drafts.length > 0 ? (
-                  <div className="mt-6 space-y-3 border-t border-border pt-5">
+                  <div className="mt-5 space-y-3 border-t border-border pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-base font-bold text-heading">
+                      <h3 className="font-display text-sm font-semibold text-heading">
                         Generated Drafts ({latestOutreachBatch.drafts.length})
                       </h3>
                       {latestOutreachBatch.outboxIds.length > 0 ? (
                         <Link
                           to="/gtm/outbound"
-                          className="inline-flex items-center gap-1.5 rounded-full bg-pousse px-3.5 py-1 text-xs font-bold text-averse hover:opacity-90"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-primary/25 bg-success-soft px-2.5 text-xs font-medium text-success-text hover:brightness-95"
                         >
                           <CheckCircle2 className="size-3.5" aria-hidden="true" />
                           <span>
@@ -2894,7 +2926,7 @@ export default function GtmEventsPage() {
                       ) : null}
                     </div>
 
-                    <div className="grid gap-3.5 lg:grid-cols-2">
+                    <div className="grid gap-3 lg:grid-cols-2">
                       {latestOutreachBatch.drafts.map((draft, idx) => {
                         const recipientName = getDraftRecipientName(draft);
                         const recipientCompany = getDraftCompany(draft);
@@ -2907,12 +2939,12 @@ export default function GtmEventsPage() {
                         return (
                           <article
                             key={`${draft.prospect_id}-${idx}`}
-                            className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-bruine/30 p-4 dark:bg-muted/25"
+                            className="flex flex-col justify-between gap-3 rounded-[8px] border border-border bg-surface-sunken p-3.5"
                           >
-                            <div className="space-y-2.5">
+                            <div className="space-y-2">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                  <p className="text-sm font-semibold text-heading">
+                                  <p className="text-sm font-medium text-heading">
                                     {recipientName}
                                   </p>
                                   <p className="text-[11px] text-muted-foreground">
@@ -2920,17 +2952,17 @@ export default function GtmEventsPage() {
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-1.5">
-                                  <Badge tone="neutral" className="font-mono text-[10px] uppercase">
+                                  <span className="studio-pill font-mono text-[10px] uppercase">
                                     {draft.channel}
-                                  </Badge>
+                                  </span>
                                   <span
                                     className={cn(
-                                      'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold',
+                                      'studio-pill font-mono text-[10px]',
                                       verdict === 'PASS'
-                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                        ? 'border-primary/25 bg-success-soft text-success-text'
                                         : verdict === 'BLOCK'
-                                          ? 'bg-danger-soft text-danger'
-                                          : 'bg-amber-100 text-amber-800',
+                                          ? 'border-danger/30 bg-danger-soft text-danger'
+                                          : 'border-eclaircie/50 bg-warning-soft text-warning-text',
                                     )}
                                   >
                                     <ShieldCheck className="size-3" aria-hidden="true" />
@@ -2940,24 +2972,24 @@ export default function GtmEventsPage() {
                               </div>
 
                               {draft.subject ? (
-                                <p className="rounded-xl bg-card px-3 py-1.5 text-xs font-semibold text-heading">
+                                <p className="rounded-[6px] border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading">
                                   Subject: {draft.subject}
                                 </p>
                               ) : null}
 
-                              <p className="whitespace-pre-wrap rounded-xl border border-border/70 bg-card p-3 text-xs leading-relaxed text-foreground">
+                              <p className="whitespace-pre-wrap rounded-[6px] border border-border bg-card p-3 text-xs leading-relaxed text-foreground">
                                 {body}
                               </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
-                              <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 {bookingUrl ? (
                                   <a
                                     href={bookingUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2.5 py-1 font-mono text-[10px] font-semibold text-averse hover:opacity-90"
+                                    className="studio-pill border-primary/25 bg-success-soft/65 font-mono text-[10.5px] text-success-text hover:brightness-95"
                                   >
                                     <Calendar className="size-3" aria-hidden="true" />
                                     Booking Link
@@ -2968,7 +3000,7 @@ export default function GtmEventsPage() {
                                     href={proofUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-full bg-bruine px-2.5 py-1 font-mono text-[10px] font-semibold text-averse hover:opacity-90"
+                                    className="studio-pill font-mono text-[10.5px] hover:bg-surface-subtle"
                                   >
                                     <Globe className="size-3" aria-hidden="true" />
                                     Proof Room
@@ -2980,7 +3012,6 @@ export default function GtmEventsPage() {
                                 <Button
                                   variant="secondary"
                                   size="sm"
-                                  className="h-8 px-3 text-xs"
                                   onClick={() =>
                                     void handleCopyText(
                                       draft.subject ? `Subject: ${draft.subject}\n\n${body}` : body,
@@ -2993,7 +3024,7 @@ export default function GtmEventsPage() {
                                 </Button>
                                 <Link
                                   to="/gtm/outbound"
-                                  className="inline-flex h-8 items-center gap-1 rounded-full bg-averse px-3 text-xs font-semibold text-white hover:bg-averse-mid"
+                                  className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                                 >
                                   Review
                                   <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -3014,27 +3045,27 @@ export default function GtmEventsPage() {
         {/* ================================================================= */}
         {/* TAB 3: AGENDA & BOOTH COLLISIONS                                  */}
         {/* ================================================================= */}
-        <TabsContent value="sessions" className="mt-5 space-y-5">
+        <TabsContent value="sessions" className="mt-4 space-y-4">
           {!activeEvent ? (
-            <div className="rounded-3xl border border-border bg-card p-8 text-center">
+            <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
                 Select or create an event to coordinate sessions and booth collisions.
               </p>
             </div>
           ) : (
-            <section className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+            <section className="studio-panel overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
                 <div>
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                  <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                     Conference Timetable &amp; Speaker Intercepts
                   </p>
-                  <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                  <h2 className="mt-0.5 font-display text-base font-semibold text-heading">
                     Agenda &amp; Booth Collisions ({filteredSessions.length})
                   </h2>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-full border border-border bg-bruine/45 p-0.5">
+                  <div className="studio-seg">
                     {(
                       [
                         { id: 'all', label: 'All' },
@@ -3046,13 +3077,9 @@ export default function GtmEventsPage() {
                       <button
                         key={f.id}
                         type="button"
+                        data-active={sessionFilter === f.id ? 'true' : 'false'}
                         onClick={() => setSessionFilter(f.id)}
-                        className={cn(
-                          'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                          sessionFilter === f.id
-                            ? 'bg-averse text-white'
-                            : 'text-ardoise hover:text-heading',
-                        )}
+                        className="studio-seg-btn"
                       >
                         {f.label}
                       </button>
@@ -3064,7 +3091,7 @@ export default function GtmEventsPage() {
                     size="sm"
                     onClick={() => setShowAddSession((prev) => !prev)}
                   >
-                    <Plus className="size-4" aria-hidden="true" />
+                    <Plus className="size-3.5" aria-hidden="true" />
                     Add Session
                   </Button>
                 </div>
@@ -3073,7 +3100,7 @@ export default function GtmEventsPage() {
               {showAddSession ? (
                 <form
                   onSubmit={(e) => void handleAddSession(e)}
-                  className="mt-4 grid gap-3 rounded-2xl border border-border bg-bruine/35 p-4 dark:bg-muted/25 sm:grid-cols-2 lg:grid-cols-4"
+                  className="grid gap-2.5 border-b border-border bg-surface-sunken p-4 sm:grid-cols-2 lg:grid-cols-4"
                 >
                   <input
                     type="text"
@@ -3081,49 +3108,49 @@ export default function GtmEventsPage() {
                     value={sessTitle}
                     onChange={(e) => setSessTitle(e.target.value)}
                     placeholder="Session or keynote title *"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs sm:col-span-2"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs sm:col-span-2"
                   />
                   <input
                     type="text"
                     value={sessStage}
                     onChange={(e) => setSessStage(e.target.value)}
                     placeholder="Stage / Room (e.g. Stage One)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <input
                     type="text"
                     value={sessDay}
                     onChange={(e) => setSessDay(e.target.value)}
                     placeholder="Day (e.g. Day 1 - Jun 11)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <input
                     type="text"
                     value={sessStart}
                     onChange={(e) => setSessStart(e.target.value)}
                     placeholder="Start time (e.g. 10:30)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <input
                     type="text"
                     value={sessEnd}
                     onChange={(e) => setSessEnd(e.target.value)}
                     placeholder="End time (e.g. 11:15)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <input
                     type="text"
                     value={sessSpeakers}
                     onChange={(e) => setSessSpeakers(e.target.value)}
                     placeholder="Target speakers (comma-separated)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <input
                     type="text"
                     value={sessCompanies}
                     onChange={(e) => setSessCompanies(e.target.value)}
                     placeholder="Target companies (comma-separated)"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <select
                     value={sessPriority}
@@ -3131,7 +3158,7 @@ export default function GtmEventsPage() {
                       setSessPriority(e.target.value as 'must_attend' | 'high' | 'optional')
                     }
                     aria-label="Session priority"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   >
                     <option value="must_attend">Must Attend</option>
                     <option value="high">High</option>
@@ -3141,7 +3168,7 @@ export default function GtmEventsPage() {
                     value={sessFounder}
                     onChange={(e) => setSessFounder(e.target.value)}
                     aria-label="Assigned founder"
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   >
                     {RAIN_FOUNDERS.map((f) => (
                       <option key={f} value={f}>
@@ -3154,7 +3181,7 @@ export default function GtmEventsPage() {
                     value={sessNotes}
                     onChange={(e) => setSessNotes(e.target.value)}
                     placeholder="Collision plan or post-talk coffee hook..."
-                    className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs"
                   />
                   <div className="flex items-center justify-end gap-2">
                     <Button variant="ghost" size="sm" onClick={() => setShowAddSession(false)}>
@@ -3174,50 +3201,47 @@ export default function GtmEventsPage() {
 
               {filteredSessions.length === 0 ? (
                 <div className="py-12 text-center">
-                  <p className="text-sm font-semibold text-heading">No conference sessions mapped yet</p>
+                  <p className="text-sm font-medium text-heading">No conference sessions mapped yet</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Map keynotes and panels where target buyers are speaking to coordinate live
                     post-talk collisions.
                   </p>
                 </div>
               ) : (
-                <div className="mt-5 grid gap-3.5">
+                <div className="divide-y divide-divider">
                   {filteredSessions.map((session) => {
                     const isCovered = session.status === 'covered';
                     const sessionDay = getSessionDay(session);
                     const sessionSpeakers = getSessionSpeakers(session);
                     const sessionOwner = getSessionOwner(session);
-                    const priorityTone =
+                    const priorityDot =
                       session.priority === 'must_attend'
-                        ? 'bg-eclaircie-soft text-averse'
+                        ? 'bg-[var(--studio-red)]'
                         : session.priority === 'high'
-                          ? 'bg-pousse-soft text-averse'
-                          : 'bg-bruine text-averse dark:bg-muted dark:text-foreground';
+                          ? 'bg-[var(--studio-amber)]'
+                          : 'bg-[var(--studio-gray)]';
                     const bookingLink = safeHttpUrl(session.booking_url) ?? '/book/founders-discovery';
 
                     return (
                       <article
                         key={session.id}
                         className={cn(
-                          'flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-colors sm:flex-row sm:items-center',
-                          isCovered
-                            ? 'border-emerald-300/70 bg-emerald-50/35 dark:border-emerald-900 dark:bg-emerald-950/20'
-                            : 'border-border bg-bruine/20 dark:bg-muted/20',
+                          'flex flex-col justify-between gap-4 p-4 transition-colors hover:bg-surface-subtle/60 sm:flex-row sm:items-center',
+                          isCovered && 'bg-success-soft/25',
                         )}
                       >
-                        <div className="min-w-0 flex-1 space-y-2">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={cn(
-                                'rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase',
-                                priorityTone,
-                              )}
-                            >
+                            <span className="studio-pill font-mono text-[10px] uppercase">
+                              <span
+                                className={cn('studio-pill-dot', priorityDot)}
+                                aria-hidden="true"
+                              />
                               {(session.priority || 'high').replace(/_/g, ' ')}
                             </span>
                             {sessionDay || session.start_time ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[11px] text-heading">
-                                <Clock className="size-3 text-ardoise" aria-hidden="true" />
+                              <span className="studio-pill font-mono text-[11px] tabular-nums">
+                                <Clock className="size-3 text-muted-foreground" aria-hidden="true" />
                                 {[
                                   sessionDay,
                                   session.start_time
@@ -3229,14 +3253,14 @@ export default function GtmEventsPage() {
                               </span>
                             ) : null}
                             {session.stage || session.room ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-medium text-ardoise">
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                                 <MapPin className="size-3" aria-hidden="true" />
                                 {session.stage || session.room}
                               </span>
                             ) : null}
                           </div>
 
-                          <h3 className="font-display text-base font-bold text-heading">
+                          <h3 className="font-display text-sm font-semibold text-heading">
                             {session.title}
                           </h3>
 
@@ -3244,16 +3268,13 @@ export default function GtmEventsPage() {
                             {sessionSpeakers.map((sp) => (
                               <span
                                 key={sp}
-                                className="rounded-md bg-averse px-2 py-0.5 text-[11px] font-medium text-white"
+                                className="studio-pill border-primary/25 bg-success-soft/60 text-heading"
                               >
                                 {sp}
                               </span>
                             ))}
                             {(session.target_companies ?? []).map((co) => (
-                              <span
-                                key={co}
-                                className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-heading"
-                              >
+                              <span key={co} className="studio-pill">
                                 {co}
                               </span>
                             ))}
@@ -3265,7 +3286,7 @@ export default function GtmEventsPage() {
                         </div>
 
                         <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <select
                               aria-label={`Founder assigned to ${session.title}`}
                               value={sessionOwner}
@@ -3275,7 +3296,7 @@ export default function GtmEventsPage() {
                                   input: { assigned_owner: e.target.value },
                                 })
                               }
-                              className="h-8 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-foreground"
+                              className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
                             >
                               <option value="">Unassigned</option>
                               {RAIN_FOUNDERS.map((f) => (
@@ -3289,10 +3310,10 @@ export default function GtmEventsPage() {
                               type="button"
                               onClick={() => void handleToggleSessionCovered(session)}
                               className={cn(
-                                'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                                'inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors',
                                 isCovered
-                                  ? 'bg-emerald-700 text-white'
-                                  : 'border border-border bg-card text-foreground hover:bg-bruine',
+                                  ? 'bg-primary text-primary-foreground'
+                                  : 'border border-border-strong bg-card text-foreground hover:bg-surface-subtle',
                               )}
                             >
                               <CheckCircle2 className="size-3.5" aria-hidden="true" />
@@ -3303,16 +3324,16 @@ export default function GtmEventsPage() {
                           <div className="flex items-center gap-1.5">
                             <Link
                               to={bookingLink}
-                              className="inline-flex h-8 items-center gap-1 rounded-full bg-pousse px-3 text-xs font-bold text-averse hover:opacity-90"
+                              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-primary/30 bg-success-soft px-2.5 text-xs font-medium text-success-text hover:brightness-95"
                             >
-                              <Calendar className="size-3.5" aria-hidden="true" />
+                              <Calendar className="size-3" aria-hidden="true" />
                               Open Booking Link
                             </Link>
                             <button
                               type="button"
                               aria-label={`Delete session ${session.title}`}
                               onClick={() => void deleteSessionMutation.mutateAsync(session.id)}
-                              className="inline-flex size-8 items-center justify-center rounded-full text-ardoise hover:bg-danger-soft hover:text-danger"
+                              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
                             >
                               <Trash2 className="size-3.5" aria-hidden="true" />
                             </button>
@@ -3330,23 +3351,23 @@ export default function GtmEventsPage() {
         {/* ================================================================= */}
         {/* TAB 4: VIP DINNERS & SIDE-EVENTS                                  */}
         {/* ================================================================= */}
-        <TabsContent value="dinners" className="mt-5">
+        <TabsContent value="dinners" className="mt-4">
           {!activeEvent ? (
-            <div className="rounded-3xl border border-border bg-card p-8 text-center">
+            <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
                 Select or create an event to curate VIP dinners and track side-events.
               </p>
             </div>
           ) : (
-            <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+            <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
               {/* Left Column: Curated VIP Executive Dinners */}
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <section className="space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                   <div>
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                    <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                       Curated Executive Hospitality
                     </p>
-                    <h2 className="font-display text-xl font-bold text-heading">
+                    <h2 className="font-display text-base font-semibold text-heading">
                       VIP Executive Dinners ({dinners.length})
                     </h2>
                   </div>
@@ -3355,7 +3376,7 @@ export default function GtmEventsPage() {
                     size="sm"
                     onClick={() => setShowAddDinner((prev) => !prev)}
                   >
-                    <Plus className="size-4" aria-hidden="true" />
+                    <Plus className="size-3.5" aria-hidden="true" />
                     New VIP Dinner
                   </Button>
                 </div>
@@ -3363,7 +3384,7 @@ export default function GtmEventsPage() {
                 {showAddDinner ? (
                   <form
                     onSubmit={(e) => void handleAddDinner(e)}
-                    className="grid gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) sm:grid-cols-2"
+                    className="studio-panel grid gap-2.5 p-4 sm:grid-cols-2"
                   >
                     <input
                       type="text"
@@ -3371,7 +3392,7 @@ export default function GtmEventsPage() {
                       value={dinName}
                       onChange={(e) => setDinName(e.target.value)}
                       placeholder="Dinner title (e.g. European FinTech CRO Table) *"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs sm:col-span-2"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs sm:col-span-2"
                     />
                     <input
                       type="text"
@@ -3379,27 +3400,27 @@ export default function GtmEventsPage() {
                       value={dinVenue}
                       onChange={(e) => setDinVenue(e.target.value)}
                       placeholder="Restaurant / Private Venue *"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     />
                     <input
                       type="text"
                       value={dinAddress}
                       onChange={(e) => setDinAddress(e.target.value)}
                       placeholder="District / Address"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     />
                     <input
                       type="text"
                       value={dinDateTime}
                       onChange={(e) => setDinDateTime(e.target.value)}
                       placeholder="Date & time (e.g. Thu Jun 12, 20:00)"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     />
                     <select
                       value={dinHost}
                       onChange={(e) => setDinHost(e.target.value)}
                       aria-label="Host founder"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     >
                       {RAIN_FOUNDERS.map((f) => (
                         <option key={f} value={f}>
@@ -3413,7 +3434,7 @@ export default function GtmEventsPage() {
                       value={dinCapacity}
                       onChange={(e) => setDinCapacity(e.target.value)}
                       placeholder="Seat capacity"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     />
                     <input
                       type="number"
@@ -3421,14 +3442,14 @@ export default function GtmEventsPage() {
                       value={dinBudgetUsd}
                       onChange={(e) => setDinBudgetUsd(e.target.value)}
                       placeholder="Budget (USD)"
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs"
                     />
                     <input
                       type="text"
                       value={dinNotes}
                       onChange={(e) => setDinNotes(e.target.value)}
                       placeholder="Curated theme, dress code, or menu notes..."
-                      className="h-9 rounded-xl border border-input bg-background px-3 text-xs sm:col-span-2"
+                      className="h-8 rounded-[6px] border border-input bg-background px-2.5 text-xs sm:col-span-2"
                     />
                     <div className="flex justify-end gap-2 sm:col-span-2">
                       <Button variant="ghost" size="sm" onClick={() => setShowAddDinner(false)}>
@@ -3447,9 +3468,9 @@ export default function GtmEventsPage() {
                 ) : null}
 
                 {dinners.length === 0 ? (
-                  <div className="rounded-3xl border border-border bg-card p-8 text-center shadow-(--shadow-card)">
-                    <Utensils className="mx-auto size-7 text-ardoise" aria-hidden="true" />
-                    <p className="mt-3 text-sm font-semibold text-heading">
+                  <div className="studio-panel p-8 text-center">
+                    <Utensils className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
+                    <p className="mt-2.5 text-sm font-medium text-heading">
                       No VIP dinners curated yet
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -3475,18 +3496,15 @@ export default function GtmEventsPage() {
                     };
 
                     return (
-                      <article
-                        key={dinner.id}
-                        className="rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
-                      >
+                      <article key={dinner.id} className="studio-panel p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1">
-                            <h3 className="font-display text-lg font-bold text-heading">
+                            <h3 className="font-display text-base font-semibold text-heading">
                               {dinnerTitle}
                             </h3>
                             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                               <span className="inline-flex items-center gap-1">
-                                <MapPin className="size-3.5 text-emerald-700" aria-hidden="true" />
+                                <MapPin className="size-3.5 text-primary" aria-hidden="true" />
                                 {dinner.venue}
                                 {dinner.address ? `, ${dinner.address}` : ''}
                               </span>
@@ -3499,17 +3517,17 @@ export default function GtmEventsPage() {
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             {dinnerHost ? (
-                              <Badge tone="neutral" className="font-mono text-[10px]">
+                              <span className="studio-pill font-mono text-[10.5px]">
                                 Host: {dinnerHost}
-                              </Badge>
+                              </span>
                             ) : null}
                             <button
                               type="button"
                               aria-label={`Delete dinner ${dinnerTitle}`}
                               onClick={() => void deleteDinnerMutation.mutateAsync(dinner.id)}
-                              className="inline-flex size-7 items-center justify-center rounded-lg text-ardoise hover:bg-danger-soft hover:text-danger"
+                              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
                             >
                               <Trash2 className="size-3.5" aria-hidden="true" />
                             </button>
@@ -3517,26 +3535,26 @@ export default function GtmEventsPage() {
                         </div>
 
                         {/* Seat Capacity Meter */}
-                        <div className="mt-4 space-y-1.5 rounded-2xl bg-bruine/45 p-3 dark:bg-muted/35">
+                        <div className="mt-3.5 space-y-1.5 rounded-[8px] border border-border bg-surface-sunken p-3">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-heading">
+                            <span className="font-medium text-heading">
                               {confirmedCount} / {cap} seats confirmed
                             </span>
-                            <span className="font-mono text-[11px] text-ardoise">
+                            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                               {guests.length} total guests
                               {dinner.status ? ` · ${dinner.status}` : ''}
                             </span>
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-card">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-card">
                             <div
-                              className="h-full rounded-full bg-emerald-600 transition-all"
+                              className="h-full rounded-full bg-primary transition-all"
                               style={{ width: `${pct}%` }}
                             />
                           </div>
                         </div>
 
                         {/* Guest List */}
-                        <ul className="mt-4 divide-y divide-border/80">
+                        <ul className="mt-3 divide-y divide-divider">
                           {guests.length === 0 ? (
                             <li className="py-3 text-center text-xs text-muted-foreground">
                               No guests added yet. Invite target executives below.
@@ -3547,10 +3565,10 @@ export default function GtmEventsPage() {
                               return (
                                 <li
                                   key={guest.id ?? `${guest.name}-${gIdx}`}
-                                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
                                 >
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-heading">{guest.name}</p>
+                                    <p className="font-medium text-heading">{guest.name}</p>
                                     <p className="text-[11px] text-muted-foreground">
                                       {[guest.title, guest.company].filter(Boolean).join(' · ')}
                                     </p>
@@ -3563,7 +3581,7 @@ export default function GtmEventsPage() {
                                         void handleUpdateGuestRsvp(dinner, gIdx, e.target.value)
                                       }
                                       className={cn(
-                                        'h-7 rounded-full border border-transparent px-2.5 text-[11px] font-semibold focus:border-primary focus:outline-none',
+                                        'h-7 rounded-[6px] border px-2 text-[11px] font-medium focus:border-primary focus:outline-none',
                                         rsvpBadgeClass(guestStatus),
                                       )}
                                     >
@@ -3581,7 +3599,7 @@ export default function GtmEventsPage() {
                                       type="button"
                                       aria-label={`Remove ${guest.name}`}
                                       onClick={() => void handleRemoveGuest(dinner, gIdx)}
-                                      className="inline-flex size-7 items-center justify-center rounded-full text-ardoise hover:bg-danger-soft hover:text-danger"
+                                      className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
                                     >
                                       <Trash2 className="size-3" aria-hidden="true" />
                                     </button>
@@ -3593,7 +3611,7 @@ export default function GtmEventsPage() {
                         </ul>
 
                         {/* Quick Add Guest Inline Row */}
-                        <div className="mt-3 grid gap-2 border-t border-border/70 pt-3 sm:grid-cols-[1.2fr_1fr_auto_auto]">
+                        <div className="mt-3 grid gap-2 border-t border-divider pt-3 sm:grid-cols-[1.2fr_1fr_auto_auto]">
                           <input
                             type="text"
                             value={guestDraft.name}
@@ -3604,7 +3622,7 @@ export default function GtmEventsPage() {
                               }))
                             }
                             placeholder="Add guest name..."
-                            className="h-8 rounded-xl border border-border bg-background px-2.5 text-xs"
+                            className="h-7 rounded-[6px] border border-border bg-background px-2.5 text-xs focus:border-primary focus:outline-none"
                           />
                           <input
                             type="text"
@@ -3616,7 +3634,7 @@ export default function GtmEventsPage() {
                               }))
                             }
                             placeholder="Company"
-                            className="h-8 rounded-xl border border-border bg-background px-2.5 text-xs"
+                            className="h-7 rounded-[6px] border border-border bg-background px-2.5 text-xs focus:border-primary focus:outline-none"
                           />
                           <select
                             value={guestDraft.rsvp}
@@ -3627,7 +3645,7 @@ export default function GtmEventsPage() {
                                 [dinner.id]: { ...guestDraft, rsvp: e.target.value },
                               }))
                             }
-                            className="h-8 rounded-xl border border-border bg-background px-2 text-xs"
+                            className="h-7 rounded-[6px] border border-border bg-background px-2 text-xs focus:border-primary focus:outline-none"
                           >
                             {RSVP_STATUSES.map((r) => (
                               <option key={r.value} value={r.value}>
@@ -3638,7 +3656,6 @@ export default function GtmEventsPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            className="h-8 px-3 text-xs"
                             disabled={!guestDraft.name.trim() || updateDinnerMutation.isPending}
                             onClick={() => void handleAddGuestToDinner(dinner)}
                           >
@@ -3653,13 +3670,13 @@ export default function GtmEventsPage() {
               </section>
 
               {/* Right Column: Discovered Luma & Side-Events Radar */}
-              <section className="space-y-4">
-                <div className="flex items-center justify-between gap-2 px-1">
+              <section className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2 px-0.5">
                   <div>
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                    <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                       Live Web Signal Radar
                     </p>
-                    <h2 className="font-display text-xl font-bold text-heading">
+                    <h2 className="font-display text-base font-semibold text-heading">
                       Luma &amp; Side-Events ({discoveredSideEvents.length})
                     </h2>
                   </div>
@@ -3674,11 +3691,11 @@ export default function GtmEventsPage() {
                   </Button>
                 </div>
 
-                <div className="rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                <div className="studio-panel overflow-hidden">
                   {discoveredSideEvents.length === 0 ? (
-                    <div className="py-10 text-center">
-                      <Compass className="mx-auto size-7 text-ardoise" aria-hidden="true" />
-                      <p className="mt-3 text-sm font-semibold text-heading">
+                    <div className="p-10 text-center">
+                      <Compass className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
+                      <p className="mt-2.5 text-sm font-medium text-heading">
                         No side-events surfaced yet
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
@@ -3687,19 +3704,19 @@ export default function GtmEventsPage() {
                       </p>
                     </div>
                   ) : (
-                    <ul className="space-y-3">
+                    <ul className="divide-y divide-divider">
                       {discoveredSideEvents.map((se, idx) => {
                         const url = safeHttpUrl(se.url);
                         return (
                           <li
                             key={`${se.url}-${idx}`}
-                            className="rounded-2xl border border-border bg-bruine/35 p-3.5 transition-colors hover:border-averse/45 dark:bg-muted/25"
+                            className="p-3.5 transition-colors hover:bg-surface-subtle/60"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="text-sm font-semibold text-heading">{se.title}</p>
+                                <p className="text-sm font-medium text-heading">{se.title}</p>
                                 {se.host ? (
-                                  <p className="mt-0.5 font-mono text-[11px] text-emerald-700 dark:text-pousse">
+                                  <p className="mt-0.5 font-mono text-[11px] text-primary">
                                     Hosted by {se.host}
                                   </p>
                                 ) : null}
@@ -3709,7 +3726,7 @@ export default function GtmEventsPage() {
                                   href={url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-averse px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-averse-mid"
+                                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-[11.5px] font-medium text-primary-foreground hover:bg-primary-hover"
                                 >
                                   Open
                                   <ExternalLink className="size-3" aria-hidden="true" />
@@ -3717,7 +3734,7 @@ export default function GtmEventsPage() {
                               ) : null}
                             </div>
                             {se.snippet ? (
-                              <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                              <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
                                 {se.snippet}
                               </p>
                             ) : null}
@@ -3735,22 +3752,22 @@ export default function GtmEventsPage() {
         {/* ================================================================= */}
         {/* TAB 5: EVENT PROOF ROOM & CLOSING                                 */}
         {/* ================================================================= */}
-        <TabsContent value="proof" className="mt-5 space-y-6">
+        <TabsContent value="proof" className="mt-4 space-y-4">
           {!activeEvent ? (
-            <div className="rounded-3xl border border-border bg-card p-8 text-center">
+            <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
                 Select or create an event to publish a bespoke Event Proof Room.
               </p>
             </div>
           ) : (
-            <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr]">
+            <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
               {/* Left: Bespoke Proof Room Builder */}
-              <section className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+              <section className="studio-panel space-y-4 p-5">
                 <div>
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                  <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                     Bespoke Event Microsite Studio
                   </p>
-                  <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                  <h2 className="mt-1 font-display text-lg font-semibold text-heading">
                     Event Proof Room Publisher
                   </h2>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -3763,7 +3780,7 @@ export default function GtmEventsPage() {
                 {/* Theme Selector (4 Rain Soul Themes) */}
                 <div className="space-y-2">
                   <Label>Editorial Theme</Label>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     {PROOF_ROOM_THEMES.map((theme) => {
                       const active = proofTheme === theme.id;
                       return (
@@ -3772,22 +3789,22 @@ export default function GtmEventsPage() {
                           type="button"
                           onClick={() => setProofTheme(theme.id)}
                           className={cn(
-                            'flex items-center gap-3 rounded-2xl border p-3.5 text-left transition-all',
+                            'flex items-center gap-3 rounded-[8px] border p-3 text-left transition-colors',
                             active
-                              ? 'border-averse bg-bruine/60 ring-2 ring-averse/20 dark:border-pousse dark:bg-muted'
-                              : 'border-border bg-card hover:border-averse/40',
+                              ? 'border-primary bg-success-soft/30 ring-1 ring-primary/20 dark:bg-primary/10'
+                              : 'border-border bg-card hover:border-border-strong',
                           )}
                         >
                           <div
                             className={cn(
-                              'flex size-11 shrink-0 items-end justify-end rounded-xl p-1.5',
+                              'flex size-10 shrink-0 items-end justify-end rounded-[6px] p-1.5',
                               theme.swatchBg,
                             )}
                           >
-                            <span className={cn('size-3 rounded-full', theme.swatchAccent)} />
+                            <span className={cn('size-2.5 rounded-full', theme.swatchAccent)} />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-heading">{theme.label}</p>
+                            <p className="text-xs font-semibold text-heading">{theme.label}</p>
                             <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
                               {theme.subtitle}
                             </p>
@@ -3799,7 +3816,7 @@ export default function GtmEventsPage() {
                 </div>
 
                 {/* Custom Headline & Booking Slug */}
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-3.5 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <Label htmlFor="proof-headline">Custom Proof Room Headline</Label>
                     <Input
@@ -3807,7 +3824,7 @@ export default function GtmEventsPage() {
                       value={proofHeadline}
                       onChange={(e) => setProofHeadline(e.target.value)}
                       placeholder={`${activeEvent.name} Executive Brief & Proof Room`}
-                      className="h-10 text-sm"
+                      className="h-9 rounded-[6px] text-sm"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -3817,12 +3834,12 @@ export default function GtmEventsPage() {
                       value={proofBookingSlug}
                       onChange={(e) => setProofBookingSlug(e.target.value)}
                       placeholder="founders-discovery"
-                      className="h-10 font-mono text-xs"
+                      className="h-9 rounded-[6px] font-mono text-xs"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-3.5">
                   <span className="text-xs text-muted-foreground">
                     Automatically embeds event details, proof stats, and live booking CTA.
                   </span>
@@ -3832,22 +3849,22 @@ export default function GtmEventsPage() {
                     loading={generateProofRoomMutation.isPending}
                     onClick={() => void handleGenerateProofRoom()}
                   >
-                    <Sparkles className="size-4" aria-hidden="true" />
+                    <Sparkles className="size-3.5" aria-hidden="true" />
                     Launch / Refresh Bespoke Event Proof Room
                   </Button>
                 </div>
               </section>
 
               {/* Right: Live Proof Room Card + Closing Pack Shortcuts */}
-              <div className="space-y-5">
-                <section className="rounded-3xl border border-averse-mid/60 bg-averse p-6 text-white shadow-card">
+              <div className="space-y-4">
+                <section className="rounded-[10px] border border-averse-mid bg-averse p-5 text-white">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-pousse">
+                    <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-pousse">
                       Live Room Telemetry
                     </p>
                     <span
                       className={cn(
-                        'rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase',
+                        'rounded-[5px] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase',
                         activeProofLanding
                           ? 'bg-pousse text-averse'
                           : 'bg-white/10 text-white/70',
@@ -3860,7 +3877,7 @@ export default function GtmEventsPage() {
                   {activeProofLanding ? (
                     <div className="mt-4 space-y-4">
                       <div>
-                        <h3 className="font-display text-lg font-bold text-white">
+                        <h3 className="font-display text-base font-semibold text-white">
                           {activeProofLanding.title || `${activeEvent.name} Proof Room`}
                         </h3>
                         <p className="mt-1 font-mono text-xs text-pousse">
@@ -3868,15 +3885,15 @@ export default function GtmEventsPage() {
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="rounded-2xl border border-white/12 bg-white/5 p-3.5">
-                          <p className="font-mono text-2xl font-bold tabular-nums text-white">
+                      <div className="grid grid-cols-2 divide-x divide-white/12 overflow-hidden rounded-[8px] border border-white/12 bg-white/5">
+                        <div className="p-3.5">
+                          <p className="font-mono text-2xl font-semibold tabular-nums text-white">
                             {activeProofLanding.views_count}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/70">Proof Room Views</p>
                         </div>
-                        <div className="rounded-2xl border border-white/12 bg-white/5 p-3.5">
-                          <p className="font-mono text-2xl font-bold tabular-nums text-pousse">
+                        <div className="p-3.5">
+                          <p className="font-mono text-2xl font-semibold tabular-nums text-pousse">
                             {activeProofLanding.leads_count}
                           </p>
                           <p className="mt-0.5 text-[11px] text-white/70">Captured Event Leads</p>
@@ -3886,7 +3903,7 @@ export default function GtmEventsPage() {
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <Link
                           to={activeProofLanding.url}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-bold text-averse hover:bg-pousse/90"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-pousse px-3.5 text-xs font-semibold text-averse hover:bg-pousse/90"
                         >
                           <ExternalLink className="size-3.5" aria-hidden="true" />
                           Open Live Proof Room
@@ -3901,7 +3918,7 @@ export default function GtmEventsPage() {
                               'Proof Room URL',
                             )
                           }
-                          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/20 bg-white/8 px-4 text-xs font-medium text-white hover:bg-white/15"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-white/20 bg-white/8 px-3 text-xs font-medium text-white hover:bg-white/15"
                         >
                           <Copy className="size-3.5" aria-hidden="true" />
                           Copy Share URL
@@ -3910,9 +3927,7 @@ export default function GtmEventsPage() {
                     </div>
                   ) : (
                     <div className="mt-4 space-y-2 py-4">
-                      <p className="text-sm font-semibold text-white">
-                        No Proof Room published yet
-                      </p>
+                      <p className="text-sm font-medium text-white">No Proof Room published yet</p>
                       <p className="text-xs leading-relaxed text-white/70">
                         Choose an editorial theme on the left and click "Launch / Refresh Bespoke
                         Event Proof Room" to mint a live shareable room for booth visitors.
@@ -3922,57 +3937,53 @@ export default function GtmEventsPage() {
                 </section>
 
                 {/* Closing Assets Shortcuts */}
-                <section className="rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
-                    Closing Pack Integrations
-                  </p>
-                  <div className="mt-3 grid gap-2.5">
+                <section className="studio-panel overflow-hidden">
+                  <div className="border-b border-border px-4 py-2.5">
+                    <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                      Closing Pack Integrations
+                    </p>
+                  </div>
+                  <div className="divide-y divide-divider">
                     <Link
                       to="/library"
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-bruine/35 p-3.5 transition-colors hover:border-averse/45 dark:bg-muted/30"
+                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-subtle"
                     >
                       <div className="flex items-center gap-3">
-                        <span className="inline-flex size-9 items-center justify-center rounded-xl bg-averse text-pousse">
-                          <Clapperboard className="size-4" aria-hidden="true" />
-                        </span>
+                        <Clapperboard className="size-4 shrink-0 text-primary" aria-hidden="true" />
                         <div>
-                          <p className="text-xs font-semibold text-heading">Attach Video Reels</p>
+                          <p className="text-xs font-medium text-heading">Attach Video Reels</p>
                           <p className="text-[11px] text-muted-foreground">
                             Curate tracked customer proof reels for booth demos
                           </p>
                         </div>
                       </div>
-                      <ArrowUpRight className="size-4 text-ardoise" aria-hidden="true" />
+                      <ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" />
                     </Link>
 
                     <Link
                       to="/calendar"
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-bruine/35 p-3.5 transition-colors hover:border-averse/45 dark:bg-muted/30"
+                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-subtle"
                     >
                       <div className="flex items-center gap-3">
-                        <span className="inline-flex size-9 items-center justify-center rounded-xl bg-pousse-soft text-averse">
-                          <Calendar className="size-4" aria-hidden="true" />
-                        </span>
+                        <Calendar className="size-4 shrink-0 text-primary" aria-hidden="true" />
                         <div>
-                          <p className="text-xs font-semibold text-heading">Elephant Booking</p>
+                          <p className="text-xs font-medium text-heading">Elephant Booking</p>
                           <p className="text-[11px] text-muted-foreground">
                             Configure booth coffee windows &amp; round-robin founder slots
                           </p>
                         </div>
                       </div>
-                      <ArrowUpRight className="size-4 text-ardoise" aria-hidden="true" />
+                      <ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" />
                     </Link>
 
                     <Link
                       to="/sign"
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-bruine/35 p-3.5 transition-colors hover:border-averse/45 dark:bg-muted/30"
+                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-subtle"
                     >
                       <div className="flex items-center gap-3">
-                        <span className="inline-flex size-9 items-center justify-center rounded-xl bg-eclaircie-soft text-averse">
-                          <FilePenLine className="size-4" aria-hidden="true" />
-                        </span>
+                        <FilePenLine className="size-4 shrink-0 text-primary" aria-hidden="true" />
                         <div>
-                          <p className="text-xs font-semibold text-heading">
+                          <p className="text-xs font-medium text-heading">
                             Native E-Signature Pilot Pack
                           </p>
                           <p className="text-[11px] text-muted-foreground">
@@ -3980,7 +3991,7 @@ export default function GtmEventsPage() {
                           </p>
                         </div>
                       </div>
-                      <ArrowUpRight className="size-4 text-ardoise" aria-hidden="true" />
+                      <ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" />
                     </Link>
                   </div>
                 </section>
@@ -3992,15 +4003,15 @@ export default function GtmEventsPage() {
         {/* ================================================================= */}
         {/* TAB 6: LIVE WEB INTEL & EVENT ROI                                 */}
         {/* ================================================================= */}
-        <TabsContent value="intel" className="mt-5 space-y-6">
+        <TabsContent value="intel" className="mt-4 space-y-5">
           {/* Live Web Intelligence Console (Powered by Monid Free Tier) */}
-          <section className="rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          <section className="studio-panel p-5">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
               <div>
-                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-pousse">
+                <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-primary">
                   Server-Side Web Intel · Monid Free Tier
                 </p>
-                <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                <h2 className="mt-1 font-display text-lg font-semibold text-heading">
                   Live Web Intelligence Console
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -4010,17 +4021,17 @@ export default function GtmEventsPage() {
               </div>
 
               {webIntelStatusQuery.data ? (
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                  <span className="rounded-full border border-border bg-bruine/60 px-3 py-1 text-averse dark:bg-muted dark:text-foreground">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span className="studio-pill">
                     Circuit: {webIntelStatusQuery.data.circuit_state}
                   </span>
-                  <span className="rounded-full border border-border bg-bruine/60 px-3 py-1 text-averse dark:bg-muted dark:text-foreground">
+                  <span className="studio-pill">
                     {webIntelStatusQuery.data.free_tier_endpoints?.length ??
                       webIntelStatusQuery.data.free_tools?.length ??
                       0}{' '}
                     free endpoints
                   </span>
-                  <span className="rounded-full border border-border bg-bruine/60 px-3 py-1 text-averse dark:bg-muted dark:text-foreground">
+                  <span className="studio-pill">
                     {webIntelStatusQuery.data.cache_entries} cached
                   </span>
                 </div>
@@ -4035,10 +4046,10 @@ export default function GtmEventsPage() {
               }}
               className="mt-4 space-y-3"
             >
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[260px] flex-1">
                   <Search
-                    className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ardoise"
+                    className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                     aria-hidden="true"
                   />
                   <input
@@ -4046,26 +4057,18 @@ export default function GtmEventsPage() {
                     value={intelQuery}
                     onChange={(e) => setIntelQuery(e.target.value)}
                     placeholder="Search live web signals, funding rounds, speaker lineups..."
-                    className="h-11 w-full rounded-2xl border border-input bg-background pl-10 pr-4 text-sm text-foreground focus:border-primary focus:outline-none"
+                    className="h-9 w-full rounded-[6px] border border-input bg-surface-subtle pl-9 pr-3 text-sm text-foreground focus:border-primary focus:bg-card focus:outline-none"
                   />
                 </div>
 
-                <div
-                  role="group"
-                  aria-label="Search corpus"
-                  className="inline-flex h-11 items-center rounded-2xl border border-border bg-bruine/50 p-1"
-                >
+                <div role="group" aria-label="Search corpus" className="studio-seg">
                   {(['web', 'news'] as const).map((corpus) => (
                     <button
                       key={corpus}
                       type="button"
+                      data-active={intelDomainType === corpus ? 'true' : 'false'}
                       onClick={() => setIntelDomainType(corpus)}
-                      className={cn(
-                        'rounded-xl px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors',
-                        intelDomainType === corpus
-                          ? 'bg-averse text-white'
-                          : 'text-ardoise hover:text-heading',
-                      )}
+                      className="studio-seg-btn capitalize"
                     >
                       {corpus}
                     </button>
@@ -4078,7 +4081,7 @@ export default function GtmEventsPage() {
                   size="md"
                   loading={webIntelSearchMutation.isPending}
                 >
-                  <Zap className="size-4" aria-hidden="true" />
+                  <Zap className="size-3.5" aria-hidden="true" />
                   Run Live Web Search
                 </Button>
               </div>
@@ -4086,7 +4089,7 @@ export default function GtmEventsPage() {
               {/* Presets + Options */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise">
+                  <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground">
                     Presets:
                   </span>
                   {WEB_INTEL_PRESETS.map((preset) => (
@@ -4094,7 +4097,7 @@ export default function GtmEventsPage() {
                       key={preset}
                       type="button"
                       onClick={() => void handleRunWebIntelSearch(preset)}
-                      className="rounded-full border border-border bg-bruine/45 px-3 py-1 text-[11px] font-medium text-averse transition-colors hover:border-averse/45 hover:bg-bruine dark:bg-muted/40 dark:text-foreground"
+                      className="rounded-[6px] border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
                     >
                       {preset}
                     </button>
@@ -4124,31 +4127,31 @@ export default function GtmEventsPage() {
 
             {/* Live Search Results */}
             {lastIntelSearch ? (
-              <div className="mt-5 space-y-4 border-t border-border pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-bruine/45 px-4 py-2.5 text-xs dark:bg-muted/35">
+              <div className="mt-4 space-y-3 border-t border-divider pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-border bg-surface-sunken px-3.5 py-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      tone={lastIntelSearch.mode === 'live_monid' ? 'success' : 'neutral'}
-                      className="font-mono text-[10px]"
+                    <span
+                      className={cn(
+                        'studio-pill font-mono text-[10.5px]',
+                        lastIntelSearch.mode === 'live_monid' &&
+                          'border-primary/25 bg-success-soft text-success-text',
+                      )}
                     >
                       {formatModeLabel(lastIntelSearch.mode)}
-                    </Badge>
-                    <span className="font-mono text-heading">
+                    </span>
+                    <span className="font-mono text-xs tabular-nums text-heading">
                       {lastIntelSearch.results.length} results · {lastIntelSearch.duration_ms}ms ·
                       Cost {formatUsdAmount(lastIntelSearch.cost_usd)}
                     </span>
                     {lastIntelSearch.cached_hits > 0 ? (
-                      <span className="font-mono text-ardoise">
+                      <span className="font-mono text-muted-foreground">
                         ({lastIntelSearch.cached_hits} cached)
                       </span>
                     ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     {lastIntelSearch.queries_executed.slice(0, 3).map((q) => (
-                      <span
-                        key={q}
-                        className="rounded-md bg-card px-2 py-0.5 font-mono text-[10px] text-ardoise"
-                      >
+                      <span key={q} className="studio-pill font-mono text-[10px]">
                         {q}
                       </span>
                     ))}
@@ -4156,12 +4159,12 @@ export default function GtmEventsPage() {
                 </div>
 
                 {lastIntelSearch.errors.length > 0 ? (
-                  <p className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+                  <p className="rounded-[8px] border border-eclaircie/50 bg-warning-soft px-3.5 py-2 text-xs text-warning-text">
                     Notices: {lastIntelSearch.errors.join(' | ')}
                   </p>
                 ) : null}
 
-                <div className="grid gap-3">
+                <div className="divide-y divide-divider rounded-[8px] border border-border bg-card">
                   {lastIntelSearch.results.map((item, idx) => {
                     const url = safeHttpUrl(item.url);
                     const fetchedMatch = (lastIntelSearch.fetched_pages ?? []).find(
@@ -4173,12 +4176,12 @@ export default function GtmEventsPage() {
                     return (
                       <article
                         key={`${item.url}-${idx}`}
-                        className="rounded-2xl border border-border bg-card p-4 transition-colors hover:border-averse/40"
+                        className="p-3.5 transition-colors hover:bg-surface-subtle/50"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ardoise">
-                              <span className="font-semibold text-emerald-700 dark:text-pousse">
+                            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+                              <span className="font-medium text-primary">
                                 {item.site_name || 'web'}
                               </span>
                               {item.date ? <span>· {item.date}</span> : null}
@@ -4188,13 +4191,16 @@ export default function GtmEventsPage() {
                                 href={url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 text-sm font-semibold text-heading hover:underline"
+                                className="inline-flex items-center gap-1.5 text-sm font-medium text-heading hover:underline"
                               >
                                 <span>{item.title}</span>
-                                <ExternalLink className="size-3.5 shrink-0 text-ardoise" aria-hidden="true" />
+                                <ExternalLink
+                                  className="size-3.5 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
                               </a>
                             ) : (
-                              <p className="text-sm font-semibold text-heading">{item.title}</p>
+                              <p className="text-sm font-medium text-heading">{item.title}</p>
                             )}
                           </div>
 
@@ -4202,7 +4208,6 @@ export default function GtmEventsPage() {
                             <Button
                               variant="secondary"
                               size="sm"
-                              className="h-8 px-3 text-xs"
                               onClick={() =>
                                 setExpandedMarkdownUrl((prev) =>
                                   prev === item.url ? null : item.url,
@@ -4215,17 +4220,14 @@ export default function GtmEventsPage() {
                           ) : null}
                         </div>
 
-                        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                           {item.snippet}
                         </p>
 
                         {item.matched_queries.length > 0 ? (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             {item.matched_queries.map((mq) => (
-                              <span
-                                key={mq}
-                                className="rounded-full bg-bruine/70 px-2.5 py-0.5 font-mono text-[10px] text-averse dark:bg-muted dark:text-foreground"
-                              >
+                              <span key={mq} className="studio-pill font-mono text-[10px]">
                                 {mq}
                               </span>
                             ))}
@@ -4233,7 +4235,7 @@ export default function GtmEventsPage() {
                         ) : null}
 
                         {hasMarkdown && isExpanded ? (
-                          <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl border border-border bg-bruine/40 p-3 font-mono text-[11px] leading-relaxed text-foreground dark:bg-muted/40">
+                          <pre className="mt-2.5 max-h-64 overflow-auto whitespace-pre-wrap rounded-[6px] border border-border bg-surface-sunken p-3 font-mono text-[11px] leading-relaxed text-foreground">
                             {markdownText}
                           </pre>
                         ) : null}
@@ -4245,11 +4247,11 @@ export default function GtmEventsPage() {
             ) : null}
 
             {/* Compact Discover Free Data Tools Panel */}
-            <div className="mt-6 rounded-2xl border border-border bg-bruine/35 p-4 dark:bg-muted/25">
+            <div className="mt-5 rounded-[8px] border border-border bg-surface-sunken p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Wrench className="size-4 text-emerald-700 dark:text-pousse" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold text-heading">
+                  <Wrench className="size-4 text-primary" aria-hidden="true" />
+                  <h3 className="text-xs font-semibold text-heading">
                     Discover Free Data Tools ($0/call)
                   </h3>
                 </div>
@@ -4259,7 +4261,7 @@ export default function GtmEventsPage() {
                     value={toolsQuery}
                     onChange={(e) => setToolsQuery(e.target.value)}
                     placeholder="Query free data tools..."
-                    className="h-8 w-60 rounded-xl border border-border bg-card px-3 text-xs"
+                    className="h-7 w-60 rounded-[6px] border border-border bg-card px-2.5 text-xs focus:border-primary focus:outline-none"
                   />
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-heading">
                     <Switch
@@ -4272,7 +4274,6 @@ export default function GtmEventsPage() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="h-8 px-3 text-xs"
                     loading={webIntelToolsMutation.isPending}
                     onClick={() => void handleDiscoverFreeTools()}
                   >
@@ -4282,24 +4283,24 @@ export default function GtmEventsPage() {
               </div>
 
               {lastToolsResult && lastToolsResult.tools.length > 0 ? (
-                <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   {lastToolsResult.tools.map((tool, idx) => (
                     <div
                       key={`${tool.provider}-${tool.endpoint}-${idx}`}
-                      className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
+                      className="flex flex-col justify-between gap-2 rounded-[8px] border border-border bg-card p-3 text-xs"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="truncate font-semibold text-heading">
+                          <span className="truncate font-medium text-heading">
                             {tool.provider_name || tool.name || tool.provider}
                           </span>
-                          <span className="shrink-0 rounded-md bg-pousse-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+                          <span className="studio-pill border-primary/25 bg-success-soft/75 font-mono text-[10px] text-success-text">
                             {tool.price_usd === null || tool.price_usd === 0
                               ? '$0/call'
                               : formatUsdAmount(tool.price_usd)}
                           </span>
                         </div>
-                        <p className="truncate font-mono text-[10px] text-emerald-700 dark:text-pousse">
+                        <p className="truncate font-mono text-[10px] text-primary">
                           {tool.endpoint}
                         </p>
                         <p className="line-clamp-2 text-[11px] text-muted-foreground">
@@ -4307,7 +4308,7 @@ export default function GtmEventsPage() {
                         </p>
                       </div>
                       {tool.limits ? (
-                        <p className="font-mono text-[10px] text-ardoise">{tool.limits}</p>
+                        <p className="font-mono text-[10px] text-muted-foreground">{tool.limits}</p>
                       ) : null}
                     </div>
                   ))}
@@ -4318,65 +4319,58 @@ export default function GtmEventsPage() {
 
           {/* Event ROI & Attribution Panel */}
           {activeEvent ? (
-            <section className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-5 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                 <div>
-                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise">
+                  <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                     Event Financial Attribution · {activeEvent.name}
                   </p>
-                  <h2 className="mt-1 font-display text-xl font-bold text-heading">
+                  <h2 className="mt-1 font-display text-lg font-semibold text-heading">
                     Event ROI &amp; Signal Channel Attribution
                   </h2>
                 </div>
-                <Badge tone={roiMultiple >= 5 ? 'success' : 'neutral'} className="font-mono text-xs">
+                <span
+                  className={cn(
+                    'studio-pill font-mono text-xs tabular-nums',
+                    roiMultiple >= 5 && 'border-primary/25 bg-success-soft text-success-text',
+                  )}
+                >
                   {roiMultiple.toFixed(1)}x ROI Multiple
-                </Badge>
+                </span>
               </div>
 
-              {/* 4 Financial Attribution Tiles */}
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/30">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise">
-                    Event Budget
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-heading">
-                    {formatUsdMinor(roiBudgetMinor)}
-                  </p>
+              {/* Connected 4-Column Financial Attribution Strip */}
+              <div className="studio-stats">
+                <div className="studio-stat">
+                  <p className="studio-stat-k">Event Budget</p>
+                  <p className="studio-stat-v">{formatUsdMinor(roiBudgetMinor)}</p>
                 </div>
-                <div className="rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/30">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise">
-                    Influenced Pipeline
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-700 dark:text-pousse">
+                <div className="studio-stat">
+                  <p className="studio-stat-k">Influenced Pipeline</p>
+                  <p className="studio-stat-v !text-primary">
                     {formatUsdMinor(roiPipelineMinor)}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/30">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise">
-                    Signed Revenue
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-heading">
-                    {formatUsdMinor(roiWonMinor)}
-                  </p>
+                <div className="studio-stat">
+                  <p className="studio-stat-k">Signed Revenue</p>
+                  <p className="studio-stat-v">{formatUsdMinor(roiWonMinor)}</p>
                 </div>
-                <div className="rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/30">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ardoise">
-                    Cost / Booked Meeting
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-heading">
+                <div className="studio-stat">
+                  <p className="studio-stat-k">Cost / Booked Meeting</p>
+                  <p className="studio-stat-v">
                     {roiCostPerMeetingMinor > 0 ? formatUsdMinor(roiCostPerMeetingMinor) : '$0'}
                   </p>
                 </div>
               </div>
 
               {/* Signal Channel Attribution Bars & Founder Leaderboard */}
-              <div className="grid gap-6 lg:grid-cols-2">
-                <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-5">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="space-y-3 rounded-[8px] border border-border bg-surface-sunken/50 p-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display text-base font-bold text-heading">
+                    <h3 className="font-display text-sm font-semibold text-heading">
                       Signal Channel Attribution
                     </h3>
-                    <Target className="size-4 text-ardoise" aria-hidden="true" />
+                    <Target className="size-4 text-muted-foreground" aria-hidden="true" />
                   </div>
 
                   {channelAttribution.length === 0 ? (
@@ -4397,19 +4391,19 @@ export default function GtmEventsPage() {
                         return (
                           <li key={row.channel} className="space-y-1.5">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-semibold text-heading">
+                              <span className="font-medium text-heading">
                                 {row.label || signalTierLabel(row.channel)}
                               </span>
-                              <span className="font-mono text-[11px] text-ardoise">
+                              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                                 {row.prospects} buyers · {row.meetings} mtgs
                                 {row.pipeline_minor > 0
                                   ? ` · ${formatUsdMinor(row.pipeline_minor)}`
                                   : ''}
                               </span>
                             </div>
-                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-bruine dark:bg-muted">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-card">
                               <div
-                                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                                className="h-full rounded-full bg-primary transition-all duration-300"
                                 style={{ width: `${barWidth}%` }}
                               />
                             </div>
@@ -4420,39 +4414,47 @@ export default function GtmEventsPage() {
                   )}
                 </div>
 
-                <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display text-base font-bold text-heading">
+                <div className="overflow-hidden rounded-[8px] border border-border bg-card">
+                  <div className="flex items-center justify-between border-b border-border bg-surface-sunken/70 px-4 py-2.5">
+                    <h3 className="font-display text-sm font-semibold text-heading">
                       Founder Execution Leaderboard
                     </h3>
-                    <MessageSquare className="size-4 text-ardoise" aria-hidden="true" />
+                    <MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="studio-tbl">
                       <thead>
-                        <tr className="border-b border-border font-mono text-[10px] uppercase text-ardoise">
-                          <th className="py-2 font-semibold">Founder</th>
-                          <th className="py-2 text-right font-semibold">Owned</th>
-                          <th className="py-2 text-right font-semibold">Booked</th>
-                          <th className="py-2 text-right font-semibold">Met</th>
-                          <th className="py-2 text-right font-semibold">Pilots</th>
+                        <tr className="bg-surface-subtle">
+                          <th scope="col">Founder</th>
+                          <th scope="col" className="text-right">
+                            Owned
+                          </th>
+                          <th scope="col" className="text-right">
+                            Booked
+                          </th>
+                          <th scope="col" className="text-right">
+                            Met
+                          </th>
+                          <th scope="col" className="text-right">
+                            Pilots
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border/70">
+                      <tbody>
                         {founderLeaderboard.map((row) => (
                           <tr key={row.founder}>
-                            <td className="py-2.5 font-semibold text-heading">{row.founder}</td>
-                            <td className="py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                            <td className="font-medium text-heading">{row.founder}</td>
+                            <td className="text-right font-mono tabular-nums text-muted-foreground">
                               {row.prospects}
                             </td>
-                            <td className="py-2.5 text-right font-mono font-bold tabular-nums text-emerald-700 dark:text-pousse">
+                            <td className="text-right font-mono font-semibold tabular-nums text-primary">
                               {row.meetings_booked}
                             </td>
-                            <td className="py-2.5 text-right font-mono tabular-nums text-heading">
+                            <td className="text-right font-mono tabular-nums text-heading">
                               {row.met_onsite ?? 0}
                             </td>
-                            <td className="py-2.5 text-right font-mono tabular-nums text-heading">
+                            <td className="text-right font-mono tabular-nums text-heading">
                               {row.pilots_sent ?? 0}
                             </td>
                           </tr>

@@ -9,7 +9,12 @@ import {
 } from 'react';
 
 export type Theme = 'light' | 'dark' | 'system';
+export type AccentTheme = 'forest' | 'graphite' | 'teal' | 'slate';
+export type DensityMode = 'comfortable' | 'compact';
+
 export const THEME_KEY = 'vision-theme';
+export const ACCENT_KEY = 'elephant-accent';
+export const DENSITY_KEY = 'elephant-density';
 
 function readStored(): Theme {
   try {
@@ -21,9 +26,31 @@ function readStored(): Theme {
   return 'system';
 }
 
-function writeStored(theme: Theme): void {
+function readStoredAccent(): AccentTheme {
   try {
-    localStorage.setItem(THEME_KEY, theme);
+    const value = localStorage.getItem(ACCENT_KEY);
+    if (value === 'forest' || value === 'graphite' || value === 'teal' || value === 'slate') {
+      return value;
+    }
+  } catch {
+    /* storage blocked: keep default Rain Forest */
+  }
+  return 'forest';
+}
+
+function readStoredDensity(): DensityMode {
+  try {
+    const value = localStorage.getItem(DENSITY_KEY);
+    if (value === 'comfortable' || value === 'compact') return value;
+  } catch {
+    /* storage blocked: keep comfortable default */
+  }
+  return 'comfortable';
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
   } catch {
     /* storage blocked: the choice lasts for this page view only */
   }
@@ -41,16 +68,30 @@ function applyTheme(theme: Theme): boolean {
   return dark;
 }
 
+function applyAccent(accent: AccentTheme): void {
+  document.documentElement.dataset.accent = accent;
+}
+
+function applyDensity(density: DensityMode): void {
+  document.documentElement.dataset.density = density;
+}
+
 interface ThemeContextValue {
   theme: Theme;
   resolved: 'light' | 'dark';
   setTheme: (theme: Theme) => void;
+  accent: AccentTheme;
+  setAccent: (accent: AccentTheme) => void;
+  density: DensityMode;
+  setDensity: (density: DensityMode) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(readStored);
+  const [accent, setAccentState] = useState<AccentTheme>(readStoredAccent);
+  const [density, setDensityState] = useState<DensityMode>(readStoredDensity);
   const [resolved, setResolved] = useState<'light' | 'dark'>(() =>
     document.documentElement.classList.contains('dark') ? 'dark' : 'light',
   );
@@ -64,12 +105,33 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener('change', onChange);
   }, [theme]);
 
+  useEffect(() => {
+    applyAccent(accent);
+  }, [accent]);
+
+  useEffect(() => {
+    applyDensity(density);
+  }, [density]);
+
   const setTheme = useCallback((next: Theme) => {
-    writeStored(next);
+    writeStored(THEME_KEY, next);
     setThemeState(next);
   }, []);
 
-  const value = useMemo(() => ({ theme, resolved, setTheme }), [theme, resolved, setTheme]);
+  const setAccent = useCallback((next: AccentTheme) => {
+    writeStored(ACCENT_KEY, next);
+    setAccentState(next);
+  }, []);
+
+  const setDensity = useCallback((next: DensityMode) => {
+    writeStored(DENSITY_KEY, next);
+    setDensityState(next);
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme, resolved, setTheme, accent, setAccent, density, setDensity }),
+    [theme, resolved, setTheme, accent, setAccent, density, setDensity],
+  );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

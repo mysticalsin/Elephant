@@ -1,7 +1,6 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { VideoCard as VideoCardData } from '@/lib/library';
 import { cn } from '@/lib/cn';
@@ -9,7 +8,9 @@ import { VideoCard, VideoCardSkeleton } from './VideoCard';
 
 export interface RailProps {
   title: string;
-  /** "See all" destination. */
+  /** Optional item count displayed in the section header pill. */
+  count?: number;
+  /** "View all" destination. */
   href?: string;
   children: ReactNode;
   className?: string;
@@ -22,7 +23,7 @@ const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
  * into view), Left and Right arrows jump between cards, and the two arrow buttons scroll by a screen.
  * Children are `<li>` elements.
  */
-export function Rail({ title, href, children, className }: RailProps) {
+export function Rail({ title, count, href, children, className }: RailProps) {
   const headingId = useId();
   const scroller = useRef<HTMLUListElement>(null);
 
@@ -48,43 +49,53 @@ export function Rail({ title, href, children, className }: RailProps) {
 
   return (
     <section aria-labelledby={headingId} className={cn('min-w-0', className)}>
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <h2 id={headingId} className="text-xl sm:text-2xl">
-          {title}
-        </h2>
-        <div className="flex items-center gap-1">
+      <div className="mb-3 flex items-center justify-between gap-4 border-b border-border pb-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2
+            id={headingId}
+            className="truncate text-[14px] font-semibold tracking-[-0.01em] text-heading"
+          >
+            {title}
+          </h2>
+          {typeof count === 'number' ? (
+            <span className="inline-flex h-5 items-center rounded-[5px] border border-border bg-surface-subtle px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+              {count}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           {href ? (
             <Link
               to={href}
-              className="mr-2 rounded-full px-3 py-2 text-sm font-medium text-link hover:underline"
+              className="mr-1 inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs font-medium text-muted-foreground no-underline transition-colors hover:bg-surface-subtle hover:text-heading"
             >
-              See all<span className="sr-only"> {title}</span>
+              <span>View all</span>
+              <span className="sr-only"> {title}</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           ) : null}
-          <Button
-            variant="secondary"
-            size="icon"
-            className="hidden size-9 sm:inline-flex"
+          <button
+            type="button"
+            className="hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
             aria-label={`Scroll ${title} left`}
             onClick={() => scrollBy(-1)}
           >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="hidden size-9 sm:inline-flex"
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
             aria-label={`Scroll ${title} right`}
             onClick={() => scrollBy(1)}
           >
-            <ChevronRight aria-hidden="true" />
-          </Button>
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
       <ul
         ref={scroller}
         onKeyDown={onKeyDown}
-        className="-mx-4 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-px-4 px-4 pb-6 pt-2 [scrollbar-width:thin] sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-10 lg:scroll-px-10 lg:px-10 [&>li]:w-[17rem] [&>li]:shrink-0 [&>li]:snap-start sm:[&>li]:w-[19rem]"
+        className="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto scroll-px-4 px-4 pb-4 pt-1 [scrollbar-width:thin] sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-10 lg:scroll-px-10 lg:px-10 [&>li]:w-[17rem] [&>li]:shrink-0 [&>li]:snap-start sm:[&>li]:w-[18.5rem]"
       >
         {children}
       </ul>
@@ -103,7 +114,7 @@ export function VideoRail({
   href?: string;
 }) {
   return (
-    <Rail title={title} {...(href ? { href } : {})}>
+    <Rail title={title} count={videos.length} {...(href ? { href } : {})}>
       {videos.map((video) => (
         <li key={video.id} className="flex">
           <VideoCard video={video} className="w-full" />
@@ -118,10 +129,16 @@ export function RailSkeleton({ label }: { label: string }) {
   return (
     <div role="status" className="min-w-0">
       <span className="sr-only">Loading {label}</span>
-      <Skeleton className="mb-4 h-7 w-40" />
-      <div className="flex gap-5 overflow-hidden pb-6">
+      <div className="mb-3 flex items-center justify-between border-b border-border pb-2.5">
+        <Skeleton className="h-5 w-32" />
+        <div className="hidden gap-1.5 sm:flex">
+          <Skeleton className="size-7 rounded-[6px]" />
+          <Skeleton className="size-7 rounded-[6px]" />
+        </div>
+      </div>
+      <div className="flex gap-3.5 overflow-hidden pb-4 pt-1">
         {[0, 1, 2, 3, 4].map((i) => (
-          <VideoCardSkeleton key={i} className="w-[17rem] shrink-0 sm:w-[19rem]" />
+          <VideoCardSkeleton key={i} className="w-[17rem] shrink-0 sm:w-[18.5rem]" />
         ))}
       </div>
     </div>

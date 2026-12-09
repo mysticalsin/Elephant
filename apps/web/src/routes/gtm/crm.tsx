@@ -367,6 +367,30 @@ export default function GtmCrmPage() {
     return map;
   }, [board.data, stages]);
 
+  const crmKpis = useMemo(() => {
+    const deals = board.data ?? [];
+    const highFitCompanies = companyList.filter((c) => c.fit_score >= 70).length;
+    const verifiedContacts = contactList.filter((p) => p.email_status === 'verified').length;
+    const wonCount = deals.filter((d) => d.stage === 'won').length;
+    const openDeals = deals.filter((d) => d.stage !== 'lost');
+    const currency =
+      aggregates.data?.[0]?.currency || deals[0]?.currency || 'USD';
+    const pipelineMinor =
+      (aggregates.data?.length ?? 0) > 0
+        ? (aggregates.data ?? []).reduce((sum, agg) => sum + agg.total_amount_minor, 0)
+        : openDeals.reduce((sum, deal) => sum + deal.amount_minor, 0);
+    return {
+      companyCount: companyList.length,
+      highFitCompanies,
+      contactCount: contactList.length,
+      verifiedContacts,
+      dealCount: deals.length,
+      wonCount,
+      pipelineMinor,
+      currency,
+    };
+  }, [aggregates.data, board.data, companyList, contactList]);
+
   const inspectedCompanyContacts = useMemo(() => {
     if (!inspectedCompany) return [];
     return contactList.filter((c) => c.company_id === inspectedCompany.id);
@@ -756,7 +780,7 @@ export default function GtmCrmPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <PageHeader
         title="Contacts & Deals"
         description="Manage your pipeline, companies, and buyer contacts in one workspace. Ask questions in plain English."
@@ -780,15 +804,60 @@ export default function GtmCrmPage() {
         errors={[companies.error, contacts.error, pipelines.error, properties.error]}
       />
 
+      {/* Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="CRM summary metrics" className="studio-stats">
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Building2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Companies</span>
+          </p>
+          <p className="studio-stat-v">{crmKpis.companyCount}</p>
+          <p className="studio-stat-d">{crmKpis.highFitCompanies} high-fit (70+)</p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Users className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Buyer Contacts</span>
+          </p>
+          <p className="studio-stat-v">{crmKpis.contactCount}</p>
+          <p className="studio-stat-d">{crmKpis.verifiedContacts} verified email</p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Kanban className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Active Deals</span>
+          </p>
+          <p className="studio-stat-v">{crmKpis.dealCount}</p>
+          <p className="studio-stat-d truncate">
+            {activePipeline ? activePipeline.name : 'Default pipeline'}
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Target className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Pipeline Value</span>
+          </p>
+          <p className="studio-stat-v">
+            {formatMinorMoney(crmKpis.pipelineMinor, crmKpis.currency)}
+          </p>
+          <p className="studio-stat-d">
+            {crmKpis.wonCount} won · {stages.length} stages
+          </p>
+        </article>
+      </section>
+
       {/* Ask Elephant CRM Query Bar */}
       <section
         aria-label="Ask Elephant CRM"
-        className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)"
+        className="studio-panel space-y-3.5 p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-              <Sparkles className="size-3.5" aria-hidden="true" />
+            <p className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+              <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
               ASK ELEPHANT CRM
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -814,7 +883,7 @@ export default function GtmCrmPage() {
         <form onSubmit={handleCrmQuerySubmit} className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <Input
@@ -822,12 +891,13 @@ export default function GtmCrmPage() {
               placeholder="Ask Elephant CRM: e.g. FinTech companies fit > 80 or deals in proposal"
               value={crmQueryText}
               onChange={(e) => setCrmQueryText(e.target.value)}
-              className="h-10 w-full pl-9 text-sm"
+              className="h-9 w-full rounded-[6px] pl-9 text-sm"
             />
           </div>
           <Button
             type="submit"
             size="sm"
+            className="h-9 rounded-[6px] bg-primary px-3.5 text-primary-foreground hover:bg-primary-hover"
             loading={queryCrm.isPending}
             disabled={!crmQueryText.trim() || queryCrm.isPending}
           >
@@ -853,7 +923,7 @@ export default function GtmCrmPage() {
         </div>
 
         {crmQueryResult ? (
-          <div className="space-y-3 rounded-2xl border border-primary/25 bg-background/70 p-4 text-xs">
+          <div className="space-y-3 rounded-[8px] border border-border bg-surface-sunken p-3.5 text-xs">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="max-w-3xl text-sm font-medium leading-relaxed text-heading">
                 {crmQueryResult.answer}
@@ -884,7 +954,7 @@ export default function GtmCrmPage() {
                       key={c.id}
                       type="button"
                       onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 py-1 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-surface-subtle"
                     >
                       <Building2 className="size-3 text-primary" aria-hidden="true" />
                       <span>{c.name}</span>
@@ -908,7 +978,7 @@ export default function GtmCrmPage() {
                       key={person.id}
                       type="button"
                       onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 py-1 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-surface-subtle"
                     >
                       <span
                         className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
@@ -939,10 +1009,10 @@ export default function GtmCrmPage() {
                           setInspectedEntity({ type: 'contact', id: deal.primary_contact_id });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-accent/50"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 py-1 text-xs font-medium text-heading transition-colors hover:border-primary/50 hover:bg-surface-subtle"
                     >
                       <span>{deal.title}</span>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
+                      <Badge tone="neutral" className="rounded-[5px] font-mono text-[0.65rem]">
                         {deal.stage}
                       </Badge>
                       <span className="font-mono text-primary">
@@ -958,38 +1028,38 @@ export default function GtmCrmPage() {
       </section>
 
       <Tabs defaultValue="kanban">
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
           <TabsTrigger value="kanban">
-            <Kanban className="mr-1.5 size-4" aria-hidden="true" />
+            <Kanban className="mr-1.5 size-3.5" aria-hidden="true" />
             Deal Pipeline
           </TabsTrigger>
           <TabsTrigger value="table">
-            <Table2 className="mr-1.5 size-4" aria-hidden="true" />
+            <Table2 className="mr-1.5 size-3.5" aria-hidden="true" />
             Companies &amp; Contacts ({companyList.length + contactList.length})
           </TabsTrigger>
           <TabsTrigger value="links">
-            <Link2 className="mr-1.5 size-4" aria-hidden="true" />
+            <Link2 className="mr-1.5 size-3.5" aria-hidden="true" />
             Linked Records
           </TabsTrigger>
           <TabsTrigger value="properties">
-            <SlidersHorizontal className="mr-1.5 size-4" aria-hidden="true" />
+            <SlidersHorizontal className="mr-1.5 size-3.5" aria-hidden="true" />
             Custom Fields ({properties.data?.length ?? 0})
           </TabsTrigger>
           <TabsTrigger value="intel">
-            <Network className="mr-1.5 size-4" aria-hidden="true" />
+            <Network className="mr-1.5 size-3.5" aria-hidden="true" />
             Org Chart &amp; Intel
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Deal Pipeline */}
-        <TabsContent value="kanban" className="space-y-6">
-          <div className="grid gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) xl:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
-            <div className="min-w-0 space-y-3">
+        <TabsContent value="kanban" className="space-y-4">
+          <div className="studio-panel grid gap-4 p-4 xl:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+            <div className="min-w-0 space-y-2.5">
               <Label htmlFor="crm-pipeline-select">Active Pipeline</Label>
               <div className="flex min-w-0 gap-2">
                 <select
                   id="crm-pipeline-select"
-                  className="h-11 w-full min-w-0 flex-1 rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                  className="h-9 w-full min-w-0 flex-1 rounded-[6px] border border-input bg-card px-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
                   value={activePipeline?.id ?? ''}
                   onChange={(e) => setSelectedPipelineId(e.target.value)}
                 >
@@ -1009,12 +1079,12 @@ export default function GtmCrmPage() {
                   placeholder="New pipeline name..."
                   value={pipelineName}
                   onChange={(e) => setPipelineName(e.target.value)}
-                  className="h-10 min-w-[150px] flex-1 text-sm"
+                  className="h-9 min-w-[150px] flex-1 rounded-[6px] text-sm"
                 />
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="shrink-0"
+                  className="h-9 shrink-0 rounded-[6px]"
                   loading={createPipeline.isPending}
                   onClick={() => void handleCreatePipeline()}
                 >
@@ -1024,7 +1094,7 @@ export default function GtmCrmPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-wrap items-end gap-2.5">
               <div className="min-w-[180px] flex-[2_1_220px]">
                 <Label htmlFor="crm-deal-title">New Deal Title</Label>
                 <Input
@@ -1032,7 +1102,7 @@ export default function GtmCrmPage() {
                   placeholder="Enterprise Expansion Q3"
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
-                  className="h-10 w-full min-w-0 text-sm"
+                  className="h-9 w-full min-w-0 rounded-[6px] text-sm"
                 />
               </div>
               <div className="min-w-[100px] flex-[1_1_110px]">
@@ -1042,7 +1112,7 @@ export default function GtmCrmPage() {
                   type="number"
                   value={dealAmount}
                   onChange={(e) => setDealAmount(e.target.value)}
-                  className="h-10 w-full min-w-0 text-sm"
+                  className="h-9 w-full min-w-0 rounded-[6px] text-sm"
                 />
               </div>
               <div className="min-w-[84px] flex-[0_1_96px]">
@@ -1052,7 +1122,7 @@ export default function GtmCrmPage() {
                   aria-label="Deal currency"
                   value={dealCurrency}
                   onChange={(e) => setDealCurrency(e.target.value)}
-                  className="h-10 w-full min-w-0 text-sm uppercase"
+                  className="h-9 w-full min-w-0 rounded-[6px] text-sm uppercase"
                 />
               </div>
               <div className="min-w-[130px] flex-[1_1_140px]">
@@ -1062,7 +1132,7 @@ export default function GtmCrmPage() {
                   aria-label="Deal stage"
                   value={dealStage}
                   onChange={(e) => setDealStage(e.target.value)}
-                  className="h-10 w-full min-w-0 rounded-xl border border-input bg-card px-2.5 text-xs text-foreground"
+                  className="h-9 w-full min-w-0 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
                 >
                   {stages.map((s) => (
                     <option key={s} value={s}>
@@ -1077,6 +1147,7 @@ export default function GtmCrmPage() {
                 </span>
                 <Button
                   size="sm"
+                  className="rounded-[6px] bg-primary text-primary-foreground hover:bg-primary-hover"
                   disabled={!activePipeline || !dealTitle.trim()}
                   loading={createDeal.isPending}
                   onClick={() => void handleCreateDeal()}
@@ -1088,7 +1159,7 @@ export default function GtmCrmPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             {stages.map((stage, stageIdx) => {
               const stageDeals = dealsByStage.get(stage) ?? [];
               const stageAggs = aggregatesByStage.get(stage) ?? [];
@@ -1108,35 +1179,31 @@ export default function GtmCrmPage() {
                   }}
                   onDrop={(e) => handleStageDrop(e, stage)}
                   className={cn(
-                    'flex flex-col gap-3 rounded-3xl border bg-card/80 p-4 transition-all duration-150',
+                    'flex flex-col gap-2.5 rounded-[10px] border bg-surface-sunken p-3 transition-colors duration-150',
                     isDropTarget
-                      ? 'border-pousse bg-pousse-soft/25 ring-2 ring-pousse dark:bg-pousse/10'
-                      : 'border-border',
+                      ? 'border-primary bg-success-soft/35 ring-1 ring-primary/40'
+                      : 'border-divider',
                   )}
                 >
-                  <header className="space-y-1 border-b border-border pb-3">
+                  <header className="space-y-1 border-b border-border pb-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-heading">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-heading">
                         {stage.replace(/_/g, ' ')}
                       </h3>
-                      <Badge
-                        tone="neutral"
-                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                      >
+                      <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                         {stageDeals.length}
-                      </Badge>
+                      </span>
                     </div>
-                    <div className="flex flex-wrap gap-1.5 text-xs">
+                    <div className="flex flex-wrap gap-1 text-xs">
                       {stageAggs.length > 0 ? (
                         stageAggs.map((agg) => (
-                          <Badge
+                          <span
                             key={`${agg.stage}-${agg.currency}`}
-                            tone="neutral"
-                            className="rounded-[6px] font-mono"
+                            className="studio-pill font-mono text-[10.5px] tabular-nums"
                           >
                             {formatMinorMoney(agg.total_amount_minor, agg.currency)} ({agg.deal_count}
                             )
-                          </Badge>
+                          </span>
                         ))
                       ) : (
                         <span className="text-[0.7rem] text-muted-foreground">No totals yet</span>
@@ -1144,13 +1211,13 @@ export default function GtmCrmPage() {
                     </div>
                   </header>
 
-                  <div className="flex flex-1 flex-col gap-2.5">
+                  <div className="flex flex-1 flex-col gap-2">
                     {stageDeals.length === 0 ? (
                       <p
                         className={cn(
-                          'rounded-2xl border border-dashed p-4 text-center text-xs transition-colors',
+                          'rounded-[8px] border border-dashed p-4 text-center text-xs transition-colors',
                           isDropTarget
-                            ? 'border-pousse bg-pousse-soft/40 font-medium text-averse dark:text-pousse'
+                            ? 'border-primary bg-success-soft/45 font-medium text-success-text'
                             : 'border-border text-muted-foreground',
                         )}
                       >
@@ -1172,8 +1239,8 @@ export default function GtmCrmPage() {
                             onDragStart={(e) => handleDealDragStart(e, deal)}
                             onDragEnd={handleDealDragEnd}
                             className={cn(
-                              'cursor-grab space-y-2 rounded-2xl border border-border bg-background p-3.5 shadow-xs transition-all active:cursor-grabbing hover:border-primary/40',
-                              isDragging && 'scale-[0.98] border-pousse opacity-60',
+                              'cursor-grab space-y-2 rounded-[8px] border border-border bg-card p-3 shadow-card transition-all active:cursor-grabbing hover:border-border-strong',
+                              isDragging && 'scale-[0.98] border-primary opacity-60',
                             )}
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -1182,10 +1249,12 @@ export default function GtmCrmPage() {
                                   className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
                                   aria-hidden="true"
                                 />
-                                <p className="text-sm font-semibold text-heading">{deal.title}</p>
+                                <p className="text-[13px] font-medium leading-snug text-heading">
+                                  {deal.title}
+                                </p>
                               </div>
                             </div>
-                            <p className="font-mono text-xs font-medium text-primary">
+                            <p className="font-mono text-xs font-semibold tabular-nums text-primary">
                               {formatMinorMoney(deal.amount_minor, deal.currency)}
                             </p>
                             {dealCompany || dealContact ? (
@@ -1196,9 +1265,9 @@ export default function GtmCrmPage() {
                                     onClick={() =>
                                       setInspectedEntity({ type: 'company', id: dealCompany.id })
                                     }
-                                    className="inline-flex items-center gap-1 rounded-[6px] bg-muted px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-heading"
+                                    className="studio-pill transition-colors hover:border-border-strong hover:text-heading"
                                   >
-                                    <Building2 className="size-3" aria-hidden="true" />
+                                    <Building2 className="size-3 text-muted-foreground" aria-hidden="true" />
                                     {dealCompany.name}
                                   </button>
                                 ) : null}
@@ -1208,7 +1277,7 @@ export default function GtmCrmPage() {
                                     onClick={() =>
                                       setInspectedEntity({ type: 'contact', id: dealContact.id })
                                     }
-                                    className="inline-flex items-center gap-1 rounded-[6px] bg-muted px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-heading"
+                                    className="studio-pill transition-colors hover:border-border-strong hover:text-heading"
                                   >
                                     <span
                                       className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
@@ -1219,11 +1288,11 @@ export default function GtmCrmPage() {
                                 ) : null}
                               </div>
                             ) : null}
-                            <div className="flex items-center justify-between gap-1 pt-1">
+                            <div className="flex items-center justify-between gap-1 border-t border-divider pt-2">
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 px-2 text-xs"
+                                className="h-6 px-1.5 text-xs"
                                 disabled={!prevStage || moveDeal.isPending}
                                 onClick={() => prevStage && void handleMoveDeal(deal, prevStage)}
                                 aria-label={`Move ${deal.title} back to ${prevStage ?? 'previous'}`}
@@ -1233,7 +1302,7 @@ export default function GtmCrmPage() {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                className="h-7 px-2.5 text-xs"
+                                className="h-6 px-2 text-xs"
                                 disabled={!nextStage || moveDeal.isPending}
                                 onClick={() => nextStage && void handleMoveDeal(deal, nextStage)}
                                 aria-label={`Advance ${deal.title} to ${nextStage ?? 'next'}`}
@@ -1247,7 +1316,7 @@ export default function GtmCrmPage() {
                       })
                     )}
                     {isDropTarget && stageDeals.length > 0 ? (
-                      <div className="rounded-xl border border-dashed border-pousse bg-pousse-soft/40 px-3 py-2 text-center font-mono text-[0.7rem] font-medium text-averse dark:text-pousse">
+                      <div className="rounded-[8px] border border-dashed border-primary bg-success-soft/45 px-3 py-2 text-center font-mono text-[0.7rem] font-medium text-success-text">
                         Drop to move to {stage.replace(/_/g, ' ')}
                       </div>
                     ) : null}
@@ -1259,14 +1328,14 @@ export default function GtmCrmPage() {
         </TabsContent>
 
         {/* Tab 2: Companies & Contacts Table */}
-        <TabsContent value="table" className="space-y-6">
-          <div className="flex flex-wrap items-center gap-3">
+        <TabsContent value="table" className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Input
               aria-label="Filter companies and contacts"
               placeholder="Search companies or contacts..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="max-w-sm"
+              className="h-9 max-w-sm rounded-[6px] text-sm"
             />
             <Button size="sm" variant="secondary" asChild>
               <a href={gtmCrmExportCsvUrl('companies')} download="elephant-companies.csv">
@@ -1279,37 +1348,37 @@ export default function GtmCrmPage() {
             </span>
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             {/* Companies */}
-            <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel min-w-0 space-y-3.5 p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                  <Building2 className="size-5 text-primary" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
+                  <Building2 className="size-4 text-primary" aria-hidden="true" />
                   Companies ({companyList.length})
                 </h2>
               </div>
 
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 <Input
                   aria-label="Company name"
                   placeholder="Company name"
                   value={compName}
                   onChange={(e) => setCompName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <Input
                   aria-label="Primary domain"
                   placeholder="domain.com"
                   value={compDomain}
                   onChange={(e) => setCompDomain(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <Input
                   aria-label="Industry"
                   placeholder="Industry (e.g. FinTech)"
                   value={compIndustry}
                   onChange={(e) => setCompIndustry(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <div className="flex gap-2">
                   <Input
@@ -1317,11 +1386,11 @@ export default function GtmCrmPage() {
                     placeholder="US"
                     value={compCountry}
                     onChange={(e) => setCompCountry(e.target.value)}
-                    className="h-10 w-20 text-sm uppercase"
+                    className="h-9 w-20 rounded-[6px] text-sm uppercase"
                   />
                   <Button
                     size="sm"
-                    className="flex-1"
+                    className="h-9 flex-1 rounded-[6px] bg-primary text-primary-foreground hover:bg-primary-hover"
                     loading={createCompany.isPending}
                     onClick={() => void handleCreateCompany()}
                   >
@@ -1339,24 +1408,24 @@ export default function GtmCrmPage() {
                   className="py-8"
                 />
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/60 text-muted-foreground">
-                      <tr>
-                        <th className="px-3 py-2.5 font-semibold">Company</th>
-                        <th className="px-3 py-2.5 font-semibold">Domain</th>
-                        <th className="px-3 py-2.5 font-semibold">Industry</th>
-                        <th className="px-3 py-2.5 font-semibold">Fit</th>
+                <div className="overflow-x-auto rounded-[8px] border border-border">
+                  <table className="studio-tbl">
+                    <thead>
+                      <tr className="bg-surface-subtle">
+                        <th scope="col">Company</th>
+                        <th scope="col">Domain</th>
+                        <th scope="col">Industry</th>
+                        <th scope="col">Fit</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
+                    <tbody>
                       {companyList.map((c) => (
                         <tr
                           key={c.id}
                           onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
-                          className="cursor-pointer transition-colors hover:bg-accent/50"
+                          className="cursor-pointer"
                         >
-                          <td className="max-w-[160px] px-3 py-2.5 font-medium text-heading">
+                          <td className="max-w-[160px] font-medium text-heading">
                             <button
                               type="button"
                               title={c.name}
@@ -1371,18 +1440,21 @@ export default function GtmCrmPage() {
                           </td>
                           <td
                             title={c.primary_domain ?? ''}
-                            className="max-w-[150px] truncate px-3 py-2.5 font-mono text-muted-foreground"
+                            className="max-w-[150px] truncate font-mono text-muted-foreground"
                           >
                             {c.primary_domain ?? '-'}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5">{c.industry}</td>
-                          <td className="whitespace-nowrap px-3 py-2.5">
-                            <Badge
-                              tone={c.fit_score >= 70 ? 'success' : 'neutral'}
-                              className="rounded-[6px] font-mono"
+                          <td className="whitespace-nowrap text-foreground">{c.industry}</td>
+                          <td className="whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'studio-pill font-mono text-[11px] tabular-nums',
+                                c.fit_score >= 70 &&
+                                  'border-primary/25 bg-success-soft text-success-text',
+                              )}
                             >
                               {c.fit_score}
-                            </Badge>
+                            </span>
                           </td>
                         </tr>
                       ))}
@@ -1393,40 +1465,40 @@ export default function GtmCrmPage() {
             </section>
 
             {/* Contacts */}
-            <section className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-              <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                <Users className="size-5 text-primary" aria-hidden="true" />
+            <section className="studio-panel min-w-0 space-y-3.5 p-4">
+              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
+                <Users className="size-4 text-primary" aria-hidden="true" />
                 Contacts ({contactList.length})
               </h2>
 
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 <Input
                   aria-label="Contact full name"
                   placeholder="Full name"
                   value={contactName}
                   onChange={(e) => setContactName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <Input
                   aria-label="Contact email"
                   placeholder="name@company.com"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <Input
                   aria-label="Contact title"
                   placeholder="VP Revenue Operations"
                   value={contactTitle}
                   onChange={(e) => setContactTitle(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <div className="flex gap-2">
                   <select
                     aria-label="Contact company"
                     value={contactCompanyId}
                     onChange={(e) => setContactCompanyId(e.target.value)}
-                    className="h-10 min-w-0 flex-1 rounded-xl border border-input bg-card px-2 text-xs text-foreground"
+                    className="h-9 min-w-0 flex-1 rounded-[6px] border border-input bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
                   >
                     <option value="">No company</option>
                     {companyList.map((c) => (
@@ -1437,7 +1509,7 @@ export default function GtmCrmPage() {
                   </select>
                   <Button
                     size="sm"
-                    className="shrink-0"
+                    className="h-9 shrink-0 rounded-[6px] bg-primary text-primary-foreground hover:bg-primary-hover"
                     loading={createContact.isPending}
                     onClick={() => void handleCreateContact()}
                   >
@@ -1455,24 +1527,26 @@ export default function GtmCrmPage() {
                   className="py-8"
                 />
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/60 text-muted-foreground">
-                      <tr>
-                        <th className="px-3 py-2.5 font-semibold">Contact</th>
-                        <th className="px-3 py-2.5 font-semibold">Title</th>
-                        <th className="px-3 py-2.5 font-semibold">Fit</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Privacy</th>
+                <div className="overflow-x-auto rounded-[8px] border border-border">
+                  <table className="studio-tbl">
+                    <thead>
+                      <tr className="bg-surface-subtle">
+                        <th scope="col">Contact</th>
+                        <th scope="col">Title</th>
+                        <th scope="col">Fit</th>
+                        <th scope="col" className="text-right">
+                          Privacy
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
+                    <tbody>
                       {contactList.map((person) => (
                         <tr
                           key={person.id}
                           onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
-                          className="cursor-pointer transition-colors hover:bg-accent/50"
+                          className="cursor-pointer"
                         >
-                          <td className="max-w-[200px] px-3 py-2.5">
+                          <td className="max-w-[200px] py-2">
                             <button
                               type="button"
                               title={person.full_name}
@@ -1497,25 +1571,28 @@ export default function GtmCrmPage() {
                           </td>
                           <td
                             title={person.title ?? ''}
-                            className="max-w-[140px] truncate px-3 py-2.5 text-muted-foreground"
+                            className="max-w-[140px] truncate text-muted-foreground"
                           >
                             {person.title}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5">
-                            <Badge
-                              tone={person.fit_score >= 70 ? 'success' : 'neutral'}
-                              className="rounded-[6px] font-mono"
+                          <td className="whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'studio-pill font-mono text-[11px] tabular-nums',
+                                person.fit_score >= 70 &&
+                                  'border-primary/25 bg-success-soft text-success-text',
+                              )}
                             >
                               {person.fit_score}
-                            </Badge>
+                            </span>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                          <td className="whitespace-nowrap text-right">
                             <Button
                               size="sm"
                               variant="ghost"
                               aria-label="GDPR Erase"
                               title="GDPR Erase"
-                              className="h-7 shrink-0 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold text-danger hover:bg-danger-soft"
+                              className="h-7 shrink-0 whitespace-nowrap rounded-[6px] px-2 text-[11px] font-medium text-danger hover:bg-danger-soft"
                               disabled={gdprErase.isPending}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1539,20 +1616,20 @@ export default function GtmCrmPage() {
         </TabsContent>
 
         {/* Tab 3: Linked Records */}
-        <TabsContent value="links" className="space-y-5">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+        <TabsContent value="links" className="space-y-4">
+          <section className="studio-panel space-y-4 p-5">
             <div>
-              <h2 className="text-lg font-semibold text-heading">Linked Records</h2>
+              <h2 className="text-base font-semibold text-heading">Linked Records</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Connect related companies, contacts, and deals so context travels with every record.
               </p>
             </div>
-            <div className="grid gap-3 md:grid-cols-5">
+            <div className="grid gap-2.5 md:grid-cols-5">
               <select
                 aria-label="Source entity type"
                 value={mentionEntityType}
                 onChange={(e) => setMentionEntityType(e.target.value)}
-                className="h-10 rounded-xl border border-input bg-card px-3 text-sm"
+                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-sm focus:border-primary focus:outline-none"
               >
                 <option value="company">Company</option>
                 <option value="contact">Contact</option>
@@ -1563,13 +1640,13 @@ export default function GtmCrmPage() {
                 placeholder="Source record ID"
                 value={mentionEntityId}
                 onChange={(e) => setMentionEntityId(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
               <select
                 aria-label="Target entity type"
                 value={targetType}
                 onChange={(e) => setTargetType(e.target.value)}
-                className="h-10 rounded-xl border border-input bg-card px-3 text-sm"
+                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-sm focus:border-primary focus:outline-none"
               >
                 <option value="contact">Contact</option>
                 <option value="company">Company</option>
@@ -1580,10 +1657,11 @@ export default function GtmCrmPage() {
                 placeholder="Target record ID"
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
               <Button
                 size="sm"
+                className="h-9 rounded-[6px] bg-primary text-primary-foreground hover:bg-primary-hover"
                 loading={createMention.isPending}
                 onClick={() => void handleCreateMention()}
               >
@@ -1592,9 +1670,9 @@ export default function GtmCrmPage() {
               </Button>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="rounded-2xl border border-border bg-background/60 p-4">
-                <h3 className="text-sm font-semibold text-heading">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-[8px] border border-border bg-surface-sunken/70 p-3.5">
+                <h3 className="text-xs font-semibold text-heading">
                   Linked To ({mentions.data?.outbound.length ?? 0})
                 </h3>
                 <ul className="mt-2 space-y-1.5 text-xs">
@@ -1608,8 +1686,8 @@ export default function GtmCrmPage() {
                   ) : null}
                 </ul>
               </div>
-              <div className="rounded-2xl border border-border bg-background/60 p-4">
-                <h3 className="text-sm font-semibold text-heading">
+              <div className="rounded-[8px] border border-border bg-surface-sunken/70 p-3.5">
+                <h3 className="text-xs font-semibold text-heading">
                   Referenced By ({mentions.data?.inbound.length ?? 0})
                 </h3>
                 <ul className="mt-2 space-y-1.5 text-xs">
@@ -1628,21 +1706,21 @@ export default function GtmCrmPage() {
         </TabsContent>
 
         {/* Tab 4: Custom Fields */}
-        <TabsContent value="properties" className="space-y-5">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+        <TabsContent value="properties" className="space-y-4">
+          <section className="studio-panel space-y-4 p-5">
             <div>
-              <h2 className="text-lg font-semibold text-heading">Custom Fields</h2>
+              <h2 className="text-base font-semibold text-heading">Custom Fields</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Define custom fields for companies, contacts, or deals to track industry-specific
                 details.
               </p>
             </div>
-            <div className="grid gap-3 md:grid-cols-5">
+            <div className="grid gap-2.5 md:grid-cols-5">
               <select
                 aria-label="Property entity type"
                 value={propEntity}
                 onChange={(e) => setPropEntity(e.target.value)}
-                className="h-10 rounded-xl border border-input bg-card px-3 text-sm"
+                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-sm focus:border-primary focus:outline-none"
               >
                 <option value="company">Company</option>
                 <option value="contact">Contact</option>
@@ -1653,20 +1731,20 @@ export default function GtmCrmPage() {
                 placeholder="key (e.g. arr_band)"
                 value={propKey}
                 onChange={(e) => setPropKey(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
               <Input
                 aria-label="Property label"
                 placeholder="Display label"
                 value={propLabel}
                 onChange={(e) => setPropLabel(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
               <select
                 aria-label="Property value type"
                 value={propType}
                 onChange={(e) => setPropType(e.target.value)}
-                className="h-10 rounded-xl border border-input bg-card px-3 text-sm"
+                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-sm focus:border-primary focus:outline-none"
               >
                 <option value="text">Text</option>
                 <option value="number">Number</option>
@@ -1675,6 +1753,7 @@ export default function GtmCrmPage() {
               </select>
               <Button
                 size="sm"
+                className="h-9 rounded-[6px] bg-primary text-primary-foreground hover:bg-primary-hover"
                 loading={createProperty.isPending}
                 onClick={() => void handleCreateProperty()}
               >
@@ -1683,20 +1762,15 @@ export default function GtmCrmPage() {
               </Button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {(properties.data ?? []).map((prop) => (
                 <div
                   key={prop.id}
-                  className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                  className="rounded-[8px] border border-border bg-surface-sunken/70 p-3.5 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-heading">{prop.label}</span>
-                    <Badge
-                      tone="neutral"
-                      className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                    >
-                      {prop.entity_type}
-                    </Badge>
+                    <span className="font-medium text-heading">{prop.label}</span>
+                    <span className="studio-pill font-mono text-[10.5px]">{prop.entity_type}</span>
                   </div>
                   <p className="mt-1 font-mono text-muted-foreground">
                     {prop.key} · {prop.value_type}
@@ -3155,9 +3229,9 @@ function OrgChartAndIntelTab({
   const committee = orgChart?.buying_committee ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Top Control Bar: Company Selector + 1-Click Intelligence Actions */}
-      <section className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+      <section className="studio-panel space-y-4 p-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="grid min-w-[260px] flex-1 gap-3 sm:grid-cols-2">
             <div>
@@ -3169,7 +3243,7 @@ function OrgChartAndIntelTab({
                   setSelectedCompanyId(e.target.value);
                   setSelectedDealId('');
                 }}
-                className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm font-medium text-foreground"
+                className="mt-1 h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-sm font-medium text-foreground focus:border-primary focus:outline-none"
               >
                 {companies.map((co) => (
                   <option key={co.id} value={co.id}>
@@ -3184,7 +3258,7 @@ function OrgChartAndIntelTab({
                 id="intel-deal-select"
                 value={activeDealId}
                 onChange={(e) => setSelectedDealId(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+                className="mt-1 h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
                 {companyDeals.length > 0 ? (
                   companyDeals.map((d) => (
@@ -3277,7 +3351,7 @@ function OrgChartAndIntelTab({
       {committee ? (
         <section
           aria-label="Multi-Threading and Buying Committee Health"
-          className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+          className="studio-panel space-y-4 p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -3379,7 +3453,7 @@ function OrgChartAndIntelTab({
       {/* Main 2-Column Workspace: Top-Down Org Tree + Live Recon / BANT / MEDDIC Audit */}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         {/* Left: Interactive Top-Down Visual Org Tree */}
-        <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <section className="studio-panel space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <h3 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
@@ -3448,7 +3522,7 @@ function OrgChartAndIntelTab({
         </section>
 
         {/* Right: Live Website/ATS Recon & Deterministic BANT + MEDDIC Audit */}
-        <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <section className="studio-panel space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <h3 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
@@ -3749,7 +3823,7 @@ function OrgChartAndIntelTab({
       {activeMeetingPrep ? (
         <section
           aria-label="Executive Meeting Prep Brief"
-          className="space-y-5 rounded-3xl border border-averse/25 bg-card p-6 shadow-(--shadow-card)"
+          className="studio-panel space-y-5 p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
             <div>

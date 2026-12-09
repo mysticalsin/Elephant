@@ -1,12 +1,11 @@
 import {
   Columns2,
-  Command,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
-  Plug,
+  Plus,
   Search,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -44,11 +43,13 @@ function breadcrumbForPath(pathname: string): string {
   if (pathname.startsWith('/landings')) return 'Landing Pages';
   if (pathname.startsWith('/library')) return 'Videos';
   if (pathname.startsWith('/gtm/crm')) return 'Contacts & Deals';
+  if (pathname.startsWith('/gtm/events')) return 'Event Planning';
   if (pathname.startsWith('/gtm/outbound')) return 'LinkedIn & Outreach';
   if (pathname.startsWith('/gtm/inbox')) return 'Inbox';
   if (pathname.startsWith('/gtm/connections')) return 'Integrations';
   if (pathname.startsWith('/gtm/skills')) return 'Rain Playbooks';
   if (pathname.startsWith('/gtm/agent')) return 'Elephant AI';
+  if (pathname.startsWith('/gtm/ops')) return 'Security & Ops';
   if (pathname.startsWith('/screenings')) return 'Screenings';
   if (pathname.startsWith('/documents')) return 'Documents';
   if (pathname.startsWith('/knowledge')) return 'Knowledge';
@@ -58,12 +59,21 @@ function breadcrumbForPath(pathname: string): string {
   return 'Workspace';
 }
 
-function SearchBox({ isGtm }: { isGtm: boolean }) {
+function SearchBox({
+  isGtm,
+  paletteOpen,
+  onOpenPalette,
+}: {
+  isGtm: boolean;
+  paletteOpen: boolean;
+  onOpenPalette: () => void;
+}) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const urlQuery = pathname === '/search' ? (params.get('q') ?? '') : '';
   const [query, setQuery] = useState(urlQuery);
+  const searchLabel = isGtm ? 'Search or jump to...' : SEARCH_SCOPE;
 
   useEffect(() => setQuery(urlQuery), [urlQuery]);
 
@@ -77,20 +87,31 @@ function SearchBox({ isGtm }: { isGtm: boolean }) {
     <form
       role="search"
       onSubmit={onSubmit}
-      className="relative hidden min-w-0 max-w-xs flex-1 md:block"
+      className="relative hidden w-56 items-center md:flex lg:w-64"
     >
       <Search
-        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ardoise dark:text-muted-foreground"
+        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
       />
       <input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={isGtm ? 'Search deals, messages, videos...' : SEARCH_SCOPE}
-        aria-label={SEARCH_SCOPE}
-        className="h-8 w-full rounded-full border border-border bg-bruine/55 pl-8 pr-3 text-xs text-foreground placeholder:text-ardoise transition-[border-color,background-color] focus-visible:border-averse focus-visible:bg-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-muted/60 dark:placeholder:text-muted-foreground"
+        placeholder={searchLabel}
+        aria-label={searchLabel}
+        className="h-[30px] w-full rounded-[6px] border border-border-strong bg-surface-subtle/70 pl-8 pr-11 text-xs text-foreground placeholder:text-muted-foreground transition-[border-color,background-color] duration-150 hover:border-primary/40 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none"
       />
+      <button
+        type="button"
+        onClick={onOpenPalette}
+        title="Search, jump, or ask Elephant AI (Cmd+K)"
+        aria-label="Open command palette"
+        aria-haspopup="dialog"
+        aria-expanded={paletteOpen}
+        className="absolute right-1.5 inline-flex h-5 items-center rounded-[4px] border border-border bg-card px-1.5 font-mono text-[10px] font-medium leading-none text-muted-foreground transition-colors hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      >
+        ⌘K
+      </button>
     </form>
   );
 }
@@ -116,13 +137,14 @@ function AccountMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-8 items-center gap-2 rounded-full py-0.5 pl-0.5 pr-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:pr-2.5"
+          className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <Avatar initials={initialsOf(user.name, user.email)} />
-          <span className="sr-only">Account menu for </span>
-          <span className="sr-only max-w-28 truncate text-xs font-medium sm:not-sr-only sm:block">
-            {user.name}
-          </span>
+          <Avatar
+            size="sm"
+            className="size-7 border border-border bg-surface-subtle text-[11px] font-semibold text-heading"
+            initials={initialsOf(user.name, user.email)}
+          />
+          <span className="sr-only">Account menu for {user.name}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-64">
@@ -148,7 +170,6 @@ export function Topbar() {
 
   const meta = useViewerMeta(canLoadShellGtmMeta(pathname, user?.sections));
   const gtmRuntime = meta.data?.gtmRuntime;
-  const canConnections = Boolean(gtmRuntime && user?.sections?.includes('gtm.connections'));
 
   const paletteOpen = workspace.paletteOpen || localPaletteOpen;
   const setPaletteOpen = (next: boolean) => {
@@ -161,11 +182,11 @@ export function Topbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur-md sm:px-4">
-        {/* Left: Mobile Drawer, Sidebar Collapse/Expand Toggle, Workspace Breadcrumb */}
-        <div className="flex min-w-0 items-center gap-1.5">
+      <header className="sticky top-0 z-20 flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-4 backdrop-blur-sm sm:px-6">
+        {/* Left: Mobile Drawer, Sidebar Collapse/Expand Toggle, Current Page Title */}
+        <div className="flex min-w-0 items-center gap-2">
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8 lg:hidden" aria-label="Open navigation">
+            <Button variant="ghost" size="icon" className="size-7 lg:hidden" aria-label="Open navigation">
               <Menu className="size-4" aria-hidden="true" />
             </Button>
           </SheetTrigger>
@@ -175,10 +196,7 @@ export function Topbar() {
             title={sidebarCollapsed ? 'Expand sidebar (Cmd+.)' : 'Collapse sidebar (Cmd+.)'}
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!sidebarCollapsed}
-            className={cn(
-              'hidden size-8 items-center justify-center rounded-lg text-ardoise transition-colors hover:bg-accent hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex dark:text-muted-foreground',
-              !sidebarCollapsed && 'text-heading',
-            )}
+            className="hidden size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen className="size-4" aria-hidden="true" />
@@ -186,33 +204,27 @@ export function Topbar() {
               <PanelLeftClose className="size-4" aria-hidden="true" />
             )}
           </button>
-          <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-bruine/60 px-2.5 py-1 text-xs font-medium text-heading dark:bg-muted/70">
-            <span className="size-1.5 shrink-0 rounded-full bg-pousse" aria-hidden="true" />
-            <span className="truncate">{breadcrumb}</span>
-          </div>
+          <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-heading">
+            {breadcrumb}
+          </span>
         </div>
 
-        {/* Center: SearchBox + Universal Command Pill */}
-        <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
-          <SearchBox isGtm={Boolean(gtmRuntime)} />
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title="Search, jump, or ask Elephant AI (Cmd+K)"
-            aria-haspopup="dialog"
-            aria-expanded={paletteOpen}
-            className="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-averse/40 hover:bg-bruine/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:bg-accent"
-          >
-            <Command className="size-3.5 text-ardoise dark:text-muted-foreground" aria-hidden="true" />
-            <span>Command</span>
-            <kbd className="rounded border border-border bg-bruine/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
-              ⌘K
-            </kbd>
-          </button>
-        </div>
-
-        {/* Right: Split View, Integrations, Inspector, Notifications, Theme, Account */}
+        {/* Right: Search/Command, Notifications, Split, Inspector, Display, + New, Avatar */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <SearchBox
+            isGtm={Boolean(gtmRuntime)}
+            paletteOpen={paletteOpen}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
+
+          <Button asChild variant="ghost" size="icon" className="size-[30px] md:hidden">
+            <Link to="/search" aria-label="Search">
+              <Search className="size-4" aria-hidden="true" />
+            </Link>
+          </Button>
+
+          <NotificationsBell />
+
           <button
             type="button"
             onClick={() => workspace.toggleSplit()}
@@ -220,41 +232,14 @@ export function Topbar() {
             aria-label="Toggle split view"
             aria-pressed={Boolean(workspace.splitRoute)}
             className={cn(
-              'hidden h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors sm:inline-flex',
+              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
               workspace.splitRoute
-                ? 'border-pousse bg-pousse text-averse'
-                : 'border-border bg-card text-foreground hover:bg-accent',
+                ? 'border-border-strong bg-surface-subtle text-heading'
+                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
             )}
           >
-            <Columns2 className="size-3.5" aria-hidden="true" />
-            <span className="hidden xl:inline">Split</span>
-            <kbd
-              className={cn(
-                'rounded px-1 font-mono text-[10px]',
-                workspace.splitRoute
-                  ? 'bg-averse/15 text-averse'
-                  : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-              )}
-            >
-              \
-            </kbd>
+            <Columns2 className="size-4" aria-hidden="true" />
           </button>
-
-          {canConnections ? (
-            <Link
-              to="/gtm/connections"
-              title="Integrations"
-              aria-label="Integrations"
-              className={cn(
-                'hidden size-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex',
-                pathname.startsWith('/gtm/connections')
-                  ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                  : 'border-transparent text-ardoise hover:bg-accent hover:text-heading dark:text-muted-foreground',
-              )}
-            >
-              <Plug className="size-4" aria-hidden="true" />
-            </Link>
-          ) : null}
 
           <button
             type="button"
@@ -263,28 +248,28 @@ export function Topbar() {
             aria-label="Toggle workspace inspector"
             aria-pressed={workspace.infoPanelOpen}
             className={cn(
-              'hidden size-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex',
+              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
               workspace.infoPanelOpen
-                ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                : 'border-transparent text-ardoise hover:bg-accent hover:text-heading dark:text-muted-foreground',
+                ? 'border-border-strong bg-surface-subtle text-heading'
+                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
             )}
           >
             <PanelRight className="size-4" aria-hidden="true" />
           </button>
 
-          <Button asChild variant="ghost" size="icon" className="size-8 md:hidden">
-            <Link to="/search" aria-label="Search">
-              <Search className="size-4" aria-hidden="true" />
-            </Link>
-          </Button>
-          <NotificationsBell />
           <ThemeToggle />
-          {user ? (
-            <span
-              className="mx-0.5 hidden h-5 w-px bg-border sm:inline-block"
-              aria-hidden="true"
-            />
-          ) : null}
+
+          <button
+            type="button"
+            onClick={() => workspace.setCreateOpen(true)}
+            title="Quick Create (C)"
+            aria-label="Quick Create"
+            className="inline-flex h-[30px] shrink-0 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>New</span>
+          </button>
+
           <AccountMenu />
         </div>
       </header>

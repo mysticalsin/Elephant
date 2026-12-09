@@ -19,9 +19,11 @@ import {
   FileText,
   Globe,
   Hash,
+  Hexagon,
   Inbox,
   Kanban,
   Keyboard,
+  ListFilter,
   Maximize2,
   MessageSquare,
   Monitor,
@@ -35,11 +37,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Target,
   Terminal,
   UserRound,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Dialog,
@@ -51,6 +55,7 @@ import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
 import { useMacroMentionSearch } from '@/lib/macro-workspace';
+import { prefetchRouteChunk } from '@/lib/route-prefetch';
 import { useTheme, type AccentTheme, type DensityMode } from '@/lib/theme';
 import { useWorkspace } from './WorkspaceContext';
 
@@ -59,6 +64,26 @@ export interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
   gtmRuntime?: 'core' | 'embedded' | undefined;
 }
+
+type PaletteMode = 'commands' | 'search';
+
+type SearchScope =
+  | 'all'
+  | 'deals_accounts'
+  | 'contacts'
+  | 'tasks_cycles'
+  | 'playbooks_skills';
+
+const SEARCH_SCOPE_OPTIONS: ReadonlyArray<{
+  id: SearchScope;
+  label: string;
+}> = [
+  { id: 'all', label: 'All' },
+  { id: 'deals_accounts', label: 'Deals & Accounts' },
+  { id: 'contacts', label: 'Contacts' },
+  { id: 'tasks_cycles', label: 'Tasks & Cycles' },
+  { id: 'playbooks_skills', label: 'Playbooks & Skills' },
+];
 
 type PaletteGroup =
   | 'AI Assistant'
@@ -80,6 +105,7 @@ interface PaletteItem {
   shortcut?: string | undefined;
   swatch?: string | undefined;
   keywords?: string | undefined;
+  searchScopes?: readonly Exclude<SearchScope, 'all'>[] | undefined;
   to?: string | undefined;
   action?: (() => void) | undefined;
   icon: LucideIcon;
@@ -123,12 +149,51 @@ function isNaturalLanguagePrompt(raw: string): boolean {
   return /^(?:ask|draft|brief|write|summarize|prep|plan)\s+/i.test(q);
 }
 
+/** Safely splits matching substrings into plain text + highlighted <mark> elements without unsafe HTML sinks. */
+function renderHighlightedText(text: string, rawQuery: string): ReactNode {
+  const q = rawQuery.trim();
+  if (!q) return text;
+
+  const lowerText = text.toLowerCase();
+  const lowerQuery = q.toLowerCase();
+  const firstMatch = lowerText.indexOf(lowerQuery);
+  if (firstMatch === -1) return text;
+
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  let matchIndex = firstMatch;
+  let matchKey = 0;
+
+  while (matchIndex !== -1) {
+    if (matchIndex > cursor) {
+      nodes.push(text.slice(cursor, matchIndex));
+    }
+    const matchEnd = matchIndex + q.length;
+    nodes.push(
+      <mark key={matchKey} className="rounded-[2px] bg-pousse/45 px-0.5 text-heading">
+        {text.slice(matchIndex, matchEnd)}
+      </mark>,
+    );
+    matchKey += 1;
+    cursor = matchEnd;
+    matchIndex = lowerText.indexOf(lowerQuery, cursor);
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+
+  return nodes;
+}
+
 export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPaletteProps) {
   const navigate = useNavigate();
   const { data: user } = useMe();
   const workspace = useWorkspace();
   const { theme, resolved, setTheme, accent, setAccent, density, setDensity } = useTheme();
   const sections = user?.sections ?? [];
+  const [mode, setMode] = useState<PaletteMode>('commands');
+  const [scope, setScope] = useState<SearchScope>('all');
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -167,6 +232,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
   useEffect(() => {
     if (open) {
+      setMode('commands');
+      setScope('all');
       setQuery('');
       setActiveIndex(0);
       queueMicrotask(() => inputRef.current?.focus());
@@ -176,7 +243,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
   const items = useMemo<PaletteItem[]>(() => {
     const aiActions: PaletteItem[] = [];
     const trimmed = query.trim();
-    if (trimmed && isNaturalLanguagePrompt(trimmed)) {
+    if (mode === 'commands' && trimmed && isNaturalLanguagePrompt(trimmed)) {
       aiActions.push({
         id: 'ai-ask-elephant',
         group: 'AI Assistant',
@@ -192,16 +259,29 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     const quickActions: PaletteItem[] = [];
 
     if (gtmRuntime && (hasSection(sections, 'gtm.crm') || hasSection(sections, 'gtm.agent'))) {
-      quickActions.push({
-        id: 'action-home',
-        group: 'Quick Actions',
-        label: 'Home Cockpit',
-        subtitle: 'Founder overview, Elephant AI bar, pipeline metrics, and quick actions',
-        shortcut: 'G H',
-        keywords: 'home overview dashboard command center cockpit',
-        to: '/',
-        icon: Command,
-      });
+      quickActions.push(
+        {
+          id: 'action-home',
+          group: 'Quick Actions',
+          label: 'Home Cockpit',
+          subtitle: 'Founder overview, Elephant AI bar, pipeline metrics, and quick actions',
+          shortcut: 'G H',
+          keywords: 'home overview dashboard command center cockpit',
+          to: '/',
+          icon: Command,
+        },
+        {
+          id: 'action-basalt-matrix',
+          group: 'Quick Actions',
+          label: 'Basalt Signal Matrix',
+          subtitle: 'Hex recency heatmap of account signals, replies, and pipeline momentum',
+          badge: 'Signals',
+          keywords: 'basalt signal matrix hex heatmap recency cockpit home intent activity',
+          searchScopes: ['deals_accounts'],
+          to: '/',
+          icon: Hexagon,
+        },
+      );
     }
 
     if (hasSection(sections, 'gtm.outreach')) {
@@ -275,8 +355,42 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: 'Manage accounts, contacts, and active pipeline deals',
           shortcut: 'G C',
           keywords: 'crm pipeline deals companies contacts new deal',
+          searchScopes: ['deals_accounts', 'contacts'],
           to: '/gtm/crm',
           icon: Kanban,
+        },
+        {
+          id: 'action-revenue-workflows',
+          group: 'Quick Actions',
+          label: 'Revenue Workflows & SLAs',
+          subtitle: 'Trigger-driven deal stage automations, routing rules, and SLA timers',
+          badge: 'SLA',
+          keywords: 'revenue workflows sla automation triggers pipeline crm deals alerts',
+          searchScopes: ['deals_accounts'],
+          to: '/gtm/crm',
+          icon: Workflow,
+        },
+        {
+          id: 'action-plane-cycles',
+          group: 'Quick Actions',
+          label: 'Plane Cycles & Burndown',
+          subtitle: 'Sprint cycles, completion velocity, and monotonic burndown tracking',
+          badge: 'Cycles',
+          keywords: 'plane cycles burndown sprint velocity tasks delivery roadmap',
+          searchScopes: ['tasks_cycles'],
+          to: '/tasks',
+          icon: Target,
+        },
+        {
+          id: 'action-intake-triage',
+          group: 'Quick Actions',
+          label: 'Intake & Triage Queue',
+          subtitle: 'Accept, decline, snooze, or promote incoming issues into active cycles',
+          badge: 'Triage',
+          keywords: 'intake triage queue accept decline snooze requests tasks backlog',
+          searchScopes: ['tasks_cycles'],
+          to: '/tasks',
+          icon: ListFilter,
         },
         {
           id: 'action-chat',
@@ -295,6 +409,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: 'Playbooks and briefs with runnable /prompt AI blocks and backlinks',
           shortcut: 'G D',
           keywords: 'docs notes playbooks markdown prompt new doc',
+          searchScopes: ['tasks_cycles'],
           to: '/docs',
           icon: FileText,
         },
@@ -305,6 +420,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: 'List, Kanban board, timeline, and calendar time-blocking',
           shortcut: 'G T',
           keywords: 'tasks kanban board todo timeline new task',
+          searchScopes: ['tasks_cycles'],
           to: '/tasks',
           icon: CheckSquare,
         },
@@ -384,15 +500,29 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     }
 
     if (hasSection(sections, 'gtm.skills')) {
-      quickActions.push({
-        id: 'action-skills',
-        group: 'Quick Actions',
-        label: 'Rain Playbooks',
-        subtitle: 'Explore signed GTM playbooks and creator royalties',
-        keywords: 'rain playbooks skills marketplace royalties',
-        to: '/gtm/skills',
-        icon: Sparkles,
-      });
+      quickActions.push(
+        {
+          id: 'action-skills',
+          group: 'Quick Actions',
+          label: 'Rain Playbooks',
+          subtitle: 'Explore signed GTM playbooks and creator royalties',
+          keywords: 'rain playbooks skills marketplace royalties',
+          searchScopes: ['playbooks_skills'],
+          to: '/gtm/skills',
+          icon: Sparkles,
+        },
+        {
+          id: 'action-linkedin-skills',
+          group: 'Quick Actions',
+          label: '12 LinkedIn Marketing Skills',
+          subtitle: 'Verified Rain LinkedIn hooks, carousels, outbound plays, and creator royalties',
+          badge: '12 Skills',
+          keywords: '12 linkedin marketing skills playbooks rain hooks carousels outbound social',
+          searchScopes: ['playbooks_skills'],
+          to: '/gtm/skills',
+          icon: Sparkles,
+        },
+      );
     }
 
     if (hasSection(sections, 'videos') || hasSection(sections, 'shares')) {
@@ -476,7 +606,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         label: displayName,
         subtitle: metaParts.join(' · ') || company.country_code,
         badge: `Fit ${Math.round(company.fit_score)}`,
-        keywords: `${displayName} ${company.industry} ${company.primary_domain ?? ''} company`,
+        keywords: `${displayName} ${company.industry} ${company.primary_domain ?? ''} company account`,
+        searchScopes: ['deals_accounts'],
         to: `/gtm/crm?company=${encodeURIComponent(company.id)}`,
         icon: Building2,
       };
@@ -492,6 +623,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         subtitle: subtitleParts.join(' at ') || contact.primary_email || contact.stage,
         badge: contact.stage,
         keywords: `${contact.full_name} ${contact.title} ${companyName ?? ''} ${contact.primary_email ?? ''} contact`,
+        searchScopes: ['contacts'],
         to: `/gtm/crm?contact=${encodeURIComponent(contact.id)}`,
         icon: UserRound,
       };
@@ -510,6 +642,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: mention.subtitle,
           badge: 'Channel',
           keywords: `${mention.label} ${mention.subtitle ?? ''} channel messages`,
+          searchScopes: ['deals_accounts'],
           to: mention.href,
           icon: Hash,
         });
@@ -521,6 +654,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: mention.subtitle,
           badge: 'Deal',
           keywords: `${mention.label} ${mention.subtitle ?? ''} deal pipeline`,
+          searchScopes: ['deals_accounts'],
           to: mention.href,
           icon: Kanban,
         });
@@ -532,6 +666,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: mention.subtitle,
           badge: 'Doc',
           keywords: `${mention.label} ${mention.subtitle ?? ''} doc note`,
+          searchScopes: ['tasks_cycles'],
           to: mention.href,
           icon: FileText,
         });
@@ -542,7 +677,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           label: mention.label,
           subtitle: mention.subtitle,
           badge: 'Task',
-          keywords: `${mention.label} ${mention.subtitle ?? ''} task`,
+          keywords: `${mention.label} ${mention.subtitle ?? ''} task cycle`,
+          searchScopes: ['tasks_cycles'],
           to: mention.href,
           icon: CheckSquare,
         });
@@ -554,6 +690,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: mention.subtitle,
           badge: 'E-Sign',
           keywords: `${mention.label} ${mention.subtitle ?? ''} envelope agreement signature`,
+          searchScopes: ['deals_accounts'],
           to: mention.href,
           icon: FilePenLine,
         });
@@ -565,6 +702,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           subtitle: mention.subtitle,
           badge: 'Page',
           keywords: `${mention.label} ${mention.subtitle ?? ''} landing page`,
+          searchScopes: ['deals_accounts'],
           to: mention.href,
           icon: Globe,
         });
@@ -582,7 +720,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         label: skill.skill_id,
         subtitle: `${skill.category} · ${skill.author_name}`,
         badge: `${(skill.royalty_bps / 100).toFixed(1)}%`,
-        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook`,
+        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook skill`,
+        searchScopes: ['playbooks_skills'],
         to: '/gtm/skills',
         icon: Sparkles,
       });
@@ -596,7 +735,8 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         label: skill.skill_id,
         subtitle: `${skill.category} · ${skill.author_name}`,
         badge: `${(skill.royalty_bps / 100).toFixed(1)}%`,
-        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook`,
+        keywords: `${skill.skill_id} ${skill.category} ${skill.author_name} rain playbook skill`,
+        searchScopes: ['playbooks_skills'],
         to: '/gtm/skills',
         icon: Sparkles,
       });
@@ -684,6 +824,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     density,
     gtmRuntime,
     mentionsQuery.data,
+    mode,
     query,
     resolved,
     sections,
@@ -697,13 +838,22 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) => {
+    const scopedItems =
+      mode === 'commands'
+        ? items
+        : items.filter((item) => {
+            if (!item.searchScopes || item.searchScopes.length === 0) return false;
+            if (scope === 'all') return true;
+            return item.searchScopes.includes(scope);
+          });
+
+    if (!q) return scopedItems;
+    return scopedItems.filter((item) => {
       if (item.group === 'AI Assistant') return true;
       const haystack = `${item.label} ${item.subtitle ?? ''} ${item.keywords ?? ''} ${item.group}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [items, query]);
+  }, [items, mode, query, scope]);
 
   const safeActiveIndex =
     filteredItems.length === 0 ? -1 : Math.min(activeIndex, filteredItems.length - 1);
@@ -721,6 +871,15 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     });
   }, [filteredItems]);
 
+  const switchMode = (nextMode: PaletteMode) => {
+    setMode(nextMode);
+    if (nextMode === 'commands') {
+      setScope('all');
+    }
+    setActiveIndex(0);
+    queueMicrotask(() => inputRef.current?.focus());
+  };
+
   const selectItem = (item: PaletteItem) => {
     onOpenChange(false);
     if (item.action) {
@@ -733,6 +892,23 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      setMode((prev) => {
+        const next = prev === 'commands' ? 'search' : 'commands';
+        if (next === 'commands') setScope('all');
+        return next;
+      });
+      setActiveIndex(0);
+      return;
+    }
+    if (event.key === 'Backspace' && mode === 'search' && query.length === 0) {
+      event.preventDefault();
+      setMode('commands');
+      setScope('all');
+      setActiveIndex(0);
+      return;
+    }
     if (filteredItems.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -765,26 +941,111 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, adjust theme, or ask Elephant AI.
         </DialogDescription>
 
-        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
-          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <input
-            ref={inputRef}
-            type="text"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="elephant-command-list"
-            aria-autocomplete="list"
-            aria-label="Command palette search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={onInputKeyDown}
-            placeholder="Jump anywhere, switch theme, search @entities, or ask Elephant AI..."
-            className="min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground focus:outline-none"
-          />
-          <kbd className="studio-kbd">ESC</kbd>
+        <div className="border-b border-border">
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-surface-subtle/45 px-3.5 py-2">
+            <div
+              role="group"
+              aria-label="Command palette mode"
+              className="inline-flex items-center rounded-[7px] border border-border bg-surface-subtle p-0.5"
+            >
+              <button
+                type="button"
+                data-palette-mode="commands"
+                aria-pressed={mode === 'commands'}
+                onClick={() => switchMode('commands')}
+                className={cn(
+                  'studio-press inline-flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                  mode === 'commands'
+                    ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.06),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:shadow-none'
+                    : 'text-muted-foreground hover:text-heading',
+                )}
+              >
+                <Command className="size-3" aria-hidden="true" />
+                <span>Commands &amp; AI</span>
+              </button>
+              <button
+                type="button"
+                data-palette-mode="search"
+                aria-pressed={mode === 'search'}
+                onClick={() => switchMode('search')}
+                className={cn(
+                  'studio-press inline-flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                  mode === 'search'
+                    ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.06),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:shadow-none'
+                    : 'text-muted-foreground hover:text-heading',
+                )}
+              >
+                <Search className="size-3" aria-hidden="true" />
+                <span>Search Workspace</span>
+              </button>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+              <kbd className="studio-kbd !h-[18px] !min-w-[18px] !px-1.5 !text-[9.5px]">Tab</kbd>
+              <span className="hidden sm:inline">Switch mode</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5 px-4 py-3">
+            {mode === 'commands' ? (
+              <Command className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            )}
+            <input
+              ref={inputRef}
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="elephant-command-list"
+              aria-autocomplete="list"
+              aria-label="Command palette search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActiveIndex(0);
+              }}
+              onKeyDown={onInputKeyDown}
+              placeholder={
+                mode === 'commands'
+                  ? 'Jump anywhere, switch theme, search @entities, or ask Elephant AI...'
+                  : 'Search deals, accounts, contacts, tasks, cycles, and Rain skills...'
+              }
+              className="min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+            />
+            <kbd className="studio-kbd">ESC</kbd>
+          </div>
+
+          {mode === 'search' ? (
+            <div
+              role="group"
+              aria-label="Search workspace scope"
+              className="flex flex-wrap items-center gap-1 border-t border-border/70 bg-surface-subtle/40 px-3.5 py-2"
+            >
+              {SEARCH_SCOPE_OPTIONS.map((option) => {
+                const selected = scope === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setScope(option.id);
+                      setActiveIndex(0);
+                      queueMicrotask(() => inputRef.current?.focus());
+                    }}
+                    className={cn(
+                      'studio-press rounded-[6px] border px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                      selected
+                        ? 'border-border-strong bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05)] dark:bg-[#2d2d2b] dark:shadow-none'
+                        : 'border-transparent bg-transparent text-muted-foreground hover:border-border hover:bg-card/70 hover:text-heading',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
 
         <div
@@ -795,7 +1056,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         >
           {grouped.length === 0 ? (
             <div className="px-4 py-10 text-center text-[13px] text-muted-foreground">
-              No matching workspaces or records. Type a longer prompt to ask Elephant AI.
+              {mode === 'search'
+                ? 'No matching workspace records in this scope. Press Tab for Commands & AI or switch to All.'
+                : 'No matching workspaces or records. Type a longer prompt to ask Elephant AI.'}
             </div>
           ) : (
             <div className="grid gap-2">
@@ -815,7 +1078,10 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
                           type="button"
                           role="option"
                           aria-selected={isActive}
-                          onMouseEnter={() => setActiveIndex(index)}
+                          onMouseEnter={() => {
+                            setActiveIndex(index);
+                            if (item.to) prefetchRouteChunk(item.to);
+                          }}
                           onClick={() => selectItem(item)}
                           className={cn(
                             'flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-left transition-colors',
@@ -844,11 +1110,11 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[13px] font-medium text-heading">
-                              {item.label}
+                              {renderHighlightedText(item.label, query)}
                             </span>
                             {item.subtitle ? (
                               <span className="block truncate text-[11.5px] text-muted-foreground">
-                                {item.subtitle}
+                                {renderHighlightedText(item.subtitle, query)}
                               </span>
                             ) : null}
                           </span>
@@ -884,7 +1150,9 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         </div>
 
         <div className="flex items-center justify-between border-t border-border bg-surface-subtle/60 px-4 py-2 text-[11px] text-muted-foreground">
-          <div className="flex items-center gap-3 font-mono">
+          <div className="flex flex-wrap items-center gap-3 font-mono">
+            <span>Tab Mode</span>
+            {mode === 'search' && query.length === 0 ? <span>⌫ Commands</span> : null}
             <span>↑↓ Navigate</span>
             <span>↵ Open</span>
             <span>Esc Close</span>

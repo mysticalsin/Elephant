@@ -127,10 +127,17 @@ export interface MacroDoc {
 }
 
 export type MacroTaskStatus = 'todo' | 'in_progress' | 'done';
+export type MacroTaskStateGroup =
+  | 'triage'
+  | 'backlog'
+  | 'unstarted'
+  | 'started'
+  | 'completed'
+  | 'cancelled';
 export type MacroTaskPriority = 'urgent' | 'high' | 'medium' | 'low';
 
 export interface MacroTaskSourceRef {
-  kind: 'chat' | 'deal' | 'doc' | 'envelope' | 'landing';
+  kind: 'chat' | 'deal' | 'doc' | 'envelope' | 'landing' | 'intake' | 'workflow';
   id: string;
   label: string;
   href: string;
@@ -158,8 +165,103 @@ export interface MacroTask {
   mentions: MacroMention[];
   created_by: string;
   owner_user_id?: string | null | undefined;
+  state_group?: MacroTaskStateGroup | undefined;
+  cycle_id?: string | null | undefined;
+  module_id?: string | null | undefined;
+  parent_id?: string | null | undefined;
+  estimate_points?: number | null | undefined;
+  completed_at?: string | null | undefined;
   created_at: string;
   updated_at: string;
+}
+
+const VALID_STATE_GROUPS: ReadonlySet<string> = new Set([
+  'triage',
+  'backlog',
+  'unstarted',
+  'started',
+  'completed',
+  'cancelled',
+]);
+
+export function isValidTaskStateGroup(raw: unknown): raw is MacroTaskStateGroup {
+  return typeof raw === 'string' && VALID_STATE_GROUPS.has(raw);
+}
+
+export function statusToStateGroup(status: MacroTaskStatus): MacroTaskStateGroup {
+  if (status === 'done') return 'completed';
+  if (status === 'in_progress') return 'started';
+  return 'unstarted';
+}
+
+export function stateGroupToStatus(group: MacroTaskStateGroup): MacroTaskStatus {
+  if (group === 'completed' || group === 'cancelled') return 'done';
+  if (group === 'started') return 'in_progress';
+  return 'todo';
+}
+
+export function normalizeTaskStateTransition(input: {
+  prevStatus?: MacroTaskStatus | undefined;
+  prevStateGroup?: MacroTaskStateGroup | undefined;
+  prevCompletedAt?: string | null | undefined;
+  nextStatus?: MacroTaskStatus | undefined;
+  nextStateGroup?: MacroTaskStateGroup | undefined;
+  nextCompletedAt?: string | null | undefined;
+  nowStr: string;
+}): {
+  status: MacroTaskStatus;
+  state_group: MacroTaskStateGroup;
+  completed_at: string | null;
+} {
+  const hasNextStatus =
+    input.nextStatus === 'todo' || input.nextStatus === 'in_progress' || input.nextStatus === 'done';
+  const hasNextGroup = isValidTaskStateGroup(input.nextStateGroup);
+
+  let status: MacroTaskStatus;
+  let stateGroup: MacroTaskStateGroup;
+
+  if (hasNextStatus && hasNextGroup) {
+    status = input.nextStatus!;
+    stateGroup = input.nextStateGroup!;
+    if (status === 'done' && stateGroup !== 'completed' && stateGroup !== 'cancelled') {
+      stateGroup = 'completed';
+    } else if (stateGroup === 'completed' || stateGroup === 'cancelled') {
+      status = 'done';
+    } else if (stateGroup === 'started') {
+      status = 'in_progress';
+    } else {
+      status = 'todo';
+    }
+  } else if (hasNextGroup) {
+    stateGroup = input.nextStateGroup!;
+    status = stateGroupToStatus(stateGroup);
+  } else if (hasNextStatus) {
+    status = input.nextStatus!;
+    stateGroup = statusToStateGroup(status);
+  } else {
+    status = input.prevStatus ?? 'todo';
+    stateGroup = isValidTaskStateGroup(input.prevStateGroup)
+      ? input.prevStateGroup
+      : statusToStateGroup(status);
+  }
+
+  const isDoneNow = status === 'done' || stateGroup === 'completed';
+  let completedAt: string | null;
+  if (!isDoneNow) {
+    completedAt = null;
+  } else if (input.nextCompletedAt !== undefined) {
+    completedAt = input.nextCompletedAt;
+  } else if (input.prevStatus === 'done' && input.prevCompletedAt) {
+    completedAt = input.prevCompletedAt;
+  } else {
+    completedAt = input.nowStr;
+  }
+
+  return {
+    status,
+    state_group: stateGroup,
+    completed_at: completedAt,
+  };
 }
 
 export interface MacroCalendarEvent {
@@ -2639,6 +2741,8 @@ export async function handleMacroWorkspaceRoute(opts: {
       title,
       description: msg.body,
       status: 'todo',
+      state_group: 'unstarted',
+      completed_at: null,
       priority: body?.priority ?? 'high',
       assignee_name: assigneeName,
       assignee_email: assigneeEmail,
@@ -3043,8 +3147,24 @@ export async function handleMacroWorkspaceRoute(opts: {
   // =========================================================================
   if (segs.length === 2 && segs[1] === 'tasks') {
     if (method === 'GET') {
+      const reqUrl = new URL(c.req.url);
+      const cycleFilter = reqUrl.searchParams.get('cycle_id')?.trim() || null;
+      const moduleFilter = reqUrl.searchParams.get('module_id')?.trim() || null;
+      const parentFilter = reqUrl.searchParams.get('parent_id')?.trim() || null;
+      const stateGroupFilter = reqUrl.searchParams.get('state_group')?.trim() || null;
+
       const allTasks = await listRecords<MacroTask>(d1, tenantId, 'workspace_tasks');
-      const tasks = allTasks.filter((t) => !isForbiddenByOwnership(user, t.owner_user_id));
+      const tasks = allTasks.filter((t) => {
+        if (isForbiddenByOwnership(user, t.owner_user_id)) return false;
+        if (cycleFilter && (t.cycle_id ?? null) !== cycleFilter) return false;
+        if (moduleFilter && (t.module_id ?? null) !== moduleFilter) return false;
+        if (parentFilter && (t.parent_id ?? null) !== parentFilter) return false;
+        if (stateGroupFilter) {
+          const effGroup = t.state_group ?? statusToStateGroup(t.status);
+          if (effGroup !== stateGroupFilter) return false;
+        }
+        return true;
+      });
       const statusRank: Record<MacroTaskStatus, number> = {
         in_progress: 0,
         todo: 1,
@@ -3073,6 +3193,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         title?: string;
         description?: string;
         status?: MacroTaskStatus;
+        state_group?: MacroTaskStateGroup;
         priority?: MacroTaskPriority;
         assignee_name?: string;
         assignee_email?: string;
@@ -3081,6 +3202,12 @@ export async function handleMacroWorkspaceRoute(opts: {
         source_ref?: MacroTaskSourceRef | null;
         tags?: string[];
         mentions?: unknown;
+        cycle_id?: string | null;
+        module_id?: string | null;
+        parent_id?: string | null;
+        parent_task_id?: string | null;
+        estimate_points?: number | null;
+        completed_at?: string | null;
       }>(c);
       if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
       const title = body.title?.trim() ?? '';
@@ -3092,13 +3219,28 @@ export async function handleMacroWorkspaceRoute(opts: {
         FOUNDER_DIRECTORY[assigneeEmail.toLowerCase()] ||
         actorName;
 
+      const syncedState = normalizeTaskStateTransition({
+        nextStatus: body.status,
+        nextStateGroup: body.state_group,
+        nextCompletedAt: body.completed_at,
+        nowStr,
+      });
+
+      const estimatePoints =
+        typeof body.estimate_points === 'number' && Number.isFinite(body.estimate_points)
+          ? Math.max(0, Math.min(100, Math.round(body.estimate_points)))
+          : body.estimate_points === null
+            ? null
+            : undefined;
+      const rawParentId = body.parent_id !== undefined ? body.parent_id : body.parent_task_id;
+
       const task: MacroTask = {
         id: newPrefixedId('task'),
         tenant_id: tenantId,
         title: stripEmDashes(title),
         description: stripEmDashes(body.description?.trim() ?? ''),
-        status:
-          body.status === 'in_progress' || body.status === 'done' ? body.status : 'todo',
+        status: syncedState.status,
+        state_group: syncedState.state_group,
         priority:
           body.priority === 'urgent' ||
           body.priority === 'high' ||
@@ -3115,6 +3257,11 @@ export async function handleMacroWorkspaceRoute(opts: {
           ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
           : [],
         mentions: sanitizeMentions(body.mentions),
+        cycle_id: body.cycle_id !== undefined ? (body.cycle_id?.trim() || null) : null,
+        module_id: body.module_id !== undefined ? (body.module_id?.trim() || null) : null,
+        parent_id: rawParentId !== undefined ? (rawParentId?.trim() || null) : null,
+        ...(estimatePoints !== undefined ? { estimate_points: estimatePoints } : {}),
+        completed_at: syncedState.completed_at,
         created_by: user.email,
         owner_user_id: user.id,
         created_at: nowStr,
@@ -3133,7 +3280,13 @@ export async function handleMacroWorkspaceRoute(opts: {
         actorId: user.email,
         entityType: 'workspace_task',
         entityId: task.id,
-        payload: { title: task.title, priority: task.priority },
+        payload: {
+          title: task.title,
+          priority: task.priority,
+          state_group: task.state_group,
+          cycle_id: task.cycle_id ?? null,
+          module_id: task.module_id ?? null,
+        },
         createdAt: nowStr,
       });
 
@@ -3157,6 +3310,7 @@ export async function handleMacroWorkspaceRoute(opts: {
         title?: string;
         description?: string;
         status?: MacroTaskStatus;
+        state_group?: MacroTaskStateGroup;
         priority?: MacroTaskPriority;
         assignee_name?: string;
         assignee_email?: string;
@@ -3164,6 +3318,12 @@ export async function handleMacroWorkspaceRoute(opts: {
         scheduled_slot?: MacroTaskScheduledSlot | null;
         tags?: string[];
         mentions?: unknown;
+        cycle_id?: string | null;
+        module_id?: string | null;
+        parent_id?: string | null;
+        parent_task_id?: string | null;
+        estimate_points?: number | null;
+        completed_at?: string | null;
       }>(c);
       if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
 
@@ -3178,6 +3338,26 @@ export async function handleMacroWorkspaceRoute(opts: {
             ? FOUNDER_DIRECTORY[nextAssigneeEmail.toLowerCase()] || existing.assignee_name
             : existing.assignee_name;
 
+      const syncedState = normalizeTaskStateTransition({
+        prevStatus: existing.status,
+        prevStateGroup: existing.state_group,
+        prevCompletedAt: existing.completed_at,
+        nextStatus: body.status,
+        nextStateGroup: body.state_group,
+        nextCompletedAt: body.completed_at,
+        nowStr,
+      });
+
+      const nextEstimatePoints =
+        body.estimate_points === undefined
+          ? existing.estimate_points
+          : body.estimate_points === null
+            ? null
+            : typeof body.estimate_points === 'number' && Number.isFinite(body.estimate_points)
+              ? Math.max(0, Math.min(100, Math.round(body.estimate_points)))
+              : existing.estimate_points;
+      const rawNextParent = body.parent_id !== undefined ? body.parent_id : body.parent_task_id;
+
       const updated: MacroTask = {
         ...existing,
         title:
@@ -3188,10 +3368,9 @@ export async function handleMacroWorkspaceRoute(opts: {
           body.description !== undefined
             ? stripEmDashes(body.description)
             : existing.description,
-        status:
-          body.status === 'todo' || body.status === 'in_progress' || body.status === 'done'
-            ? body.status
-            : existing.status,
+        status: syncedState.status,
+        state_group: syncedState.state_group,
+        completed_at: syncedState.completed_at,
         priority:
           body.priority === 'urgent' ||
           body.priority === 'high' ||
@@ -3208,6 +3387,17 @@ export async function handleMacroWorkspaceRoute(opts: {
           ? body.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
           : existing.tags,
         mentions: body.mentions !== undefined ? sanitizeMentions(body.mentions) : existing.mentions,
+        cycle_id:
+          body.cycle_id !== undefined ? (body.cycle_id?.trim() || null) : (existing.cycle_id ?? null),
+        module_id:
+          body.module_id !== undefined
+            ? (body.module_id?.trim() || null)
+            : (existing.module_id ?? null),
+        parent_id:
+          rawNextParent !== undefined
+            ? (rawNextParent?.trim() || null)
+            : (existing.parent_id ?? null),
+        ...(nextEstimatePoints !== undefined ? { estimate_points: nextEstimatePoints } : {}),
         updated_at: nowStr,
       };
 

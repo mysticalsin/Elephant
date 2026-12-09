@@ -224,7 +224,7 @@ describe('auto-seeding, clear-sample isolation, and workspace reset', () => {
     expect(outbox.filter((m) => m.status === 'needs_approval')).toHaveLength(2);
     expect(outbox.filter((m) => m.status === 'approved')).toHaveLength(1);
     expect(threads).toHaveLength(2);
-    expect(skills.cached_skills).toHaveLength(32);
+    expect(skills.cached_skills).toHaveLength(44);
     expect(pools).toHaveLength(1);
     expect(conns).toHaveLength(3);
     expect(mailboxes).toHaveLength(1);
@@ -260,7 +260,7 @@ describe('auto-seeding, clear-sample isolation, and workspace reset', () => {
     const afterSkills = (await (
       await call(app, 'GET', '/api/v2/gtm/skills', { cookie: admin.cookie })
     ).json()) as SkillsCatalogResponse;
-    expect(afterSkills.cached_skills).toHaveLength(32);
+    expect(afterSkills.cached_skills).toHaveLength(44);
 
     const afterPools = (await (
       await call(app, 'GET', '/api/v2/gtm/scheduling/pools', { cookie: admin.cookie })
@@ -516,7 +516,7 @@ describe('Rain Skills sync, SKILL.md upload linter, router, WASM sandbox & royal
       await call(app, 'POST', '/api/v2/gtm/skills/sync-rain', { cookie: admin.cookie })
     ).json()) as SyncRainResponse;
     expect(syncRes.verified_key_id).toBe('rain-prod-ed25519-2026');
-    expect(syncRes.synced_count).toBe(32);
+    expect(syncRes.synced_count).toBe(44);
 
     // Malicious prompt-injection SKILL.md is rejected with 422
     const badUpload = await call(app, 'POST', '/api/v2/gtm/skills/upload', {

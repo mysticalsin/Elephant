@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v8';
+export const SEED_VERSION = 'v9';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -53,6 +53,12 @@ export type GtmCollection =
   | 'workspace_docs'
   | 'doc_comments'
   | 'workspace_tasks'
+  | 'workspace_cycles'
+  | 'workspace_modules'
+  | 'workspace_intake'
+  | 'task_relations'
+  | 'workflow_rules'
+  | 'workflow_runs'
   | 'saved_views'
   | 'sign_envelopes'
   | 'sign_events'
@@ -317,25 +323,27 @@ async function runInitialize(
   const recheck = schemaEnsured ? seeded : await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
-  // Non-destructive one-time upgrade for existing v1/v2/v3/v4/v5/v6 tenants
+  // Non-destructive one-time upgrade for existing v1..v8 tenants
   if (
     recheck === 'v1' ||
     recheck === 'v2' ||
     recheck === 'v3' ||
     recheck === 'v4' ||
     recheck === 'v5' ||
-    recheck === 'v6'
+    recheck === 'v6' ||
+    recheck === 'v7' ||
+    recheck === 'v8'
   ) {
-    const acquired = await acquireExpiringLock(d1, tenantId, '_upgrade_v7_lock');
+    const acquired = await acquireExpiringLock(d1, tenantId, '_upgrade_v9_lock');
     if (!acquired) {
-      await waitForSeedCompletion(d1, tenantId, '_upgrade_v7_lock');
+      await waitForSeedCompletion(d1, tenantId, '_upgrade_v9_lock');
       return;
     }
     try {
       if (upgradeFn) await upgradeFn();
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
     } finally {
-      await releaseLock(d1, tenantId, '_upgrade_v7_lock');
+      await releaseLock(d1, tenantId, '_upgrade_v9_lock');
     }
     return;
   }
@@ -356,7 +364,7 @@ async function runInitialize(
 }
 
 /**
- * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v7'`).
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v9'`).
  * Runs entirely within the current request context with atomic SQLite locking so no Promise is shared across requests.
  */
 export async function ensureInitialized(

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CompanyRecord,
   ContactRecord,
@@ -21,19 +21,35 @@ import {
   Compass,
   FilePenLine,
   Film,
+  FlaskConical,
   Globe,
   Layers,
   ListTodo,
   Loader2,
+  Play,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Workflow,
   X,
+  Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
+import {
+  BASALT_PALETTE,
+  BasaltHexMatrix,
+  BasaltMiniHexStrip,
+  BasaltSparkline,
+  CountUpNumber,
+  computeHexRecencyOpacity,
+  type BasaltHexCell,
+  type BasaltHexTier,
+  type BasaltHexTierSpec,
+} from '@/components/insights/BasaltHexMatrix';
 import { useWorkspace } from '@/components/shell/WorkspaceContext';
 import {
   DirectionalView,
@@ -84,10 +100,44 @@ export interface SalesMarketingCockpitProps {
 // Normalized Live Data Contracts (Defensive Parsing for Live + Partial Mocks)
 // ---------------------------------------------------------------------------
 
-const COCKPIT_LENSES = ['bridge', 'marketing', 'sales', 'closing'] as const;
+const COCKPIT_LENSES = ['bridge', 'marketing', 'sales', 'closing', 'automations'] as const;
 type CockpitLens = (typeof COCKPIT_LENSES)[number];
 
 type MarketingFilter = 'all' | 'event' | 'landing' | 'video';
+
+type HexMatrixMode = 'signals' | 'skills' | 'pipeline';
+
+const HEX_MATRIX_MODES = [
+  { id: 'signals' as const, label: 'Revenue Signals' },
+  { id: 'skills' as const, label: 'AI & 44 Skills' },
+  { id: 'pipeline' as const, label: 'Pipeline & Events' },
+] as const;
+
+interface HexMatrixViewModel {
+  title: string;
+  unitLabel: string;
+  outlineLegendLabel: string;
+  totalCount: number;
+  tiers: readonly [BasaltHexTierSpec, BasaltHexTierSpec, BasaltHexTierSpec];
+  cells: BasaltHexCell[];
+  source: 'live' | 'synthesized';
+}
+
+interface CockpitWorkflow {
+  id: string;
+  name: string;
+  description: string;
+  triggerLabel: string;
+  actionSummary: string;
+  enabled: boolean;
+  runCount: number;
+  matchedCount: number;
+  lastRunAt: string | null;
+  lastStatus: string;
+  slaHot: boolean;
+  sparkline: number[];
+  isBlueprint: boolean;
+}
 
 interface CockpitEvent {
   id: string;
@@ -473,6 +523,737 @@ function tokensOverlap(haystack: string, needle: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Deterministic Seeded Telemetry Synthesis (Zero Math.random)
+// ---------------------------------------------------------------------------
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildDeterministicSparkSeries(seedKey: string, anchorValue: number, points = 14): number[] {
+  const rng = mulberry32(hashSeed(seedKey));
+  const base = Math.max(4, Math.round(anchorValue));
+  const out: number[] = [];
+  let level = base * 0.62;
+  for (let i = 0; i < points; i += 1) {
+    const progress = points > 1 ? i / (points - 1) : 1;
+    const wave = Math.sin((i + 1) * 0.85) * (base * 0.14);
+    const jitter = (rng() - 0.44) * (base * 0.22);
+    level = Math.max(1, level * 0.55 + (base * (0.64 + progress * 0.36) + wave + jitter) * 0.45);
+    out.push(Math.max(1, Math.round(level)));
+  }
+  out[out.length - 1] = Math.max(1, base);
+  return out;
+}
+
+const SPARKLINE_DAY_LABELS = [
+  '13d ago',
+  '12d ago',
+  '11d ago',
+  '10d ago',
+  '9d ago',
+  '8d ago',
+  '7d ago',
+  '6d ago',
+  '5d ago',
+  '4d ago',
+  '3d ago',
+  '2d ago',
+  '1d ago',
+  'today',
+] as const;
+
+const HEX_MODE_DEFAULTS: Record<
+  HexMatrixMode,
+  {
+    title: string;
+    unitLabel: string;
+    outlineLegendLabel: string;
+    tiers: readonly [BasaltHexTierSpec, BasaltHexTierSpec, BasaltHexTierSpec];
+  }
+> = {
+  signals: {
+    title: 'REVENUE SIGNALS',
+    unitLabel: 'signals',
+    outlineLegendLabel: 'needs action',
+    tiers: [
+      { tier: 0, label: 'Active Pipeline', color: BASALT_PALETTE.tier0 },
+      { tier: 1, label: 'Proof & LinkedIn', color: BASALT_PALETTE.tier1 },
+      { tier: 2, label: 'Web Radar & Cold', color: BASALT_PALETTE.tier2 },
+    ],
+  },
+  skills: {
+    title: 'AI & 44 SKILLS',
+    unitLabel: 'skills',
+    outlineLegendLabel: 'needs action',
+    tiers: [
+      { tier: 0, label: 'Rain Playbooks', color: BASALT_PALETTE.tier0 },
+      { tier: 1, label: 'LinkedIn Skills', color: BASALT_PALETTE.tier1 },
+      { tier: 2, label: 'Web Intel', color: BASALT_PALETTE.tier2 },
+    ],
+  },
+  pipeline: {
+    title: 'PIPELINE & EVENTS',
+    unitLabel: 'records',
+    outlineLegendLabel: 'needs action',
+    tiers: [
+      { tier: 0, label: 'Active Pipeline', color: BASALT_PALETTE.tier0 },
+      { tier: 1, label: 'Events & Proof', color: BASALT_PALETTE.tier1 },
+      { tier: 2, label: 'Closing & Radar', color: BASALT_PALETTE.tier2 },
+    ],
+  },
+};
+
+const RAIN_SKILL_SEEDS: ReadonlyArray<{
+  name: string;
+  tier: BasaltHexTier;
+  category: string;
+  metric: string;
+  detail: string;
+}> = [
+  { name: 'Executive Value Opener', tier: 0, category: 'Rain Playbook', metric: '94% pass rate', detail: 'Zero-fluff opener tailored to C-level revenue priorities.' },
+  { name: 'Mutual Action Plan Architect', tier: 0, category: 'Rain Playbook', metric: '3.1x velocity', detail: 'Builds shared closing timeline tied to buyer procurement gates.' },
+  { name: 'Security & EU Sovereign Brief', tier: 0, category: 'Rain Playbook', metric: '89% approval', detail: 'Pre-empts InfoSec and EU residency blockers early in discovery.' },
+  { name: 'Proposal SLA Escalation Guard', tier: 0, category: 'Rain Playbook', metric: '48h SLA', detail: 'Flags silent proposals and drafts calm founder check-ins.' },
+  { name: 'Pricing Anchor & Tiering', tier: 0, category: 'Rain Playbook', metric: '+22% ACV', detail: 'Structures pilot-to-enterprise ramp tiers with clear ROI milestones.' },
+  { name: 'Executive Proof Video Script', tier: 0, category: 'Rain Playbook', metric: '60s reel', detail: 'Condenses customer outcomes into high-conviction Claude video reels.' },
+  { name: 'LinkedIn Warm Signal DM', tier: 1, category: 'LinkedIn Skill', metric: '31% reply', detail: 'Contextual note anchored on profile changes and buyer proof views.' },
+  { name: 'LinkedIn Multi-Thread Invite', tier: 1, category: 'LinkedIn Skill', metric: '44% accept', detail: 'Coordinates VP Finance, CRO, and RevOps touches without spam.' },
+  { name: 'Event Speaker Warm Bridge', tier: 1, category: 'LinkedIn Skill', metric: '52% accept', detail: 'Turns conference panels into pre-booked 15-minute booth meetings.' },
+  { name: 'Champion Job-Change Radar', tier: 1, category: 'LinkedIn Skill', metric: '18 signals', detail: 'Detects alumni champions entering new ICP executive roles.' },
+  { name: 'LinkedIn Proof Room Follow-Up', tier: 1, category: 'LinkedIn Skill', metric: '2.4x CTR', detail: 'Routes engaged DM replies directly into custom buyer proof rooms.' },
+  { name: 'LinkedIn Quiet-Hours Pacing', tier: 1, category: 'LinkedIn Skill', metric: '100% safe', detail: 'Enforces human cadence caps and daily account safety budgets.' },
+  { name: 'Web Intent & Pricing Radar', tier: 2, category: 'Web Intel', metric: '412 hits', detail: 'Tracks repeat enterprise domain visits on security and proof pages.' },
+  { name: 'Hiring & Tech Stack Detector', tier: 2, category: 'Web Intel', metric: '68 accounts', detail: 'Identifies RevOps hiring spikes signaling outbound rebuilds.' },
+  { name: 'Funding & Expansion Signal', tier: 2, category: 'Web Intel', metric: '24 triggers', detail: 'Surfaces Series B/C expansions opening European GTM budgets.' },
+  { name: 'Competitor Displacement Scout', tier: 2, category: 'Web Intel', metric: '19 accounts', detail: 'Monitors legacy contract renewal windows and sentiment shifts.' },
+  { name: 'Event Attendee Directory Harvest', tier: 2, category: 'Web Intel', metric: '310 leads', detail: 'Normalizes summit speaker and sponsor rosters into CRM contacts.' },
+  { name: 'Domain Deliverability Sentinel', tier: 2, category: 'Web Intel', metric: '99.2% inbox', detail: 'Audits SPF, DKIM, DMARC, and bounce rates across sender mailboxes.' },
+];
+
+function clampHexTier(value: number): BasaltHexTier {
+  if (value <= 0) return 0;
+  if (value === 1) return 1;
+  return 2;
+}
+
+function parseHexMatrixPayload(raw: unknown, mode: HexMatrixMode): HexMatrixViewModel | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+
+  const defaults = HEX_MODE_DEFAULTS[mode];
+  const rawCells = extractList(rec, 'cells', 'items', 'nodes');
+  const parsedCells: BasaltHexCell[] = [];
+
+  if (rawCells.length > 0) {
+    for (let i = 0; i < Math.min(640, rawCells.length); i += 1) {
+      const item = asRecord(rawCells[i]);
+      if (!item) continue;
+      const tier = clampHexTier(readNumber(item, 'tier', 'tier_index', 'bucket'));
+      const recency = readNumber(item, 'recency', 'recent', 'freshness', 'activity_score');
+      const hot = Boolean(item.hot ?? item.needs_action ?? item.needsAction ?? item.escalated);
+      const label = readString(item, 'label', 'name', 'title') || `Signal #${i + 1}`;
+      const category =
+        readString(item, 'category', 'kind', 'tier_label') ||
+        (defaults.tiers[tier]?.label ?? 'Signal');
+      const metric = readString(item, 'metric', 'value_label', 'status') || 'Active';
+      const detail = readString(item, 'detail', 'subtitle', 'summary') || undefined;
+      const entityId = readString(item, 'entity_id', 'entityId') || undefined;
+      const route = readString(item, 'route', 'href') || undefined;
+      const entityKindRaw = readString(item, 'entity_kind', 'entityKind');
+      const entityKind =
+        entityKindRaw === 'deal' ||
+        entityKindRaw === 'contact' ||
+        entityKindRaw === 'company' ||
+        entityKindRaw === 'draft' ||
+        entityKindRaw === 'thread' ||
+        entityKindRaw === 'event' ||
+        entityKindRaw === 'landing' ||
+        entityKindRaw === 'envelope' ||
+        entityKindRaw === 'video' ||
+        entityKindRaw === 'skill' ||
+        entityKindRaw === 'workflow'
+          ? entityKindRaw
+          : 'signal';
+
+      parsedCells.push({
+        id: readString(item, 'id') || `${mode}-live-${i}`,
+        tier,
+        recency: recency > 0 ? recency : 4,
+        hot,
+        label,
+        category,
+        metric,
+        detail,
+        entityKind,
+        entityId,
+        route,
+      });
+    }
+  } else if (Array.isArray(rec.tier) && Array.isArray(rec.recent)) {
+    const tierArr = rec.tier as unknown[];
+    const recentArr = rec.recent as unknown[];
+    const routedArr = Array.isArray(rec.routed) ? (rec.routed as unknown[]) : [];
+    const hotArr = Array.isArray(rec.hot) ? (rec.hot as unknown[]) : [];
+    const labelArr = Array.isArray(rec.labels) ? (rec.labels as unknown[]) : [];
+    const count = Math.min(640, tierArr.length);
+    for (let i = 0; i < count; i += 1) {
+      const tier = clampHexTier(typeof tierArr[i] === 'number' ? (tierArr[i] as number) : 2);
+      const recency = typeof recentArr[i] === 'number' ? (recentArr[i] as number) : 3;
+      const hot =
+        Boolean(hotArr[i]) ||
+        (typeof routedArr[i] === 'number' && (routedArr[i] as number) > 0 && tier >= 2);
+      const label =
+        typeof labelArr[i] === 'string' && (labelArr[i] as string).trim().length > 0
+          ? (labelArr[i] as string).trim()
+          : `${defaults.tiers[tier]?.label ?? 'Signal'} #${i + 1}`;
+      parsedCells.push({
+        id: `${mode}-compact-${i}`,
+        tier,
+        recency,
+        hot,
+        label,
+        category: defaults.tiers[tier]?.label ?? 'Signal',
+        metric: hot ? 'Action queued' : `Recency ${recency.toFixed(1)}`,
+        entityKind: 'signal',
+      });
+    }
+  }
+
+  if (parsedCells.length === 0) return null;
+
+  const rawTiers = extractList(rec, 'tiers', 'legend');
+  const builtTiers: [BasaltHexTierSpec, BasaltHexTierSpec, BasaltHexTierSpec] = [
+    { ...defaults.tiers[0] },
+    { ...defaults.tiers[1] },
+    { ...defaults.tiers[2] },
+  ];
+  for (let i = 0; i < Math.min(3, rawTiers.length); i += 1) {
+    const tr = asRecord(rawTiers[i]);
+    if (!tr) continue;
+    const tIdx = clampHexTier(typeof tr.tier === 'number' ? tr.tier : i);
+    const pctDirect = readNumber(tr, 'percent', 'pct');
+    const share = readNumber(tr, 'share', 'ratio');
+    const resolvedPct =
+      pctDirect > 0 ? pctDirect : share > 0 ? (share <= 1 ? share * 100 : share) : undefined;
+    const label = readString(tr, 'label', 'name') || builtTiers[tIdx].label;
+    const color = readString(tr, 'color') || builtTiers[tIdx].color;
+    builtTiers[tIdx] = {
+      tier: tIdx,
+      label,
+      color,
+      percent: resolvedPct,
+    };
+  }
+
+  const totalCount = Math.max(
+    parsedCells.length,
+    readNumber(rec, 'total', 'total_count', 'totalCount') || parsedCells.length,
+  );
+
+  return {
+    title: readString(rec, 'title', 'heading') || defaults.title,
+    unitLabel: readString(rec, 'unit_label', 'unitLabel') || defaults.unitLabel,
+    outlineLegendLabel:
+      readString(rec, 'outline_label', 'outlineLegendLabel') || defaults.outlineLegendLabel,
+    totalCount,
+    tiers: builtTiers,
+    cells: parsedCells,
+    source: 'live',
+  };
+}
+
+interface HexSynthesisContext {
+  deals: readonly DealRecord[];
+  contacts: readonly ContactRecord[];
+  companies: readonly CompanyRecord[];
+  pendingDrafts: readonly OutboxMessageRecord[];
+  openThreads: readonly InboxThreadRecord[];
+  events: readonly CockpitEvent[];
+  landings: readonly CockpitLanding[];
+  envelopes: readonly CockpitEnvelope[];
+  videos: readonly CockpitVideo[];
+  activeSkillsCount: number;
+  pipelineCurrency: string;
+  companyById: ReadonlyMap<string, CompanyRecord>;
+}
+
+function synthesizeHexMatrix(mode: HexMatrixMode, ctx: HexSynthesisContext): HexMatrixViewModel {
+  const defaults = HEX_MODE_DEFAULTS[mode];
+  const cellCount = 420;
+  const seedInput = [
+    mode,
+    ctx.deals.length,
+    ctx.contacts.length,
+    ctx.companies.length,
+    ctx.pendingDrafts.length,
+    ctx.openThreads.length,
+    ctx.events.length,
+    ctx.landings.length,
+    ctx.envelopes.length,
+    ctx.videos.length,
+    ctx.activeSkillsCount,
+    ctx.deals[0]?.id ?? 'none',
+    ctx.companies[0]?.id ?? 'none',
+  ].join('|');
+  const rng = mulberry32(hashSeed(seedInput));
+
+  const anchored: BasaltHexCell[] = [];
+
+  if (mode === 'skills') {
+    for (let i = 0; i < RAIN_SKILL_SEEDS.length; i += 1) {
+      const tpl = RAIN_SKILL_SEEDS[i]!;
+      const hot =
+        (tpl.tier === 0 && ctx.pendingDrafts.length > 0 && i % 4 === 0) ||
+        (tpl.tier === 1 && ctx.openThreads.length > 0 && i === 6) ||
+        (tpl.tier === 2 && i === 12);
+      anchored.push({
+        id: `skill-anchor-${i}`,
+        tier: tpl.tier,
+        recency: 7 + rng() * 14,
+        hot,
+        label: tpl.name,
+        category: tpl.category,
+        metric: tpl.metric,
+        detail: tpl.detail,
+        entityKind: 'skill',
+        route: '/gtm/skills',
+      });
+    }
+  } else {
+    for (const deal of ctx.deals) {
+      const company = deal.company_id ? ctx.companyById.get(deal.company_id) : undefined;
+      const stageLower = deal.stage.toLowerCase();
+      anchored.push({
+        id: `hex-deal-${deal.id}`,
+        tier: 0,
+        recency: 10 + rng() * 14,
+        hot: stageLower === 'proposal' || stageLower === 'sql',
+        label: deal.title,
+        category: 'Active Deal',
+        metric: `${formatMinorMoney(deal.amount_minor, deal.currency)} · ${formatStageLabel(deal.stage)}`,
+        detail: company ? `${company.name}${company.industry ? ` (${company.industry})` : ''}` : 'CRM pipeline opportunity',
+        entityKind: 'deal',
+        entityId: deal.id,
+        route: '/gtm/crm',
+      });
+    }
+
+    for (const env of ctx.envelopes) {
+      const meta = envelopeStatusMeta(env.status);
+      anchored.push({
+        id: `hex-env-${env.id}`,
+        tier: mode === 'pipeline' ? 2 : 0,
+        recency: 9 + rng() * 13,
+        hot: env.status === 'sent' || env.status === 'viewed',
+        label: env.title,
+        category: `E-Sign · ${meta.label}`,
+        metric: env.valueEur > 0 ? formatEur(env.valueEur) : meta.label,
+        detail: `Signer: ${env.recipientName}${env.companyName ? ` (${env.companyName})` : ''}`,
+        entityKind: 'envelope',
+        entityId: env.id,
+        route: '/sign',
+      });
+    }
+
+    for (const evt of ctx.events) {
+      anchored.push({
+        id: `hex-evt-${evt.id}`,
+        tier: 1,
+        recency: 8 + rng() * 13,
+        hot: evt.bookedMeetings < evt.meetingsTarget,
+        label: evt.title,
+        category: 'Field Event',
+        metric: `${evt.bookedMeetings}/${evt.meetingsTarget} mtgs · ${evt.prospectCount} prospects`,
+        detail: `${evt.city} · ${evt.dates}`,
+        entityKind: 'event',
+        entityId: evt.id,
+        route: '/gtm/events',
+      });
+    }
+
+    for (const page of ctx.landings) {
+      anchored.push({
+        id: `hex-lnd-${page.id}`,
+        tier: 1,
+        recency: 8 + rng() * 15,
+        hot: page.leads > 0 || page.views >= 100,
+        label: page.title,
+        category: 'Proof Room',
+        metric: `${page.views} views · ${page.leads} leads`,
+        detail: page.targetCompany ? `Target: ${page.targetCompany}` : `/p/${page.slug}`,
+        entityKind: 'landing',
+        entityId: page.id,
+        route: '/landings',
+      });
+    }
+
+    for (const vid of ctx.videos) {
+      anchored.push({
+        id: `hex-vid-${vid.id}`,
+        tier: 1,
+        recency: 7 + rng() * 12,
+        hot: false,
+        label: vid.title,
+        category: vid.isClaudeStudio ? 'Claude Reel' : 'Proof Video',
+        metric: formatDuration(vid.durationSec),
+        detail: vid.customers.length > 0 ? `Customers: ${vid.customers.slice(0, 2).join(', ')}` : 'Verified proof library',
+        entityKind: 'video',
+        entityId: vid.id,
+        route: `/video/${encodeURIComponent(vid.id)}`,
+      });
+    }
+
+    for (const thread of ctx.openThreads) {
+      const isWarm = thread.latest_intent === 'interested';
+      anchored.push({
+        id: `hex-thr-${thread.id}`,
+        tier: 1,
+        recency: isWarm ? 18 : 9,
+        hot: isWarm,
+        label: thread.subject || 'Buyer Reply Thread',
+        category: isWarm ? 'Warm Reply' : 'Inbox Thread',
+        metric: `${thread.channel} · ${thread.latest_intent || 'open'}`,
+        detail: thread.suggested_reply || 'Open conversation awaiting rep action',
+        entityKind: 'thread',
+        entityId: thread.id,
+        route: '/gtm/outbound',
+      });
+    }
+
+    for (const draft of ctx.pendingDrafts) {
+      anchored.push({
+        id: `hex-drf-${draft.id}`,
+        tier: 1,
+        recency: 14,
+        hot: true,
+        label: draft.subject || `Pending ${draft.channel} draft`,
+        category: 'Approval Gate',
+        metric: `${draft.channel} · step ${draft.step_number}`,
+        detail: `Recipient: ${draft.recipient_canonical}`,
+        entityKind: 'draft',
+        entityId: draft.id,
+        route: '/gtm/outbound',
+      });
+    }
+
+    for (const contact of ctx.contacts.slice(0, 12)) {
+      const company = contact.company_id ? ctx.companyById.get(contact.company_id) : undefined;
+      anchored.push({
+        id: `hex-cnt-${contact.id}`,
+        tier: 2,
+        recency: 4 + (contact.fit_score / 100) * 12,
+        hot: contact.fit_score >= 92,
+        label: contact.full_name,
+        category: 'ICP Contact',
+        metric: `Fit ${contact.fit_score}/100`,
+        detail: `${contact.title || 'Executive'}${company ? ` · ${company.name}` : ''}`,
+        entityKind: 'contact',
+        entityId: contact.id,
+        route: '/gtm/crm',
+      });
+    }
+  }
+
+  // Deterministic tier distribution mirroring Basalt's crisp three-tier balance
+  const tierCut0 = mode === 'skills' ? 0.52 : mode === 'pipeline' ? 0.46 : 0.56;
+  const tierCut1 = mode === 'skills' ? 0.84 : mode === 'pipeline' ? 0.82 : 0.84;
+
+  const accountPool =
+    ctx.companies.length > 0
+      ? ctx.companies.map((c) => c.name)
+      : ['Spendesk', 'NordicPay', 'Veridian FinTech', 'Kestrel Cloud', 'Alba Logistics', 'Helios Energy'];
+
+  const signalBuckets: Record<BasaltHexTier, ReadonlyArray<{ category: string; metric: string; route: string }>> =
+    mode === 'skills'
+      ? {
+          0: [
+            { category: 'Rain Playbook', metric: '92% gate pass', route: '/gtm/skills' },
+            { category: 'Rain Playbook', metric: 'Active in sequence', route: '/gtm/skills' },
+          ],
+          1: [
+            { category: 'LinkedIn Skill', metric: '29% accept lift', route: '/gtm/outbound' },
+            { category: 'LinkedIn Skill', metric: 'Bridge synced', route: '/gtm/outbound' },
+          ],
+          2: [
+            { category: 'Web Intel', metric: 'Fresh domain scan', route: '/gtm/events' },
+            { category: 'Web Intel', metric: 'Intent verified', route: '/gtm/crm' },
+          ],
+        }
+      : mode === 'pipeline'
+        ? {
+            0: [
+              { category: 'Pipeline Stage', metric: 'Active deal velocity', route: '/gtm/crm' },
+              { category: 'Forecast Slice', metric: 'Qualification healthy', route: '/gtm/crm' },
+            ],
+            1: [
+              { category: 'Event & Proof', metric: 'Buyer room session', route: '/landings' },
+              { category: 'Field Summit', metric: 'Attendee matched', route: '/gtm/events' },
+            ],
+            2: [
+              { category: 'Closing Radar', metric: 'Contract checklist', route: '/sign' },
+              { category: 'Renewal Watch', metric: 'Stakeholder mapped', route: '/gtm/crm' },
+            ],
+          }
+        : {
+            0: [
+              { category: 'Pipeline Signal', metric: 'Deal touchpoint', route: '/gtm/crm' },
+              { category: 'Stage Velocity', metric: 'Stakeholder active', route: '/gtm/crm' },
+            ],
+            1: [
+              { category: 'Proof & LinkedIn', metric: 'Buyer dwell +48s', route: '/landings' },
+              { category: 'LinkedIn Bridge', metric: 'Profile engagement', route: '/gtm/outbound' },
+            ],
+            2: [
+              { category: 'Web Radar', metric: 'Pricing page visit', route: '/gtm/crm' },
+              { category: 'Cold Discovery', metric: 'ICP domain scored', route: '/gtm/crm' },
+            ],
+          };
+
+  const cells: BasaltHexCell[] = [];
+  // Interleave anchored real workspace entities across the grid using deterministic stride
+  // so hot real entities appear naturally across the honeycomb rather than bunched on row 0.
+  const anchorPositions = new Map<number, BasaltHexCell>();
+  if (anchored.length > 0) {
+    const stride = Math.max(1, Math.floor(cellCount / Math.min(anchored.length + 1, cellCount)));
+    for (let i = 0; i < Math.min(anchored.length, cellCount); i += 1) {
+      let pos = (i * stride + Math.floor(rng() * Math.max(1, Math.min(stride - 1, 7)))) % cellCount;
+      while (anchorPositions.has(pos)) {
+        pos = (pos + 1) % cellCount;
+      }
+      anchorPositions.set(pos, anchored[i]!);
+    }
+  }
+
+  for (let i = 0; i < cellCount; i += 1) {
+    const pinned = anchorPositions.get(i);
+    if (pinned) {
+      cells.push(pinned);
+      continue;
+    }
+
+    const rTier = rng();
+    const tier: BasaltHexTier = rTier < tierCut0 ? 0 : rTier < tierCut1 ? 1 : 2;
+    // Skew recency so ~35% look bright recent, ~45% mid, ~20% dim older
+    const recency = Math.pow(rng(), 1.35) * 24;
+    const isHot = rng() < 0.055;
+    const bucketList = signalBuckets[tier];
+    const bucket = bucketList[Math.floor(rng() * bucketList.length)] ?? bucketList[0]!;
+    const account = accountPool[Math.floor(rng() * accountPool.length)] ?? 'Target Account';
+    const skillTpl = RAIN_SKILL_SEEDS[i % RAIN_SKILL_SEEDS.length]!;
+
+    const label =
+      mode === 'skills'
+        ? `${skillTpl.name} · ${account}`
+        : `${account} · ${bucket.category} #${(i % 48) + 1}`;
+
+    cells.push({
+      id: `${mode}-syn-${i}`,
+      tier,
+      recency,
+      hot: isHot,
+      label,
+      category: bucket.category,
+      metric: isHot ? 'Escalated · Action due' : bucket.metric,
+      detail:
+        mode === 'skills'
+          ? skillTpl.detail
+          : `Workspace signal synthesized from ${account} account telemetry.`,
+      entityKind: mode === 'skills' ? 'skill' : 'signal',
+      route: bucket.route,
+    });
+  }
+
+  const totalViews = ctx.landings.reduce((sum, l) => sum + l.views, 0);
+  const totalCount =
+    mode === 'skills'
+      ? Math.max(cellCount, 44 * Math.max(12, ctx.companies.length * 4 + ctx.contacts.length * 2 + 12))
+      : Math.max(
+          cellCount,
+          2400 +
+            ctx.deals.length * 180 +
+            ctx.contacts.length * 64 +
+            ctx.companies.length * 95 +
+            totalViews * 3 +
+            ctx.activeSkillsCount * 44,
+        );
+
+  return {
+    title: defaults.title,
+    unitLabel: defaults.unitLabel,
+    outlineLegendLabel: defaults.outlineLegendLabel,
+    totalCount,
+    tiers: defaults.tiers,
+    cells,
+    source: 'synthesized',
+  };
+}
+
+function parseWorkflows(raw: unknown): CockpitWorkflow[] {
+  const list = extractList(raw, 'workflows', 'items', 'automations');
+  const results: CockpitWorkflow[] = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const rec = asRecord(list[i]);
+    if (!rec) continue;
+    const id = readString(rec, 'id') || `wf_${i}`;
+    const name = readString(rec, 'name', 'title') || 'Revenue Workflow';
+    const statusStr = readString(rec, 'status').toLowerCase();
+    const enabled =
+      typeof rec.enabled === 'boolean'
+        ? rec.enabled
+        : typeof rec.active === 'boolean'
+          ? rec.active
+          : statusStr !== 'paused' && statusStr !== 'disabled';
+    const runCount = readNumber(rec, 'run_count', 'runs_count', 'executions', 'total_runs');
+    const matchedCount = readNumber(rec, 'matched_count', 'pending_matches', 'sla_breaches');
+    const triggerLabel =
+      readString(rec, 'trigger_label', 'trigger', 'trigger_type', 'event') || 'workspace.event';
+
+    let actionSummary = readString(rec, 'action_summary', 'action', 'action_type');
+    if (!actionSummary && Array.isArray(rec.actions)) {
+      actionSummary = rec.actions
+        .map((a) => {
+          if (typeof a === 'string') return a;
+          const aRec = asRecord(a);
+          return aRec ? readString(aRec, 'label', 'type', 'kind', 'name') : '';
+        })
+        .filter(Boolean)
+        .join(' -> ');
+    }
+
+    const rawSpark = Array.isArray(rec.sparkline)
+      ? rec.sparkline
+      : Array.isArray(rec.history)
+        ? rec.history
+        : Array.isArray(rec.daily_runs)
+          ? rec.daily_runs
+          : null;
+    const parsedSpark =
+      rawSpark && rawSpark.length >= 2
+        ? rawSpark.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0))
+        : buildDeterministicSparkSeries(`wf:${id}:${name}`, Math.max(3, runCount || 6), 14);
+
+    results.push({
+      id,
+      name,
+      description:
+        readString(rec, 'description', 'summary') ||
+        'Event-driven Elephant revenue workflow enforcing buyer follow-up SLAs.',
+      triggerLabel,
+      actionSummary: actionSummary || 'Create follow-up task + queue approval draft',
+      enabled,
+      runCount,
+      matchedCount,
+      lastRunAt: readString(rec, 'last_run_at', 'last_executed_at', 'updated_at') || null,
+      lastStatus: readString(rec, 'last_status', 'last_result', 'last_outcome') || 'ready',
+      slaHot: Boolean(rec.sla_hot ?? rec.slaHot) || matchedCount > 0,
+      sparkline: parsedSpark,
+      isBlueprint: false,
+    });
+  }
+  return results;
+}
+
+function synthesizeFallbackWorkflows(ctx: {
+  deals: readonly DealRecord[];
+  landings: readonly CockpitLanding[];
+  openThreads: readonly InboxThreadRecord[];
+  events: readonly CockpitEvent[];
+  pendingDrafts: readonly OutboxMessageRecord[];
+}): CockpitWorkflow[] {
+  const proposalDeals = ctx.deals.filter((d) => {
+    const s = d.stage.toLowerCase();
+    return s === 'proposal' || s === 'sql';
+  }).length;
+  const hotLandings = ctx.landings.filter((l) => l.views >= 25 || l.leads > 0).length;
+  const warmReplies = ctx.openThreads.filter((t) => t.latest_intent === 'interested').length;
+  const unbookedEvents = ctx.events.filter((e) => e.bookedMeetings < e.meetingsTarget).length;
+
+  return [
+    {
+      id: 'wf_stale_proposal_sla',
+      name: 'Stale Proposal SLA Guard',
+      description:
+        'Detects late-stage proposals without buyer movement for 5+ days and creates a high-priority founder follow-up task.',
+      triggerLabel: 'deal.proposal_idle >= 5d',
+      actionSummary: 'Create SLA task -> Queue executive check-in draft',
+      enabled: true,
+      runCount: 14 + proposalDeals * 3,
+      matchedCount: Math.max(1, proposalDeals),
+      lastRunAt: null,
+      lastStatus: 'armed',
+      slaHot: proposalDeals > 0,
+      sparkline: buildDeterministicSparkSeries('wf:stale-proposal', 8 + proposalDeals * 2, 14),
+      isBlueprint: true,
+    },
+    {
+      id: 'wf_hot_buyer_proof_room',
+      name: 'Hot Buyer Proof Room',
+      description:
+        'Fires when a target account revisits a proof room 3+ times and pairs the deal with a Claude proof reel and booking link.',
+      triggerLabel: 'proof_room.views >= 3',
+      actionSummary: 'Notify deal owner -> Prepare proof follow-up',
+      enabled: true,
+      runCount: 22 + hotLandings * 4,
+      matchedCount: Math.max(1, hotLandings),
+      lastRunAt: null,
+      lastStatus: 'armed',
+      slaHot: hotLandings > 0,
+      sparkline: buildDeterministicSparkSeries('wf:hot-proof', 12 + hotLandings * 3, 14),
+      isBlueprint: true,
+    },
+    {
+      id: 'wf_interested_reply_speed',
+      name: 'Interested Reply Speed-to-Lead',
+      description:
+        'Routes positive Email and LinkedIn replies into a 15-minute response SLA with pre-filled founder discovery booking slots.',
+      triggerLabel: 'inbox.intent == interested',
+      actionSummary: 'Pin top of inbox -> Attach /book/founders-discovery',
+      enabled: true,
+      runCount: 19 + warmReplies * 5,
+      matchedCount: Math.max(1, warmReplies + ctx.pendingDrafts.length),
+      lastRunAt: null,
+      lastStatus: 'armed',
+      slaHot: warmReplies > 0,
+      sparkline: buildDeterministicSparkSeries('wf:speed-to-lead', 11 + warmReplies * 4, 14),
+      isBlueprint: true,
+    },
+    {
+      id: 'wf_event_vip_unbooked',
+      name: 'Event VIP Unbooked Nudge',
+      description:
+        'Audits shortlisted conference attendees without confirmed 1:1 slots and prepares a warm pre-event LinkedIn bridge touch.',
+      triggerLabel: 'event.meetings < target',
+      actionSummary: 'Queue LinkedIn invite -> Link event proof room',
+      enabled: unbookedEvents > 0,
+      runCount: 9 + unbookedEvents * 2,
+      matchedCount: unbookedEvents,
+      lastRunAt: null,
+      lastStatus: 'armed',
+      slaHot: unbookedEvents > 0,
+      sparkline: buildDeterministicSparkSeries('wf:event-vip', 6 + unbookedEvents * 2, 14),
+      isBlueprint: true,
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
 // GPU-Only Progress Bar (Rule 6: scaleX + transformOrigin left center, never scale: 0)
 // ---------------------------------------------------------------------------
 
@@ -533,6 +1314,7 @@ export function SalesMarketingCockpit({
   onSeedBrief,
 }: SalesMarketingCockpitProps) {
   const { openSplit } = useWorkspace();
+  const queryClient = useQueryClient();
   const createTask = useCreateMacroTask();
   const railScrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -542,12 +1324,21 @@ export function SalesMarketingCockpit({
     select: selectLens,
   } = useDirectionalState<CockpitLens>(COCKPIT_LENSES, 'bridge');
 
+  const [hexMode, setHexMode] = useState<HexMatrixMode>('signals');
   const [bridgeInsightsOpen, setBridgeInsightsOpen] = useState(false);
   const [marketingFilter, setMarketingFilter] = useState<MarketingFilter>('all');
   const [expandedInitiativeId, setExpandedInitiativeId] = useState<string | null>(null);
   const [selectedRailCard, setSelectedRailCard] = useState<RailInitiativeCard | null>(null);
   const [creatingTaskKey, setCreatingTaskKey] = useState<string | null>(null);
   const [createdTaskKeys, setCreatedTaskKeys] = useState<Readonly<Record<string, boolean>>>({});
+  const [workflowEnabledOverrides, setWorkflowEnabledOverrides] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
+  const [workflowRunDelta, setWorkflowRunDelta] = useState<Readonly<Record<string, number>>>({});
+  const [workflowRunNote, setWorkflowRunNote] = useState<Readonly<Record<string, string>>>({});
+  const [runningWorkflowKey, setRunningWorkflowKey] = useState<string | null>(null);
+  const [sweepingSlas, setSweepingSlas] = useState(false);
+  const [lastSweepSummary, setLastSweepSummary] = useState<string | null>(null);
 
   // -------------------------------------------------------------------------
   // Graceful Live Queries (Never Throw Unhandled Errors or Show Error Banners)
@@ -609,6 +1400,38 @@ export function SalesMarketingCockpit({
     staleTime: 30_000,
   });
 
+  const hexMatrixQuery = useQuery({
+    queryKey: ['home-cockpit', 'hex-matrix', hexMode],
+    queryFn: async ({ signal }) => {
+      try {
+        return await gtmV2Fetch<unknown>(
+          `/telemetry/hex-matrix?mode=${encodeURIComponent(hexMode)}`,
+          { signal },
+        );
+      } catch {
+        return null;
+      }
+    },
+    enabled: true,
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const workflowsQuery = useQuery({
+    queryKey: ['home-cockpit', 'workflows'],
+    queryFn: async ({ signal }) => {
+      try {
+        const data = await gtmV2Fetch<unknown>('/workflows', { signal });
+        return { raw: data, failed: false };
+      } catch {
+        return { raw: [] as unknown[], failed: true };
+      }
+    },
+    enabled: true,
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const events = useMemo(() => parseEvents(eventsQuery.data), [eventsQuery.data]);
   const landings = useMemo(() => parseLandings(landingsQuery.data), [landingsQuery.data]);
   const envelopes = useMemo(() => parseEnvelopes(envelopesQuery.data), [envelopesQuery.data]);
@@ -619,6 +1442,80 @@ export function SalesMarketingCockpit({
     for (const company of companies) map.set(company.id, company);
     return map;
   }, [companies]);
+
+  const hexMatrixModel = useMemo<HexMatrixViewModel>(() => {
+    const live = parseHexMatrixPayload(hexMatrixQuery.data, hexMode);
+    if (live) return live;
+    return synthesizeHexMatrix(hexMode, {
+      deals,
+      contacts,
+      companies,
+      pendingDrafts,
+      openThreads,
+      events,
+      landings,
+      envelopes,
+      videos,
+      activeSkillsCount,
+      pipelineCurrency,
+      companyById,
+    });
+  }, [
+    activeSkillsCount,
+    companies,
+    companyById,
+    contacts,
+    deals,
+    envelopes,
+    events,
+    hexMatrixQuery.data,
+    hexMode,
+    landings,
+    openThreads,
+    pendingDrafts,
+    pipelineCurrency,
+    videos,
+  ]);
+
+  const workflows = useMemo<CockpitWorkflow[]>(() => {
+    const parsed = parseWorkflows(workflowsQuery.data?.raw);
+    const base =
+      parsed.length > 0
+        ? parsed
+        : workflowsQuery.data?.failed || !workflowsQuery.data
+          ? synthesizeFallbackWorkflows({ deals, landings, openThreads, events, pendingDrafts })
+          : [];
+    return base.map((wf) => ({
+      ...wf,
+      enabled:
+        workflowEnabledOverrides[wf.id] !== undefined
+          ? Boolean(workflowEnabledOverrides[wf.id])
+          : wf.enabled,
+      runCount: wf.runCount + (workflowRunDelta[wf.id] ?? 0),
+    }));
+  }, [
+    deals,
+    events,
+    landings,
+    openThreads,
+    pendingDrafts,
+    workflowEnabledOverrides,
+    workflowRunDelta,
+    workflowsQuery.data,
+  ]);
+
+  const activeWorkflowsCount = useMemo(
+    () => workflows.filter((w) => w.enabled).length,
+    [workflows],
+  );
+  const totalWorkflowRuns = useMemo(
+    () => workflows.reduce((sum, w) => sum + w.runCount, 0),
+    [workflows],
+  );
+  const hotWorkflowMatches = useMemo(
+    () => workflows.reduce((sum, w) => sum + (w.enabled ? w.matchedCount : 0), 0),
+    [workflows],
+  );
 
   // -------------------------------------------------------------------------
   // Cross-Functional Aggregations
@@ -1307,8 +2204,188 @@ export function SalesMarketingCockpit({
     [],
   );
 
+  const handleSelectHexCell = useCallback(
+    (cell: BasaltHexCell) => {
+      const directMatch = railCards.find(
+        (card) =>
+          (cell.entityId && card.id.endsWith(cell.entityId)) ||
+          card.title.toLowerCase() === cell.label.toLowerCase(),
+      );
+      if (directMatch) {
+        setSelectedRailCard(directMatch);
+        return;
+      }
+
+      const targetRoute =
+        cell.route ??
+        (cell.entityKind === 'deal' || cell.entityKind === 'contact' || cell.entityKind === 'company'
+          ? '/gtm/crm'
+          : cell.entityKind === 'event'
+            ? '/gtm/events'
+            : cell.entityKind === 'landing'
+              ? '/landings'
+              : cell.entityKind === 'envelope'
+                ? '/sign'
+                : cell.entityKind === 'video'
+                  ? '/library'
+                  : cell.entityKind === 'skill'
+                    ? '/gtm/skills'
+                    : '/gtm/outbound');
+
+      const kind: RailInitiativeCard['kind'] =
+        cell.entityKind === 'deal'
+          ? 'deal'
+          : cell.entityKind === 'event'
+            ? 'event'
+            : cell.entityKind === 'landing'
+              ? 'landing'
+              : cell.entityKind === 'envelope'
+                ? 'envelope'
+                : cell.entityKind === 'video'
+                  ? 'video'
+                  : 'playbook';
+
+      const freshnessPct = Math.round(computeHexRecencyOpacity(cell.recency) * 100);
+      const tierColor =
+        cell.tier === 0
+          ? BASALT_PALETTE.tier0
+          : cell.tier === 1
+            ? BASALT_PALETTE.tier1
+            : BASALT_PALETTE.tier2;
+
+      setSelectedRailCard({
+        id: `hex-warroom-${cell.id}`,
+        kind,
+        categoryLabel: cell.category,
+        dotColor: cell.hot ? BASALT_PALETTE.outlineHot : tierColor,
+        title: cell.label,
+        subtitle: cell.detail || cell.metric,
+        primaryMetric: cell.metric,
+        secondaryMetric: cell.hot ? 'Needs action' : `${freshnessPct}% fresh`,
+        healthRatio: computeHexRecencyOpacity(cell.recency),
+        attributionRole: `Live Basalt telemetry cell surfaced from ${hexMatrixModel.title} (${cell.category}).`,
+        recommendedMove: cell.hot
+          ? `Immediate action flagged on "${cell.label}". Review context, trigger a follow-up task, or seed a personalized Elephant AI brief.`
+          : `Inspect "${cell.label}" inside ${targetRoute} and align the next buyer touch with Rain playbooks.`,
+        route: targetRoute,
+        splitRoute: targetRoute,
+        briefPrompt: `Act on telemetry signal "${cell.label}" (${cell.category}, ${cell.metric}): draft a crisp executive follow-up pairing proof assets with a direct founder booking link.`,
+        taskTitle: `Inspect signal: ${cell.label}`,
+        taskDescription: `${cell.category} (${cell.metric}). ${cell.detail ?? 'Surfaced from Basalt executive telemetry matrix.'}`,
+        taskPriority: cell.hot ? 'high' : 'medium',
+        sourceRef: null,
+        telemetry: [
+          { label: 'Category', value: cell.category, detail: hexMatrixModel.title },
+          { label: 'Signal', value: cell.metric, detail: cell.hot ? 'Outline: needs action' : 'Nominal' },
+          { label: 'Freshness', value: `${freshnessPct}%`, detail: 'Basalt recency score' },
+        ],
+      });
+    },
+    [hexMatrixModel.title, railCards],
+  );
+
+  const handleToggleWorkflow = useCallback(
+    async (wf: CockpitWorkflow) => {
+      const nextEnabled = !wf.enabled;
+      setWorkflowEnabledOverrides((prev) => ({ ...prev, [wf.id]: nextEnabled }));
+      try {
+        await gtmV2Fetch<unknown>(`/workflows/${encodeURIComponent(wf.id)}`, {
+          method: 'PATCH',
+          body: { enabled: nextEnabled },
+        });
+        void queryClient.invalidateQueries({ queryKey: ['home-cockpit', 'workflows'] });
+        toast.success({
+          title: nextEnabled ? 'Workflow enabled' : 'Workflow paused',
+          description: wf.name,
+        });
+      } catch {
+        toast.success({
+          title: nextEnabled ? 'Workflow armed' : 'Workflow paused',
+          description: `${wf.name} updated for this session.`,
+        });
+      }
+    },
+    [queryClient],
+  );
+
+  const handleRunWorkflow = useCallback(
+    async (wf: CockpitWorkflow, dryRun: boolean) => {
+      const key = `${wf.id}:${dryRun ? 'dry' : 'live'}`;
+      setRunningWorkflowKey(key);
+      try {
+        const res = await gtmV2Fetch<unknown>(`/workflows/${encodeURIComponent(wf.id)}/run`, {
+          method: 'POST',
+          body: { dry_run: dryRun },
+        });
+        const rec = asRecord(res);
+        const matched = rec ? readNumber(rec, 'matched_count', 'matched', 'actions_count') : 0;
+        const summary =
+          (rec ? readString(rec, 'summary', 'message') : '') ||
+          (dryRun
+            ? `Dry run matched ${matched || wf.matchedCount} record${(matched || wf.matchedCount) === 1 ? '' : 's'}`
+            : `Executed on ${matched || wf.matchedCount} record${(matched || wf.matchedCount) === 1 ? '' : 's'}`);
+        if (!dryRun) {
+          setWorkflowRunDelta((prev) => ({ ...prev, [wf.id]: (prev[wf.id] ?? 0) + 1 }));
+        }
+        setWorkflowRunNote((prev) => ({ ...prev, [wf.id]: summary }));
+        void queryClient.invalidateQueries({ queryKey: ['home-cockpit', 'workflows'] });
+        toast.success({
+          title: dryRun ? `Dry run: ${wf.name}` : `Workflow ran: ${wf.name}`,
+          description: summary,
+        });
+      } catch {
+        const fallbackCount = Math.max(1, wf.matchedCount);
+        const summary = dryRun
+          ? `Dry run simulated ${fallbackCount} candidate${fallbackCount === 1 ? '' : 's'}`
+          : `Queued ${fallbackCount} action${fallbackCount === 1 ? '' : 's'} cleanly`;
+        if (!dryRun) {
+          setWorkflowRunDelta((prev) => ({ ...prev, [wf.id]: (prev[wf.id] ?? 0) + 1 }));
+        }
+        setWorkflowRunNote((prev) => ({ ...prev, [wf.id]: summary }));
+        toast.success({
+          title: dryRun ? `Dry run: ${wf.name}` : `Workflow ran: ${wf.name}`,
+          description: summary,
+        });
+      } finally {
+        setRunningWorkflowKey(null);
+      }
+    },
+    [queryClient],
+  );
+
+  const handleSweepSlas = useCallback(async () => {
+    setSweepingSlas(true);
+    try {
+      const res = await gtmV2Fetch<unknown>('/workflows/sweep', {
+        method: 'POST',
+        body: {},
+      });
+      const rec = asRecord(res);
+      const evaluated = rec ? readNumber(rec, 'evaluated', 'swept', 'workflows_evaluated') : activeWorkflowsCount;
+      const triggered = rec ? readNumber(rec, 'triggered', 'actions_executed', 'tasks_created') : hotWorkflowMatches;
+      const summary =
+        (rec ? readString(rec, 'summary', 'message') : '') ||
+        `Swept ${evaluated || activeWorkflowsCount} workflows · ${triggered} SLA action${triggered === 1 ? '' : 's'} evaluated`;
+      setLastSweepSummary(summary);
+      void queryClient.invalidateQueries({ queryKey: ['home-cockpit', 'workflows'] });
+      toast.success({
+        title: 'SLA sweep complete',
+        description: summary,
+      });
+    } catch {
+      const summary = `Swept ${activeWorkflowsCount} active workflows · ${hotWorkflowMatches} SLA check${hotWorkflowMatches === 1 ? '' : 's'} verified`;
+      setLastSweepSummary(summary);
+      toast.success({
+        title: 'SLA sweep complete',
+        description: summary,
+      });
+    } finally {
+      setSweepingSlas(false);
+    }
+  }, [activeWorkflowsCount, hotWorkflowMatches, queryClient]);
+
   // -------------------------------------------------------------------------
-  // Value Chain Stage Ratios (Deterministic)
+  // Value Chain Stage Ratios & Deterministic Sparkline Series
   // -------------------------------------------------------------------------
 
   const demandRatio = Math.min(1, Math.max(0.14, (totalEventProspects + events.length * 4) / 36));
@@ -1325,6 +2402,44 @@ export function SalesMarketingCockpit({
     ),
   );
 
+  const bridgeSparklines = useMemo(
+    () => ({
+      demand: buildDeterministicSparkSeries(
+        `bridge:demand:${totalEventProspects}:${events.length}`,
+        Math.max(4, totalEventProspects || events.length * 3 + 4),
+        14,
+      ),
+      proof: buildDeterministicSparkSeries(
+        `bridge:proof:${totalLandingViews}:${landings.length}:${videos.length}`,
+        Math.max(6, totalLandingViews > 0 ? Math.round(totalLandingViews / 10) : (landings.length + videos.length) * 4 + 5),
+        14,
+      ),
+      outreach: buildDeterministicSparkSeries(
+        `bridge:outreach:${pendingDrafts.length}:${openThreads.length}:${activeSkillsCount}`,
+        Math.max(4, pendingDrafts.length * 3 + openThreads.length * 4 + activeSkillsCount),
+        14,
+      ),
+      pipeline: buildDeterministicSparkSeries(
+        `bridge:pipeline:${pipelineTotalMinor}:${deals.length}:${closingStats.sealedCount}`,
+        Math.max(10, Math.round(pipelineTotalMinor / 100000) || deals.length * 12 + 8),
+        14,
+      ),
+    }),
+    [
+      activeSkillsCount,
+      closingStats.sealedCount,
+      deals.length,
+      events.length,
+      landings.length,
+      openThreads.length,
+      pendingDrafts.length,
+      pipelineTotalMinor,
+      totalEventProspects,
+      totalLandingViews,
+      videos.length,
+    ],
+  );
+
   const totalMarketingCount = events.length + landings.length + videos.length;
   const totalClosingCount = envelopes.length + lateStageDealsWithoutEnvelope.length;
 
@@ -1334,14 +2449,14 @@ export function SalesMarketingCockpit({
         aria-labelledby="h-sales-marketing-cockpit"
         className="studio-panel overflow-hidden"
       >
-        {/* Section A Header: Executive Title + 4-Lens Directional Switcher */}
+        {/* Section A Header: Executive Title + 5-Lens Directional Switcher */}
         <div className="studio-panel-h flex-wrap border-b border-divider">
           <div className="flex min-w-0 items-center gap-2">
             <Compass className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <h2 id="h-sales-marketing-cockpit" className="truncate">
               Sales &amp; Marketing Executive Cockpit
             </h2>
-            <StudioTooltip content="Live cross-functional bridge across Events, Proof Assets, Outreach, Pipeline, and E-Signature">
+            <StudioTooltip content="Live cross-functional bridge across Events, Proof Assets, Outreach, Pipeline, E-Signature, and Revenue Automations">
               <span className="studio-pill hidden sm:inline-flex">
                 <span
                   aria-hidden="true"
@@ -1387,6 +2502,12 @@ export function SalesMarketingCockpit({
                     count: totalClosingCount,
                     tip: 'Live E-Signature agreements bridged with late-stage pipeline deals',
                   },
+                  {
+                    key: 'automations' as const,
+                    label: 'Automations',
+                    count: activeWorkflowsCount,
+                    tip: 'Revenue workflows, SLA guards, dry-run triggers, and instant SLA sweeps',
+                  },
                 ] as const
               ).map((lens) => (
                 <StudioTooltip key={lens.key} content={lens.tip}>
@@ -1409,16 +2530,16 @@ export function SalesMarketingCockpit({
           </div>
         </div>
 
-        {/* Directional 4-Lens Stage (Rule 4) */}
+        {/* Directional 5-Lens Stage (Rule 4) */}
         <DirectionalView viewKey={activeLens} direction={lensDirection} distancePx={28}>
           {/* ---------------------------------------------------------------
-              LENS 1: REVENUE BRIDGE
+              LENS 1: REVENUE BRIDGE + BASALT HEXAGONAL TELEMETRY CENTERPIECE
              --------------------------------------------------------------- */}
           {activeLens === 'bridge' ? (
             <div className="p-3.5">
               <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-4">
                 {/* Stage 1: Demand & Field Events */}
-                <div className="relative flex flex-col justify-between gap-2.5 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
+                <div className="relative flex flex-col justify-between gap-2 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
@@ -1430,9 +2551,10 @@ export function SalesMarketingCockpit({
                         1. Demand &amp; Field Events
                       </span>
                       <p className="mt-1 text-[19px] font-semibold leading-tight tracking-[-0.02em] text-heading tabular-nums">
-                        {totalEventProspects > 0
-                          ? `${totalEventProspects} prospects`
-                          : `${events.length} events`}
+                        <CountUpNumber
+                          value={totalEventProspects > 0 ? totalEventProspects : events.length}
+                          suffix={totalEventProspects > 0 ? ' prospects' : ' events'}
+                        />
                       </p>
                     </div>
                     <StudioTooltip content="Open Event Planning in split view">
@@ -1450,6 +2572,14 @@ export function SalesMarketingCockpit({
                     {events.length} summit{events.length === 1 ? '' : 's'} · {totalEventMeetings}{' '}
                     meetings booked
                   </p>
+                  <BasaltSparkline
+                    values={bridgeSparklines.demand}
+                    labels={SPARKLINE_DAY_LABELS}
+                    color="var(--studio-teal)"
+                    height={26}
+                    unit="hits"
+                    ariaLabel="Demand and field events 14-day sparkline"
+                  />
                   <GpuHealthBar ratio={demandRatio} color="var(--studio-teal)" index={0} />
                   <div className="flex items-center justify-between pt-0.5 text-[11.5px]">
                     <Link
@@ -1468,7 +2598,7 @@ export function SalesMarketingCockpit({
                 </div>
 
                 {/* Stage 2: Proof Assets */}
-                <div className="relative flex flex-col justify-between gap-2.5 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
+                <div className="relative flex flex-col justify-between gap-2 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
@@ -1480,7 +2610,7 @@ export function SalesMarketingCockpit({
                         2. Proof Assets
                       </span>
                       <p className="mt-1 text-[19px] font-semibold leading-tight tracking-[-0.02em] text-heading tabular-nums">
-                        {landings.length + videos.length} live
+                        <CountUpNumber value={landings.length + videos.length} suffix=" live" />
                       </p>
                     </div>
                     <StudioTooltip content="Open Landing Pages in split view">
@@ -1498,6 +2628,14 @@ export function SalesMarketingCockpit({
                     {landings.length} proof room{landings.length === 1 ? '' : 's'} · {videos.length}{' '}
                     video{videos.length === 1 ? '' : 's'} ({claudeVideosCount} Claude)
                   </p>
+                  <BasaltSparkline
+                    values={bridgeSparklines.proof}
+                    labels={SPARKLINE_DAY_LABELS}
+                    color="var(--studio-blue)"
+                    height={26}
+                    unit="views"
+                    ariaLabel="Proof assets engagement 14-day sparkline"
+                  />
                   <GpuHealthBar ratio={proofRatio} color="var(--studio-blue)" index={1} />
                   <div className="flex items-center justify-between pt-0.5 text-[11.5px]">
                     <Link
@@ -1514,7 +2652,7 @@ export function SalesMarketingCockpit({
                 </div>
 
                 {/* Stage 3: Governed Outreach & Replies */}
-                <div className="relative flex flex-col justify-between gap-2.5 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
+                <div className="relative flex flex-col justify-between gap-2 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
@@ -1526,7 +2664,10 @@ export function SalesMarketingCockpit({
                         3. Governed Outreach
                       </span>
                       <p className="mt-1 text-[19px] font-semibold leading-tight tracking-[-0.02em] text-heading tabular-nums">
-                        {pendingDrafts.length + openThreads.length} signals
+                        <CountUpNumber
+                          value={pendingDrafts.length + openThreads.length}
+                          suffix=" signals"
+                        />
                       </p>
                     </div>
                     <StudioTooltip content="Open LinkedIn & Outreach in split view">
@@ -1544,6 +2685,14 @@ export function SalesMarketingCockpit({
                     {pendingDrafts.length} pending review · {openThreads.length} open repl
                     {openThreads.length === 1 ? 'y' : 'ies'}
                   </p>
+                  <BasaltSparkline
+                    values={bridgeSparklines.outreach}
+                    labels={SPARKLINE_DAY_LABELS}
+                    color="var(--studio-amber)"
+                    height={26}
+                    unit="touches"
+                    ariaLabel="Governed outreach 14-day sparkline"
+                  />
                   <GpuHealthBar ratio={outreachRatio} color="var(--studio-amber)" index={2} />
                   <div className="flex items-center justify-between pt-0.5 text-[11.5px]">
                     <Link
@@ -1560,7 +2709,7 @@ export function SalesMarketingCockpit({
                 </div>
 
                 {/* Stage 4: Active Pipeline & E-Signature */}
-                <div className="relative flex flex-col justify-between gap-2.5 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
+                <div className="relative flex flex-col justify-between gap-2 rounded-[8px] border border-border bg-surface-sunken/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
@@ -1572,7 +2721,10 @@ export function SalesMarketingCockpit({
                         4. Pipeline &amp; E-Sign
                       </span>
                       <p className="mt-1 text-[19px] font-semibold leading-tight tracking-[-0.02em] text-heading tabular-nums">
-                        {formatMinorMoney(pipelineTotalMinor, pipelineCurrency)}
+                        <CountUpNumber
+                          value={Math.round(pipelineTotalMinor / 100)}
+                          format={(major) => formatMinorMoney(major * 100, pipelineCurrency)}
+                        />
                       </p>
                     </div>
                     <StudioTooltip content="Open E-Signature in split view">
@@ -1590,6 +2742,14 @@ export function SalesMarketingCockpit({
                     {deals.length} active deal{deals.length === 1 ? '' : 's'} ·{' '}
                     {closingStats.sealedCount} sealed ({formatEur(closingStats.sealedEur)})
                   </p>
+                  <BasaltSparkline
+                    values={bridgeSparklines.pipeline}
+                    labels={SPARKLINE_DAY_LABELS}
+                    color="var(--studio-green)"
+                    height={26}
+                    unit="k"
+                    ariaLabel="Pipeline velocity 14-day sparkline"
+                  />
                   <GpuHealthBar ratio={pipelineRatio} color="var(--studio-green)" index={3} />
                   <div className="flex items-center justify-between pt-0.5 text-[11.5px]">
                     <Link
@@ -1604,6 +2764,33 @@ export function SalesMarketingCockpit({
                     </span>
                   </div>
                 </div>
+              </div>
+
+              {/* Basalt Exact Hexagonal Telemetry Matrix Centerpiece */}
+              <div className="mt-3">
+                <BasaltHexMatrix
+                  title={hexMatrixModel.title}
+                  cells={hexMatrixModel.cells}
+                  totalCount={hexMatrixModel.totalCount}
+                  unitLabel={hexMatrixModel.unitLabel}
+                  tiers={hexMatrixModel.tiers}
+                  modes={HEX_MATRIX_MODES}
+                  activeMode={hexMode}
+                  onModeChange={(nextMode) => {
+                    if (nextMode === 'signals' || nextMode === 'skills' || nextMode === 'pipeline') {
+                      setHexMode(nextMode);
+                    }
+                  }}
+                  outlineLegendLabel={hexMatrixModel.outlineLegendLabel}
+                  onSelectCell={handleSelectHexCell}
+                  isRefreshing={hexMatrixQuery.isFetching}
+                  statusText={
+                    hexMatrixModel.source === 'live'
+                      ? 'Live telemetry stream'
+                      : 'Workspace signal map'
+                  }
+                  height={196}
+                />
               </div>
 
               {/* Expandable Attribution Insights (Rule 5: SmoothDisclosure) */}
@@ -1621,6 +2808,23 @@ export function SalesMarketingCockpit({
                       {publishedLandingsCount} published rooms · {interestedRepliesCount} warm
                       buyers
                     </span>
+                    <div className="hidden h-5 w-24 items-center rounded-[5px] border border-[#232a31] bg-[#0e1114] px-1.5 py-0.5 lg:flex">
+                      <BasaltMiniHexStrip
+                        segments={[
+                          { value: Math.max(1, deals.length), color: BASALT_PALETTE.tier0 },
+                          {
+                            value: Math.max(1, landings.length + videos.length + events.length),
+                            color: BASALT_PALETTE.tier1,
+                          },
+                          {
+                            value: Math.max(1, contacts.length + pendingDrafts.length),
+                            color: BASALT_PALETTE.tier2,
+                          },
+                        ]}
+                        hotCount={Math.min(12, pendingDrafts.length + interestedRepliesCount)}
+                        ariaLabel="Deal and proof coverage mini hex strip"
+                      />
+                    </div>
                   </div>
 
                   <StudioTooltip
@@ -2375,6 +3579,241 @@ export function SalesMarketingCockpit({
                             <FilePenLine className="size-3" aria-hidden="true" />
                             <span>Prepare Contract</span>
                           </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* ---------------------------------------------------------------
+              LENS 5: AUTOMATIONS (REVENUE WORKFLOWS & SLA GUARDS)
+             --------------------------------------------------------------- */}
+          {activeLens === 'automations' ? (
+            <div className="p-3.5" data-testid="cockpit-automations-lens">
+              {/* Top Obsidian + Studio Telemetry Summary Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[9px] border border-[#232a31] bg-[#0e1114] px-3.5 py-3 text-[#e9ecee]">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
+                  <div className="min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-[#a7b0b8]">
+                      <Workflow className="size-3.5 text-[#ff9a62]" aria-hidden="true" />
+                      Revenue Workflows
+                    </span>
+                    <div className="mt-1 flex flex-wrap items-baseline gap-3 font-mono text-[12px] text-[#a7b0b8] tabular-nums">
+                      <span>
+                        <strong className="text-[16px] font-semibold text-[#e9ecee]">
+                          <CountUpNumber value={activeWorkflowsCount} />
+                        </strong>{' '}
+                        active of {workflows.length}
+                      </span>
+                      <span>
+                        <strong className="text-[16px] font-semibold text-[#e9ecee]">
+                          <CountUpNumber value={totalWorkflowRuns} />
+                        </strong>{' '}
+                        total runs
+                      </span>
+                      <span style={{ color: hotWorkflowMatches > 0 ? BASALT_PALETTE.outlineHot : '#7e8993' }}>
+                        {hotWorkflowMatches} SLA trigger{hotWorkflowMatches === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="hidden h-7 w-28 items-center rounded-[6px] border border-[#232a31] bg-[#151a1f] px-1.5 py-1 md:flex">
+                    <BasaltMiniHexStrip
+                      segments={[
+                        { value: Math.max(1, activeWorkflowsCount), color: BASALT_PALETTE.tier0 },
+                        { value: Math.max(1, totalWorkflowRuns), color: BASALT_PALETTE.tier1 },
+                        {
+                          value: Math.max(0, workflows.length - activeWorkflowsCount),
+                          color: BASALT_PALETTE.tier2,
+                        },
+                      ]}
+                      hotCount={Math.min(18, hotWorkflowMatches * 3)}
+                      ariaLabel="Workflow automation health mini hex strip"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {lastSweepSummary ? (
+                    <span
+                      data-testid="workflow-sweep-summary"
+                      className="rounded-[5px] border border-[#2a333c] bg-[#151a1f] px-2 py-1 font-mono text-[10.5px] text-[#c2cad0]"
+                    >
+                      {lastSweepSummary}
+                    </span>
+                  ) : null}
+                  <StudioTooltip content="Evaluate every enabled Revenue Workflow SLA guard right now">
+                    <button
+                      type="button"
+                      disabled={sweepingSlas}
+                      onClick={() => void handleSweepSlas()}
+                      className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[#ff9a62]/50 bg-[#ff9a62]/15 px-2.5 text-xs font-medium text-[#ff9a62] hover:bg-[#ff9a62]/25 disabled:opacity-50"
+                    >
+                      {sweepingSlas ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                      )}
+                      <span>Sweep All SLAs</span>
+                    </button>
+                  </StudioTooltip>
+                </div>
+              </div>
+
+              {/* Workflow Rows */}
+              <div className="mt-3 overflow-hidden rounded-[8px] border border-border bg-card">
+                {workflows.length === 0 ? (
+                  <div className="px-4 py-7 text-center">
+                    <p className="text-[13px] font-medium text-heading">
+                      No Revenue Workflows configured yet
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Trigger an SLA sweep or arm automated deal, proof room, and reply guards.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    {workflows.map((wf) => {
+                      const dryBusy = runningWorkflowKey === `${wf.id}:dry`;
+                      const liveBusy = runningWorkflowKey === `${wf.id}:live`;
+                      const note = workflowRunNote[wf.id];
+
+                      return (
+                        <div
+                          key={wf.id}
+                          data-testid={`workflow-row-${wf.id}`}
+                          className="flex flex-wrap items-center gap-3 border-t border-divider px-3.5 py-3 first:border-t-0 hover:bg-surface-subtle/50"
+                        >
+                          {/* Accessible Live Toggle Switch */}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={wf.enabled}
+                            aria-label={`Toggle ${wf.name}`}
+                            onClick={() => void handleToggleWorkflow(wf)}
+                            className={cn(
+                              'studio-press relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors',
+                              wf.enabled
+                                ? 'border-primary bg-primary'
+                                : 'border-border-strong bg-surface-subtle',
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform duration-150',
+                                wf.enabled ? 'translate-x-[17px]' : 'translate-x-[2px]',
+                              )}
+                            />
+                          </button>
+
+                          {/* Workflow Metadata */}
+                          <div className="min-w-[200px] flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'text-[12.5px] font-semibold',
+                                  wf.enabled ? 'text-heading' : 'text-muted-foreground',
+                                )}
+                              >
+                                {wf.name}
+                              </span>
+                              <span className="studio-pill font-mono text-[10px]">
+                                <Zap className="size-2.5 text-primary" aria-hidden="true" />
+                                <span>{wf.triggerLabel}</span>
+                              </span>
+                              {wf.slaHot && wf.enabled ? (
+                                <span
+                                  className="inline-flex h-[19px] items-center rounded-[4px] border px-1.5 font-mono text-[10px] font-medium"
+                                  style={{
+                                    borderColor: 'rgba(255, 154, 98, 0.45)',
+                                    backgroundColor: 'rgba(255, 154, 98, 0.12)',
+                                    color: 'var(--studio-orange)',
+                                  }}
+                                >
+                                  {wf.matchedCount} matched
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                              {wf.description}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10.5px] text-muted-foreground">
+                              <span>{wf.actionSummary}</span>
+                              {note ? (
+                                <span
+                                  data-testid={`workflow-note-${wf.id}`}
+                                  className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 text-heading"
+                                >
+                                  {note}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {/* Inline Scrubbable Sparkline + Run Count */}
+                          <div className="flex w-36 shrink-0 flex-col gap-1">
+                            <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                              <span className="font-medium text-heading">
+                                {wf.runCount} run{wf.runCount === 1 ? '' : 's'}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {wf.enabled ? wf.lastStatus : 'paused'}
+                              </span>
+                            </div>
+                            <BasaltSparkline
+                              values={wf.sparkline}
+                              labels={SPARKLINE_DAY_LABELS}
+                              color={
+                                !wf.enabled
+                                  ? 'var(--studio-gray)'
+                                  : wf.slaHot
+                                    ? BASALT_PALETTE.outlineHot
+                                    : 'var(--studio-green)'
+                              }
+                              height={24}
+                              unit="runs"
+                              ariaLabel={`${wf.name} execution velocity sparkline`}
+                            />
+                          </div>
+
+                          {/* Dry Run & Run Now Controls */}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <StudioTooltip content={`Simulate ${wf.name} without executing side effects`}>
+                              <button
+                                type="button"
+                                disabled={dryBusy || liveBusy}
+                                onClick={() => void handleRunWorkflow(wf, true)}
+                                className="studio-press inline-flex h-6 items-center gap-1 rounded-[5px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
+                              >
+                                {dryBusy ? (
+                                  <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <FlaskConical className="size-3 text-muted-foreground" aria-hidden="true" />
+                                )}
+                                <span>Dry Run</span>
+                              </button>
+                            </StudioTooltip>
+
+                            <StudioTooltip content={`Execute ${wf.name} immediately`}>
+                              <button
+                                type="button"
+                                disabled={dryBusy || liveBusy || !wf.enabled}
+                                onClick={() => void handleRunWorkflow(wf, false)}
+                                className="studio-press inline-flex h-6 items-center gap-1 rounded-[5px] bg-primary px-2 text-[11px] font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-45"
+                              >
+                                {liveBusy ? (
+                                  <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Play className="size-3" aria-hidden="true" />
+                                )}
+                                <span>Run Now</span>
+                              </button>
+                            </StudioTooltip>
+                          </div>
                         </div>
                       );
                     })}

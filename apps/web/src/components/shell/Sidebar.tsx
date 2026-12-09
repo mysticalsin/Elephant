@@ -18,6 +18,7 @@ import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
 import { useMacroChannels } from '@/lib/macro-workspace';
+import { prefetchRouteChunk } from '@/lib/route-prefetch';
 import { canLoadShellGtmMeta, useViewerMeta } from '@/lib/viewer';
 import { unifiedSidebarFor, type SidebarEntry } from './nav';
 import { useWorkspace } from './WorkspaceContext';
@@ -58,6 +59,8 @@ function PinnedSection({
                 to={to}
                 end={end ?? false}
                 onClick={onNavigate}
+                onPointerEnter={() => prefetchRouteChunk(to)}
+                onFocus={() => prefetchRouteChunk(to)}
                 className={({ isActive }) =>
                   cn(
                     'studio-press flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -143,6 +146,8 @@ function ExpandedNavList({
               to={to}
               end={end ?? false}
               onClick={onNavigate}
+              onPointerEnter={() => prefetchRouteChunk(to)}
+              onFocus={() => prefetchRouteChunk(to)}
               className={({ isActive }) =>
                 cn(
                   'studio-press flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -379,6 +384,8 @@ function CollapsedSidebarView({
           <Link
             to="/"
             onClick={onNavigate}
+            onPointerEnter={() => prefetchRouteChunk('/')}
+            onFocus={() => prefetchRouteChunk('/')}
             aria-label="Elephant home"
             className="studio-press inline-flex size-8 items-center justify-center rounded-[6px] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
@@ -410,6 +417,8 @@ function CollapsedSidebarView({
                         to={to}
                         end={end ?? false}
                         onClick={onNavigate}
+                        onPointerEnter={() => prefetchRouteChunk(to)}
+                        onFocus={() => prefetchRouteChunk(to)}
                         aria-label={label}
                         className={({ isActive }) =>
                           cn(
@@ -446,6 +455,8 @@ function CollapsedSidebarView({
             <Link
               to={settingsHref}
               onClick={onNavigate}
+              onPointerEnter={() => prefetchRouteChunk(settingsHref)}
+              onFocus={() => prefetchRouteChunk(settingsHref)}
               aria-label={settingsTitle}
               className={cn(
                 'studio-press inline-flex size-8 items-center justify-center rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -571,6 +582,8 @@ export function SidebarContent({
         <Link
           to="/"
           onClick={onNavigate}
+          onPointerEnter={() => prefetchRouteChunk('/')}
+          onFocus={() => prefetchRouteChunk('/')}
           aria-label="Elephant home"
           className="studio-press inline-flex min-w-0 items-center gap-2 rounded-[6px] px-1.5 py-1 hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >

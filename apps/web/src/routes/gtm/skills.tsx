@@ -17,6 +17,7 @@ import {
   FlaskConical,
   Layers,
   Plus,
+  MessageSquareText,
   RefreshCw,
   Route,
   Save,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
+import { LinkedInSkillsStudio } from '@/components/gtm/LinkedInSkillsStudio';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -67,7 +69,7 @@ const SKILL_CATEGORY_FILTERS = [
   { id: 'outbound', label: 'Outbound' },
   { id: 'cro_copy', label: 'CRO & Copy' },
   { id: 'offers_pricing', label: 'Offers & Pricing' },
-  { id: 'linkedin_content', label: 'LinkedIn Content' },
+  { id: 'linkedin_content', label: 'LinkedIn Skills (12)' },
   { id: 'sales_workflows', label: 'Sales Workflows' },
   { id: 'ai_seo_growth', label: 'AI-SEO & Growth' },
 ] as const;
@@ -972,6 +974,10 @@ export default function GtmSkillsPage() {
             <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
             Catalog ({cachedSkills.length || rainCatalog.length})
           </TabsTrigger>
+          <TabsTrigger value="linkedin-studio">
+            <MessageSquareText className="mr-1.5 size-3.5" aria-hidden="true" />
+            LinkedIn Skills Studio
+          </TabsTrigger>
           <TabsTrigger value="brand-context">
             <BookMarked className="mr-1.5 size-3.5" aria-hidden="true" />
             Brand Context
@@ -1006,6 +1012,7 @@ export default function GtmSkillsPage() {
               {SKILL_CATEGORY_FILTERS.map((cat) => {
                 const active = categoryFilter === cat.id;
                 const count = categoryCounts[cat.id];
+                const isLinkedInChip = cat.id === 'linkedin_content';
                 return (
                   <button
                     key={cat.id}
@@ -1013,14 +1020,34 @@ export default function GtmSkillsPage() {
                     aria-pressed={active}
                     onClick={() => setCategoryFilter(cat.id)}
                     className={cn(
-                      'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
+                      'studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
                       active
-                        ? 'border-border-strong bg-surface-subtle text-heading'
-                        : 'border-transparent text-muted-foreground hover:bg-surface-subtle/60 hover:text-foreground',
+                        ? isLinkedInChip
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border-strong bg-surface-subtle text-heading'
+                        : isLinkedInChip
+                          ? 'border-primary/35 bg-success-soft/55 text-success-text hover:border-primary/60 hover:bg-success-soft'
+                          : 'border-transparent text-muted-foreground hover:bg-surface-subtle/60 hover:text-foreground',
                     )}
                   >
+                    {isLinkedInChip ? (
+                      <span
+                        className={cn(
+                          'studio-pill-dot',
+                          active ? 'bg-pousse' : 'bg-primary',
+                        )}
+                        aria-hidden="true"
+                      />
+                    ) : null}
                     <span>{cat.label}</span>
-                    <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                    <span
+                      className={cn(
+                        'font-mono text-[10.5px] tabular-nums',
+                        active && isLinkedInChip
+                          ? 'text-primary-foreground/85'
+                          : 'text-muted-foreground',
+                      )}
+                    >
                       {count}
                     </span>
                   </button>
@@ -1028,19 +1055,31 @@ export default function GtmSkillsPage() {
               })}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                aria-label="Search playbooks"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search playbooks, authors..."
-                className="h-8 w-full rounded-[6px] border border-input bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              {categoryFilter === 'linkedin_content' ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('linkedin-studio')}
+                  className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+                >
+                  <MessageSquareText className="size-3.5" aria-hidden="true" />
+                  <span>Open LinkedIn Skills Studio</span>
+                </button>
+              ) : null}
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="Search playbooks"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search playbooks, authors..."
+                  className="h-8 w-full rounded-[6px] border border-input bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                />
+              </div>
             </div>
           </div>
 
@@ -1210,6 +1249,11 @@ export default function GtmSkillsPage() {
               </div>
             </section>
           ) : null}
+        </TabsContent>
+
+        {/* Tab: 12 LinkedIn Marketing Skills + 20 Viral Hook Formulas Workbench */}
+        <TabsContent value="linkedin-studio" className="space-y-4">
+          <LinkedInSkillsStudio />
         </TabsContent>
 
         {/* Tab 2: Add Custom Playbook */}

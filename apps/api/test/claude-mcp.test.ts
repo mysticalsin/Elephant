@@ -365,11 +365,11 @@ describe('Claude Remote MCP Server: OAuth 2.1 + PKCE + DCR + Streamable HTTP + D
     const notifRes = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
     expect(notifRes.status).toBe(202);
 
-    // tools/list -> 20 live tools
+    // tools/list -> 23 live tools (including workflow, cycles/intake, and LinkedIn 12-skill runner)
     const listRes = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(listBody.result.tools).toHaveLength(20);
+    expect(listBody.result.tools).toHaveLength(23);
     expect(listBody.result.tools.map((t) => t.name)).toContain('elephant_generate_and_export_video');
     expect(listBody.result.tools.map((t) => t.name)).toContain('elephant_draft_outreach');
 
@@ -791,7 +791,7 @@ describe('Claude Remote MCP Server: OAuth 2.1 + PKCE + DCR + Streamable HTTP + D
       overview_ok: boolean;
     };
     expect(selfTest.ok).toBe(true);
-    expect(selfTest.tool_count).toBe(20);
+    expect(selfTest.tool_count).toBe(23);
     expect(selfTest.overview_ok).toBe(true);
   });
 

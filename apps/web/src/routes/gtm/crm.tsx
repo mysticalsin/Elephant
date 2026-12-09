@@ -12,6 +12,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookmarkPlus,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -21,6 +23,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Filter,
   GitMerge,
   Globe,
   GripVertical,
@@ -43,12 +46,14 @@ import {
   Target,
   Trash2,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import { type DragEvent, type FormEvent, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { FitRadar } from '@/components/gtm/FitRadar';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
+import { RevenueWorkflowsPanel } from '@/components/gtm/RevenueWorkflowsPanel';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -62,6 +67,7 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
+import { ErrorShakeField, SmoothDisclosure } from '@/components/ui/motion-primitives';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
@@ -113,6 +119,71 @@ const DEFAULT_STAGES = [
   'won',
   'lost',
 ] as const;
+
+type CrmDynamicFilterField = 'stage' | 'country' | 'min_value' | 'industry' | 'account';
+
+interface CrmDynamicFilter {
+  id: string;
+  field: CrmDynamicFilterField;
+  value: string;
+  label?: string | undefined;
+}
+
+interface CrmSavedFilterView {
+  id: string;
+  name: string;
+  filters: CrmDynamicFilter[];
+}
+
+const CRM_SAVED_VIEWS_KEY = 'elephant.crm.dynamic_views.v1';
+
+const CRM_FILTER_FIELD_LABELS: Record<CrmDynamicFilterField, { label: string; op: string }> = {
+  stage: { label: 'Stage', op: 'is' },
+  country: { label: 'Country', op: 'is' },
+  min_value: { label: 'Min Value', op: '>=' },
+  industry: { label: 'Industry', op: 'is' },
+  account: { label: 'Account', op: 'is' },
+};
+
+function loadSavedCrmViews(): CrmSavedFilterView[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CRM_SAVED_VIEWS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (v): v is CrmSavedFilterView =>
+        Boolean(
+          v &&
+            typeof v === 'object' &&
+            typeof (v as CrmSavedFilterView).id === 'string' &&
+            typeof (v as CrmSavedFilterView).name === 'string' &&
+            Array.isArray((v as CrmSavedFilterView).filters),
+        ),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedCrmViews(views: readonly CrmSavedFilterView[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CRM_SAVED_VIEWS_KEY, JSON.stringify(views));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function escapeCsvCell(raw: string | number | null | undefined): string {
+  const str = raw === null || raw === undefined ? '' : String(raw);
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
 
 type InspectedEntity =
   | { type: 'company'; id: string }
@@ -346,6 +417,247 @@ export default function GtmCrmPage() {
     [activePipeline?.stages_json],
   );
 
+  // Dynamic Multi-Filter Chips Bar (Where / And composable pills + Saved Views + Filtered CSV)
+  const [crmTab, setCrmTab] = useState<string>('kanban');
+  const [dynamicFilters, setDynamicFilters] = useState<CrmDynamicFilter[]>([]);
+  const [filterBuilderOpen, setFilterBuilderOpen] = useState(false);
+  const [draftFilterField, setDraftFilterField] = useState<CrmDynamicFilterField>('stage');
+  const [draftFilterValue, setDraftFilterValue] = useState('');
+  const [savedFilterViews, setSavedFilterViews] = useState<CrmSavedFilterView[]>(() =>
+    loadSavedCrmViews(),
+  );
+  const [activeSavedViewId, setActiveSavedViewId] = useState<string | null>(null);
+  const [saveCrmViewOpen, setSaveCrmViewOpen] = useState(false);
+  const [saveCrmViewName, setSaveCrmViewName] = useState('');
+  const [saveCrmViewShakeKey, setSaveCrmViewShakeKey] = useState(0);
+  const [saveCrmViewInvalid, setSaveCrmViewInvalid] = useState(false);
+
+  const distinctCountries = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of companyList) if (c.country_code) set.add(c.country_code.toUpperCase());
+    for (const p of contactList) if (p.country_code) set.add(p.country_code.toUpperCase());
+    return [...set].sort();
+  }, [companyList, contactList]);
+
+  const distinctIndustries = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of companyList) if (c.industry) set.add(c.industry);
+    return [...set].sort();
+  }, [companyList]);
+
+  const allStageOptions = useMemo(() => {
+    const set = new Set<string>(stages);
+    for (const p of contactList) if (p.stage) set.add(p.stage);
+    return [...set];
+  }, [stages, contactList]);
+
+  const filteredCompanies = useMemo(() => {
+    if (dynamicFilters.length === 0) return companyList;
+    return companyList.filter((company) => {
+      for (const f of dynamicFilters) {
+        if (f.field === 'country') {
+          if ((company.country_code ?? '').toUpperCase() !== f.value.toUpperCase()) return false;
+        } else if (f.field === 'industry') {
+          if (company.industry.toLowerCase() !== f.value.toLowerCase()) return false;
+        } else if (f.field === 'account') {
+          if (company.id !== f.value && company.name.toLowerCase() !== f.value.toLowerCase()) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+  }, [companyList, dynamicFilters]);
+
+  const filteredContacts = useMemo(() => {
+    if (dynamicFilters.length === 0) return contactList;
+    return contactList.filter((person) => {
+      const comp = person.company_id ? companyById.get(person.company_id) : undefined;
+      for (const f of dynamicFilters) {
+        if (f.field === 'stage') {
+          if ((person.stage ?? '').toLowerCase() !== f.value.toLowerCase()) return false;
+        } else if (f.field === 'country') {
+          const code = (person.country_code || comp?.country_code || '').toUpperCase();
+          if (code !== f.value.toUpperCase()) return false;
+        } else if (f.field === 'industry') {
+          if (!comp || comp.industry.toLowerCase() !== f.value.toLowerCase()) return false;
+        } else if (f.field === 'account') {
+          if (person.company_id !== f.value) return false;
+        }
+      }
+      return true;
+    });
+  }, [contactList, companyById, dynamicFilters]);
+
+  const filteredDeals = useMemo(() => {
+    const allDeals = board.data ?? [];
+    if (dynamicFilters.length === 0) return allDeals;
+    return allDeals.filter((deal) => {
+      const comp = deal.company_id ? companyById.get(deal.company_id) : undefined;
+      const contact = deal.primary_contact_id
+        ? contactById.get(deal.primary_contact_id)
+        : undefined;
+      for (const f of dynamicFilters) {
+        if (f.field === 'stage') {
+          if (deal.stage.toLowerCase() !== f.value.toLowerCase()) return false;
+        } else if (f.field === 'min_value') {
+          const thresholdMajor = Number(f.value);
+          if (Number.isFinite(thresholdMajor) && deal.amount_minor / 100 < thresholdMajor) {
+            return false;
+          }
+        } else if (f.field === 'country') {
+          const code = (comp?.country_code || contact?.country_code || '').toUpperCase();
+          if (code !== f.value.toUpperCase()) return false;
+        } else if (f.field === 'industry') {
+          if (!comp || comp.industry.toLowerCase() !== f.value.toLowerCase()) return false;
+        } else if (f.field === 'account') {
+          if (deal.company_id !== f.value) return false;
+        }
+      }
+      return true;
+    });
+  }, [board.data, companyById, contactById, dynamicFilters]);
+
+  function handleAddDynamicFilter(event: FormEvent) {
+    event.preventDefault();
+    const cleaned = draftFilterValue.trim();
+    if (!cleaned) return;
+    const label =
+      draftFilterField === 'account'
+        ? companyById.get(cleaned)?.name ?? cleaned
+        : draftFilterField === 'min_value'
+          ? `$${Number(cleaned).toLocaleString()}`
+          : cleaned;
+    const filterId = `${draftFilterField}:${cleaned.toLowerCase()}`;
+    setDynamicFilters((prev) => {
+      const withoutSame = prev.filter((item) => item.id !== filterId);
+      return [...withoutSame, { id: filterId, field: draftFilterField, value: cleaned, label }];
+    });
+    setActiveSavedViewId(null);
+    setDraftFilterValue('');
+    setFilterBuilderOpen(false);
+  }
+
+  function handleRemoveDynamicFilter(id: string) {
+    setDynamicFilters((prev) => prev.filter((f) => f.id !== id));
+    setActiveSavedViewId(null);
+  }
+
+  function handleSaveDynamicView(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = saveCrmViewName.trim();
+    if (!trimmed) {
+      setSaveCrmViewInvalid(true);
+      setSaveCrmViewShakeKey((k) => k + 1);
+      return;
+    }
+    setSaveCrmViewInvalid(false);
+    const created: CrmSavedFilterView = {
+      id: `crm_view_${Date.now()}`,
+      name: trimmed,
+      filters: [...dynamicFilters],
+    };
+    const next = [...savedFilterViews, created];
+    setSavedFilterViews(next);
+    persistSavedCrmViews(next);
+    setActiveSavedViewId(created.id);
+    setSaveCrmViewName('');
+    setSaveCrmViewOpen(false);
+    toast.success({
+      title: `Saved CRM view "${created.name}"`,
+      description: `${created.filters.length} filter condition(s) stored.`,
+    });
+  }
+
+  function handleDeleteSavedCrmView(viewId: string) {
+    const next = savedFilterViews.filter((v) => v.id !== viewId);
+    setSavedFilterViews(next);
+    persistSavedCrmViews(next);
+    if (activeSavedViewId === viewId) {
+      setActiveSavedViewId(null);
+    }
+  }
+
+  function handleExportFilteredCsv() {
+    const rows: string[][] = [];
+    if (crmTab === 'table') {
+      rows.push([
+        'Record Type',
+        'Name',
+        'Domain / Email',
+        'Industry / Title',
+        'Country',
+        'Stage',
+        'Fit Score',
+      ]);
+      for (const comp of filteredCompanies) {
+        rows.push([
+          'company',
+          comp.name,
+          comp.primary_domain ?? '',
+          comp.industry,
+          comp.country_code ?? '',
+          '',
+          String(comp.fit_score),
+        ]);
+      }
+      for (const person of filteredContacts) {
+        rows.push([
+          'contact',
+          person.full_name,
+          person.primary_email ?? '',
+          person.title ?? '',
+          person.country_code ?? '',
+          person.stage ?? '',
+          String(person.fit_score),
+        ]);
+      }
+    } else {
+      rows.push([
+        'Deal Title',
+        'Stage',
+        'Amount',
+        'Currency',
+        'Account',
+        'Industry',
+        'Country',
+        'Primary Contact',
+      ]);
+      for (const deal of filteredDeals) {
+        const comp = deal.company_id ? companyById.get(deal.company_id) : undefined;
+        const contact = deal.primary_contact_id
+          ? contactById.get(deal.primary_contact_id)
+          : undefined;
+        rows.push([
+          deal.title,
+          deal.stage,
+          String((deal.amount_minor / 100).toFixed(2)),
+          deal.currency,
+          comp?.name ?? '',
+          comp?.industry ?? '',
+          comp?.country_code ?? contact?.country_code ?? '',
+          contact?.full_name ?? '',
+        ]);
+      }
+    }
+
+    const csv = rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download =
+      crmTab === 'table' ? 'elephant-crm-accounts-filtered.csv' : 'elephant-crm-deals-filtered.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success({
+      title: 'Exported Filtered CSV',
+      description: `Downloaded ${Math.max(0, rows.length - 1)} filtered row(s).`,
+    });
+  }
+
   const aggregatesByStage = useMemo(() => {
     const map = new Map<string, PipelineAggregateRecord[]>();
     for (const agg of aggregates.data ?? []) {
@@ -359,13 +671,13 @@ export default function GtmCrmPage() {
   const dealsByStage = useMemo(() => {
     const map = new Map<string, DealRecord[]>();
     for (const s of stages) map.set(s, []);
-    for (const deal of board.data ?? []) {
+    for (const deal of filteredDeals) {
       const bucket = map.get(deal.stage) ?? [];
       bucket.push(deal);
       map.set(deal.stage, bucket);
     }
     return map;
-  }, [board.data, stages]);
+  }, [filteredDeals, stages]);
 
   const crmKpis = useMemo(() => {
     const deals = board.data ?? [];
@@ -1027,7 +1339,279 @@ export default function GtmCrmPage() {
         ) : null}
       </section>
 
-      <Tabs defaultValue="kanban">
+      {/* Dynamic Multi-Filter Chips Bar (Where / And composable pills + Save View + Export Filtered CSV) */}
+      <section
+        aria-label="Dynamic CRM multi-filter bar"
+        className="studio-panel space-y-2.5 px-3.5 py-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+            <Filter className="size-3 text-primary" aria-hidden="true" />
+            <span>Slice</span>
+          </span>
+
+          {dynamicFilters.map((flt, idx) => {
+            const meta = CRM_FILTER_FIELD_LABELS[flt.field];
+            return (
+              <span
+                key={flt.id}
+                className="studio-pill border-primary/30 bg-success-soft/55 text-heading"
+              >
+                <span className="font-mono text-[10px] font-semibold uppercase text-primary">
+                  {idx === 0 ? 'Where' : 'And'}
+                </span>
+                <span className="text-muted-foreground">{meta.label}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">{meta.op}</span>
+                <span className="font-semibold text-heading">{flt.label ?? flt.value}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveDynamicFilter(flt.id)}
+                  aria-label={`Remove ${meta.label} filter`}
+                  className="studio-press ml-0.5 text-muted-foreground hover:text-danger"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </span>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setFilterBuilderOpen((prev) => !prev)}
+            className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground hover:border-primary hover:bg-surface-subtle"
+          >
+            <Plus className="size-3 text-primary" aria-hidden="true" />
+            <span>{dynamicFilters.length === 0 ? 'Where Filter' : 'And Filter'}</span>
+          </button>
+
+          {dynamicFilters.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setDynamicFilters([]);
+                  setActiveSavedViewId(null);
+                }}
+                className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+              >
+                <X className="size-3" aria-hidden="true" />
+                <span>Clear</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveCrmViewOpen((prev) => !prev)}
+                className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-heading hover:border-border-strong"
+              >
+                <BookmarkPlus className="size-3 text-primary" aria-hidden="true" />
+                <span>Save Custom View</span>
+              </button>
+            </>
+          ) : null}
+
+          {savedFilterViews.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1 border-l border-divider pl-2">
+              <Bookmark className="size-3 text-muted-foreground" aria-hidden="true" />
+              {savedFilterViews.map((sv) => {
+                const active = activeSavedViewId === sv.id;
+                return (
+                  <div
+                    key={sv.id}
+                    className={cn(
+                      'inline-flex h-7 items-center overflow-hidden rounded-[6px] border text-xs transition-colors',
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-surface-subtle text-foreground hover:border-border-strong',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDynamicFilters(sv.filters);
+                        setActiveSavedViewId(sv.id);
+                      }}
+                      className="studio-press px-2.5 font-medium"
+                    >
+                      {sv.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSavedCrmView(sv.id)}
+                      aria-label={`Delete saved CRM view ${sv.name}`}
+                      className="studio-press pr-1.5 opacity-70 hover:opacity-100"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {dynamicFilters.length > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                {filteredDeals.length} deals · {filteredCompanies.length} co ·{' '}
+                {filteredContacts.length} contacts
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleExportFilteredCsv}
+              className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-heading hover:bg-surface-subtle"
+            >
+              <Download className="size-3 text-primary" aria-hidden="true" />
+              <span>Export Filtered CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Add Filter Condition Disclosure */}
+        <SmoothDisclosure open={filterBuilderOpen}>
+          {filterBuilderOpen ? (
+            <form
+              onSubmit={handleAddDynamicFilter}
+              className="flex flex-wrap items-center gap-2 border-t border-divider pt-2.5"
+            >
+              <span className="font-mono text-[10.5px] font-semibold uppercase text-primary">
+                {dynamicFilters.length === 0 ? 'Where' : 'And'}
+              </span>
+              <select
+                aria-label="CRM filter field"
+                value={draftFilterField}
+                onChange={(e) => {
+                  setDraftFilterField(e.target.value as CrmDynamicFilterField);
+                  setDraftFilterValue('');
+                }}
+                className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
+              >
+                <option value="stage">Stage</option>
+                <option value="country">Country</option>
+                <option value="min_value">Min Deal Value (&gt;=)</option>
+                <option value="industry">Industry</option>
+                <option value="account">Account</option>
+              </select>
+
+              {draftFilterField === 'stage' ? (
+                <select
+                  aria-label="Filter stage value"
+                  value={draftFilterValue}
+                  onChange={(e) => setDraftFilterValue(e.target.value)}
+                  className="h-8 min-w-[160px] rounded-[6px] border border-border bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Select stage...</option>
+                  {allStageOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+              ) : draftFilterField === 'country' ? (
+                <select
+                  aria-label="Filter country value"
+                  value={draftFilterValue}
+                  onChange={(e) => setDraftFilterValue(e.target.value)}
+                  className="h-8 min-w-[140px] rounded-[6px] border border-border bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Select country...</option>
+                  {distinctCountries.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              ) : draftFilterField === 'industry' ? (
+                <select
+                  aria-label="Filter industry value"
+                  value={draftFilterValue}
+                  onChange={(e) => setDraftFilterValue(e.target.value)}
+                  className="h-8 min-w-[160px] rounded-[6px] border border-border bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Select industry...</option>
+                  {distinctIndustries.map((ind) => (
+                    <option key={ind} value={ind}>
+                      {ind}
+                    </option>
+                  ))}
+                </select>
+              ) : draftFilterField === 'account' ? (
+                <select
+                  aria-label="Filter account value"
+                  value={draftFilterValue}
+                  onChange={(e) => setDraftFilterValue(e.target.value)}
+                  className="h-8 min-w-[180px] rounded-[6px] border border-border bg-card px-2.5 text-xs text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Select account...</option>
+                  {companyList.map((comp) => (
+                    <option key={comp.id} value={comp.id}>
+                      {comp.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  aria-label="Minimum deal value"
+                  value={draftFilterValue}
+                  onChange={(e) => setDraftFilterValue(e.target.value)}
+                  placeholder="e.g. 25000"
+                  className="h-8 w-36 rounded-[6px] border border-border bg-surface-subtle px-2.5 font-mono text-xs text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                />
+              )}
+
+              <button
+                type="submit"
+                disabled={!draftFilterValue.trim()}
+                className="studio-press inline-flex h-8 items-center gap-1 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-45"
+              >
+                <Plus className="size-3" aria-hidden="true" />
+                <span>Apply Filter</span>
+              </button>
+            </form>
+          ) : null}
+        </SmoothDisclosure>
+
+        {/* Save Custom View Disclosure */}
+        <SmoothDisclosure open={saveCrmViewOpen}>
+          {saveCrmViewOpen ? (
+            <form
+              onSubmit={handleSaveDynamicView}
+              className="flex flex-wrap items-center gap-2 border-t border-divider pt-2.5"
+            >
+              <ErrorShakeField shakeKey={saveCrmViewShakeKey} invalid={saveCrmViewInvalid}>
+                <input
+                  type="text"
+                  aria-label="Custom CRM view name"
+                  value={saveCrmViewName}
+                  onChange={(e) => {
+                    setSaveCrmViewName(e.target.value);
+                    if (saveCrmViewInvalid && e.target.value.trim()) setSaveCrmViewInvalid(false);
+                  }}
+                  placeholder="e.g. EMEA High-Value Proposals"
+                  className="h-8 w-60 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                />
+              </ErrorShakeField>
+              <button
+                type="submit"
+                className="studio-press inline-flex h-8 items-center gap-1 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+              >
+                <Save className="size-3" aria-hidden="true" />
+                <span>Save View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveCrmViewOpen(false)}
+                className="studio-press h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs text-muted-foreground hover:text-heading"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : null}
+        </SmoothDisclosure>
+      </section>
+
+      <Tabs value={crmTab} onValueChange={setCrmTab}>
         <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
           <TabsTrigger value="kanban">
             <Kanban className="mr-1.5 size-3.5" aria-hidden="true" />
@@ -1035,7 +1619,11 @@ export default function GtmCrmPage() {
           </TabsTrigger>
           <TabsTrigger value="table">
             <Table2 className="mr-1.5 size-3.5" aria-hidden="true" />
-            Companies &amp; Contacts ({companyList.length + contactList.length})
+            Companies &amp; Contacts ({filteredCompanies.length + filteredContacts.length})
+          </TabsTrigger>
+          <TabsTrigger value="workflows">
+            <Workflow className="mr-1.5 size-3.5" aria-hidden="true" />
+            Workflows &amp; SLAs
           </TabsTrigger>
           <TabsTrigger value="links">
             <Link2 className="mr-1.5 size-3.5" aria-hidden="true" />
@@ -1354,7 +1942,7 @@ export default function GtmCrmPage() {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
                   <Building2 className="size-4 text-primary" aria-hidden="true" />
-                  Companies ({companyList.length})
+                  Companies ({filteredCompanies.length})
                 </h2>
               </div>
 
@@ -1400,11 +1988,15 @@ export default function GtmCrmPage() {
                 </div>
               </div>
 
-              {companyList.length === 0 ? (
+              {filteredCompanies.length === 0 ? (
                 <EmptyState
                   icon={Building2}
-                  title="No companies yet"
-                  description="Add a target account above or run an agent prospecting brief."
+                  title={dynamicFilters.length > 0 ? 'No matching companies' : 'No companies yet'}
+                  description={
+                    dynamicFilters.length > 0
+                      ? 'Adjust or clear your Where / And filter pills above to broaden results.'
+                      : 'Add a target account above or run an agent prospecting brief.'
+                  }
                   className="py-8"
                 />
               ) : (
@@ -1419,7 +2011,7 @@ export default function GtmCrmPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {companyList.map((c) => (
+                      {filteredCompanies.map((c) => (
                         <tr
                           key={c.id}
                           onClick={() => setInspectedEntity({ type: 'company', id: c.id })}
@@ -1468,7 +2060,7 @@ export default function GtmCrmPage() {
             <section className="studio-panel min-w-0 space-y-3.5 p-4">
               <h2 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
                 <Users className="size-4 text-primary" aria-hidden="true" />
-                Contacts ({contactList.length})
+                Contacts ({filteredContacts.length})
               </h2>
 
               <div className="grid gap-2 sm:grid-cols-2">
@@ -1519,11 +2111,15 @@ export default function GtmCrmPage() {
                 </div>
               </div>
 
-              {contactList.length === 0 ? (
+              {filteredContacts.length === 0 ? (
                 <EmptyState
                   icon={Users}
-                  title="No contacts yet"
-                  description="Add decision-makers to score fit and generate approved outreach."
+                  title={dynamicFilters.length > 0 ? 'No matching contacts' : 'No contacts yet'}
+                  description={
+                    dynamicFilters.length > 0
+                      ? 'Adjust or clear your Where / And filter pills above to see all contacts.'
+                      : 'Add decision-makers to score fit and generate approved outreach.'
+                  }
                   className="py-8"
                 />
               ) : (
@@ -1540,7 +2136,7 @@ export default function GtmCrmPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {contactList.map((person) => (
+                      {filteredContacts.map((person) => (
                         <tr
                           key={person.id}
                           onClick={() => setInspectedEntity({ type: 'contact', id: person.id })}
@@ -1796,6 +2392,11 @@ export default function GtmCrmPage() {
             }}
             isSavingContact={updateContact.isPending}
           />
+        </TabsContent>
+
+        {/* Tab 6: Revenue Workflows & SLAs Studio */}
+        <TabsContent value="workflows" className="space-y-4">
+          <RevenueWorkflowsPanel />
         </TabsContent>
       </Tabs>
 

@@ -240,7 +240,7 @@ describe('Elephant 1000x Cross-Repo Capabilities Suite', () => {
     expect(delib.enforcement_scan.dissent_count).toBeGreaterThanOrEqual(1);
 
     const skills = (await skillsRes.json()) as { cached_skills: unknown[] };
-    expect(skills.cached_skills.length).toBe(32);
+    expect(skills.cached_skills.length).toBe(44);
 
     expect(ctxRes.status).toBe(200);
     expect(abRes.status).toBe(200);

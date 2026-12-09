@@ -49,6 +49,8 @@ const GTM_V2_SEGMENT_SECTIONS: ReadonlyMap<string, Section> = new Map<string, Se
   ['events', 'gtm.outreach'],
   ['web-intel', 'gtm.outreach'],
   ['analytics', 'gtm.analytics'],
+  ['telemetry', 'gtm.analytics'],
+  ['workflows', 'gtm.agent'],
   ['audit', 'gtm.analytics'],
   ['ops', 'gtm.analytics'],
 ]);

@@ -177,10 +177,12 @@ import {
   wrapWorkersAiWithCircuitBreaker,
 } from './governance.js';
 import { handleEventsAndWebIntelRoute } from './event-planning.js';
+import { handleLifecycleAndSkillsRoute } from './lifecycle-engine.js';
 import { handleLinkedinBridgeStaffRoute } from './linkedin-bridge.js';
 import { handleMacroWorkspaceRoute } from './macro-workspace.js';
 import { monidMultiSearch } from './monid-client.js';
 import { handleProspectAndOrgRoute } from './org-chart.js';
+import { handlePlaneDeliveryRoute } from './plane-delivery.js';
 import { handleVoiceAndContentRoute } from './voice-and-firewall.js';
 
 const DEFAULT_TENANT_ID = 'local';
@@ -6093,6 +6095,17 @@ export async function handleEmbeddedGtmV2(
           nowMs: ctx.nowMs,
           workersAi: ctx.deps.gtmV2Proxy?.workersAi,
         });
+      } else if (segs[1] === 'skills-toolkit' || segs[1] === 'skills') {
+        response = await handleLifecycleAndSkillsRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          appOrigin: ctx.deps.config.appOrigin,
+        });
       } else {
         if (method !== 'GET' && method !== 'HEAD') {
           if (
@@ -6125,8 +6138,8 @@ export async function handleEmbeddedGtmV2(
           nowMs: ctx.nowMs,
         });
       }
-    } else if (head === 'macro') {
-      response = await handleMacroWorkspaceRoute({
+    } else if (head === 'workflows' || head === 'telemetry') {
+      response = await handleLifecycleAndSkillsRoute({
         c: ctx.c,
         d1: ctx.d1,
         tenantId: ctx.tenantId,
@@ -6134,8 +6147,29 @@ export async function handleEmbeddedGtmV2(
         method,
         path: normalizedPath,
         nowMs: ctx.nowMs,
-        ai: ctx.deps.gtmV2Proxy?.workersAi,
+        appOrigin: ctx.deps.config.appOrigin,
       });
+    } else if (head === 'macro') {
+      response =
+        (await handlePlaneDeliveryRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+        })) ??
+        (await handleMacroWorkspaceRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          ai: ctx.deps.gtmV2Proxy?.workersAi,
+        }));
     } else if (head === 'sign') {
       response = await handleDocuSignRoute({
         c: ctx.c,
@@ -6178,6 +6212,20 @@ export async function handleEmbeddedGtmV2(
           path: normalizedPath,
           nowMs: ctx.nowMs,
           workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        });
+      } else if (
+        (head === 'workspace' && segs[1] === 'workflows') ||
+        (head === 'analytics' && segs[1] === 'hex-matrix')
+      ) {
+        response = await handleLifecycleAndSkillsRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          appOrigin: ctx.deps.config.appOrigin,
         });
       } else {
         response = await handleAgentAndGovernance(ctx, method, segs);

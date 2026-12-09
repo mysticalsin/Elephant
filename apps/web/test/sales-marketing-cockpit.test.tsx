@@ -262,13 +262,13 @@ describe('SalesMarketingCockpit executive bridge', () => {
 
     // Directional switch forward -> Marketing Initiatives -> Sales Velocity -> Closing & E-Sign -> back to Bridge
     await user.click(screen.getByRole('tab', { name: /Marketing/i }));
-    expect(await screen.findByText('Spendesk Revenue Proof Room')).toBeInTheDocument();
+    expect((await screen.findAllByText('Spendesk Revenue Proof Room')).length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole('tab', { name: /Sales Velocity/i }));
-    expect(await screen.findByText('Spendesk EMEA RevOps Expansion')).toBeInTheDocument();
+    expect((await screen.findAllByText('Spendesk EMEA RevOps Expansion')).length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole('tab', { name: /Closing/i }));
-    expect(await screen.findByText('Spendesk Enterprise Order Form')).toBeInTheDocument();
+    expect((await screen.findAllByText('Spendesk Enterprise Order Form')).length).toBeGreaterThanOrEqual(1);
 
     // Open PhysicsDrawer War-Room from the interactive Physics Initiative Strip
     const vivaButtons = screen.getAllByText('VivaTech Paris Executive Summit');

@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   Bookmark,
   BookmarkPlus,
+  Boxes,
   Calendar,
   CalendarClock,
   Check,
@@ -18,12 +19,16 @@ import {
   ExternalLink,
   FileText,
   GanttChart,
+  Inbox,
   Kanban,
   Link2,
   List,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
+  RefreshCw,
   Search,
   Table2,
   Tag,
@@ -33,6 +38,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import {
+  PlaneCyclesPanel,
+  PlaneIntakePanel,
+  PlaneModulesPanel,
+  TaskBulkActionBar,
+  TaskRelationsAndPlaneSection,
+} from '@/components/macro/PlaneDeliveryPanels';
 import {
   normalizeSplitRoute,
   useWorkspace,
@@ -60,9 +72,24 @@ import {
   type MacroTaskStatus,
 } from '@/lib/macro-workspace';
 import { computeTravelDirection, type TravelDirection } from '@/lib/motion';
+import {
+  taskPointsFor,
+  useWorkspaceCycles,
+  useWorkspaceIntake,
+  useWorkspaceModules,
+  type PlaneMacroTask,
+} from '@/lib/plane-and-workflows';
 
-type ViewMode = 'list' | 'kanban' | 'table' | 'timeline';
-const TASK_VIEW_MODES: readonly ViewMode[] = ['list', 'kanban', 'table', 'timeline'];
+type ViewMode = 'list' | 'kanban' | 'table' | 'timeline' | 'cycles' | 'modules' | 'intake';
+const TASK_VIEW_MODES: readonly ViewMode[] = [
+  'list',
+  'kanban',
+  'table',
+  'timeline',
+  'cycles',
+  'modules',
+  'intake',
+];
 type DueWindowFilter = 'all' | 'due_soon' | 'overdue';
 type StatusFilter = 'all' | 'open' | 'in_progress' | 'done';
 type TableSortField = 'title' | 'status' | 'priority' | 'assignee' | 'due_date';
@@ -332,6 +359,14 @@ export default function MacroTasksPage() {
   const updateTask = useUpdateMacroTask();
   const deleteTask = useDeleteMacroTask();
 
+  // Plane Delivery queries (resilient to partial mocks via safeOptionalGet)
+  const cyclesQuery = useWorkspaceCycles();
+  const modulesQuery = useWorkspaceModules();
+  const intakeQuery = useWorkspaceIntake();
+  const cycles = cyclesQuery.data?.cycles ?? [];
+  const modules = modulesQuery.data?.modules ?? [];
+  const pendingIntakeCount = intakeQuery.data?.counts?.pending ?? 0;
+
   const savedViewsQueryKey = ['workspace-saved-views', 'tasks'] as const;
   const savedViewsQuery = useQuery({
     queryKey: savedViewsQueryKey,
@@ -387,6 +422,14 @@ export default function MacroTasksPage() {
     dir: 'asc' | 'desc';
   } | null>(null);
 
+  // Gr8r Studio Multi-Select & Collapsible Kanban state
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [collapsedColumns, setCollapsedColumns] = useState<Record<MacroTaskStatus, boolean>>({
+    todo: false,
+    in_progress: false,
+    done: false,
+  });
+
   // Save Current View dialog state
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const [saveViewName, setSaveViewName] = useState('');
@@ -415,8 +458,41 @@ export default function MacroTasksPage() {
   const [ganttOffsetDays, setGanttOffsetDays] = useState(0);
 
   const tasks = tasksQuery.data ?? [];
+  const planeTasks = tasks as PlaneMacroTask[];
   const customSavedViews = savedViewsQuery.data ?? [];
   const viewerEmail = (me?.email ?? FOUNDERS[0].email).toLowerCase();
+
+  const cycleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of cycles) map.set(c.id, c.name);
+    return map;
+  }, [cycles]);
+
+  const selectedBulkSet = useMemo(() => new Set(selectedBulkIds), [selectedBulkIds]);
+
+  const selectedBulkTasks = useMemo(
+    () => planeTasks.filter((t) => selectedBulkSet.has(t.id)),
+    [planeTasks, selectedBulkSet],
+  );
+
+  useEffect(() => {
+    setSelectedBulkIds((prev) => {
+      if (prev.length === 0) return prev;
+      const validIds = new Set(tasks.map((t) => t.id));
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [tasks]);
+
+  function toggleBulkSelectTask(taskId: string) {
+    setSelectedBulkIds((prev) =>
+      prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId],
+    );
+  }
+
+  function toggleCollapseColumn(colId: MacroTaskStatus) {
+    setCollapsedColumns((prev) => ({ ...prev, [colId]: !prev[colId] }));
+  }
 
   const selectedTask = useMemo(
     () => (selectedTaskId ? (tasks.find((t) => t.id === selectedTaskId) ?? null) : null),
@@ -455,10 +531,8 @@ export default function MacroTasksPage() {
     }
     setDueWindowFilter(sv.filters.due_window ?? 'all');
     if (
-      sv.filters.layout === 'list' ||
-      sv.filters.layout === 'kanban' ||
-      sv.filters.layout === 'table' ||
-      sv.filters.layout === 'timeline'
+      sv.filters.layout &&
+      TASK_VIEW_MODES.includes(sv.filters.layout)
     ) {
       selectView(sv.filters.layout);
     }
@@ -868,11 +942,16 @@ export default function MacroTasksPage() {
   }
 
   function renderTaskCard(task: MacroTask, compact = false) {
+    const planeTask = task as PlaneMacroTask;
     const slotLabel = formatSlotLabel(task);
     const dueBadge = formatDueDateBadge(task.due_date, task.status);
-    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
+    const isBulkSelected = selectedBulkSet.has(task.id);
+    const highlighted =
+      highlightedTaskId === task.id || selectedTaskId === task.id || isBulkSelected;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
     const prio = priorityMeta(task.priority);
+    const pts = taskPointsFor(planeTask);
+    const cycleLabel = planeTask.cycle_id ? cycleById.get(planeTask.cycle_id) : null;
 
     return (
       <article
@@ -886,6 +965,14 @@ export default function MacroTasksPage() {
         )}
       >
         <div className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            checked={isBulkSelected}
+            aria-label={`Select task ${task.title}`}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => toggleBulkSelectTask(task.id)}
+            className="mt-1 size-3.5 shrink-0 cursor-pointer accent-primary"
+          />
           <button
             type="button"
             onClick={(e) => {
@@ -956,6 +1043,15 @@ export default function MacroTasksPage() {
             </span>
             <span>{task.assignee_name.split(' ')[0]}</span>
           </span>
+          {pts > 0 ? (
+            <span className="studio-pill font-mono text-[10.5px] tabular-nums">{pts} pts</span>
+          ) : null}
+          {cycleLabel ? (
+            <span className="studio-pill max-w-[130px] font-mono text-[10px]">
+              <RefreshCw className="size-2.5 shrink-0 text-primary" aria-hidden="true" />
+              <span className="truncate">{cycleLabel}</span>
+            </span>
+          ) : null}
           {dueBadge ? (
             <span
               title={task.due_date ?? undefined}
@@ -1056,7 +1152,9 @@ export default function MacroTasksPage() {
   function renderHairlineTaskRow(task: MacroTask) {
     const slotLabel = formatSlotLabel(task);
     const dueBadge = formatDueDateBadge(task.due_date, task.status);
-    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
+    const isBulkSelected = selectedBulkSet.has(task.id);
+    const highlighted =
+      highlightedTaskId === task.id || selectedTaskId === task.id || isBulkSelected;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
     const prio = priorityMeta(task.priority);
     const st = statusMeta(task.status);
@@ -1071,6 +1169,14 @@ export default function MacroTasksPage() {
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={isBulkSelected}
+            aria-label={`Select task ${task.title}`}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => toggleBulkSelectTask(task.id)}
+            className="size-3.5 shrink-0 cursor-pointer accent-primary"
+          />
           <button
             type="button"
             onClick={(e) => {
@@ -1271,9 +1377,23 @@ export default function MacroTasksPage() {
     dueWindowFilter !== 'all' ||
     searchQuery.trim().length > 0;
 
+  const isPlaneDedicatedView = view === 'cycles' || view === 'modules' || view === 'intake';
+  const allVisibleTableSelected =
+    sortedTableTasks.length > 0 && sortedTableTasks.every((t) => selectedBulkSet.has(t.id));
+
+  function toggleSelectAllTable() {
+    if (allVisibleTableSelected) {
+      const visibleIds = new Set(sortedTableTasks.map((t) => t.id));
+      setSelectedBulkIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      const merged = new Set([...selectedBulkIds, ...sortedTableTasks.map((t) => t.id)]);
+      setSelectedBulkIds([...merged]);
+    }
+  }
+
   return (
-    <div className="grid gap-4 pb-8">
-      {/* Header & View Switcher */}
+    <div className="grid gap-4 pb-20">
+      {/* Header & 7-Tab Directional View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
@@ -1285,13 +1405,16 @@ export default function MacroTasksPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="studio-seg" role="tablist" aria-label="Task view mode">
+          <div className="studio-seg flex-wrap" role="tablist" aria-label="Task view mode">
             {(
               [
                 { id: 'list', label: 'List', icon: List },
                 { id: 'kanban', label: 'Board', icon: Kanban },
                 { id: 'table', label: 'Table', icon: Table2 },
                 { id: 'timeline', label: 'Timeline', icon: GanttChart },
+                { id: 'cycles', label: 'Cycles', icon: RefreshCw },
+                { id: 'modules', label: 'Modules', icon: Boxes },
+                { id: 'intake', label: 'Intake', icon: Inbox },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -1305,6 +1428,11 @@ export default function MacroTasksPage() {
               >
                 <Icon className="size-3.5" aria-hidden="true" />
                 <span>{label}</span>
+                {id === 'intake' && pendingIntakeCount > 0 ? (
+                  <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-eclaircie/25 px-1 font-mono text-[9.5px] font-semibold tabular-nums text-warning-text">
+                    {pendingIntakeCount}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1417,270 +1545,274 @@ export default function MacroTasksPage() {
         </button>
       </section>
 
-      {/* Saved Views Strip */}
-      <div
-        aria-label="Saved task views"
-        className="studio-panel flex flex-wrap items-center gap-1.5 px-3 py-2"
-      >
-        <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
-          <Bookmark className="size-3" aria-hidden="true" />
-          <span>Views</span>
-        </span>
+      {!isPlaneDedicatedView ? (
+        <>
+          {/* Saved Views Strip */}
+          <div
+            aria-label="Saved task views"
+            className="studio-panel flex flex-wrap items-center gap-1.5 px-3 py-2"
+          >
+            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+              <Bookmark className="size-3" aria-hidden="true" />
+              <span>Views</span>
+            </span>
 
-        {BUILTIN_TASK_VIEWS.map((builtin) => {
-          const active = activeViewId === builtin.id && statusFilter === 'all';
-          return (
-            <button
-              key={builtin.id}
-              type="button"
-              onClick={() => applyBuiltinView(builtin)}
-              className={cn(
-                'studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium',
-                active
-                  ? 'bg-primary text-primary-foreground'
-                  : 'border border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
-              )}
-            >
-              <span>{builtin.label}</span>
-            </button>
-          );
-        })}
-
-        {customSavedViews.map((sv) => {
-          const active = activeViewId === sv.id;
-          const canDelete =
-            sv.owner_email.toLowerCase() === viewerEmail || me?.role === 'admin';
-          return (
-            <div
-              key={sv.id}
-              className={cn(
-                'inline-flex h-7 items-center overflow-hidden rounded-[6px] border transition-colors',
-                active
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-surface-subtle text-foreground hover:border-border-strong',
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => applyCustomSavedView(sv)}
-                title={
-                  sv.filters.assignee === 'me'
-                    ? `Matches whoever opens this view (${sv.resolved_assignee_email ?? viewerEmail})`
-                    : `Saved by ${sv.owner_name}`
-                }
-                className="studio-press inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-medium"
-              >
-                {sv.shared ? (
-                  <Users className="size-3 shrink-0 opacity-80" aria-hidden="true" />
-                ) : null}
-                <span className="max-w-[140px] truncate">{sv.name}</span>
-              </button>
-              {canDelete ? (
+            {BUILTIN_TASK_VIEWS.map((builtin) => {
+              const active = activeViewId === builtin.id && statusFilter === 'all';
+              return (
                 <button
+                  key={builtin.id}
                   type="button"
-                  disabled={deleteSavedView.isPending}
-                  onClick={() => void handleDeleteCustomView(sv)}
-                  aria-label={`Delete saved view ${sv.name}`}
-                  title="Delete saved view"
+                  onClick={() => applyBuiltinView(builtin)}
                   className={cn(
-                    'studio-press inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 hover:opacity-100',
-                    active ? 'text-current' : 'text-muted-foreground hover:text-danger',
+                    'studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium',
+                    active
+                      ? 'bg-primary text-primary-foreground'
+                      : 'border border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
                   )}
                 >
-                  <X className="size-3" aria-hidden="true" />
+                  <span>{builtin.label}</span>
                 </button>
-              ) : null}
-            </div>
-          );
-        })}
+              );
+            })}
 
-        <button
-          type="button"
-          onClick={openSaveViewDialog}
-          className="studio-press ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground hover:border-primary hover:bg-surface-subtle"
-        >
-          <BookmarkPlus className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          <span>Save View</span>
-        </button>
-      </div>
+            {customSavedViews.map((sv) => {
+              const active = activeViewId === sv.id;
+              const canDelete =
+                sv.owner_email.toLowerCase() === viewerEmail || me?.role === 'admin';
+              return (
+                <div
+                  key={sv.id}
+                  className={cn(
+                    'inline-flex h-7 items-center overflow-hidden rounded-[6px] border transition-colors',
+                    active
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-surface-subtle text-foreground hover:border-border-strong',
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyCustomSavedView(sv)}
+                    title={
+                      sv.filters.assignee === 'me'
+                        ? `Matches whoever opens this view (${sv.resolved_assignee_email ?? viewerEmail})`
+                        : `Saved by ${sv.owner_name}`
+                    }
+                    className="studio-press inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-medium"
+                  >
+                    {sv.shared ? (
+                      <Users className="size-3 shrink-0 opacity-80" aria-hidden="true" />
+                    ) : null}
+                    <span className="max-w-[140px] truncate">{sv.name}</span>
+                  </button>
+                  {canDelete ? (
+                    <button
+                      type="button"
+                      disabled={deleteSavedView.isPending}
+                      onClick={() => void handleDeleteCustomView(sv)}
+                      aria-label={`Delete saved view ${sv.name}`}
+                      title="Delete saved view"
+                      className={cn(
+                        'studio-press inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 hover:opacity-100',
+                        active ? 'text-current' : 'text-muted-foreground hover:text-danger',
+                      )}
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
 
-      {/* Inline Add Bar & Hairline Filter Toolbar */}
-      <div className="studio-panel grid gap-3 p-3.5">
-        <form onSubmit={(e) => void handleCreateTask(e)} className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Add a founder action (e.g. Send Qonto mutual NDA via Elephant Sign)..."
-            aria-label="New task title"
-            className="h-8 min-w-[14rem] flex-1 rounded-[6px] border border-border bg-surface-subtle px-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
-          />
-          <select
-            value={newAssigneeEmail}
-            onChange={(e) => setNewAssigneeEmail(e.target.value)}
-            aria-label="Task assignee"
-            className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
-          >
-            {FOUNDERS.map((f) => (
-              <option key={f.email} value={f.email}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={newPriority}
-            onChange={(e) => setNewPriority(e.target.value as MacroTaskPriority)}
-            aria-label="Task priority"
-            className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
-          >
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                Priority: {p}
-              </option>
-            ))}
-          </select>
-          <input
-            type="date"
-            value={newDueDate}
-            onChange={(e) => setNewDueDate(e.target.value)}
-            aria-label="Due date"
-            className="h-8 rounded-[6px] border border-border bg-card px-2.5 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!newTitle.trim() || createTask.isPending}
-            className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            <span>Add Task</span>
-          </button>
-        </form>
+            <button
+              type="button"
+              onClick={openSaveViewDialog}
+              className="studio-press ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground hover:border-primary hover:bg-surface-subtle"
+            >
+              <BookmarkPlus className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Save View</span>
+            </button>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground">
-              Owner
-            </span>
-            <div className="studio-seg">
-              <button
-                type="button"
-                data-active={assigneeFilter === 'all' ? 'true' : 'false'}
-                onClick={() => {
-                  setAssigneeFilter('all');
-                  setActiveViewId('custom');
-                }}
-                className="studio-seg-btn"
+          {/* Inline Add Bar & Hairline Filter Toolbar */}
+          <div className="studio-panel grid gap-3 p-3.5">
+            <form onSubmit={(e) => void handleCreateTask(e)} className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Add a founder action (e.g. Send Qonto mutual NDA via Elephant Sign)..."
+                aria-label="New task title"
+                className="h-8 min-w-[14rem] flex-1 rounded-[6px] border border-border bg-surface-subtle px-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
+              />
+              <select
+                value={newAssigneeEmail}
+                onChange={(e) => setNewAssigneeEmail(e.target.value)}
+                aria-label="Task assignee"
+                className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
               >
-                All
-              </button>
-              <button
-                type="button"
-                data-active={assigneeFilter === 'me' ? 'true' : 'false'}
-                title={`Matches whoever opens this view (${viewerEmail})`}
-                onClick={() => {
-                  setAssigneeFilter('me');
-                  setActiveViewId('builtin_me');
-                }}
-                className="studio-seg-btn"
+                {FOUNDERS.map((f) => (
+                  <option key={f.email} value={f.email}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={newPriority}
+                onChange={(e) => setNewPriority(e.target.value as MacroTaskPriority)}
+                aria-label="Task priority"
+                className="h-8 rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none"
               >
-                Me
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    Priority: {p}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                aria-label="Due date"
+                className="h-8 rounded-[6px] border border-border bg-card px-2.5 font-mono text-xs text-foreground focus:border-primary focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!newTitle.trim() || createTask.isPending}
+                className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Add Task</span>
               </button>
-              {FOUNDERS.map((f) => (
-                <button
-                  key={f.email}
-                  type="button"
-                  data-active={assigneeFilter === f.email ? 'true' : 'false'}
-                  onClick={() => {
-                    setAssigneeFilter(f.email);
+            </form>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground">
+                  Owner
+                </span>
+                <div className="studio-seg">
+                  <button
+                    type="button"
+                    data-active={assigneeFilter === 'all' ? 'true' : 'false'}
+                    onClick={() => {
+                      setAssigneeFilter('all');
+                      setActiveViewId('custom');
+                    }}
+                    className="studio-seg-btn"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    data-active={assigneeFilter === 'me' ? 'true' : 'false'}
+                    title={`Matches whoever opens this view (${viewerEmail})`}
+                    onClick={() => {
+                      setAssigneeFilter('me');
+                      setActiveViewId('builtin_me');
+                    }}
+                    className="studio-seg-btn"
+                  >
+                    Me
+                  </button>
+                  {FOUNDERS.map((f) => (
+                    <button
+                      key={f.email}
+                      type="button"
+                      data-active={assigneeFilter === f.email ? 'true' : 'false'}
+                      onClick={() => {
+                        setAssigneeFilter(f.email);
+                        setActiveViewId('custom');
+                      }}
+                      className="studio-seg-btn"
+                    >
+                      {f.name.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={priorityFilter}
+                  onChange={(e) => {
+                    setPriorityFilter(e.target.value);
                     setActiveViewId('custom');
                   }}
-                  className="studio-seg-btn"
+                  aria-label="Filter by priority"
+                  className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
                 >
-                  {f.name.split(' ')[0]}
-                </button>
-              ))}
-            </div>
+                  <option value="all">All priorities</option>
+                  <option value="high_plus">High &amp; Urgent</option>
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
 
-            <select
-              value={priorityFilter}
-              onChange={(e) => {
-                setPriorityFilter(e.target.value);
-                setActiveViewId('custom');
-              }}
-              aria-label="Filter by priority"
-              className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-              <option value="all">All priorities</option>
-              <option value="high_plus">High &amp; Urgent</option>
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={dueWindowFilter}
-              onChange={(e) => {
-                setDueWindowFilter(e.target.value as DueWindowFilter);
-                setActiveViewId('custom');
-              }}
-              aria-label="Filter by due window"
-              className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
-            >
-              <option value="all">Any due date</option>
-              <option value="due_soon">Due soon (3d)</option>
-              <option value="overdue">Overdue only</option>
-            </select>
-
-            <div className="relative flex items-center">
-              <Search
-                className="pointer-events-none absolute left-2.5 size-3 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search tasks..."
-                aria-label="Search tasks"
-                className="h-7 w-44 rounded-[6px] border border-border bg-surface-subtle pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none sm:w-52"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear task search"
-                  className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-[4px] text-muted-foreground hover:text-heading"
+                <select
+                  value={dueWindowFilter}
+                  onChange={(e) => {
+                    setDueWindowFilter(e.target.value as DueWindowFilter);
+                    setActiveViewId('custom');
+                  }}
+                  aria-label="Filter by due window"
+                  className="h-7 rounded-[6px] border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none"
                 >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              ) : null}
+                  <option value="all">Any due date</option>
+                  <option value="due_soon">Due soon (3d)</option>
+                  <option value="overdue">Overdue only</option>
+                </select>
+
+                <div className="relative flex items-center">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 size-3 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search tasks..."
+                    aria-label="Search tasks"
+                    className="h-7 w-44 rounded-[6px] border border-border bg-surface-subtle pl-7 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none sm:w-52"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear task search"
+                      className="absolute right-1.5 inline-flex size-4 items-center justify-center rounded-[4px] text-muted-foreground hover:text-heading"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-mono text-[11px] tabular-nums">
+                  Showing {filteredTasks.length} of {tasks.length}
+                </span>
+                {hasActiveFilters ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyBuiltinView(BUILTIN_TASK_VIEWS[0]);
+                      setSearchQuery('');
+                    }}
+                    className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                    <span>Reset</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
+        </>
+      ) : null}
 
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-mono text-[11px] tabular-nums">
-              Showing {filteredTasks.length} of {tasks.length}
-            </span>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={() => {
-                  applyBuiltinView(BUILTIN_TASK_VIEWS[0]);
-                  setSearchQuery('');
-                }}
-                className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
-              >
-                <X className="size-3" aria-hidden="true" />
-                <span>Reset</span>
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Tasks Views */}
+      {/* Main Tasks & Plane Delivery Views */}
       {tasksQuery.isLoading ? (
         <div className="grid gap-3 md:grid-cols-3">
           <Skeleton className="h-64 w-full rounded-[10px]" />
@@ -1689,16 +1821,69 @@ export default function MacroTasksPage() {
         </div>
       ) : (
         <DirectionalView viewKey={view} direction={viewDirection}>
-          {view === 'kanban' ? (
-            <div className="grid gap-3 lg:grid-cols-3">
+          {view === 'cycles' ? (
+            <PlaneCyclesPanel
+              tasks={planeTasks}
+              onSelectTask={(id) => setSelectedTaskId(id)}
+            />
+          ) : view === 'modules' ? (
+            <PlaneModulesPanel
+              tasks={planeTasks}
+              onSelectTask={(id) => setSelectedTaskId(id)}
+            />
+          ) : view === 'intake' ? (
+            <PlaneIntakePanel
+              tasks={planeTasks}
+              onOpenTask={(id) => {
+                setSelectedTaskId(id);
+                selectView('list');
+              }}
+            />
+          ) : view === 'kanban' ? (
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
               {STATUS_COLUMNS.map((col) => {
                 const colTasks = filteredTasks.filter((t) => t.status === col.id);
                 const st = statusMeta(col.id);
+                const collapsed = collapsedColumns[col.id];
+
+                if (collapsed) {
+                  return (
+                    <section
+                      key={col.id}
+                      aria-label={`${col.label} (collapsed)`}
+                      className="shrink-0 lg:w-11"
+                    >
+                      <StudioTooltip content={`Expand ${col.label} (${colTasks.length})`} side="top">
+                        <button
+                          type="button"
+                          onClick={() => toggleCollapseColumn(col.id)}
+                          aria-label={`Expand ${col.label} column`}
+                          className="studio-press flex w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-surface-sunken px-3 py-2.5 text-heading transition-colors hover:border-border-strong hover:bg-surface-subtle lg:min-h-[320px] lg:flex-col lg:justify-start lg:px-0 lg:py-3.5"
+                        >
+                          <PanelLeftOpen
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span className="flex items-center gap-2 lg:mt-2 lg:rotate-180 lg:[writing-mode:vertical-rl]">
+                            <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                            <span className="text-[12.5px] font-semibold tracking-tight">
+                              {col.label}
+                            </span>
+                            <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                              {colTasks.length}
+                            </span>
+                          </span>
+                        </button>
+                      </StudioTooltip>
+                    </section>
+                  );
+                }
+
                 return (
                   <section
                     key={col.id}
                     aria-label={col.label}
-                    className="flex flex-col gap-2 rounded-[10px] border border-divider bg-surface-sunken p-2.5"
+                    className="flex min-w-0 flex-1 flex-col gap-2 rounded-[10px] border border-divider bg-surface-sunken p-2.5"
                   >
                     <div className="flex items-center justify-between px-1.5 py-1">
                       <div className="flex items-center gap-2">
@@ -1708,6 +1893,16 @@ export default function MacroTasksPage() {
                           {colTasks.length}
                         </span>
                       </div>
+                      <StudioTooltip content={`Collapse ${col.label} column`} side="top">
+                        <button
+                          type="button"
+                          onClick={() => toggleCollapseColumn(col.id)}
+                          aria-label={`Collapse ${col.label} column`}
+                          className="studio-press inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-heading"
+                        >
+                          <PanelLeftClose className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </StudioTooltip>
                     </div>
                     <div className="grid gap-2">
                       {colTasks.length === 0 ? (
@@ -1733,6 +1928,15 @@ export default function MacroTasksPage() {
                   <table className="studio-tbl w-full min-w-[820px]" aria-label="Tasks table">
                     <thead>
                       <tr>
+                        <th scope="col" className="sticky top-0 left-0 z-20 w-9 bg-surface-subtle pr-0">
+                          <input
+                            type="checkbox"
+                            checked={allVisibleTableSelected}
+                            onChange={toggleSelectAllTable}
+                            aria-label="Select all visible tasks"
+                            className="size-3.5 cursor-pointer accent-primary"
+                          />
+                        </th>
                         {renderSortableHeader('title', 'Task', true)}
                         {renderSortableHeader('status', 'Status')}
                         {renderSortableHeader('priority', 'Priority')}
@@ -1752,7 +1956,11 @@ export default function MacroTasksPage() {
                         const prio = priorityMeta(task.priority);
                         const dueBadge = formatDueDateBadge(task.due_date, task.status);
                         const slotLabel = formatSlotLabel(task);
-                        const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
+                        const isBulkSelected = selectedBulkSet.has(task.id);
+                        const highlighted =
+                          highlightedTaskId === task.id ||
+                          selectedTaskId === task.id ||
+                          isBulkSelected;
 
                         return (
                           <tr
@@ -1760,6 +1968,18 @@ export default function MacroTasksPage() {
                             onClick={() => setSelectedTaskId(task.id)}
                             className={cn('group cursor-pointer', highlighted && 'bg-primary/5')}
                           >
+                            <td
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-9 bg-card pr-0 transition-colors group-hover:bg-surface-subtle"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isBulkSelected}
+                                onChange={() => toggleBulkSelectTask(task.id)}
+                                aria-label={`Select task ${task.title}`}
+                                className="size-3.5 cursor-pointer accent-primary"
+                              />
+                            </td>
                             <td className="sticky left-0 z-[1] max-w-[240px] border-r border-divider bg-card transition-colors group-hover:bg-surface-subtle">
                               <div className="flex items-center gap-2 py-1.5">
                                 <button
@@ -2735,6 +2955,15 @@ export default function MacroTasksPage() {
                 </div>
               </div>
 
+              {/* Plane Delivery Extensions: Cycle, Module, Story Points, Sub-tasks & Blocker Relations */}
+              <TaskRelationsAndPlaneSection
+                task={selectedTask as PlaneMacroTask}
+                allTasks={planeTasks}
+                cycles={cycles}
+                modules={modules}
+                onSelectTask={(id) => setSelectedTaskId(id)}
+              />
+
               {/* Tags if present */}
               {selectedTask.tags.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2988,6 +3217,13 @@ export default function MacroTasksPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Gr8r Studio Floating Multi-Select Bulk Action Bar + 1-Click Undo */}
+      <TaskBulkActionBar
+        selectedTasks={selectedBulkTasks}
+        cycles={cycles}
+        onClearSelection={() => setSelectedBulkIds([])}
+      />
     </div>
   );
 }

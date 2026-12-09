@@ -43,6 +43,11 @@ import {
   isForbiddenByOwnership,
   recordAiSpend,
 } from './governance.js';
+import {
+  executeWorkflowRule,
+  runLinkedinSkill,
+  sweepAllSlaWorkflows,
+} from './lifecycle-engine.js';
 import type {
   MacroChannel,
   MacroChannelMessage,
@@ -51,6 +56,8 @@ import type {
   MacroTaskPriority,
   MacroTaskStatus,
 } from './macro-workspace.js';
+import { listPlaneCyclesAndIntakeSummary } from './plane-delivery.js';
+import type { LinkedinHookGoal } from './rain-playbooks-catalog.js';
 import { RAIN_SHOWCASE_HLS_FILES } from './rain-video-assets.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from './seed.js';
 import {
@@ -2501,6 +2508,80 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'elephant_run_workflow',
+    description:
+      'Evaluate and execute an Elephant revenue workflow rule (supports dry_run preview, single rule_id run, or sweep_all across all enabled SLA guards).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rule_id: {
+          type: 'string',
+          description: 'Specific workflow rule ID (e.g. wf_hot_proof_room). Omit with sweep_all=true to sweep all enabled rules.',
+        },
+        dry_run: {
+          type: 'boolean',
+          description: 'When true, previews matched entities without mutating workspace tasks, outbox drafts, or channel messages.',
+        },
+        sweep_all: {
+          type: 'boolean',
+          description: 'When true, runs all enabled SLA workflow rules in one sweep.',
+        },
+      },
+    },
+  },
+  {
+    name: 'elephant_list_cycles_and_intake',
+    description:
+      'List Elephant delivery cycles (with live burndown curves), initiative modules, and triage intake items (auto-unsnoozing expired snoozed items).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        include_burndown: {
+          type: 'boolean',
+          description: 'Include daily burndown series per cycle (default true).',
+        },
+        intake_status: {
+          type: 'string',
+          description: 'Optional intake filter: pending, snoozed, accepted, duplicate, or declined.',
+        },
+      },
+    },
+  },
+  {
+    name: 'elephant_run_linkedin_skill',
+    description:
+      'Run any of the 12 MIT-licensed LinkedIn marketing skills with 2026 hook formulas, V3 anti-AI-tell humanizer audit, and optional approval-outbox queueing (strictly needs_approval).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        skill_id: {
+          type: 'string',
+          description:
+            'LinkedIn skill ID (e.g. rain.linkedin.post-writer, rain.linkedin.humanizer, rain.linkedin.comment-drafter, rain.linkedin.content-planner).',
+        },
+        topic: { type: 'string', description: 'Core topic, product angle, or campaign theme.' },
+        source_text: {
+          type: 'string',
+          description: 'Optional existing post, comment, profile bio, or draft to transform/audit.',
+        },
+        hook_formula_id: {
+          type: 'string',
+          description: 'Optional canonical 2026 hook formula code (F1 through F20).',
+        },
+        goal: {
+          type: 'string',
+          description: 'Engagement goal: comments, reposts, likes, or saves.',
+        },
+        audience: { type: 'string', description: 'Target B2B audience description.' },
+        queue_for_approval: {
+          type: 'boolean',
+          description: 'When true, queues the cleaned draft in Elephant Governed Approval Outbox as needs_approval.',
+        },
+      },
+      required: ['skill_id'],
+    },
+  },
 ];
 
 // ============================================================================
@@ -3259,6 +3340,72 @@ async function executeMcpTool(opts: {
       };
     }
 
+    case 'elephant_run_workflow': {
+      const ruleId = asString(args.rule_id);
+      const dryRun = Boolean(args.dry_run);
+      const sweepAll = Boolean(args.sweep_all) || !ruleId;
+      if (sweepAll) {
+        return sweepAllSlaWorkflows(d1, tenantId, {
+          dryRun,
+          actor: user.email,
+          nowMs,
+          appOrigin: origin,
+        });
+      }
+      const res = await executeWorkflowRule(d1, tenantId, ruleId, {
+        dryRun,
+        actor: user.email,
+        nowMs,
+        appOrigin: origin,
+      });
+      if (!res.ok) throw new Error(res.error);
+      return { rule: res.rule, run: res.run };
+    }
+
+    case 'elephant_list_cycles_and_intake': {
+      const includeBurndown = args.include_burndown !== false;
+      const intakeStatus = asString(args.intake_status) || null;
+      return listPlaneCyclesAndIntakeSummary(d1, tenantId, nowMs, {
+        user,
+        includeBurndown,
+        intakeStatus,
+      });
+    }
+
+    case 'elephant_run_linkedin_skill': {
+      const skillId = asString(args.skill_id);
+      if (!skillId) throw new Error('skill_id is required.');
+      const rawGoal = asString(args.goal);
+      const goal: LinkedinHookGoal | undefined =
+        rawGoal === 'comments' ||
+        rawGoal === 'reposts' ||
+        rawGoal === 'likes' ||
+        rawGoal === 'saves'
+          ? rawGoal
+          : undefined;
+
+      const res = await runLinkedinSkill(
+        d1,
+        tenantId,
+        {
+          skill_id: skillId,
+          topic: asString(args.topic) || undefined,
+          source_text: asString(args.source_text) || undefined,
+          hook_formula_id: asString(args.hook_formula_id) || undefined,
+          goal,
+          audience: asString(args.audience) || undefined,
+          queue_for_approval: Boolean(args.queue_for_approval),
+        },
+        {
+          user,
+          nowMs,
+          appOrigin: origin,
+        },
+      );
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    }
+
     default:
       throw new Error(`Unknown Elephant MCP tool: ${toolName}`);
   }
@@ -3688,7 +3835,9 @@ function toolUiCategory(toolName: string): string {
   if (toolName.includes('video') || toolName.includes('screening')) return 'Videos & Screenings';
   if (toolName.includes('deal') || toolName.includes('contact')) return 'CRM & Pipeline';
   if (toolName.includes('event')) return 'Field Events';
-  if (toolName.includes('outreach')) return 'Governed Outreach';
+  if (toolName.includes('outreach') || toolName.includes('linkedin')) return 'Governed Outreach';
+  if (toolName.includes('workflow')) return 'Revenue Workflows';
+  if (toolName.includes('cycles')) return 'Delivery & Triage';
   if (toolName.includes('landing')) return 'Landing Pages';
   return 'Workspace';
 }
@@ -3705,6 +3854,12 @@ function toolExamplePrompt(toolName: string): string {
       return 'Draft a concise follow-up email for Clara at Northwind Cloud and queue it for founder approval.';
     case 'elephant_create_screening':
       return 'Create a buyer screening link for our newest Northwind proof video addressed to clara@northwind.example.';
+    case 'elephant_run_workflow':
+      return 'Run a dry-run SLA sweep across all enabled Elephant revenue workflows and highlight matched deals.';
+    case 'elephant_list_cycles_and_intake':
+      return 'Show our active sprint cycle burndown, module progress, and pending intake items to triage.';
+    case 'elephant_run_linkedin_skill':
+      return 'Use rain.linkedin.post-writer with formula F7 to draft a 1,100-char LinkedIn post and queue it for approval.';
     default:
       return `Use ${toolName} with my live Elephant workspace records.`;
   }

@@ -1,7 +1,7 @@
 ; =============================================================================
 ; Elephant Formal SMT-LIB2 Invariant Proofs (Z3)
 ; =============================================================================
-; Verifies 5 foundational mathematical invariants of Elephant's core engines
+; Verifies 7 foundational mathematical invariants of Elephant's core engines
 ; across ALL infinite integers, reals, and arbitrary sets using refutation:
 ; each theorem asserts the negation of its safety property inside an isolated
 ; (push)/(pop) scope and proves `unsat` (zero counterexamples exist).
@@ -241,6 +241,64 @@
     (>= f1 d1)
     (>= f2 D)
     (<= f2 f1)))
+
+(check-sat)
+(pop)
+
+; -----------------------------------------------------------------------------
+; THEOREM 7: Plane Cycle Burndown Monotonicity & Basalt Hex Opacity Bounds
+; Models: Plane cycle burndown counter & Basalt signal hex opacity scaling
+;
+; Part A (Integer Linear Arithmetic):
+; For ALL integers total >= 0 and 0 <= c1 <= c2 <= total,
+; defining r1 = total - c1 and r2 = total - c2:
+;   0 <= r2 <= r1 <= total (non-negative, bounded by total, monotonically non-increasing).
+;
+; Part B (Real Linear Arithmetic):
+; For ALL reals 0.0 <= u1 < u2 <= 1.0 representing normalized exponential
+; recency u = 1 - exp(-v/8), defining Basalt hex opacity o(u) = 0.30 + 0.70 * u:
+;   0.30 <= o(u1) < o(u2) <= 1.00 (strictly monotonic and bounded in [0.30, 1.00]).
+; -----------------------------------------------------------------------------
+(push)
+(echo "THEOREM_7_PLANE_BURNDOWN_AND_HEX_BOUNDS")
+
+; Part A: Plane burndown remaining invariants
+(declare-const total Int)
+(declare-const c1 Int)
+(declare-const c2 Int)
+(declare-const r1 Int)
+(declare-const r2 Int)
+
+(assert (>= total 0))
+(assert (<= 0 c1))
+(assert (<= c1 c2))
+(assert (<= c2 total))
+
+(assert (= r1 (- total c1)))
+(assert (= r2 (- total c2)))
+
+; Part B: Basalt signal matrix hex opacity bounds & strict monotonicity
+(declare-const u1 Real)
+(declare-const u2 Real)
+(declare-const o1 Real)
+(declare-const o2 Real)
+
+(assert (<= 0.0 u1))
+(assert (< u1 u2))
+(assert (<= u2 1.0))
+
+(assert (= o1 (+ 0.30 (* 0.70 u1))))
+(assert (= o2 (+ 0.30 (* 0.70 u2))))
+
+; Negated goal: counterexample to either burndown bounds/monotonicity or hex opacity bounds/monotonicity
+(assert
+  (or
+    (< r2 0)
+    (> r2 r1)
+    (> r1 total)
+    (< o1 0.30)
+    (>= o1 o2)
+    (> o2 1.00)))
 
 (check-sat)
 (pop)

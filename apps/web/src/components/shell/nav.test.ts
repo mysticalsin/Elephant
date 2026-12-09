@@ -93,6 +93,7 @@ describe('unifiedSidebarFor', () => {
       'Event Planning',
       'Landing Pages',
       'Elephant AI',
+      'Claude Studio',
     ]);
     expect(sidebar.closingMediaTitle).toBe('Closing & Media');
     expect(sidebar.closingMedia.map((item) => item.label)).toEqual([

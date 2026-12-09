@@ -81,6 +81,7 @@ const LazyEvents = lazy(() => import('@/routes/gtm/events'));
 const LazyInbox = lazy(() => import('@/routes/gtm/inbox'));
 const LazyOutbound = lazy(() => import('@/routes/gtm/outbound'));
 const LazyAgent = lazy(() => import('@/routes/gtm/agent'));
+const LazyClaudeStudio = lazy(() => import('@/routes/claude-studio'));
 const LazySkills = lazy(() => import('@/routes/gtm/skills'));
 const LazyConnections = lazy(() => import('@/routes/gtm/connections'));
 const LazyLibrary = lazy(() => import('@/routes/library'));
@@ -99,6 +100,7 @@ export const SPLIT_ROUTE_SPECS: readonly SplitRouteSpec[] = [
   { path: '/gtm/inbox', label: 'Inbox', icon: Inbox, Component: LazyInbox },
   { path: '/gtm/outbound', label: 'LinkedIn & Outreach', icon: Send, Component: LazyOutbound },
   { path: '/gtm/agent', label: 'Elephant AI', icon: Bot, Component: LazyAgent },
+  { path: '/claude', label: 'Claude Studio', icon: Sparkles, Component: LazyClaudeStudio },
   { path: '/gtm/skills', label: 'Rain Playbooks', icon: Sparkles, Component: LazySkills },
   { path: '/gtm/connections', label: 'Integrations', icon: Plug, Component: LazyConnections },
   { path: '/library', label: 'Videos', icon: Clapperboard, Component: LazyLibrary },

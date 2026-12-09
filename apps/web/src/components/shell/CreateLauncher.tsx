@@ -11,6 +11,7 @@ import {
   MonitorPlay,
   Plus,
   Send,
+  Sparkles,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -225,6 +226,47 @@ export function CreateLauncher() {
               </div>
             );
           })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border bg-card px-5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] border border-border bg-surface-subtle text-heading">
+              <Sparkles className="size-3.5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-heading">
+                Claude Studio Video Lab
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                Turn a prompt or buyer brief into a narrated studio proof video
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setCreateOpen(false);
+                openSplit('/claude');
+              }}
+              title="Open Claude Studio in split view"
+              className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-border bg-card px-2 font-mono text-[10.5px] font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            >
+              <Columns2 className="size-3" aria-hidden="true" />
+              <span>Open split</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreateOpen(false);
+                void navigate('/claude?tab=video');
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Sparkles className="size-3" aria-hidden="true" />
+              <span>Generate Video with Claude</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle/60 px-5 py-2.5 text-[11px] text-muted-foreground">

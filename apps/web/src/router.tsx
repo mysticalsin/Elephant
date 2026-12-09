@@ -298,6 +298,12 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
     errorElement: <RouteError />,
   },
   {
+    path: '/oauth/authorize',
+    lazy: () => loadDefault(() => import('@/routes/oauth-authorize')),
+    HydrateFallback: Splash,
+    errorElement: <RouteError />,
+  },
+  {
     element: <RequireUser />,
     HydrateFallback: Splash,
     children: [
@@ -321,6 +327,11 @@ export const createRoutes = (client: QueryClient): RouteObject[] => [
                 path: 'landings',
                 section: 'gtm.outreach',
                 load: () => import('@/routes/landings'),
+              },
+              {
+                path: 'claude',
+                section: 'gtm.agent',
+                load: () => import('@/routes/claude-studio'),
               },
             ] as const
           ).map((entry) => ({

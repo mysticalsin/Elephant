@@ -69,6 +69,7 @@ export const GO_CHORD_ROUTES: Readonly<Record<string, string>> = {
   e: '/gtm/events',
   l: '/landings',
   a: '/gtm/agent',
+  u: '/claude',
   s: '/sign',
   v: '/library',
 };
@@ -85,6 +86,7 @@ export const SUPPORTED_SPLIT_ROUTES = [
   '/gtm/inbox',
   '/gtm/outbound',
   '/gtm/agent',
+  '/claude',
   '/gtm/skills',
   '/gtm/connections',
   '/library',
@@ -103,6 +105,7 @@ export function normalizeSplitRoute(raw: string): string {
   if (pathOnly === '/gtm/inbox' || pathOnly.startsWith('/gtm/inbox/')) return '/gtm/inbox';
   if (pathOnly === '/gtm/outbound' || pathOnly.startsWith('/gtm/outbound/')) return '/gtm/outbound';
   if (pathOnly === '/gtm/agent' || pathOnly.startsWith('/gtm/agent/')) return '/gtm/agent';
+  if (pathOnly === '/claude' || pathOnly.startsWith('/claude/')) return '/claude';
   if (pathOnly === '/gtm/skills' || pathOnly.startsWith('/gtm/skills/')) return '/gtm/skills';
   if (pathOnly === '/gtm/connections' || pathOnly.startsWith('/gtm/connections/')) {
     return '/gtm/connections';
@@ -120,6 +123,7 @@ function defaultCompanionFor(pathname: string): string {
   if (pathname.startsWith('/calendar')) return '/tasks';
   if (pathname.startsWith('/sign')) return '/gtm/crm';
   if (pathname.startsWith('/landings')) return '/library';
+  if (pathname.startsWith('/claude')) return '/library';
   if (pathname.startsWith('/gtm/outbound')) return '/gtm/inbox';
   return '/chat';
 }

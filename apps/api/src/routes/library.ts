@@ -198,10 +198,38 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
   app.get('/api/videos/:id', async (c) => {
     const found = await library.findPublished(db, await resolveVideoIdParam(c));
     if (!found) throw new AppError('not_found', 'Video not found');
-    const [[card], detail] = await Promise.all([
+    const versionPrefix = `videos/${found.video.id}/versions/${found.version.id}/`;
+    const [[card], detail, directWebm, directMp4, storyboardObj] = await Promise.all([
       library.cardsFor(db, [found.video]),
       library.publishedDetail(db, found.video),
+      storage.head(`${versionPrefix}direct.webm`),
+      storage.head(`${versionPrefix}direct.mp4`),
+      storage.get(`${versionPrefix}storyboard.json`),
     ]);
+
+    const directHead = directWebm ?? directMp4;
+    const directPlayback = directHead
+      ? {
+          available: true as const,
+          contentType:
+            directHead.contentType === 'video/mp4' || (!directWebm && directMp4 !== null)
+              ? 'video/mp4'
+              : 'video/webm',
+          size: directHead.size,
+          sizeBytes: directHead.size,
+        }
+      : undefined;
+
+    let claudeStoryboard: unknown;
+    if (storyboardObj) {
+      try {
+        const raw = await new Response(storyboardObj.body).text();
+        claudeStoryboard = JSON.parse(raw);
+      } catch {
+        claudeStoryboard = undefined;
+      }
+    }
+
     return c.json({
       ...card,
       description: found.video.description,
@@ -209,6 +237,8 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
       chapters: detail.analysis?.chapters ?? [],
       transcript: detail.analysis?.transcript ?? [],
       useCases: detail.useCases,
+      ...(directPlayback ? { directPlayback } : {}),
+      ...(claudeStoryboard !== undefined ? { claudeStoryboard } : {}),
     });
   });
 
@@ -217,9 +247,13 @@ export function libraryRoutes(deps: AppDeps): Hono<AppEnv> {
     const key = found?.version.posterKey;
     const poster = key ? await storage.get(key) : null;
     if (!poster) throw new AppError('not_found', 'Poster not found');
+    const contentType =
+      poster.contentType && poster.contentType !== 'application/octet-stream'
+        ? poster.contentType
+        : 'image/jpeg';
     return new Response(poster.body, {
       headers: {
-        'Content-Type': 'image/jpeg',
+        'Content-Type': contentType,
         'Content-Length': String(poster.size),
         'Cache-Control': 'private, max-age=300',
       },

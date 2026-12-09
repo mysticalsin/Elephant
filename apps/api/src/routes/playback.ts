@@ -302,6 +302,80 @@ export function playbackRoutes(deps: AppDeps): Hono<AppEnv> {
     });
   });
 
+  app.get('/api/play/:grant/direct', async (c) => {
+    const claims = await grantOf(c);
+    await authorizePlayback(claims, 'play.segment', true, 'Invalid direct playback path');
+    if (claims.sub.startsWith('viewer:') || claims.sub.startsWith('public:')) {
+      await assertBuyerShareStillOpen(claims);
+    } else {
+      await authorizeStoryRights(claims);
+    }
+
+    const versionPrefix = `videos/${claims.videoId}/versions/${claims.versionId}/`;
+    const candidates = [
+      { key: `${versionPrefix}direct.webm`, contentType: 'video/webm' },
+      { key: `${versionPrefix}direct.mp4`, contentType: 'video/mp4' },
+    ] as const;
+
+    let resolved: { key: string; contentType: string; size: number } | null = null;
+    for (const candidate of candidates) {
+      const info = await storage.head(candidate.key);
+      if (info) {
+        resolved = {
+          key: candidate.key,
+          contentType:
+            info.contentType === 'video/mp4' || info.contentType === 'video/webm'
+              ? info.contentType
+              : candidate.contentType,
+          size: info.size,
+        };
+        break;
+      }
+    }
+    if (!resolved) throw new AppError('not_found', 'Not found');
+
+    const headers = {
+      'Content-Type': resolved.contentType,
+      'Cache-Control': 'private, no-store',
+      'Accept-Ranges': 'bytes',
+    };
+
+    const rangeHeader = c.req.header('Range');
+    if (rangeHeader) {
+      const range = resolveRange(rangeHeader, resolved.size);
+      if (range.kind === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            ...headers,
+            'Cache-Control': 'no-store',
+            'Content-Range': `bytes */${resolved.size}`,
+          },
+        });
+      }
+      if (range.kind === 'partial') {
+        const part = await storage.get(resolved.key, {
+          range: { offset: range.offset, length: range.length },
+        });
+        if (!part) throw new AppError('not_found', 'Not found');
+        return new Response(part.body, {
+          status: 206,
+          headers: {
+            ...headers,
+            'Content-Length': String(range.length),
+            'Content-Range': `bytes ${range.offset}-${range.offset + range.length - 1}/${resolved.size}`,
+          },
+        });
+      }
+    }
+
+    const object = await storage.get(resolved.key);
+    if (!object) throw new AppError('not_found', 'Not found');
+    return new Response(object.body, {
+      headers: { ...headers, 'Content-Length': String(object.size) },
+    });
+  });
+
   app.get('/api/play/:grant/:rendition/index.m3u8', async (c) => {
     const claims = await grantOf(c);
     const rendition = c.req.param('rendition');

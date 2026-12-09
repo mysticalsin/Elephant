@@ -657,7 +657,7 @@ export default function GtmConnectionsPage() {
       </section>
 
       {/* Quick Connect Hairline Cards */}
-      <section aria-label="Quick Connect" className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Quick Connect" className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {/* Card 1: LinkedIn Browser Sync */}
         <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
           <div className="space-y-2.5">
@@ -867,6 +867,38 @@ export default function GtmConnectionsPage() {
               <Link to="/gtm/agent">
                 <Sparkles className="size-3.5" aria-hidden="true" />
                 Open Elephant AI
+              </Link>
+            </Button>
+          </div>
+        </article>
+
+        {/* Card 5: Claude Connector (Remote MCP + Video Studio) */}
+        <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
+          <div className="space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-heading">
+                <Bot className="size-4" aria-hidden="true" />
+              </span>
+              <span className="studio-pill">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+                OAuth 2.1 · 20 MCP Tools
+              </span>
+            </div>
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-heading">
+                Claude Connector (Remote MCP + Video Studio)
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Connect Claude via OAuth 2.1 remote MCP to run workspace tools and generate studio
+                proof videos directly into your library.
+              </p>
+            </div>
+          </div>
+          <div className="border-t border-divider pt-3">
+            <Button size="sm" variant="primary" className="w-full" asChild>
+              <Link to="/claude?tab=connect">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                Open Claude Studio
               </Link>
             </Button>
           </div>

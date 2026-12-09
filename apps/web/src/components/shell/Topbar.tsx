@@ -46,6 +46,7 @@ const PINNABLE_PREFIXES: readonly string[] = [
   '/gtm/events',
   '/landings',
   '/gtm/agent',
+  '/claude',
   '/sign',
   '/library',
   '/screenings',
@@ -77,7 +78,7 @@ function breadcrumbForPath(pathname: string): string {
   if (pathname.startsWith('/calendar')) return 'Calendar';
   if (pathname.startsWith('/sign')) return 'E-Signature';
   if (pathname.startsWith('/landings')) return 'Landing Pages';
-  if (pathname.startsWith('/library')) return 'Videos';
+  if (pathname.startsWith('/library') || pathname.startsWith('/videos')) return 'Videos';
   if (pathname.startsWith('/gtm/crm')) return 'Contacts & Deals';
   if (pathname.startsWith('/gtm/events')) return 'Event Planning';
   if (pathname.startsWith('/gtm/outbound')) return 'LinkedIn & Outreach';
@@ -85,6 +86,7 @@ function breadcrumbForPath(pathname: string): string {
   if (pathname.startsWith('/gtm/connections')) return 'Integrations';
   if (pathname.startsWith('/gtm/skills')) return 'Rain Playbooks';
   if (pathname.startsWith('/gtm/agent')) return 'Elephant AI';
+  if (pathname.startsWith('/claude')) return 'Claude Studio';
   if (pathname.startsWith('/gtm/ops')) return 'Security & Ops';
   if (pathname.startsWith('/screenings')) return 'Screenings';
   if (pathname.startsWith('/documents')) return 'Documents';

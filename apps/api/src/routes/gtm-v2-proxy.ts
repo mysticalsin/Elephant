@@ -44,6 +44,7 @@ const GTM_V2_SEGMENT_SECTIONS: ReadonlyMap<string, Section> = new Map<string, Se
   ['macro', 'gtm.crm'],
   ['sign', 'shares'],
   ['ai', 'gtm.agent'],
+  ['claude', 'gtm.agent'],
   ['landings', 'gtm.outreach'],
   ['events', 'gtm.outreach'],
   ['web-intel', 'gtm.outreach'],

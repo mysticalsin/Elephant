@@ -1,3 +1,4 @@
+import { hasSection } from '@vision/core';
 import {
   ArrowRight,
   Building2,
@@ -7,6 +8,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
@@ -26,6 +28,7 @@ export default function LibraryPage() {
   const libraryEnabled = sections.includes('videos');
   const canUpload = sections.includes('platform.admin') || me.data?.role === 'admin';
   const canShare = canOpenScreenings(sections);
+  const canClaude = hasSection(sections, 'gtm.agent');
   const latest = useVideoList({ limit: 1 }, libraryEnabled);
   const rails = useLibraryRails(libraryEnabled);
   const featured = latest.data?.items[0];
@@ -55,13 +58,25 @@ export default function LibraryPage() {
         title="Videos"
         description="Upload customer proof reels, product demos, and walkthroughs to embed in Rain landing pages and tracked screenings."
         actions={
-          canUpload ? (
-            <Button asChild>
-              <Link to="/admin/upload">
-                <Plus aria-hidden="true" />
-                Upload video
-              </Link>
-            </Button>
+          canUpload || canClaude ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canClaude ? (
+                <Button asChild variant={canUpload ? 'secondary' : 'primary'}>
+                  <Link to="/claude?tab=video">
+                    <Sparkles aria-hidden="true" />
+                    Generate with Claude
+                  </Link>
+                </Button>
+              ) : null}
+              {canUpload ? (
+                <Button asChild>
+                  <Link to="/admin/upload">
+                    <Plus aria-hidden="true" />
+                    Upload video
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
           ) : undefined
         }
       />
@@ -120,6 +135,14 @@ export default function LibraryPage() {
                     </Link>
                   </Button>
                 ) : null}
+                {canClaude ? (
+                  <Button asChild size="sm" variant={canUpload ? 'secondary' : 'primary'}>
+                    <Link to="/claude?tab=video">
+                      <Sparkles aria-hidden="true" />
+                      Generate with Claude
+                    </Link>
+                  </Button>
+                ) : null}
                 {canShare ? (
                   <Button asChild size="sm" variant="secondary">
                     <Link to="/screenings/new">
@@ -128,7 +151,7 @@ export default function LibraryPage() {
                     </Link>
                   </Button>
                 ) : null}
-                {!canUpload && !canShare ? (
+                {!canUpload && !canClaude && !canShare ? (
                   <Button asChild size="sm" variant="secondary">
                     <Link to="/search">
                       <Search aria-hidden="true" />

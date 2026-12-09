@@ -24,6 +24,7 @@ import { adminAccessRoutes } from './routes/admin-access.js';
 import { adminUserRoutes } from './routes/admin-users.js';
 import { adminVideoRoutes } from './routes/admin-videos.js';
 import { authRoutes } from './routes/auth.js';
+import { claudeMcpRoutes } from './routes/claude-mcp.js';
 import { devRoutes } from './routes/dev.js';
 import { healthRoutes } from './routes/health.js';
 import { internalStorageRoutes } from './routes/internal-storage.js';
@@ -70,6 +71,8 @@ const PUBLIC_SIGN_COMPLETE_PATH = /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}\/c
 const STUDIO_LANDING_WRITE_PATH = /^\/api\/v2\/gtm\/landings(?:\/[^/]+)?$/;
 const AI_COMPLETE_PATH = '/api/v2/gtm/ai/complete';
 const AI_GENERATE_PATH = '/api/v2/gtm/ai/generate';
+const CLAUDE_VIDEO_EXPORT_PATH = '/api/v2/gtm/claude/videos/export';
+const CLAUDE_STORYBOARD_PATH = '/api/v2/gtm/claude/videos/storyboard';
 const OPS_RESTORE_PATH = '/api/v2/gtm/ops/restore';
 const MACRO_DOC_PATH = /^\/api\/v2\/gtm\/macro\/docs(?:\/[^/]+)?$/;
 const KNOWLEDGE_BODY_BYTES = 25 * 1024 * 1024 + 64 * 1024;
@@ -142,6 +145,9 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
     if (c.req.method === 'POST' && c.req.path === LANDING_GENERATE_PATH) {
       return knowledgeBodyLimit(c, next);
     }
+    if (c.req.method === 'POST' && c.req.path === CLAUDE_VIDEO_EXPORT_PATH) {
+      return knowledgeBodyLimit(c, next);
+    }
     if (c.req.method === 'POST' && c.req.path === OPS_RESTORE_PATH) {
       return backupRestoreBodyLimit(c, next);
     }
@@ -156,12 +162,17 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
       ((c.req.method === 'POST' || c.req.method === 'PATCH') &&
         (STUDIO_LANDING_WRITE_PATH.test(c.req.path) || MACRO_DOC_PATH.test(c.req.path))) ||
       (c.req.method === 'POST' &&
-        (c.req.path === AI_COMPLETE_PATH || c.req.path === AI_GENERATE_PATH))
+        (c.req.path === AI_COMPLETE_PATH ||
+          c.req.path === AI_GENERATE_PATH ||
+          c.req.path === CLAUDE_STORYBOARD_PATH))
     ) {
       return uploadCompleteBodyLimit(c, next);
     }
     return jsonBodyLimit(c, next);
   });
+  app.use('/mcp', (c, next) =>
+    c.req.method === 'POST' ? knowledgeBodyLimit(c, next) : next(),
+  );
   const session = loadSession(deps);
   app.use('/api/*', (c, next) => (isPlayPath(c.req.path) ? next() : session(c, next)));
   // Every admin route, present and future, requires the admin role before its handler runs.
@@ -221,6 +232,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
   app.route('/', shareRoutes(deps));
   app.route('/', documentRoutes(deps));
   app.route('/', dealRoomRoutes(deps));
+  app.route('/', claudeMcpRoutes(deps));
   app.route('/', gtmV2ProxyRoutes(deps));
   app.route('/', linkedinBridgePublicRoutes(deps));
   app.route('/', platformRoutes(deps));

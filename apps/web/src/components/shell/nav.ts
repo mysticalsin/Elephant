@@ -341,6 +341,13 @@ export function unifiedSidebarFor(
             section: 'gtm.agent' as Section,
             splitRoute: '/gtm/agent',
           },
+          {
+            to: '/claude',
+            label: 'Claude Studio',
+            icon: Sparkles,
+            section: 'gtm.agent' as Section,
+            splitRoute: '/claude',
+          },
         ] satisfies SidebarEntry[]
       ).filter(allow)
     : [];

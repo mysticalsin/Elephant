@@ -27,6 +27,12 @@ const SCAN_RULES = [
     pattern: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}\b/g,
   },
   {
+    id: 'secret:anthropic_api_key',
+    category: 'secret',
+    redact: true,
+    pattern: /\bsk-ant-api[A-Za-z0-9_-]{12,}\b/g,
+  },
+  {
     id: 'secret:stripe_live_key',
     category: 'secret',
     redact: true,
@@ -55,6 +61,12 @@ const SCAN_RULES = [
     category: 'secret',
     redact: true,
     pattern: /\belbr_[A-Za-z0-9_-]{20,}\b/g,
+  },
+  {
+    id: 'secret:elephant_mcp_token',
+    category: 'secret',
+    redact: true,
+    pattern: /\belmcp_(?:(?:pat|rt)_)?[A-Za-z0-9_-]{16,}\b/g,
   },
   {
     id: 'secret:elephant_passcode',

@@ -334,6 +334,19 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       });
     }
 
+    if (gtmRuntime && hasSection(sections, 'gtm.agent')) {
+      quickActions.push({
+        id: 'action-claude-studio',
+        group: 'Quick Actions',
+        label: 'Claude Studio & Video Lab',
+        subtitle: 'Connect Claude via OAuth 2.1 MCP and generate studio proof videos',
+        shortcut: 'G U',
+        keywords: 'claude studio video lab mcp oauth connector storyboard generate',
+        to: '/claude',
+        icon: Sparkles,
+      });
+    }
+
     if (hasSection(sections, 'gtm.inbox')) {
       quickActions.push({
         id: 'action-inbox',

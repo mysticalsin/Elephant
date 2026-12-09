@@ -29,7 +29,7 @@ export const TabsTrigger = forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cn(
-        'inline-flex h-7 items-center justify-center whitespace-nowrap rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground transition-[background-color,color,box-shadow] duration-150 ease-standard hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-card data-[state=active]:text-heading data-[state=active]:shadow-[0_1px_2px_rgba(28,25,20,0.06)]',
+        'inline-flex h-7 items-center justify-center whitespace-nowrap rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground transition-[background-color,color,box-shadow,transform] duration-150 ease-luxury active:scale-[0.97] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-card data-[state=active]:text-heading data-[state=active]:shadow-[0_1px_2px_rgba(28,25,20,0.06)]',
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ export const TabsContent = forwardRef<
     <TabsPrimitive.Content
       ref={ref}
       className={cn(
-        'mt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring',
+        'studio-enter mt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring',
         className,
       )}
       {...props}

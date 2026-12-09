@@ -13,6 +13,7 @@ import {
 import { Fragment, useEffect, useId, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { Lockup, Logo } from '@/components/brand/Logo';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
@@ -59,7 +60,7 @@ function PinnedSection({
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
-                    'flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] transition-[background-color,color,box-shadow] duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    'studio-press flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     isActive
                       ? 'bg-card font-medium text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
                       : 'text-[var(--text-2)] hover:bg-[var(--surface-3)] hover:text-heading',
@@ -94,18 +95,19 @@ function PinnedSection({
                   </>
                 )}
               </NavLink>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  togglePinRoute(to);
-                }}
-                title={`Unpin ${label}`}
-                aria-label={`Unpin ${label}`}
-                className="pointer-events-none absolute right-1 inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-[var(--studio-amber)] opacity-0 shadow-xs transition-opacity hover:border-border-strong hover:text-heading group-hover/pin:pointer-events-auto group-hover/pin:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
-              >
-                <Star className="size-3 fill-current" aria-hidden="true" />
-              </button>
+              <StudioTooltip content={`Unpin ${label}`} side="right">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    togglePinRoute(to);
+                  }}
+                  aria-label={`Unpin ${label}`}
+                  className="studio-press pointer-events-none absolute right-1 inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-[var(--studio-amber)] opacity-0 shadow-xs hover:border-border-strong hover:text-heading group-hover/pin:pointer-events-auto group-hover/pin:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
+                >
+                  <Star className="size-3 fill-current" aria-hidden="true" />
+                </button>
+              </StudioTooltip>
             </li>
           );
         })}
@@ -143,7 +145,7 @@ function ExpandedNavList({
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  'flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] transition-[background-color,color,box-shadow] duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  'studio-press flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   isActive
                     ? 'bg-card font-medium text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
                     : 'text-[var(--text-2)] hover:bg-[var(--surface-3)] hover:text-heading',
@@ -182,41 +184,46 @@ function ExpandedNavList({
             {hasHoverActions ? (
               <div className="pointer-events-none absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
                 {pinnable ? (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      togglePinRoute(to);
-                    }}
-                    title={pinned ? `Unpin ${label}` : `Pin ${label} to favorites`}
-                    aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
-                    aria-pressed={pinned}
-                    className={cn(
-                      'inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card shadow-xs transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]',
-                      pinned
-                        ? 'text-[var(--studio-amber)] hover:text-heading'
-                        : 'text-muted-foreground hover:text-heading',
-                    )}
+                  <StudioTooltip
+                    content={pinned ? `Unpin ${label}` : `Pin ${label} to favorites`}
+                    side="top"
                   >
-                    <Star
-                      className={cn('size-3', pinned && 'fill-current')}
-                      aria-hidden="true"
-                    />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        togglePinRoute(to);
+                      }}
+                      aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+                      aria-pressed={pinned}
+                      className={cn(
+                        'studio-press inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card shadow-xs hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]',
+                        pinned
+                          ? 'text-[var(--studio-amber)] hover:text-heading'
+                          : 'text-muted-foreground hover:text-heading',
+                      )}
+                    >
+                      <Star
+                        className={cn('size-3', pinned && 'fill-current')}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </StudioTooltip>
                 ) : null}
                 {splitRoute ? (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openSplit(splitRoute);
-                    }}
-                    title={`Open ${label} in split view`}
-                    aria-label={`Open ${label} in split view`}
-                    className="inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
-                  >
-                    <Columns2 className="size-3" aria-hidden="true" />
-                  </button>
+                  <StudioTooltip content={`Open ${label} in split view`} side="top">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openSplit(splitRoute);
+                      }}
+                      aria-label={`Open ${label} in split view`}
+                      className="studio-press inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground shadow-xs hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
+                    >
+                      <Columns2 className="size-3" aria-hidden="true" />
+                    </button>
+                  </StudioTooltip>
                 ) : null}
               </div>
             ) : null}
@@ -296,7 +303,7 @@ function CollapsibleSettingsSection({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setUserToggled(!open)}
-        className="flex h-7 w-full items-center justify-between rounded-[6px] px-2 text-left transition-colors hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="studio-press flex h-7 w-full items-center justify-between rounded-[6px] px-2 text-left hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
           <Settings2 className="size-3" aria-hidden="true" />
@@ -368,15 +375,16 @@ function CollapsedSidebarView({
     <div className="flex h-full min-h-0 flex-col items-center bg-surface-side">
       {/* Compact Elephant Mark */}
       <div className="flex h-[var(--topbar-h)] shrink-0 items-center justify-center px-1.5">
-        <Link
-          to="/"
-          onClick={onNavigate}
-          title="Elephant"
-          aria-label="Elephant home"
-          className="inline-flex size-8 items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <Logo decorative className="size-5" />
-        </Link>
+        <StudioTooltip content="Elephant Home" side="right">
+          <Link
+            to="/"
+            onClick={onNavigate}
+            aria-label="Elephant home"
+            className="studio-press inline-flex size-8 items-center justify-center rounded-[6px] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Logo decorative className="size-5" />
+          </Link>
+        </StudioTooltip>
       </div>
 
       <div className="h-px w-6 shrink-0 bg-border" aria-hidden="true" />
@@ -397,31 +405,32 @@ function CollapsedSidebarView({
                 const hasBadge = typeof count === 'number' && count > 0;
                 return (
                   <li key={to} className="relative flex w-full items-center justify-center">
-                    <NavLink
-                      to={to}
-                      end={end ?? false}
-                      onClick={onNavigate}
-                      title={hasBadge ? `${label} (${count})` : label}
-                      aria-label={label}
-                      className={({ isActive }) =>
-                        cn(
-                          'relative inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] transition-[background-color,color,box-shadow] duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                          isActive
-                            ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
-                            : 'text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading',
-                        )
-                      }
-                    >
-                      <Icon className="size-[16px]" aria-hidden="true" />
-                      {hasBadge ? (
-                        <span
-                          data-unread-dot="true"
-                          data-badge-count={count}
-                          aria-hidden="true"
-                          className="absolute right-1 top-1 size-1.5 rounded-full bg-primary ring-2 ring-surface-side"
-                        />
-                      ) : null}
-                    </NavLink>
+                    <StudioTooltip content={hasBadge ? `${label} (${count})` : label} side="right">
+                      <NavLink
+                        to={to}
+                        end={end ?? false}
+                        onClick={onNavigate}
+                        aria-label={label}
+                        className={({ isActive }) =>
+                          cn(
+                            'studio-press relative inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            isActive
+                              ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
+                              : 'text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading',
+                          )
+                        }
+                      >
+                        <Icon className="size-[16px]" aria-hidden="true" />
+                        {hasBadge ? (
+                          <span
+                            data-unread-dot="true"
+                            data-badge-count={count}
+                            aria-hidden="true"
+                            className="absolute right-1 top-1 size-1.5 rounded-full bg-primary ring-2 ring-surface-side"
+                          />
+                        ) : null}
+                      </NavLink>
+                    </StudioTooltip>
                   </li>
                 );
               })}
@@ -433,32 +442,34 @@ function CollapsedSidebarView({
       {/* Bottom Controls: Settings Gear + Expand Toggle */}
       <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-border py-2">
         {showSettingsGroup ? (
-          <Link
-            to={settingsHref}
-            onClick={onNavigate}
-            title={settingsTitle}
-            aria-label={settingsTitle}
-            className={cn(
-              'inline-flex size-8 items-center justify-center rounded-[6px] transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-              settingsContainsActive
-                ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
-                : 'text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading',
-            )}
-          >
-            <Settings className="size-[16px]" aria-hidden="true" />
-          </Link>
+          <StudioTooltip content={settingsTitle} side="right">
+            <Link
+              to={settingsHref}
+              onClick={onNavigate}
+              aria-label={settingsTitle}
+              className={cn(
+                'studio-press inline-flex size-8 items-center justify-center rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                settingsContainsActive
+                  ? 'bg-card text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
+                  : 'text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading',
+              )}
+            >
+              <Settings className="size-[16px]" aria-hidden="true" />
+            </Link>
+          </StudioTooltip>
         ) : null}
 
         {allowCollapse ? (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title="Expand sidebar (Cmd+.)"
-            aria-label="Expand sidebar menu"
-            className="inline-flex size-8 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <PanelLeftOpen className="size-[16px]" aria-hidden="true" />
-          </button>
+          <StudioTooltip content="Expand sidebar" shortcut="⌘." side="right">
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Expand sidebar menu"
+              className="studio-press inline-flex size-8 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <PanelLeftOpen className="size-[16px]" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
         ) : null}
       </div>
     </div>
@@ -561,7 +572,7 @@ export function SidebarContent({
           to="/"
           onClick={onNavigate}
           aria-label="Elephant home"
-          className="inline-flex min-w-0 items-center gap-2 rounded-[6px] px-1.5 py-1 transition-colors hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="studio-press inline-flex min-w-0 items-center gap-2 rounded-[6px] px-1.5 py-1 hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <Lockup />
           {sidebarNav.hasAnyGtm ? (
@@ -571,15 +582,16 @@ export function SidebarContent({
           ) : null}
         </Link>
         {allowCollapse ? (
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            title="Collapse sidebar (Cmd+.)"
-            aria-label="Collapse navigation"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <PanelLeftClose className="size-4" aria-hidden="true" />
-          </button>
+          <StudioTooltip content="Collapse sidebar" shortcut="⌘." side="right">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Collapse navigation"
+              className="studio-press inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <PanelLeftClose className="size-4" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
         ) : null}
       </div>
 
@@ -628,32 +640,34 @@ export function SidebarContent({
       {/* Calm Hairline Bottom Utility Footer */}
       <div className="shrink-0 border-t border-border bg-surface-side px-2.5 py-2">
         <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate?.();
-              setPaletteOpen(true);
-            }}
-            title="Command palette (Cmd+K)"
-            aria-label="Open command palette"
-            className="inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] transition-colors hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <span className="truncate">Command</span>
-            <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">⌘K</kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate?.();
-              setShortcutsOpen(true);
-            }}
-            title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
-            className="inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] transition-colors hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <span className="truncate">Shortcuts</span>
-            <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">?</kbd>
-          </button>
+          <StudioTooltip content="Command palette" shortcut="⌘K" side="top">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate?.();
+                setPaletteOpen(true);
+              }}
+              aria-label="Open command palette"
+              className="studio-press inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span className="truncate">Command</span>
+              <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">⌘K</kbd>
+            </button>
+          </StudioTooltip>
+          <StudioTooltip content="Keyboard shortcuts" shortcut="?" side="top">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate?.();
+                setShortcutsOpen(true);
+              }}
+              aria-label="Keyboard shortcuts"
+              className="studio-press inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span className="truncate">Shortcuts</span>
+              <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">?</kbd>
+            </button>
+          </StudioTooltip>
         </div>
       </div>
     </div>

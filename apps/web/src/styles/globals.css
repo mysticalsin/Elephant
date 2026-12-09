@@ -161,6 +161,7 @@
 
 @layer base {
   html {
+    interpolate-size: allow-keywords;
     scrollbar-gutter: stable;
     font-family: var(--font-sans);
     background: var(--background);
@@ -170,6 +171,14 @@
   }
   html.vx-scroll-locked {
     overflow: hidden;
+  }
+  /* Rule 7: Instantly disable all transitions while light/dark/accent/density switches */
+  .theme-switching,
+  .theme-switching *,
+  .theme-switching *::before,
+  .theme-switching *::after {
+    transition: none !important;
+    animation: none !important;
   }
   body {
     min-height: 100dvh;
@@ -238,7 +247,7 @@
   }
 }
 
-/* Radix open/close motion: 150-250 ms ease-out. */
+/* Rule 1 (Entrances): Always start from scale(0.97) + opacity 0 -> scale(1) + opacity 1 (280-340ms luxury ease-out). */
 @keyframes vx-fade-in {
   from {
     opacity: 0;
@@ -249,48 +258,78 @@
     opacity: 0;
   }
 }
+@keyframes studio-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 @keyframes vx-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes vx-pop-out {
   to {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: scale(0.97);
   }
 }
 @keyframes vx-slide-left-in {
   from {
-    transform: translateX(-100%);
+    opacity: 0;
+    transform: translateX(-100%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
   }
 }
 @keyframes vx-slide-left-out {
   to {
-    transform: translateX(-100%);
+    opacity: 0;
+    transform: translateX(-100%) scale(0.97);
   }
 }
 @keyframes vx-slide-right-in {
   from {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(100%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
   }
 }
 @keyframes vx-slide-right-out {
   to {
-    transform: translateX(100%);
+    opacity: 0;
+    transform: translateX(100%) scale(0.97);
   }
 }
 @keyframes vx-toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 @keyframes vx-toast-out {
   to {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px) scale(0.97);
   }
 }
 @keyframes vx-shimmer {
@@ -309,54 +348,127 @@
 @keyframes vx-rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
+/* Rule 3 (Error states): exact translateX 0 -> -10 -> 10 -> -6 -> 6 -> -3 -> 0 over 360ms */
 @keyframes vx-shake {
-  20%,
-  60% {
-    transform: translateX(-5px);
+  0% {
+    transform: translateX(0);
   }
-  40%,
-  80% {
-    transform: translateX(5px);
+  16% {
+    transform: translateX(-10px);
+  }
+  33% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-6px);
+  }
+  66% {
+    transform: translateX(6px);
+  }
+  83% {
+    transform: translateX(-3px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes studio-error-shake {
+  0% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-10px);
+  }
+  33% {
+    transform: translateX(10px);
+  }
+  50% {
+    transform: translateX(-6px);
+  }
+  66% {
+    transform: translateX(6px);
+  }
+  83% {
+    transform: translateX(-3px);
+  }
+  100% {
+    transform: translateX(0);
   }
 }
 
 @layer components {
   .el-mark:hover .el-mark-dot,
   .el-lockup:hover .el-mark-dot {
-    animation: el-drop-rise 520ms var(--ease-out-soft);
+    animation: el-drop-rise 520ms var(--ease-luxury);
+  }
+  .studio-enter {
+    animation: studio-enter var(--dur-enter) var(--ease-luxury) both;
+  }
+  /* Rule 2 (Press / Active feedback): tactile scale to 0.97 (or 0.96 for larger controls) over 150ms */
+  .studio-press {
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      background-color 150ms var(--ease-luxury),
+      border-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury);
+    will-change: transform;
+  }
+  .studio-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .studio-press-lg {
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      background-color 150ms var(--ease-luxury),
+      border-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury);
+    will-change: transform;
+  }
+  .studio-press-lg:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  /* Rule 5 (Height / Accordion): smooth height: auto where CSS transitions are driven directly */
+  .studio-disclosure {
+    interpolate-size: allow-keywords;
   }
   .vx-overlay[data-state='open'] {
-    animation: vx-fade-in 200ms var(--ease-out-soft);
+    animation: vx-fade-in 260ms var(--ease-luxury);
   }
   .vx-overlay[data-state='closed'] {
-    animation: vx-fade-out 150ms ease-out;
+    animation: vx-fade-out 180ms var(--ease-luxury);
   }
   .vx-pop[data-state='open'] {
-    animation: vx-pop-in 160ms var(--ease-out-soft);
+    animation: vx-pop-in 300ms var(--ease-luxury);
   }
   .vx-pop[data-state='closed'] {
-    animation: vx-pop-out 120ms ease-out;
+    animation: vx-pop-out 180ms var(--ease-luxury);
   }
   .vx-sheet-left[data-state='open'] {
-    animation: vx-slide-left-in 220ms var(--ease-out-soft);
+    animation: vx-slide-left-in 310ms var(--ease-luxury);
   }
   .vx-sheet-left[data-state='closed'] {
-    animation: vx-slide-left-out 160ms ease-out;
+    animation: vx-slide-left-out 210ms var(--ease-luxury);
   }
   .vx-sheet-right[data-state='open'] {
-    animation: vx-slide-right-in 220ms var(--ease-out-soft);
+    animation: vx-slide-right-in 310ms var(--ease-luxury);
   }
   .vx-sheet-right[data-state='closed'] {
-    animation: vx-slide-right-out 160ms ease-out;
+    animation: vx-slide-right-out 210ms var(--ease-luxury);
   }
   .vx-toast[data-state='open'] {
-    animation: vx-toast-in 200ms var(--ease-out-soft);
+    animation: vx-toast-in 300ms var(--ease-luxury);
   }
   .vx-toast[data-state='closed'] {
-    animation: vx-toast-out 150ms ease-out;
+    animation: vx-toast-out 180ms var(--ease-luxury);
   }
   .vx-indeterminate {
     animation: vx-slide 1.4s ease-in-out infinite;
@@ -372,10 +484,11 @@
     animation: vx-shimmer 1.6s linear infinite;
   }
   .vx-rise {
-    animation: vx-rise 420ms var(--ease-out-soft) both;
+    animation: vx-rise 320ms var(--ease-luxury) both;
   }
-  .vx-shake {
-    animation: vx-shake 320ms ease-in-out;
+  .vx-shake,
+  .studio-error-shake {
+    animation: studio-error-shake var(--dur-shake) var(--ease-shake);
   }
 
   /* ========================================================================
@@ -405,7 +518,13 @@
     flex-direction: column;
     gap: 6px;
     text-align: left;
-    transition: background-color 140ms var(--ease-standard);
+    transition:
+      background-color 150ms var(--ease-luxury),
+      transform var(--dur-press) var(--ease-press);
+    will-change: transform;
+  }
+  .studio-stat:active {
+    transform: scale(0.985);
   }
   .studio-stat + .studio-stat {
     border-left: 1px solid var(--border);
@@ -496,9 +615,14 @@
     font-weight: 500;
     color: var(--text-2);
     transition:
-      background-color 140ms var(--ease-standard),
-      color 140ms var(--ease-standard),
-      box-shadow 140ms var(--ease-standard);
+      background-color 150ms var(--ease-luxury),
+      color 150ms var(--ease-luxury),
+      box-shadow 150ms var(--ease-luxury),
+      transform var(--dur-press) var(--ease-press);
+    will-change: transform;
+  }
+  .studio-seg-btn:active {
+    transform: scale(0.97);
   }
   .studio-seg-btn:hover {
     color: var(--foreground);
@@ -653,11 +777,11 @@ html:has(.vx-full-surface) {
 @keyframes studioDrawerIn {
   from {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translateX(18px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translateX(0) scale(1);
   }
 }
 
@@ -670,7 +794,7 @@ html:has(.vx-full-surface) {
     justify-content: flex-end;
     background: var(--overlay);
     backdrop-filter: blur(2px);
-    animation: studioFadeIn 160ms var(--ease-standard) both;
+    animation: studioFadeIn 240ms var(--ease-luxury) both;
   }
 
   .studio-drawer {
@@ -684,7 +808,7 @@ html:has(.vx-full-surface) {
     color: var(--card-foreground);
     border-left: 1px solid var(--border);
     box-shadow: var(--shadow-pop);
-    animation: studioDrawerIn 210ms var(--ease-standard) both;
+    animation: studioDrawerIn var(--dur-enter) var(--ease-luxury) both;
   }
 
   .studio-drawer-h {

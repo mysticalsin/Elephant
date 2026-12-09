@@ -16,6 +16,7 @@ import { Lockup } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
+import { ErrorShakeField } from '@/components/ui/motion-primitives';
 import { api, ApiError } from '@/lib/api';
 import { sectionsOf, useMe, type StaffUser } from '@/lib/auth';
 import { initialsOf } from '@/lib/format';
@@ -110,6 +111,7 @@ function InlinePasscodeSignIn() {
   const [passcode, setPasscode] = useState('');
   const [showCode, setShowCode] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [shakeCount, setShakeCount] = useState(0);
 
   const verify = useMutation({
     mutationFn: (body: { email: string; passcode: string }) =>
@@ -121,6 +123,7 @@ function InlinePasscodeSignIn() {
       queryClient.setQueryData(ME_KEY, { ...user, sections: sectionsOf(user) });
       void queryClient.invalidateQueries({ queryKey: ME_KEY });
     },
+    onError: () => setShakeCount((n) => n + 1),
   });
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -129,15 +132,19 @@ function InlinePasscodeSignIn() {
     const trimmedCode = passcode.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setValidationError('Enter a valid Elephant work email address.');
+      setShakeCount((n) => n + 1);
       return;
     }
     if (!trimmedCode) {
       setValidationError('Enter your Elephant access code.');
+      setShakeCount((n) => n + 1);
       return;
     }
     setValidationError(null);
     verify.mutate({ email: trimmedEmail, passcode: trimmedCode });
   };
+
+  const hasError = Boolean(validationError || verify.isError);
 
   return (
     <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 gap-4">
@@ -154,55 +161,59 @@ function InlinePasscodeSignIn() {
         </p>
       </div>
 
-      <div>
-        <Label htmlFor="oauth-email" className="mb-1.5 text-[12.5px] font-medium text-heading">
-          Email
-        </Label>
-        <Input
-          id="oauth-email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="founder@company.com"
-          className="h-9 rounded-[6px] px-3 text-[13.5px]"
-        />
-      </div>
-
-      <div>
-        <Label htmlFor="oauth-passcode" className="mb-1.5 text-[12.5px] font-medium text-heading">
-          Access code
-        </Label>
-        <div className="relative">
+      <ErrorShakeField shakeKey={shakeCount} invalid={hasError} className="grid gap-4 p-0.5">
+        <div>
+          <Label htmlFor="oauth-email" className="mb-1.5 text-[12.5px] font-medium text-heading">
+            Email
+          </Label>
           <Input
-            id="oauth-passcode"
-            type={showCode ? 'text' : 'password'}
-            autoComplete="current-password"
+            id="oauth-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
             autoCapitalize="none"
             spellCheck={false}
-            value={passcode}
-            onChange={(e) => setPasscode(e.target.value)}
-            placeholder="Enter your access code"
-            className="h-9 rounded-[6px] pl-3 pr-9 text-[13.5px]"
+            autoFocus
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={hasError ? true : undefined}
+            placeholder="founder@company.com"
+            className="h-9 rounded-[6px] px-3 text-[13.5px]"
           />
-          <button
-            type="button"
-            onClick={() => setShowCode((prev) => !prev)}
-            aria-label={showCode ? 'Hide access code' : 'Show access code'}
-            className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {showCode ? (
-              <EyeOff className="size-3.5" aria-hidden="true" />
-            ) : (
-              <Eye className="size-3.5" aria-hidden="true" />
-            )}
-          </button>
         </div>
-      </div>
+
+        <div>
+          <Label htmlFor="oauth-passcode" className="mb-1.5 text-[12.5px] font-medium text-heading">
+            Access code
+          </Label>
+          <div className="relative">
+            <Input
+              id="oauth-passcode"
+              type={showCode ? 'text' : 'password'}
+              autoComplete="current-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={passcode}
+              onChange={(e) => setPasscode(e.target.value)}
+              aria-invalid={hasError ? true : undefined}
+              placeholder="Enter your access code"
+              className="h-9 rounded-[6px] pl-3 pr-9 text-[13.5px]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCode((prev) => !prev)}
+              aria-label={showCode ? 'Hide access code' : 'Show access code'}
+              className="studio-press absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {showCode ? (
+                <EyeOff className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Eye className="size-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+      </ErrorShakeField>
 
       {validationError ? (
         <p

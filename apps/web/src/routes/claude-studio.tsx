@@ -38,7 +38,13 @@ import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
+import {
+  DirectionalView,
+  ErrorShakeField,
+  SmoothDisclosure,
+} from '@/components/ui/motion-primitives';
 import { toast } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { api, ApiError } from '@/lib/api';
 import {
   createStarterStoryboard,
@@ -59,6 +65,7 @@ import { useEventsList } from '@/lib/events-api';
 import { formatBytes, formatDateTime, formatDuration, formatNumber, formatRelative } from '@/lib/format';
 import { useGtmCompanies, useGtmPipelineBoard, useGtmPipelines } from '@/lib/gtm-v2';
 import { useVideoList } from '@/lib/library';
+import { computeTravelDirection, type TravelDirection } from '@/lib/motion';
 
 // ---------------------------------------------------------------------------
 // API Contract Types (matching Track 1 backend)
@@ -389,8 +396,22 @@ export default function ClaudeStudioPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseTab(searchParams.get('tab'));
+  const orderedTabs: readonly StudioTab[] = useMemo(() => ['video', 'connect', 'tools'], []);
+  const [tabDirection, setTabDirection] = useState<TravelDirection>(1);
+  const prevTabRef = useRef<StudioTab>(activeTab);
+
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      setTabDirection(computeTravelDirection(orderedTabs, prevTabRef.current, activeTab));
+      prevTabRef.current = activeTab;
+    }
+  }, [activeTab, orderedTabs]);
 
   const setTab = (next: StudioTab) => {
+    if (next !== activeTab) {
+      setTabDirection(computeTravelDirection(orderedTabs, activeTab, next));
+      prevTabRef.current = next;
+    }
     setSearchParams(
       (prev) => {
         const updated = new URLSearchParams(prev);
@@ -464,6 +485,8 @@ export default function ClaudeStudioPage() {
   const [prompt, setPrompt] = useState(
     'Create a 24s executive proof video for Northwind Cloud showing how Rain and Elephant accelerate enterprise evaluations with verified buyer screenings, watch-time telemetry, and founder-governed outreach.',
   );
+  const [promptError, setPromptError] = useState<string | null>(null);
+  const [promptShakeKey, setPromptShakeKey] = useState(0);
   const [selectedContextValue, setSelectedContextValue] = useState('');
   const [linkedDealId, setLinkedDealId] = useState<string | undefined>(undefined);
   const [linkedEventId, setLinkedEventId] = useState<string | undefined>(undefined);
@@ -473,6 +496,7 @@ export default function ClaudeStudioPage() {
 
   // Live Canvas preview playback state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [timeMs, setTimeMs] = useState(0);
   const timeMsRef = useRef(0);
@@ -499,14 +523,14 @@ export default function ClaudeStudioPage() {
     }
   }, [totalDurationMs]);
 
-  // Render canvas whenever storyboard or playhead updates
+  // Render canvas whenever storyboard, playhead, or mounted canvas node updates
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = canvasEl ?? canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     renderStoryboardFrame(ctx, storyboard, timeMs, canvasDims.width, canvasDims.height);
-  }, [storyboard, timeMs, canvasDims.width, canvasDims.height, activeTab]);
+  }, [storyboard, timeMs, canvasDims.width, canvasDims.height, activeTab, canvasEl]);
 
   // Smooth requestAnimationFrame preview loop when playing on Video tab
   useEffect(() => {
@@ -551,7 +575,7 @@ export default function ClaudeStudioPage() {
       api<GenerateStoryboardResponse>('/api/v2/gtm/claude/videos/storyboard', {
         method: 'POST',
         body: {
-          prompt: prompt.trim() || `Create an executive proof video for ${storyboard.customerName || 'our customer'}`,
+          prompt: prompt.trim(),
           ...(storyboard.customerName ? { customerName: storyboard.customerName } : {}),
           ...(linkedDealId ? { dealId: linkedDealId } : {}),
           ...(linkedEventId ? { eventId: linkedEventId } : {}),
@@ -572,6 +596,7 @@ export default function ClaudeStudioPage() {
       setIsPlaying(true);
       setExportResult(null);
       setExportError(null);
+      setPromptError(null);
       toast.success({
         title: 'Storyboard generated',
         description: `${normalized.scenes.length} scenes created via ${res.engine || 'Elephant AI'}.`,
@@ -579,12 +604,26 @@ export default function ClaudeStudioPage() {
       void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
     },
     onError: (err) => {
+      const msg = parseErrorMessage(err, 'Check your prompt and try again.');
+      setPromptError(msg);
+      setPromptShakeKey((k) => k + 1);
       toast.error({
         title: 'Could not generate storyboard',
-        description: parseErrorMessage(err, 'Check your prompt and try again.'),
+        description: msg,
       });
     },
   });
+
+  const handleGenerateStoryboard = () => {
+    if (!prompt.trim()) {
+      setPromptError('Enter a creative brief describing your buyer, proof metrics, and story arc.');
+      setPromptShakeKey((k) => k + 1);
+      toast.error({ title: 'Enter a creative brief first' });
+      return;
+    }
+    setPromptError(null);
+    generateStoryboard.mutate();
+  };
 
   // Live context grounding handler
   const handleSelectContext = (value: string) => {
@@ -611,6 +650,7 @@ export default function ClaudeStudioPage() {
         setPrompt(
           `Create a ${targetDurationSec}s executive proof video for ${customer} supporting deal "${deal.title}" (stage: ${deal.stage}). Emphasize verified enterprise impact, fast onboarding, and tracked screening next steps.`,
         );
+        setPromptError(null);
       }
     } else if (kind === 'company') {
       const company = companiesQuery.data?.find((c) => c.id === id);
@@ -625,6 +665,7 @@ export default function ClaudeStudioPage() {
         setPrompt(
           `Create a ${targetDurationSec}s tailored proof video for ${company.name} (${company.industry || 'Enterprise'}, ${company.country_code || 'EU'}). Show how Rain and Elephant deliver board-ready customer proof and governed GTM velocity.`,
         );
+        setPromptError(null);
       }
     } else if (kind === 'event') {
       const ev = eventsQuery.data?.items.find((item) => item.id === id);
@@ -639,6 +680,7 @@ export default function ClaudeStudioPage() {
         setPrompt(
           `Create a ${targetDurationSec}s event briefing video for ${ev.name} in ${ev.city} (${ev.start_date}). Highlight Rain live sessions, executive proof rooms, and private 1-on-1 meeting invitations.`,
         );
+        setPromptError(null);
       }
     }
   };
@@ -657,6 +699,7 @@ export default function ClaudeStudioPage() {
     );
     setTargetDurationSec(preset.durationSec);
     setPrompt(preset.prompt);
+    setPromptError(null);
     setStoryboard((prev) => ({
       ...prev,
       customerName: preset.customerName,
@@ -876,6 +919,8 @@ export default function ClaudeStudioPage() {
   });
 
   const [tokenLabel, setTokenLabel] = useState('');
+  const [tokenLabelInvalid, setTokenLabelInvalid] = useState(false);
+  const [tokenLabelShakeKey, setTokenLabelShakeKey] = useState(0);
   const [mintedToken, setMintedToken] = useState<CreateTokenResponse | null>(null);
   const createTokenMutation = useMutation({
     mutationFn: (label: string) =>
@@ -886,10 +931,13 @@ export default function ClaudeStudioPage() {
     onSuccess: (res) => {
       setMintedToken(res);
       setTokenLabel('');
+      setTokenLabelInvalid(false);
       toast.success({ title: 'Personal access token minted' });
       void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
     },
     onError: (err) => {
+      setTokenLabelInvalid(true);
+      setTokenLabelShakeKey((k) => k + 1);
       toast.error({
         title: 'Could not create token',
         description: parseErrorMessage(err, 'Try again.'),
@@ -915,6 +963,8 @@ export default function ClaudeStudioPage() {
   });
 
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiKeyInvalid, setApiKeyInvalid] = useState(false);
+  const [apiKeyShakeKey, setApiKeyShakeKey] = useState(0);
   const [showApiKey, setShowApiKey] = useState(false);
   const [selectedModel, setSelectedModel] = useState<string>('claude-sonnet-4-20250514');
   const [apiKeyNote, setApiKeyNote] = useState<{ verified: boolean; text: string } | null>(null);
@@ -933,6 +983,7 @@ export default function ClaudeStudioPage() {
       }),
     onSuccess: (res) => {
       setApiKeyInput('');
+      setApiKeyInvalid(false);
       setApiKeyNote({
         verified: res.verified,
         text:
@@ -948,6 +999,8 @@ export default function ClaudeStudioPage() {
     },
     onError: (err) => {
       const msg = parseErrorMessage(err, 'Could not verify API key.');
+      setApiKeyInvalid(true);
+      setApiKeyShakeKey((k) => k + 1);
       setApiKeyNote({ verified: false, text: msg });
       toast.error({ title: 'API key error', description: msg });
     },
@@ -957,6 +1010,7 @@ export default function ClaudeStudioPage() {
     mutationFn: () => api<{ ok: true }>('/api/v2/gtm/claude/api-key', { method: 'DELETE' }),
     onSuccess: () => {
       setApiKeyNote(null);
+      setApiKeyInvalid(false);
       toast.success({ title: 'API key removed', description: 'Switched back to Built-in Cloud AI.' });
       void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
     },
@@ -972,19 +1026,31 @@ export default function ClaudeStudioPage() {
     event.preventDefault();
     const trimmed = tokenLabel.trim();
     if (!trimmed) {
+      setTokenLabelInvalid(true);
+      setTokenLabelShakeKey((k) => k + 1);
       toast.error({ title: 'Enter a label for this token' });
       return;
     }
+    setTokenLabelInvalid(false);
     createTokenMutation.mutate(trimmed);
   };
 
   const handleSaveApiKeySubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      toast.error({ title: 'Paste your Anthropic API key first' });
+    if (!trimmed || trimmed.length < 10) {
+      const msg = !trimmed
+        ? 'Paste your Anthropic API key first.'
+        : 'Enter a valid Anthropic API key (for example, sk-ant-api03-...).';
+      setApiKeyInvalid(true);
+      setApiKeyShakeKey((k) => k + 1);
+      setApiKeyNote({ verified: false, text: msg });
+      toast.error({
+        title: !trimmed ? 'Paste your Anthropic API key first' : 'Invalid Anthropic API key',
+      });
       return;
     }
+    setApiKeyInvalid(false);
     saveApiKeyMutation.mutate({ apiKey: trimmed, model: selectedModel });
   };
 
@@ -1033,24 +1099,28 @@ export default function ClaudeStudioPage() {
         description="Render executive HD proof videos directly into Elephant Storage and connect Claude.ai, Claude Desktop, or Claude Code over native OAuth 2.1 MCP."
         actions={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={statusQuery.isFetching}
-              onClick={() => {
-                void statusQuery.refetch();
-                void videosQuery.refetch();
-              }}
-            >
-              {!statusQuery.isFetching ? <RefreshCw aria-hidden="true" /> : null}
-              Refresh
-            </Button>
-            <Button asChild variant="secondary" size="sm">
-              <Link to="/library">
-                <Film aria-hidden="true" />
-                Videos Library
-              </Link>
-            </Button>
+            <StudioTooltip content="Refresh Claude sessions & videos" side="bottom">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={statusQuery.isFetching}
+                onClick={() => {
+                  void statusQuery.refetch();
+                  void videosQuery.refetch();
+                }}
+              >
+                {!statusQuery.isFetching ? <RefreshCw aria-hidden="true" /> : null}
+                Refresh
+              </Button>
+            </StudioTooltip>
+            <StudioTooltip content="Open Elephant Videos library" side="bottom">
+              <Button asChild variant="secondary" size="sm">
+                <Link to="/library">
+                  <Film aria-hidden="true" />
+                  Videos Library
+                </Link>
+              </Button>
+            </StudioTooltip>
           </>
         }
       />
@@ -1128,7 +1198,7 @@ export default function ClaudeStudioPage() {
             role="tab"
             aria-selected={activeTab === 'video'}
             data-active={activeTab === 'video' ? 'true' : 'false'}
-            className="studio-seg-btn"
+            className="studio-seg-btn studio-press"
             onClick={() => setTab('video')}
           >
             <Clapperboard className="size-3.5" aria-hidden="true" />
@@ -1139,7 +1209,7 @@ export default function ClaudeStudioPage() {
             role="tab"
             aria-selected={activeTab === 'connect'}
             data-active={activeTab === 'connect' ? 'true' : 'false'}
-            className="studio-seg-btn"
+            className="studio-seg-btn studio-press"
             onClick={() => setTab('connect')}
           >
             <Link2 className="size-3.5" aria-hidden="true" />
@@ -1150,7 +1220,7 @@ export default function ClaudeStudioPage() {
             role="tab"
             aria-selected={activeTab === 'tools'}
             data-active={activeTab === 'tools' ? 'true' : 'false'}
-            className="studio-seg-btn"
+            className="studio-seg-btn studio-press"
             onClick={() => setTab('tools')}
           >
             <Wrench className="size-3.5" aria-hidden="true" />
@@ -1174,6 +1244,7 @@ export default function ClaudeStudioPage() {
         </span>
       </div>
 
+      <DirectionalView viewKey={activeTab} direction={tabDirection}>
       {/* =================================================================== */}
       {/* TAB 1: VIDEO STUDIO                                                 */}
       {/* =================================================================== */}
@@ -1247,25 +1318,30 @@ export default function ClaudeStudioPage() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-muted-foreground">Quick fill:</span>
                     {QUICK_PRESETS.map((preset) => (
-                      <button
+                      <StudioTooltip
                         key={preset.id}
-                        type="button"
-                        onClick={() => handleApplyPreset(preset)}
-                        className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-border bg-surface-subtle px-2 text-[11.5px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-card"
+                        content={`Load ${preset.customerName} (${preset.durationSec}s preset)`}
+                        side="top"
                       >
-                        <span
-                          className="size-1.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              preset.theme === 'eclaircie'
-                                ? 'var(--eclaircie)'
-                                : preset.theme === 'averse-noir'
-                                  ? 'var(--averse)'
-                                  : 'var(--primary)',
-                          }}
-                        />
-                        {preset.label}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyPreset(preset)}
+                          className="studio-press inline-flex h-6 items-center gap-1 rounded-[5px] border border-border bg-surface-subtle px-2 text-[11.5px] font-medium text-foreground hover:border-border-strong hover:bg-card"
+                        >
+                          <span
+                            className="size-1.5 rounded-full"
+                            style={{
+                              backgroundColor:
+                                preset.theme === 'eclaircie'
+                                  ? 'var(--eclaircie)'
+                                  : preset.theme === 'averse-noir'
+                                    ? 'var(--averse)'
+                                    : 'var(--primary)',
+                            }}
+                          />
+                          {preset.label}
+                        </button>
+                      </StudioTooltip>
                     ))}
                   </div>
                 </div>
@@ -1320,14 +1396,34 @@ export default function ClaudeStudioPage() {
                   >
                     Creative brief
                   </Label>
-                  <textarea
-                    id="video-brief"
-                    rows={3}
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    placeholder="Describe the buyer persona, key proof metrics, story arc, and call to action..."
-                    className="w-full resize-y rounded-[6px] border border-input bg-card px-3 py-2 text-[12.5px] leading-relaxed text-foreground placeholder:text-muted-foreground transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                  />
+                  <ErrorShakeField shakeKey={promptShakeKey} invalid={Boolean(promptError)}>
+                    <textarea
+                      id="video-brief"
+                      rows={3}
+                      value={prompt}
+                      aria-invalid={Boolean(promptError)}
+                      onChange={(e) => {
+                        setPrompt(e.target.value);
+                        if (promptError) setPromptError(null);
+                      }}
+                      placeholder="Describe the buyer persona, key proof metrics, story arc, and call to action..."
+                      className={cn(
+                        'w-full resize-y rounded-[6px] border bg-card px-3 py-2 text-[12.5px] leading-relaxed text-foreground placeholder:text-muted-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                        promptError
+                          ? 'border-danger focus-visible:border-danger'
+                          : 'border-input focus-visible:border-primary',
+                      )}
+                    />
+                  </ErrorShakeField>
+                  {promptError ? (
+                    <p
+                      role="alert"
+                      className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-danger"
+                    >
+                      <CircleAlert className="size-3 shrink-0" aria-hidden="true" />
+                      <span>{promptError}</span>
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Visual Theme Swatches */}
@@ -1345,7 +1441,7 @@ export default function ClaudeStudioPage() {
                           }
                           aria-pressed={active}
                           className={cn(
-                            'flex flex-col items-start gap-1.5 rounded-[8px] border p-2 text-left transition-colors',
+                            'studio-press flex flex-col items-start gap-1.5 rounded-[8px] border p-2 text-left',
                             active
                               ? 'border-primary bg-surface-subtle ring-1 ring-primary/30'
                               : 'border-border bg-card hover:border-border-strong',
@@ -1384,7 +1480,7 @@ export default function ClaudeStudioPage() {
                             key={ratio}
                             type="button"
                             data-active={storyboard.aspectRatio === ratio ? 'true' : 'false'}
-                            className="studio-seg-btn"
+                            className="studio-seg-btn studio-press"
                             onClick={() =>
                               setStoryboard((prev) => ({ ...prev, aspectRatio: ratio }))
                             }
@@ -1406,7 +1502,7 @@ export default function ClaudeStudioPage() {
                           key={sec}
                           type="button"
                           data-active={targetDurationSec === sec ? 'true' : 'false'}
-                          className="studio-seg-btn font-mono tabular-nums"
+                          className="studio-seg-btn studio-press font-mono tabular-nums"
                           onClick={() => setTargetDurationSec(sec)}
                         >
                           {sec}s
@@ -1423,26 +1519,28 @@ export default function ClaudeStudioPage() {
                     size="md"
                     className="flex-1"
                     loading={generateStoryboard.isPending}
-                    onClick={() => generateStoryboard.mutate()}
+                    onClick={handleGenerateStoryboard}
                   >
                     {!generateStoryboard.isPending ? <Sparkles aria-hidden="true" /> : null}
                     {generateStoryboard.isPending ? 'Generating storyboard' : 'Generate Storyboard'}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={() =>
-                      void handleCopy('handoff-prompt', buildClaudeHandoffPrompt(), 'Claude.ai prompt')
-                    }
-                  >
-                    {copiedKey === 'handoff-prompt' ? (
-                      <Check aria-hidden="true" />
-                    ) : (
-                      <Copy aria-hidden="true" />
-                    )}
-                    Copy Prompt for Claude.ai
-                  </Button>
+                  <StudioTooltip content="Copy MCP brief for your Claude.ai conversation" side="top">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      onClick={() =>
+                        void handleCopy('handoff-prompt', buildClaudeHandoffPrompt(), 'Claude.ai prompt')
+                      }
+                    >
+                      {copiedKey === 'handoff-prompt' ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                      Copy Prompt for Claude.ai
+                    </Button>
+                  </StudioTooltip>
                 </div>
 
                 {/* Collapsible Scene Editor */}
@@ -1450,8 +1548,9 @@ export default function ClaudeStudioPage() {
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
+                      aria-expanded={sceneEditorOpen}
                       onClick={() => setSceneEditorOpen((open) => !open)}
-                      className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-heading hover:text-primary"
+                      className="studio-press inline-flex items-center gap-1.5 rounded-[5px] px-1 py-0.5 text-[12.5px] font-semibold text-heading hover:text-primary"
                     >
                       {sceneEditorOpen ? (
                         <ChevronDown className="size-3.5" aria-hidden="true" />
@@ -1466,7 +1565,7 @@ export default function ClaudeStudioPage() {
                     </Button>
                   </div>
 
-                  {sceneEditorOpen ? (
+                  <SmoothDisclosure open={sceneEditorOpen}>
                     <div className="mt-3 grid max-h-[440px] gap-2.5 overflow-y-auto pr-0.5">
                       {storyboard.scenes.map((scene, idx) => {
                         const isActiveScene = resolvedNow.sceneIndex === idx;
@@ -1484,7 +1583,7 @@ export default function ClaudeStudioPage() {
                               <button
                                 type="button"
                                 onClick={() => jumpToScene(idx)}
-                                className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-heading hover:text-primary"
+                                className="studio-press inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-heading hover:text-primary"
                               >
                                 <span
                                   className="size-1.5 rounded-full"
@@ -1516,33 +1615,39 @@ export default function ClaudeStudioPage() {
                                 <span className="font-mono text-[10.5px] text-muted-foreground">
                                   s
                                 </span>
-                                <button
-                                  type="button"
-                                  aria-label={`Move scene ${idx + 1} up`}
-                                  disabled={idx === 0}
-                                  onClick={() => moveScene(idx, -1)}
-                                  className="inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-35"
-                                >
-                                  <ArrowUp className="size-3" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Move scene ${idx + 1} down`}
-                                  disabled={idx === storyboard.scenes.length - 1}
-                                  onClick={() => moveScene(idx, 1)}
-                                  className="inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-35"
-                                >
-                                  <ArrowDown className="size-3" aria-hidden="true" />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove scene ${idx + 1}`}
-                                  disabled={storyboard.scenes.length <= 1}
-                                  onClick={() => removeScene(idx)}
-                                  className="inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-danger-soft hover:text-danger disabled:opacity-35"
-                                >
-                                  <Trash2 className="size-3" aria-hidden="true" />
-                                </button>
+                                <StudioTooltip content="Move scene earlier" side="top">
+                                  <button
+                                    type="button"
+                                    aria-label={`Move scene ${idx + 1} up`}
+                                    disabled={idx === 0}
+                                    onClick={() => moveScene(idx, -1)}
+                                    className="studio-press inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-35"
+                                  >
+                                    <ArrowUp className="size-3" aria-hidden="true" />
+                                  </button>
+                                </StudioTooltip>
+                                <StudioTooltip content="Move scene later" side="top">
+                                  <button
+                                    type="button"
+                                    aria-label={`Move scene ${idx + 1} down`}
+                                    disabled={idx === storyboard.scenes.length - 1}
+                                    onClick={() => moveScene(idx, 1)}
+                                    className="studio-press inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-35"
+                                  >
+                                    <ArrowDown className="size-3" aria-hidden="true" />
+                                  </button>
+                                </StudioTooltip>
+                                <StudioTooltip content="Remove scene" side="top">
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove scene ${idx + 1}`}
+                                    disabled={storyboard.scenes.length <= 1}
+                                    onClick={() => removeScene(idx)}
+                                    className="studio-press inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-danger-soft hover:text-danger disabled:opacity-35"
+                                  >
+                                    <Trash2 className="size-3" aria-hidden="true" />
+                                  </button>
+                                </StudioTooltip>
                               </div>
                             </div>
 
@@ -1609,7 +1714,7 @@ export default function ClaudeStudioPage() {
                         );
                       })}
                     </div>
-                  ) : null}
+                  </SmoothDisclosure>
                 </div>
               </div>
             </section>
@@ -1635,7 +1740,10 @@ export default function ClaudeStudioPage() {
                 {/* Interactive Canvas viewport */}
                 <div className="flex items-center justify-center rounded-[8px] border border-border bg-surface-sunken p-2.5">
                   <canvas
-                    ref={canvasRef}
+                    ref={(el) => {
+                      canvasRef.current = el;
+                      setCanvasEl(el);
+                    }}
                     width={canvasDims.width}
                     height={canvasDims.height}
                     onClick={() => setIsPlaying((playing) => !playing)}
@@ -1652,27 +1760,31 @@ export default function ClaudeStudioPage() {
                 {/* Playback Transport Controls */}
                 <div className="grid gap-2.5 rounded-[8px] border border-border bg-surface-subtle/60 p-3">
                   <div className="flex items-center gap-2.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setIsPlaying((playing) => !playing)}
-                    >
-                      {isPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                      {isPlaying ? 'Pause' : 'Play'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        timeMsRef.current = 0;
-                        setTimeMs(0);
-                      }}
-                    >
-                      <RotateCcw aria-hidden="true" />
-                      Reset
-                    </Button>
+                    <StudioTooltip content={isPlaying ? 'Pause live preview' : 'Play live preview'} side="top">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setIsPlaying((playing) => !playing)}
+                      >
+                        {isPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                        {isPlaying ? 'Pause' : 'Play'}
+                      </Button>
+                    </StudioTooltip>
+                    <StudioTooltip content="Restart preview from 0:00" side="top">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          timeMsRef.current = 0;
+                          setTimeMs(0);
+                        }}
+                      >
+                        <RotateCcw aria-hidden="true" />
+                        Reset
+                      </Button>
+                    </StudioTooltip>
 
                     <input
                       type="range"
@@ -1704,7 +1816,7 @@ export default function ClaudeStudioPage() {
                           type="button"
                           onClick={() => jumpToScene(idx)}
                           className={cn(
-                            'inline-flex h-6 max-w-[190px] items-center gap-1.5 rounded-[5px] border px-2 text-[11px] font-medium transition-colors',
+                            'studio-press inline-flex h-6 max-w-[190px] items-center gap-1.5 rounded-[5px] border px-2 text-[11px] font-medium',
                             active
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-border bg-card text-muted-foreground hover:border-border-strong hover:text-foreground',
@@ -1977,12 +2089,10 @@ export default function ClaudeStudioPage() {
             </div>
           </section>
         </div>
-      ) : null}
-
-      {/* =================================================================== */}
-      {/* TAB 2: CONNECT CLAUDE (PLUG & PLAY)                                 */}
-      {/* =================================================================== */}
-      {activeTab === 'connect' ? (
+      ) : activeTab === 'connect' ? (
+        /* =================================================================== */
+        /* TAB 2: CONNECT CLAUDE (PLUG & PLAY)                                 */
+        /* =================================================================== */
         <div className="grid gap-5">
           {/* PANEL 1: Claude.ai, Claude Desktop & Mobile */}
           <section className="studio-panel">
@@ -2018,30 +2128,36 @@ export default function ClaudeStudioPage() {
                   </code>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => void handleCopy('mcp-url', mcpUrl, 'Remote MCP URL')}
-                  >
-                    {copiedKey === 'mcp-url' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                    Copy URL
-                  </Button>
-                  <Button asChild variant="secondary" size="sm">
-                    <a href={connectorsUrl} target="_blank" rel="noopener noreferrer">
-                      Open Claude Connectors
-                      <ExternalLink aria-hidden="true" />
-                    </a>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    loading={selfTestMutation.isPending}
-                    onClick={() => selfTestMutation.mutate()}
-                  >
-                    {!selfTestMutation.isPending ? <Activity aria-hidden="true" /> : null}
-                    Test Live MCP Server
-                  </Button>
+                  <StudioTooltip content="Copy Remote MCP endpoint URL" side="top">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleCopy('mcp-url', mcpUrl, 'Remote MCP URL')}
+                    >
+                      {copiedKey === 'mcp-url' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                      Copy URL
+                    </Button>
+                  </StudioTooltip>
+                  <StudioTooltip content="Open Claude Connector settings in a new tab" side="top">
+                    <Button asChild variant="secondary" size="sm">
+                      <a href={connectorsUrl} target="_blank" rel="noopener noreferrer">
+                        Open Claude Connectors
+                        <ExternalLink aria-hidden="true" />
+                      </a>
+                    </Button>
+                  </StudioTooltip>
+                  <StudioTooltip content="Verify OAuth discovery and live MCP tool handshake" side="top">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={selfTestMutation.isPending}
+                      onClick={() => selfTestMutation.mutate()}
+                    >
+                      {!selfTestMutation.isPending ? <Activity aria-hidden="true" /> : null}
+                      Test Live MCP Server
+                    </Button>
+                  </StudioTooltip>
                 </div>
               </div>
 
@@ -2133,21 +2249,23 @@ export default function ClaudeStudioPage() {
                     {claudeCodeCommand}
                   </code>
                 </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    void handleCopy('claude-code-cmd', claudeCodeCommand, 'Claude Code command')
-                  }
-                >
-                  {copiedKey === 'claude-code-cmd' ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <Copy aria-hidden="true" />
-                  )}
-                  Copy Command
-                </Button>
+                <StudioTooltip content="Copy Claude Code MCP install command" side="top">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      void handleCopy('claude-code-cmd', claudeCodeCommand, 'Claude Code command')
+                    }
+                  >
+                    {copiedKey === 'claude-code-cmd' ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                    Copy Command
+                  </Button>
+                </StudioTooltip>
               </div>
 
               {/* Mint Personal Access Token inline form */}
@@ -2162,13 +2280,22 @@ export default function ClaudeStudioPage() {
                   >
                     Mint Personal Access Token (optional headless CLI / CI)
                   </Label>
-                  <Input
-                    id="pat-label"
-                    value={tokenLabel}
-                    onChange={(e) => setTokenLabel(e.target.value)}
-                    placeholder="e.g. Claude Code - MacBook Pro"
-                    className="h-8 rounded-[6px] px-2.5 text-[12.5px]"
-                  />
+                  <ErrorShakeField shakeKey={tokenLabelShakeKey} invalid={tokenLabelInvalid}>
+                    <Input
+                      id="pat-label"
+                      value={tokenLabel}
+                      aria-invalid={tokenLabelInvalid}
+                      onChange={(e) => {
+                        setTokenLabel(e.target.value);
+                        if (tokenLabelInvalid) setTokenLabelInvalid(false);
+                      }}
+                      placeholder="e.g. Claude Code - MacBook Pro"
+                      className={cn(
+                        'h-8 rounded-[6px] px-2.5 text-[12.5px]',
+                        tokenLabelInvalid && 'border-danger focus-visible:border-danger',
+                      )}
+                    />
+                  </ErrorShakeField>
                 </div>
                 <Button
                   type="submit"
@@ -2374,34 +2501,45 @@ export default function ClaudeStudioPage() {
                   >
                     Anthropic API key
                   </Label>
-                  <div className="relative">
-                    <Input
-                      id="anthropic-api-key"
-                      type={showApiKey ? 'text' : 'password'}
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
-                      placeholder={
-                        status?.apiKey.configured
-                          ? `Replace ${status.apiKey.maskedKey}`
-                          : 'sk-ant-api03-...'
-                      }
-                      className="h-9 rounded-[6px] pl-3 pr-9 font-mono text-[12.5px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiKey((v) => !v)}
-                      aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-                      className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground hover:text-foreground"
-                    >
-                      {showApiKey ? (
-                        <EyeOff className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <Eye className="size-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
+                  <ErrorShakeField shakeKey={apiKeyShakeKey} invalid={apiKeyInvalid}>
+                    <div className="relative">
+                      <Input
+                        id="anthropic-api-key"
+                        type={showApiKey ? 'text' : 'password'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-invalid={apiKeyInvalid}
+                        value={apiKeyInput}
+                        onChange={(e) => {
+                          setApiKeyInput(e.target.value);
+                          if (apiKeyInvalid) setApiKeyInvalid(false);
+                        }}
+                        placeholder={
+                          status?.apiKey.configured
+                            ? `Replace ${status.apiKey.maskedKey}`
+                            : 'sk-ant-api03-...'
+                        }
+                        className={cn(
+                          'h-9 rounded-[6px] pl-3 pr-9 font-mono text-[12.5px]',
+                          apiKeyInvalid && 'border-danger focus-visible:border-danger',
+                        )}
+                      />
+                      <StudioTooltip content={showApiKey ? 'Hide API key' : 'Show API key'} side="top">
+                        <button
+                          type="button"
+                          onClick={() => setShowApiKey((v) => !v)}
+                          aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                          className="studio-press absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground hover:text-foreground"
+                        >
+                          {showApiKey ? (
+                            <EyeOff className="size-3.5" aria-hidden="true" />
+                          ) : (
+                            <Eye className="size-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </StudioTooltip>
+                    </div>
+                  </ErrorShakeField>
                 </div>
 
                 <div>
@@ -2470,12 +2608,10 @@ export default function ClaudeStudioPage() {
             </div>
           </section>
         </div>
-      ) : null}
-
-      {/* =================================================================== */}
-      {/* TAB 3: MANAGE FROM CLAUDE (20 MCP TOOLS)                            */}
-      {/* =================================================================== */}
-      {activeTab === 'tools' ? (
+      ) : (
+        /* =================================================================== */
+        /* TAB 3: MANAGE FROM CLAUDE (20 MCP TOOLS)                            */
+        /* =================================================================== */
         <div className="grid gap-5">
           {/* Tool Filter Bar */}
           <section className="studio-panel">
@@ -2509,7 +2645,7 @@ export default function ClaudeStudioPage() {
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
                       className={cn(
-                        'inline-flex h-6 items-center rounded-[5px] border px-2.5 text-[11.5px] font-medium transition-colors',
+                        'studio-press inline-flex h-6 items-center rounded-[5px] border px-2.5 text-[11.5px] font-medium',
                         active
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-foreground',
@@ -2664,7 +2800,8 @@ export default function ClaudeStudioPage() {
             </div>
           </section>
         </div>
-      ) : null}
+      )}
+      </DirectionalView>
     </div>
   );
 }

@@ -557,10 +557,99 @@ const noPurplePalette = {
   },
 };
 
+const MOTION_LAYOUT_PROPS = new Set(['top', 'left', 'right', 'bottom']);
+const MOTION_ANIM_ATTRS = new Set(['animate', 'whileHover', 'whileTap']);
+
+function isMotionJsxElement(jsxOpeningElement) {
+  if (!jsxOpeningElement || jsxOpeningElement.type !== 'JSXOpeningElement') return false;
+  const name = jsxOpeningElement.name;
+  if (!name || name.type !== 'JSXMemberExpression') return false;
+  return (
+    name.object?.type === 'JSXIdentifier' &&
+    (name.object.name === 'motion' || name.object.name === 'm')
+  );
+}
+
+function extractObjectExpressionFromJsxAttr(attrNode) {
+  if (!attrNode || attrNode.type !== 'JSXAttribute') return null;
+  const val = attrNode.value;
+  if (!val || val.type !== 'JSXExpressionContainer') return null;
+  const expr = unwrapExpression(val.expression);
+  if (!expr) return null;
+  if (expr.type === 'ObjectExpression') return [expr];
+  if (expr.type === 'ConditionalExpression') {
+    const out = [];
+    const cons = unwrapExpression(expr.consequent);
+    const alt = unwrapExpression(expr.alternate);
+    if (cons?.type === 'ObjectExpression') out.push(cons);
+    if (alt?.type === 'ObjectExpression') out.push(alt);
+    return out;
+  }
+  return null;
+}
+
+const noJankyMotionProperties = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Enforce luxury motion Rules 1 and 6 on motion.* JSX elements: forbid scale: 0 entrances and layout-position animations (top/left/right/bottom).',
+    },
+    schema: [],
+    messages: {
+      noScaleZeroEntrance:
+        'Motion Rule 1 violation: entrances must never start from `scale: 0`; start from `scale: 0.97` + `opacity: 0`.',
+      noLayoutPositionAnimation:
+        'Motion Rule 6 violation: animate GPU transform (`x`/`y`/`scale`) and `opacity` instead of layout property `{{prop}}`.',
+    },
+  },
+  create(context) {
+    const filename = getNormalizedFilename(context);
+    if (!WEB_SRC_RE.test(filename) || TEST_FILE_RE.test(filename)) {
+      return {};
+    }
+
+    return {
+      JSXAttribute(node) {
+        if (node.name?.type !== 'JSXIdentifier') return;
+        const attrName = node.name.name;
+        if (attrName !== 'initial' && !MOTION_ANIM_ATTRS.has(attrName)) return;
+        if (!isMotionJsxElement(node.parent)) return;
+
+        const objects = extractObjectExpressionFromJsxAttr(node);
+        if (!objects) return;
+
+        for (const obj of objects) {
+          for (const prop of obj.properties) {
+            if (prop.type !== 'Property') continue;
+            const key = getPropertyKeyName(prop.key, Boolean(prop.computed));
+            if (!key) continue;
+
+            if (attrName === 'initial' && key === 'scale') {
+              const val = unwrapExpression(prop.value);
+              if (val && val.type === 'Literal' && val.value === 0) {
+                context.report({ node: prop, messageId: 'noScaleZeroEntrance' });
+              }
+            }
+
+            if (MOTION_ANIM_ATTRS.has(attrName) && MOTION_LAYOUT_PROPS.has(key)) {
+              context.report({
+                node: prop,
+                messageId: 'noLayoutPositionAnimation',
+                data: { prop: key },
+              });
+            }
+          }
+        }
+      },
+    };
+  },
+};
+
 const plugin = {
   meta: {
     name: 'eslint-plugin-elephant',
-    version: '1.0.0',
+    version: '1.1.0',
   },
   rules: {
     'no-unbounded-ai': noUnboundedAi,
@@ -568,6 +657,7 @@ const plugin = {
     'no-nondeterministic-random': noNondeterministicRandom,
     'no-legacy-brand-literals': noLegacyBrandLiterals,
     'no-purple-palette': noPurplePalette,
+    'no-janky-motion-properties': noJankyMotionProperties,
   },
 };
 

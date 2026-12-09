@@ -1,9 +1,12 @@
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { PhysicsScrollRail } from '@/components/ui/motion-primitives';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { VideoCard as VideoCardData } from '@/lib/library';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
+import type { VideoCard as VideoCardData } from '@/lib/library';
+import { prefersReducedMotion } from '@/lib/motion';
 import { VideoCard, VideoCardSkeleton } from './VideoCard';
 
 export interface RailProps {
@@ -16,16 +19,16 @@ export interface RailProps {
   className?: string;
 }
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
- * A titled, horizontally scrolling row. Keyboard: Tab moves between the cards (the browser scrolls the focused card
- * into view), Left and Right arrows jump between cards, and the two arrow buttons scroll by a screen.
+ * A titled, horizontally scrolling row powered by PhysicsScrollRail:
+ *   - Pointer drag & flick release hands velocity to a soft weighted spring (Rule 9)
+ *   - Pulling past left/right edge applies hyperbolic rubber-band overscroll resistance (Rule 10)
+ *   - Keyboard Tab / ArrowLeft / ArrowRight & warm-up arrow tooltips (Rule 8)
  * Children are `<li>` elements.
  */
 export function Rail({ title, count, href, children, className }: RailProps) {
   const headingId = useId();
-  const scroller = useRef<HTMLUListElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const scrollBy = (direction: 1 | -1) => {
     const el = scroller.current;
@@ -67,38 +70,48 @@ export function Rail({ title, count, href, children, className }: RailProps) {
           {href ? (
             <Link
               to={href}
-              className="mr-1 inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs font-medium text-muted-foreground no-underline transition-colors hover:bg-surface-subtle hover:text-heading"
+              className="studio-press mr-1 inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs font-medium text-muted-foreground no-underline transition-colors hover:bg-surface-subtle hover:text-heading"
             >
               <span>View all</span>
               <span className="sr-only"> {title}</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           ) : null}
-          <button
-            type="button"
-            className="hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
-            aria-label={`Scroll ${title} left`}
-            onClick={() => scrollBy(-1)}
-          >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
-            aria-label={`Scroll ${title} right`}
-            onClick={() => scrollBy(1)}
-          >
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </button>
+          <StudioTooltip content={`Scroll ${title} left`}>
+            <button
+              type="button"
+              className="studio-press hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
+              aria-label={`Scroll ${title} left`}
+              onClick={() => scrollBy(-1)}
+            >
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
+          <StudioTooltip content={`Scroll ${title} right`}>
+            <button
+              type="button"
+              className="studio-press hidden size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
+              aria-label={`Scroll ${title} right`}
+              onClick={() => scrollBy(1)}
+            >
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
         </div>
       </div>
-      <ul
-        ref={scroller}
-        onKeyDown={onKeyDown}
-        className="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto scroll-px-4 px-4 pb-4 pt-1 [scrollbar-width:thin] sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:-mx-10 lg:scroll-px-10 lg:px-10 [&>li]:w-[17rem] [&>li]:shrink-0 [&>li]:snap-start sm:[&>li]:w-[18.5rem]"
+
+      <PhysicsScrollRail
+        scrollerRef={scroller}
+        className="-mx-4 sm:-mx-6 lg:-mx-10"
+        listClassName="px-4 pb-4 pt-1 sm:px-6 lg:px-10"
       >
-        {children}
-      </ul>
+        <ul
+          onKeyDown={onKeyDown}
+          className="flex snap-x snap-mandatory gap-3.5 [&>li]:w-[17rem] [&>li]:shrink-0 [&>li]:snap-start sm:[&>li]:w-[18.5rem]"
+        >
+          {children}
+        </ul>
+      </PhysicsScrollRail>
     </section>
   );
 }

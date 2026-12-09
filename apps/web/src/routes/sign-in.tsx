@@ -11,10 +11,12 @@ import { Lockup } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
+import { DirectionalView, ErrorShakeField } from '@/components/ui/motion-primitives';
 import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
 import { safeNext, sectionsOf, useMe, type StaffUser } from '@/lib/auth';
 import { useCountdown } from '@/lib/countdown';
+import type { TravelDirection } from '@/lib/motion';
 import { ME_KEY } from '@/lib/query';
 import { useAuthProvider } from '@/lib/viewer';
 
@@ -58,6 +60,7 @@ function passcodeErrorMessage(err: unknown): string {
 }
 
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
+  const [shakeCount, setShakeCount] = useState(0);
   const {
     register,
     handleSubmit,
@@ -69,19 +72,23 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   const request = useMutation({
     mutationFn: (email: string) =>
       api<{ ok: true }>('/api/auth/otp/request', { method: 'POST', body: { email } }),
+    onError: () => setShakeCount((n) => n + 1),
   });
   // isPending flips on the next render, so a second submit in this turn would send another code.
   const sending = useRef(false);
-  const submit = handleSubmit(({ email }) => {
-    if (sending.current) return;
-    sending.current = true;
-    request.mutate(email, {
-      onSuccess: () => onSent(email),
-      onSettled: () => {
-        sending.current = false;
-      },
-    });
-  });
+  const submit = handleSubmit(
+    ({ email }) => {
+      if (sending.current) return;
+      sending.current = true;
+      request.mutate(email, {
+        onSuccess: () => onSent(email),
+        onSettled: () => {
+          sending.current = false;
+        },
+      });
+    },
+    () => setShakeCount((n) => n + 1),
+  );
   const fieldError = errors.email ? 'Enter a valid work email address.' : null;
 
   return (
@@ -99,20 +106,22 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
         <Label htmlFor="email" className="mb-1.5 text-[12.5px] font-medium text-heading">
           Work email
         </Label>
-        <Input
-          id="email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus
-          placeholder="name@company.com"
-          className="h-9 rounded-[6px] px-3 text-[13.5px]"
-          aria-invalid={fieldError ? true : undefined}
-          aria-describedby={fieldError ? 'email-error' : undefined}
-          {...register('email')}
-        />
+        <ErrorShakeField shakeKey={shakeCount} invalid={Boolean(fieldError || request.isError)}>
+          <Input
+            id="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus
+            placeholder="name@company.com"
+            className="h-9 rounded-[6px] px-3 text-[13.5px]"
+            aria-invalid={fieldError || request.isError ? true : undefined}
+            aria-describedby={fieldError ? 'email-error' : undefined}
+            {...register('email')}
+          />
+        </ErrorShakeField>
         {fieldError ? (
           <p
             id="email-error"
@@ -273,6 +282,7 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
 function PasscodeStep() {
   const client = useQueryClient();
   const [showCode, setShowCode] = useState(false);
+  const [shakeCount, setShakeCount] = useState(0);
   const {
     register,
     handleSubmit,
@@ -289,20 +299,25 @@ function PasscodeStep() {
       }),
     // Setting the user is the sign-in: the route sees it and redirects to the destination.
     onSuccess: ({ user }) => client.setQueryData(ME_KEY, { ...user, sections: sectionsOf(user) }),
+    onError: () => setShakeCount((n) => n + 1),
   });
   const submitting = useRef(false);
-  const submit = handleSubmit((values) => {
-    if (submitting.current) return;
-    submitting.current = true;
-    verify.mutate(values, {
-      onSettled: () => {
-        submitting.current = false;
-      },
-    });
-  });
+  const submit = handleSubmit(
+    (values) => {
+      if (submitting.current) return;
+      submitting.current = true;
+      verify.mutate(values, {
+        onSettled: () => {
+          submitting.current = false;
+        },
+      });
+    },
+    () => setShakeCount((n) => n + 1),
+  );
 
   const emailError = errors.email ? 'Enter a valid email address.' : null;
   const passcodeError = errors.passcode ? 'Enter your access code.' : null;
+  const hasAnyError = Boolean(emailError || passcodeError || verify.isError);
 
   return (
     <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-4">
@@ -315,77 +330,79 @@ function PasscodeStep() {
         </p>
       </div>
 
-      <div>
-        <Label htmlFor="email" className="mb-1.5 text-[12.5px] font-medium text-heading">
-          Email
-        </Label>
-        <Input
-          id="email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus
-          placeholder="name@company.com"
-          className="h-9 rounded-[6px] px-3 text-[13.5px]"
-          aria-invalid={emailError ? true : undefined}
-          aria-describedby={emailError ? 'email-error' : undefined}
-          {...register('email')}
-        />
-        {emailError ? (
-          <p
-            id="email-error"
-            role="alert"
-            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
-          >
-            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-            {emailError}
-          </p>
-        ) : null}
-      </div>
-
-      <div>
-        <Label htmlFor="passcode" className="mb-1.5 text-[12.5px] font-medium text-heading">
-          Access code
-        </Label>
-        <div className="relative">
+      <ErrorShakeField shakeKey={shakeCount} invalid={hasAnyError} className="grid gap-4 p-0.5">
+        <div>
+          <Label htmlFor="email" className="mb-1.5 text-[12.5px] font-medium text-heading">
+            Email
+          </Label>
           <Input
-            id="passcode"
-            type={showCode ? 'text' : 'password'}
-            autoComplete="current-password"
+            id="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="Enter your access code"
-            className="h-9 rounded-[6px] pl-3 pr-9 text-[13.5px]"
-            aria-invalid={passcodeError ? true : undefined}
-            aria-describedby={passcodeError ? 'passcode-error' : undefined}
-            {...register('passcode')}
+            autoFocus
+            placeholder="name@company.com"
+            className="h-9 rounded-[6px] px-3 text-[13.5px]"
+            aria-invalid={emailError || verify.isError ? true : undefined}
+            aria-describedby={emailError ? 'email-error' : undefined}
+            {...register('email')}
           />
-          <button
-            type="button"
-            onClick={() => setShowCode((v) => !v)}
-            aria-label={showCode ? 'Hide access code' : 'Show access code'}
-            className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {showCode ? (
-              <EyeOff className="size-3.5" aria-hidden="true" />
-            ) : (
-              <Eye className="size-3.5" aria-hidden="true" />
-            )}
-          </button>
+          {emailError ? (
+            <p
+              id="email-error"
+              role="alert"
+              className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
+            >
+              <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+              {emailError}
+            </p>
+          ) : null}
         </div>
-        {passcodeError ? (
-          <p
-            id="passcode-error"
-            role="alert"
-            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
-          >
-            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-            {passcodeError}
-          </p>
-        ) : null}
-      </div>
+
+        <div>
+          <Label htmlFor="passcode" className="mb-1.5 text-[12.5px] font-medium text-heading">
+            Access code
+          </Label>
+          <div className="relative">
+            <Input
+              id="passcode"
+              type={showCode ? 'text' : 'password'}
+              autoComplete="current-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="Enter your access code"
+              className="h-9 rounded-[6px] pl-3 pr-9 text-[13.5px]"
+              aria-invalid={passcodeError || verify.isError ? true : undefined}
+              aria-describedby={passcodeError ? 'passcode-error' : undefined}
+              {...register('passcode')}
+            />
+            <button
+              type="button"
+              onClick={() => setShowCode((v) => !v)}
+              aria-label={showCode ? 'Hide access code' : 'Show access code'}
+              className="studio-press absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {showCode ? (
+                <EyeOff className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Eye className="size-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          {passcodeError ? (
+            <p
+              id="passcode-error"
+              role="alert"
+              className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
+            >
+              <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+              {passcodeError}
+            </p>
+          ) : null}
+        </div>
+      </ErrorShakeField>
 
       {verify.isError ? (
         <p
@@ -446,6 +463,7 @@ export default function SignInPage() {
   const [params] = useSearchParams();
   const me = useMe();
   const [email, setEmail] = useState<string | null>(null);
+  const [stepDirection, setStepDirection] = useState<TravelDirection>(1);
   const { provider, retry, retrying } = useAuthProvider();
 
   if (me.data) return <Navigate to={safeNext(params.get('next'))} replace />;
@@ -490,10 +508,28 @@ export default function SignInPage() {
               />
             ) : provider === 'passcode' ? (
               <PasscodeStep />
-            ) : email === null ? (
-              <EmailStep onSent={setEmail} />
             ) : (
-              <CodeStep email={email} onBack={() => setEmail(null)} />
+              <DirectionalView
+                viewKey={email === null ? 'email' : 'code'}
+                direction={stepDirection}
+              >
+                {email === null ? (
+                  <EmailStep
+                    onSent={(nextEmail) => {
+                      setStepDirection(1);
+                      setEmail(nextEmail);
+                    }}
+                  />
+                ) : (
+                  <CodeStep
+                    email={email}
+                    onBack={() => {
+                      setStepDirection(-1);
+                      setEmail(null);
+                    }}
+                  />
+                )}
+              </DirectionalView>
             )}
 
             <p className="mt-6 border-t border-divider pt-4 text-[11.5px] leading-relaxed text-muted-foreground">

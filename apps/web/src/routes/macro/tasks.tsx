@@ -43,8 +43,10 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DirectionalView, PhysicsDrawer } from '@/components/ui/motion-primitives';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch } from '@/lib/gtm-v2';
@@ -57,8 +59,10 @@ import {
   type MacroTaskPriority,
   type MacroTaskStatus,
 } from '@/lib/macro-workspace';
+import { computeTravelDirection, type TravelDirection } from '@/lib/motion';
 
 type ViewMode = 'list' | 'kanban' | 'table' | 'timeline';
+const TASK_VIEW_MODES: readonly ViewMode[] = ['list', 'kanban', 'table', 'timeline'];
 type DueWindowFilter = 'all' | 'due_soon' | 'overdue';
 type StatusFilter = 'all' | 'open' | 'in_progress' | 'done';
 type TableSortField = 'title' | 'status' | 'priority' | 'assignee' | 'due_date';
@@ -364,6 +368,14 @@ export default function MacroTasksPage() {
 
   const highlightedTaskId = params.get('task');
   const [view, setView] = useState<ViewMode>('kanban');
+  const [viewDirection, setViewDirection] = useState<TravelDirection>(1);
+
+  function selectView(next: ViewMode) {
+    if (next === view) return;
+    setViewDirection(computeTravelDirection(TASK_VIEW_MODES, view, next));
+    setView(next);
+  }
+
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -417,18 +429,6 @@ export default function MacroTasksPage() {
     setDrawerDescription(selectedTask.description ?? '');
   }, [selectedTask?.id, selectedTask?.title, selectedTask?.description]);
 
-  useEffect(() => {
-    if (!selectedTask || timeBlockTask || saveViewOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setSelectedTaskId(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedTask, timeBlockTask, saveViewOpen]);
-
   function applyBuiltinView(builtin: (typeof BUILTIN_TASK_VIEWS)[number]) {
     setActiveViewId(builtin.id);
     setAssigneeFilter(builtin.assignee);
@@ -460,7 +460,7 @@ export default function MacroTasksPage() {
       sv.filters.layout === 'table' ||
       sv.filters.layout === 'timeline'
     ) {
-      setView(sv.filters.layout);
+      selectView(sv.filters.layout);
     }
   }
 
@@ -1300,8 +1300,8 @@ export default function MacroTasksPage() {
                 role="tab"
                 aria-selected={view === id}
                 data-active={view === id ? 'true' : 'false'}
-                onClick={() => setView(id)}
-                className="studio-seg-btn"
+                onClick={() => selectView(id)}
+                className="studio-seg-btn studio-press"
               >
                 <Icon className="size-3.5" aria-hidden="true" />
                 <span>{label}</span>
@@ -1309,14 +1309,16 @@ export default function MacroTasksPage() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => openSplit('/calendar')}
-            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-surface-subtle"
-          >
-            <Columns2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>Split Calendar</span>
-          </button>
+          <StudioTooltip content="Open Calendar alongside Tasks" side="bottom">
+            <button
+              type="button"
+              onClick={() => openSplit('/calendar')}
+              className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-xs hover:bg-surface-subtle"
+            >
+              <Columns2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Split Calendar</span>
+            </button>
+          </StudioTooltip>
         </div>
       </div>
 
@@ -1433,7 +1435,7 @@ export default function MacroTasksPage() {
               type="button"
               onClick={() => applyBuiltinView(builtin)}
               className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors',
+                'studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium',
                 active
                   ? 'bg-primary text-primary-foreground'
                   : 'border border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
@@ -1466,7 +1468,7 @@ export default function MacroTasksPage() {
                     ? `Matches whoever opens this view (${sv.resolved_assignee_email ?? viewerEmail})`
                     : `Saved by ${sv.owner_name}`
                 }
-                className="inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-medium"
+                className="studio-press inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-medium"
               >
                 {sv.shared ? (
                   <Users className="size-3 shrink-0 opacity-80" aria-hidden="true" />
@@ -1481,7 +1483,7 @@ export default function MacroTasksPage() {
                   aria-label={`Delete saved view ${sv.name}`}
                   title="Delete saved view"
                   className={cn(
-                    'inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 transition-opacity hover:opacity-100',
+                    'studio-press inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 hover:opacity-100',
                     active ? 'text-current' : 'text-muted-foreground hover:text-danger',
                   )}
                 >
@@ -1495,7 +1497,7 @@ export default function MacroTasksPage() {
         <button
           type="button"
           onClick={openSaveViewDialog}
-          className="ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-surface-subtle"
+          className="studio-press ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] border border-dashed border-border-strong bg-card px-2.5 text-xs font-medium text-foreground hover:border-primary hover:bg-surface-subtle"
         >
           <BookmarkPlus className="size-3.5 text-muted-foreground" aria-hidden="true" />
           <span>Save View</span>
@@ -1547,7 +1549,7 @@ export default function MacroTasksPage() {
           <button
             type="submit"
             disabled={!newTitle.trim() || createTask.isPending}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
+            className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             <span>Add Task</span>
@@ -1685,380 +1687,386 @@ export default function MacroTasksPage() {
           <Skeleton className="h-64 w-full rounded-[10px]" />
           <Skeleton className="h-64 w-full rounded-[10px]" />
         </div>
-      ) : view === 'kanban' ? (
-        <div className="grid gap-3 lg:grid-cols-3">
-          {STATUS_COLUMNS.map((col) => {
-            const colTasks = filteredTasks.filter((t) => t.status === col.id);
-            const st = statusMeta(col.id);
-            return (
-              <section
-                key={col.id}
-                aria-label={col.label}
-                className="flex flex-col gap-2 rounded-[10px] border border-divider bg-surface-sunken p-2.5"
-              >
-                <div className="flex items-center justify-between px-1.5 py-1">
-                  <div className="flex items-center gap-2">
-                    <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
-                    <h2 className="text-[13px] font-semibold text-heading">{col.label}</h2>
-                    <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
-                      {colTasks.length}
-                    </span>
-                  </div>
-                </div>
-                <div className="grid gap-2">
-                  {colTasks.length === 0 ? (
-                    <p className="rounded-[8px] border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
-                      No tasks in {col.label}
-                    </p>
-                  ) : (
-                    colTasks.map((task) => renderTaskCard(task, true))
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      ) : view === 'table' ? (
-        sortedTableTasks.length === 0 ? (
-          <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
-            No matching tasks found. Clear filters or search to view all tasks.
-          </div>
-        ) : (
-          <div className="studio-panel overflow-hidden">
-            <div className="max-h-[68vh] overflow-auto">
-              <table className="studio-tbl w-full min-w-[820px]" aria-label="Tasks table">
-                <thead>
-                  <tr>
-                    {renderSortableHeader('title', 'Task', true)}
-                    {renderSortableHeader('status', 'Status')}
-                    {renderSortableHeader('priority', 'Priority')}
-                    {renderSortableHeader('assignee', 'Assignee')}
-                    {renderSortableHeader('due_date', 'Due Date')}
-                    <th scope="col" className="sticky top-0 z-10 bg-surface-subtle">
-                      Linked Entity
-                    </th>
-                    <th scope="col" className="sticky top-0 z-10 bg-surface-subtle text-right">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedTableTasks.map((task) => {
-                    const st = statusMeta(task.status);
-                    const prio = priorityMeta(task.priority);
-                    const dueBadge = formatDueDateBadge(task.due_date, task.status);
-                    const slotLabel = formatSlotLabel(task);
-                    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
+      ) : (
+        <DirectionalView viewKey={view} direction={viewDirection}>
+          {view === 'kanban' ? (
+            <div className="grid gap-3 lg:grid-cols-3">
+              {STATUS_COLUMNS.map((col) => {
+                const colTasks = filteredTasks.filter((t) => t.status === col.id);
+                const st = statusMeta(col.id);
+                return (
+                  <section
+                    key={col.id}
+                    aria-label={col.label}
+                    className="flex flex-col gap-2 rounded-[10px] border border-divider bg-surface-sunken p-2.5"
+                  >
+                    <div className="flex items-center justify-between px-1.5 py-1">
+                      <div className="flex items-center gap-2">
+                        <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                        <h2 className="text-[13px] font-semibold text-heading">{col.label}</h2>
+                        <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                          {colTasks.length}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grid gap-2">
+                      {colTasks.length === 0 ? (
+                        <p className="rounded-[8px] border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+                          No tasks in {col.label}
+                        </p>
+                      ) : (
+                        colTasks.map((task) => renderTaskCard(task, true))
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : view === 'table' ? (
+            sortedTableTasks.length === 0 ? (
+              <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
+                No matching tasks found. Clear filters or search to view all tasks.
+              </div>
+            ) : (
+              <div className="studio-panel overflow-hidden">
+                <div className="max-h-[68vh] overflow-auto">
+                  <table className="studio-tbl w-full min-w-[820px]" aria-label="Tasks table">
+                    <thead>
+                      <tr>
+                        {renderSortableHeader('title', 'Task', true)}
+                        {renderSortableHeader('status', 'Status')}
+                        {renderSortableHeader('priority', 'Priority')}
+                        {renderSortableHeader('assignee', 'Assignee')}
+                        {renderSortableHeader('due_date', 'Due Date')}
+                        <th scope="col" className="sticky top-0 z-10 bg-surface-subtle">
+                          Linked Entity
+                        </th>
+                        <th scope="col" className="sticky top-0 z-10 bg-surface-subtle text-right">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedTableTasks.map((task) => {
+                        const st = statusMeta(task.status);
+                        const prio = priorityMeta(task.priority);
+                        const dueBadge = formatDueDateBadge(task.due_date, task.status);
+                        const slotLabel = formatSlotLabel(task);
+                        const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
 
-                    return (
-                      <tr
-                        key={task.id}
-                        onClick={() => setSelectedTaskId(task.id)}
-                        className={cn('group cursor-pointer', highlighted && 'bg-primary/5')}
-                      >
-                        <td className="sticky left-0 z-[1] max-w-[240px] border-r border-divider bg-card transition-colors group-hover:bg-surface-subtle">
-                          <div className="flex items-center gap-2 py-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleMoveStatus(task, nextStatus(task.status));
-                              }}
-                              title="Cycle task status"
-                              aria-label={`Change status for ${task.title}`}
-                              className={cn(
-                                'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
-                                task.status === 'done'
-                                  ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
-                                  : task.status === 'in_progress'
-                                    ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
-                                    : 'border-border-strong text-transparent hover:border-primary',
-                              )}
-                            >
-                              {task.status === 'done' ? (
-                                <Check className="size-2.5" aria-hidden="true" />
-                              ) : task.status === 'in_progress' ? (
-                                <Clock className="size-2.5" aria-hidden="true" />
-                              ) : (
-                                <Circle className="size-2.5" aria-hidden="true" />
-                              )}
-                            </button>
-                            <div className="min-w-0 flex-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedTaskId(task.id);
-                                }}
-                                title={task.title}
+                        return (
+                          <tr
+                            key={task.id}
+                            onClick={() => setSelectedTaskId(task.id)}
+                            className={cn('group cursor-pointer', highlighted && 'bg-primary/5')}
+                          >
+                            <td className="sticky left-0 z-[1] max-w-[240px] border-r border-divider bg-card transition-colors group-hover:bg-surface-subtle">
+                              <div className="flex items-center gap-2 py-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleMoveStatus(task, nextStatus(task.status));
+                                  }}
+                                  title="Cycle task status"
+                                  aria-label={`Change status for ${task.title}`}
+                                  className={cn(
+                                    'studio-press inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
+                                    task.status === 'done'
+                                      ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
+                                      : task.status === 'in_progress'
+                                        ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
+                                        : 'border-border-strong text-transparent hover:border-primary',
+                                  )}
+                                >
+                                  {task.status === 'done' ? (
+                                    <Check className="size-2.5" aria-hidden="true" />
+                                  ) : task.status === 'in_progress' ? (
+                                    <Clock className="size-2.5" aria-hidden="true" />
+                                  ) : (
+                                    <Circle className="size-2.5" aria-hidden="true" />
+                                  )}
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedTaskId(task.id);
+                                    }}
+                                    title={task.title}
+                                    className={cn(
+                                      'block max-w-full truncate text-left text-[13px] font-medium text-heading transition-colors hover:text-primary',
+                                      task.status === 'done' && 'line-through opacity-60',
+                                    )}
+                                  >
+                                    {task.title}
+                                  </button>
+                                  {slotLabel ? (
+                                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-success-text">
+                                      <CalendarClock className="size-2.5" aria-hidden="true" />
+                                      {slotLabel}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </td>
+
+                            <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
+                              <label className="studio-pill cursor-pointer pr-1">
+                                <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                                <select
+                                  aria-label={`Status for ${task.title}`}
+                                  value={task.status}
+                                  onChange={(e) =>
+                                    void handleMoveStatus(task, e.target.value as MacroTaskStatus)
+                                  }
+                                  className="cursor-pointer bg-transparent text-[11.5px] font-medium text-foreground focus:outline-none"
+                                >
+                                  {STATUS_COLUMNS.map((col) => (
+                                    <option
+                                      key={col.id}
+                                      value={col.id}
+                                      className="bg-card text-foreground"
+                                    >
+                                      {col.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </td>
+
+                            <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
+                              <label className={cn('studio-pill cursor-pointer pr-1', prio.pillClass)}>
+                                <span
+                                  className={cn('studio-pill-dot', prio.dotClass)}
+                                  aria-hidden="true"
+                                />
+                                <select
+                                  aria-label={`Priority for ${task.title}`}
+                                  value={task.priority}
+                                  onChange={(e) =>
+                                    void handleChangePriority(task, e.target.value as MacroTaskPriority)
+                                  }
+                                  className="cursor-pointer bg-transparent text-[11.5px] font-medium text-current focus:outline-none"
+                                >
+                                  {PRIORITIES.map((p) => (
+                                    <option key={p} value={p} className="bg-card text-foreground">
+                                      {priorityMeta(p).label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </td>
+
+                            <td className="whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle font-mono text-[9.5px] font-semibold text-heading">
+                                  {initialsFor(task.assignee_name)}
+                                </span>
+                                <span className="max-w-[100px] truncate text-xs text-foreground">
+                                  {task.assignee_name}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="whitespace-nowrap font-mono text-[11.5px] tabular-nums">
+                              <span
+                                title={task.due_date ?? undefined}
                                 className={cn(
-                                  'block max-w-full truncate text-left text-[13px] font-medium text-heading transition-colors hover:text-primary',
-                                  task.status === 'done' && 'line-through opacity-60',
+                                  dueBadge?.isOverdue
+                                    ? 'font-medium text-[var(--studio-red)]'
+                                    : dueBadge?.isToday
+                                      ? 'font-medium text-[var(--studio-amber)]'
+                                      : 'text-muted-foreground',
                                 )}
                               >
-                                {task.title}
-                              </button>
-                              {slotLabel ? (
-                                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-success-text">
-                                  <CalendarClock className="size-2.5" aria-hidden="true" />
-                                  {slotLabel}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </td>
+                                {dueBadge ? dueBadge.label : '-'}
+                              </span>
+                            </td>
 
-                        <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
-                          <label className="studio-pill cursor-pointer pr-1">
-                            <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
-                            <select
-                              aria-label={`Status for ${task.title}`}
-                              value={task.status}
-                              onChange={(e) =>
-                                void handleMoveStatus(task, e.target.value as MacroTaskStatus)
-                              }
-                              className="cursor-pointer bg-transparent text-[11.5px] font-medium text-foreground focus:outline-none"
+                            <td onClick={(e) => e.stopPropagation()} className="max-w-[155px]">
+                              {task.source_ref ? (
+                                <div className="studio-pill max-w-full">
+                                  <Link2
+                                    className="size-3 shrink-0 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
+                                  <Link
+                                    to={task.source_ref.href}
+                                    className="truncate hover:underline"
+                                  >
+                                    {task.source_ref.label}
+                                  </Link>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSplit(normalizeSplitRoute(task.source_ref!.href))
+                                    }
+                                    title="Open source in Split View"
+                                    aria-label={`Open ${task.source_ref.label} in Split View`}
+                                    className="ml-0.5 shrink-0 text-muted-foreground hover:text-heading"
+                                  >
+                                    <Columns2 className="size-2.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground">-</span>
+                              )}
+                            </td>
+
+                            <td
+                              onClick={(e) => e.stopPropagation()}
+                              className="whitespace-nowrap text-right"
                             >
-                              {STATUS_COLUMNS.map((col) => (
-                                <option
-                                  key={col.id}
-                                  value={col.id}
-                                  className="bg-card text-foreground"
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTimeBlockTask(task);
+                                    setSlotDate(task.due_date || todayDateInput());
+                                  }}
+                                  title={slotLabel ? 'Reschedule calendar time-block' : 'Time-block on calendar'}
+                                  className="studio-press inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:border-border-strong hover:bg-surface-subtle"
                                 >
-                                  {col.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </td>
-
-                        <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
-                          <label className={cn('studio-pill cursor-pointer pr-1', prio.pillClass)}>
-                            <span
-                              className={cn('studio-pill-dot', prio.dotClass)}
-                              aria-hidden="true"
-                            />
-                            <select
-                              aria-label={`Priority for ${task.title}`}
-                              value={task.priority}
-                              onChange={(e) =>
-                                void handleChangePriority(task, e.target.value as MacroTaskPriority)
-                              }
-                              className="cursor-pointer bg-transparent text-[11.5px] font-medium text-current focus:outline-none"
-                            >
-                              {PRIORITIES.map((p) => (
-                                <option key={p} value={p} className="bg-card text-foreground">
-                                  {priorityMeta(p).label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </td>
-
-                        <td className="whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle font-mono text-[9.5px] font-semibold text-heading">
-                              {initialsFor(task.assignee_name)}
-                            </span>
-                            <span className="max-w-[100px] truncate text-xs text-foreground">
-                              {task.assignee_name}
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="whitespace-nowrap font-mono text-[11.5px] tabular-nums">
-                          <span
-                            title={task.due_date ?? undefined}
-                            className={cn(
-                              dueBadge?.isOverdue
-                                ? 'font-medium text-[var(--studio-red)]'
-                                : dueBadge?.isToday
-                                  ? 'font-medium text-[var(--studio-amber)]'
-                                  : 'text-muted-foreground',
-                            )}
-                          >
-                            {dueBadge ? dueBadge.label : '-'}
-                          </span>
-                        </td>
-
-                        <td onClick={(e) => e.stopPropagation()} className="max-w-[155px]">
-                          {task.source_ref ? (
-                            <div className="studio-pill max-w-full">
-                              <Link2
-                                className="size-3 shrink-0 text-muted-foreground"
-                                aria-hidden="true"
-                              />
-                              <Link
-                                to={task.source_ref.href}
-                                className="truncate hover:underline"
-                              >
-                                {task.source_ref.label}
-                              </Link>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openSplit(normalizeSplitRoute(task.source_ref!.href))
-                                }
-                                title="Open source in Split View"
-                                aria-label={`Open ${task.source_ref.label} in Split View`}
-                                className="ml-0.5 shrink-0 text-muted-foreground hover:text-heading"
-                              >
-                                <Columns2 className="size-2.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )}
-                        </td>
-
-                        <td
-                          onClick={(e) => e.stopPropagation()}
-                          className="whitespace-nowrap text-right"
-                        >
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTimeBlockTask(task);
-                                setSlotDate(task.due_date || todayDateInput());
-                              }}
-                              title={slotLabel ? 'Reschedule calendar time-block' : 'Time-block on calendar'}
-                              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
-                            >
-                              <CalendarClock
-                                className="size-3 text-muted-foreground"
-                                aria-hidden="true"
-                              />
-                              <span>{slotLabel ? 'Move' : 'Block'}</span>
-                            </button>
-                            {slotLabel ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleClearTimeBlock(task)}
-                                className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-surface-subtle hover:text-heading"
-                              >
-                                Clear
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteTask(task)}
-                              aria-label={`Delete ${task.title}`}
-                              className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
-                            >
-                              <Trash2 className="size-3" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                                  <CalendarClock
+                                    className="size-3 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{slotLabel ? 'Move' : 'Block'}</span>
+                                </button>
+                                {slotLabel ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleClearTimeBlock(task)}
+                                    className="studio-press rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                                  >
+                                    Clear
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteTask(task)}
+                                  aria-label={`Delete ${task.title}`}
+                                  className="studio-press inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                >
+                                  <Trash2 className="size-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          ) : view === 'list' ? (
+            filteredTasks.length === 0 ? (
+              <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
+                No matching tasks found. Clear filters or search to view all tasks.
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {STATUS_COLUMNS.map((col) => {
+                  const colTasks = filteredTasks.filter((t) => t.status === col.id);
+                  if (colTasks.length === 0) return null;
+                  const st = statusMeta(col.id);
+                  return (
+                    <section key={col.id} className="studio-panel overflow-hidden">
+                      <div className="flex h-9 items-center gap-2 border-b border-border bg-surface-sunken px-3.5">
+                        <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
+                        <h2 className="text-[12.5px] font-semibold text-heading">{col.label}</h2>
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {colTasks.length}
+                        </span>
+                      </div>
+                      <div>{colTasks.map((task) => renderHairlineTaskRow(task))}</div>
+                    </section>
+                  );
+                })}
+              </div>
+            )
+          ) : filteredTasks.length === 0 ? (
+            <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
+              No matching tasks found. Clear filters or search to view all tasks.
             </div>
-          </div>
-        )
-      ) : view === 'list' ? (
-        filteredTasks.length === 0 ? (
-          <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
-            No matching tasks found. Clear filters or search to view all tasks.
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            {STATUS_COLUMNS.map((col) => {
-              const colTasks = filteredTasks.filter((t) => t.status === col.id);
-              if (colTasks.length === 0) return null;
-              const st = statusMeta(col.id);
-              return (
-                <section key={col.id} className="studio-panel overflow-hidden">
-                  <div className="flex h-9 items-center gap-2 border-b border-border bg-surface-sunken px-3.5">
-                    <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
-                    <h2 className="text-[12.5px] font-semibold text-heading">{col.label}</h2>
+          ) : (
+            <div className="grid gap-3">
+              {/* Real 14-Day Horizontal Gantt Timeline */}
+              <section aria-label="Horizontal Gantt Timeline" className="studio-panel overflow-hidden">
+                {/* Gantt Header Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-sunken px-3.5 py-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-heading">
+                      <GanttChart className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>14-Day Gantt Schedule</span>
+                    </span>
                     <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {colTasks.length}
+                      {ganttWindow.rangeLabel}
+                    </span>
+                    <span className="studio-pill font-mono text-[10.5px] tabular-nums">
+                      {ganttScheduledTasks.length} dated
                     </span>
                   </div>
-                  <div>{colTasks.map((task) => renderHairlineTaskRow(task))}</div>
-                </section>
-              );
-            })}
-          </div>
-        )
-      ) : filteredTasks.length === 0 ? (
-        <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
-          No matching tasks found. Clear filters or search to view all tasks.
-        </div>
-      ) : (
-        <div className="grid gap-3">
-          {/* Real 14-Day Horizontal Gantt Timeline */}
-          <section aria-label="Horizontal Gantt Timeline" className="studio-panel overflow-hidden">
-            {/* Gantt Header Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-sunken px-3.5 py-2">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-heading">
-                  <GanttChart className="size-3.5 text-primary" aria-hidden="true" />
-                  <span>14-Day Gantt Schedule</span>
-                </span>
-                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {ganttWindow.rangeLabel}
-                </span>
-                <span className="studio-pill font-mono text-[10.5px] tabular-nums">
-                  {ganttScheduledTasks.length} dated
-                </span>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="hidden items-center gap-2.5 font-mono text-[10px] text-muted-foreground sm:flex">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="studio-pill-dot bg-primary" aria-hidden="true" />
-                    Time-blocked
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="studio-pill-dot bg-[var(--studio-amber)]" aria-hidden="true" />
-                    In Progress
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
-                    Done
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
-                    Overdue
-                  </span>
-                </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="hidden items-center gap-2.5 font-mono text-[10px] text-muted-foreground sm:flex">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="studio-pill-dot bg-primary" aria-hidden="true" />
+                        Time-blocked
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="studio-pill-dot bg-[var(--studio-amber)]" aria-hidden="true" />
+                        In Progress
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+                        Done
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
+                        Overdue
+                      </span>
+                    </div>
 
-                <div className="inline-flex items-center rounded-[6px] border border-border bg-card p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setGanttOffsetDays((d) => d - 7)}
-                    aria-label="Shift timeline back 7 days"
-                    className="inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
-                  >
-                    <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGanttOffsetDays(0)}
-                    className={cn(
-                      'px-2 text-[11.5px] font-medium transition-colors',
-                      ganttOffsetDays === 0
-                        ? 'text-primary'
-                        : 'text-muted-foreground hover:text-heading',
-                    )}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGanttOffsetDays((d) => d + 7)}
-                    aria-label="Shift timeline forward 7 days"
-                    className="inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
-                  >
-                    <ChevronRight className="size-3.5" aria-hidden="true" />
-                  </button>
+                    <div className="inline-flex items-center rounded-[6px] border border-border bg-card p-0.5">
+                      <StudioTooltip content="Shift timeline back 7 days" side="top">
+                        <button
+                          type="button"
+                          onClick={() => setGanttOffsetDays((d) => d - 7)}
+                          aria-label="Shift timeline back 7 days"
+                          className="studio-press inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                        >
+                          <ChevronLeft className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </StudioTooltip>
+                      <button
+                        type="button"
+                        onClick={() => setGanttOffsetDays(0)}
+                        className={cn(
+                          'studio-press px-2 text-[11.5px] font-medium',
+                          ganttOffsetDays === 0
+                            ? 'text-primary'
+                            : 'text-muted-foreground hover:text-heading',
+                        )}
+                      >
+                        Today
+                      </button>
+                      <StudioTooltip content="Shift timeline forward 7 days" side="top">
+                        <button
+                          type="button"
+                          onClick={() => setGanttOffsetDays((d) => d + 7)}
+                          aria-label="Shift timeline forward 7 days"
+                          className="studio-press inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                        >
+                          <ChevronRight className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </StudioTooltip>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
             {ganttScheduledTasks.length === 0 ? (
               <div className="px-4 py-10 text-center text-xs text-muted-foreground">
@@ -2393,26 +2401,22 @@ export default function MacroTasksPage() {
           </section>
         </div>
       )}
+        </DirectionalView>
+      )}
 
-      {/* Gr8r Studio Slide-Over Task Detail Drawer (with expandable center modal mode) */}
-      {selectedTask ? (
-        <>
-          <div
-            aria-hidden="true"
-            onClick={() => setSelectedTaskId(null)}
-            className="fixed inset-0 z-40 bg-(--overlay) backdrop-blur-[1px]"
-          />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Task details: ${selectedTask.title}`}
-            className={cn(
-              'flex flex-col overflow-hidden bg-card text-card-foreground shadow-pop',
-              drawerExpanded
-                ? 'fixed inset-x-4 top-1/2 z-50 mx-auto max-h-[88vh] w-full max-w-[820px] -translate-y-1/2 rounded-[10px] border border-border'
-                : 'fixed inset-y-0 right-0 z-50 w-full max-w-[540px] border-l border-border',
-            )}
-          >
+      {/* Gr8r Studio Physics Slide-Over Task Detail Drawer (Rules 9 & 10: velocity dismiss + rubber-band resistance) */}
+      <PhysicsDrawer
+        open={Boolean(selectedTask)}
+        onClose={() => {
+          if (!timeBlockTask && !saveViewOpen) {
+            setSelectedTaskId(null);
+          }
+        }}
+        ariaLabel={selectedTask ? `Task details: ${selectedTask.title}` : 'Task details'}
+        {...(drawerExpanded ? { className: 'w-[min(820px,calc(100vw-24px))]' } : {})}
+      >
+        {selectedTask ? (
+          <>
             {/* Drawer Header */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-side px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-2">
@@ -2432,28 +2436,33 @@ export default function MacroTasksPage() {
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setDrawerExpanded((prev) => !prev)}
-                  title={drawerExpanded ? 'Dock as side drawer' : 'Expand to center modal'}
-                  aria-label={drawerExpanded ? 'Dock as side drawer' : 'Expand to center modal'}
-                  className="inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:text-heading"
+                <StudioTooltip
+                  content={drawerExpanded ? 'Compact side drawer' : 'Expand drawer width'}
+                  side="bottom"
                 >
-                  {drawerExpanded ? (
-                    <Minimize2 className="size-3.5" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 className="size-3.5" aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTaskId(null)}
-                  title="Close (Esc)"
-                  aria-label="Close task detail drawer"
-                  className="inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:text-heading"
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerExpanded((prev) => !prev)}
+                    aria-label={drawerExpanded ? 'Dock as side drawer' : 'Expand to center modal'}
+                    className="studio-press inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground hover:border-border-strong hover:text-heading"
+                  >
+                    {drawerExpanded ? (
+                      <Minimize2 className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Maximize2 className="size-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </StudioTooltip>
+                <StudioTooltip content="Close drawer" shortcut="Esc" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTaskId(null)}
+                    aria-label="Close task detail drawer"
+                    className="studio-press inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground hover:border-border-strong hover:text-heading"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </StudioTooltip>
               </div>
             </div>
 
@@ -2503,7 +2512,7 @@ export default function MacroTasksPage() {
                           onClick={() => void handleMoveStatus(selectedTask, col.id)}
                           aria-pressed={active}
                           className={cn(
-                            'flex h-7 items-center justify-center gap-1.5 rounded-[6px] px-2 text-xs font-medium transition-colors',
+                            'studio-press flex h-7 items-center justify-center gap-1.5 rounded-[6px] px-2 text-xs font-medium',
                             active
                               ? 'bg-card text-heading shadow-xs ring-1 ring-border'
                               : passed
@@ -2612,7 +2621,7 @@ export default function MacroTasksPage() {
                         <button
                           type="button"
                           onClick={() => void handleChangeDueDate(selectedTask, null)}
-                          className="font-mono text-[10px] text-muted-foreground hover:text-heading"
+                          className="studio-press font-mono text-[10px] text-muted-foreground hover:text-heading"
                         >
                           Clear
                         </button>
@@ -2654,14 +2663,14 @@ export default function MacroTasksPage() {
                             setTimeBlockTask(selectedTask);
                             setSlotDate(selectedTask.due_date || todayDateInput());
                           }}
-                          className="inline-flex h-6 items-center rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
+                          className="studio-press inline-flex h-6 items-center rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
                         >
                           Reschedule
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleClearTimeBlock(selectedTask)}
-                          className="text-[11px] font-medium text-muted-foreground hover:text-heading"
+                          className="studio-press text-[11px] font-medium text-muted-foreground hover:text-heading"
                         >
                           Clear
                         </button>
@@ -2675,7 +2684,7 @@ export default function MacroTasksPage() {
                             setTimeBlockTask(selectedTask);
                             setSlotDate(selectedTask.due_date || todayDateInput());
                           }}
-                          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2.5 text-[11.5px] font-medium text-heading hover:bg-surface-subtle"
+                          className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2.5 text-[11.5px] font-medium text-heading hover:bg-surface-subtle"
                         >
                           <CalendarClock className="size-3 text-primary" aria-hidden="true" />
                           <span>Schedule</span>
@@ -2713,7 +2722,7 @@ export default function MacroTasksPage() {
                             openSplit(normalizeSplitRoute(selectedTask.source_ref!.href));
                             setSelectedTaskId(null);
                           }}
-                          className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2 text-[11px] font-medium text-heading hover:bg-surface-subtle"
+                          className="studio-press inline-flex h-6 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2 text-[11px] font-medium text-heading hover:bg-surface-subtle"
                         >
                           <Columns2 className="size-3 text-primary" aria-hidden="true" />
                           <span>Split View</span>
@@ -2753,7 +2762,7 @@ export default function MacroTasksPage() {
                       type="button"
                       disabled={updateTask.isPending}
                       onClick={() => void handleSaveDrawerDescription()}
-                      className="inline-flex h-6 items-center rounded-[6px] bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+                      className="studio-press inline-flex h-6 items-center rounded-[6px] bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
                     >
                       Save notes
                     </button>
@@ -2789,7 +2798,7 @@ export default function MacroTasksPage() {
                             setSelectedTaskId(null);
                           }}
                           aria-label={`Open ${mention.label} in Split View`}
-                          className="ml-0.5 text-muted-foreground hover:text-heading"
+                          className="studio-press ml-0.5 text-muted-foreground hover:text-heading"
                         >
                           <Columns2 className="size-2.5" aria-hidden="true" />
                         </button>
@@ -2809,15 +2818,15 @@ export default function MacroTasksPage() {
                 type="button"
                 disabled={deleteTask.isPending}
                 onClick={() => void handleDeleteTask(selectedTask)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-danger/35 bg-danger-soft/60 px-2.5 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-50"
+                className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-danger/35 bg-danger-soft/60 px-2.5 text-xs font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
               >
                 <Trash2 className="size-3" aria-hidden="true" />
                 <span>Delete task</span>
               </button>
             </div>
-          </aside>
-        </>
-      ) : null}
+          </>
+        ) : null}
+      </PhysicsDrawer>
 
       {/* Time-block on Calendar Dialog */}
       <Dialog open={Boolean(timeBlockTask)} onOpenChange={(open) => !open && setTimeBlockTask(null)}>

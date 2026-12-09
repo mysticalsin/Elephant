@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SheetTrigger } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { useMe, useSignOut } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/format';
@@ -139,17 +140,18 @@ function SearchBox({
         aria-label={searchLabel}
         className="h-[30px] w-full rounded-[6px] border border-border-strong bg-surface-subtle/70 pl-8 pr-11 text-xs text-foreground placeholder:text-muted-foreground transition-[border-color,background-color] duration-150 hover:border-primary/40 focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none"
       />
-      <button
-        type="button"
-        onClick={onOpenPalette}
-        title="Search, jump, or ask Elephant AI (Cmd+K)"
-        aria-label="Open command palette"
-        aria-haspopup="dialog"
-        aria-expanded={paletteOpen}
-        className="absolute right-1.5 inline-flex h-5 items-center rounded-[4px] border border-border bg-card px-1.5 font-mono text-[10px] font-medium leading-none text-muted-foreground transition-colors hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-      >
-        ⌘K
-      </button>
+      <StudioTooltip content="Search, jump, or ask Elephant AI" shortcut="⌘K" side="bottom">
+        <button
+          type="button"
+          onClick={onOpenPalette}
+          aria-label="Open command palette"
+          aria-haspopup="dialog"
+          aria-expanded={paletteOpen}
+          className="studio-press absolute right-1.5 inline-flex h-5 items-center rounded-[4px] border border-border bg-card px-1.5 font-mono text-[10px] font-medium leading-none text-muted-foreground hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        >
+          ⌘K
+        </button>
+      </StudioTooltip>
     </form>
   );
 }
@@ -175,7 +177,7 @@ function AccountMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="studio-press inline-flex size-[30px] shrink-0 items-center justify-center rounded-full hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <Avatar
             size="sm"
@@ -230,50 +232,59 @@ export function Topbar() {
               <Menu className="size-4" aria-hidden="true" />
             </Button>
           </SheetTrigger>
-          <button
-            type="button"
-            onClick={workspace.toggleSidebar}
-            title={sidebarCollapsed ? 'Expand sidebar (Cmd+.)' : 'Collapse sidebar (Cmd+.)'}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!sidebarCollapsed}
-            className="hidden size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
+          <StudioTooltip
+            content={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            shortcut="⌘."
+            side="bottom"
           >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="size-4" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="size-4" aria-hidden="true" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={workspace.toggleSidebar}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!sidebarCollapsed}
+              className="studio-press hidden size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="size-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          </StudioTooltip>
           <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-heading">
             {breadcrumb}
           </span>
           {pinnableRoute ? (
-            <button
-              type="button"
-              onClick={() => workspace.togglePinRoute(pinnableRoute)}
-              title={
+            <StudioTooltip
+              content={
                 currentPagePinned
                   ? `Unpin ${breadcrumb} from favorites`
                   : `Pin ${breadcrumb} to favorites`
               }
-              aria-label={
-                currentPagePinned
-                  ? `Unpin ${breadcrumb} from favorites`
-                  : `Pin ${breadcrumb} to favorites`
-              }
-              aria-pressed={currentPagePinned}
-              className={cn(
-                'inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                currentPagePinned
-                  ? 'text-[var(--studio-amber)]'
-                  : 'text-muted-foreground/70 hover:text-heading',
-              )}
+              side="bottom"
             >
-              <Star
-                className={cn('size-3.5', currentPagePinned && 'fill-current')}
-                aria-hidden="true"
-              />
-            </button>
+              <button
+                type="button"
+                onClick={() => workspace.togglePinRoute(pinnableRoute)}
+                aria-label={
+                  currentPagePinned
+                    ? `Unpin ${breadcrumb} from favorites`
+                    : `Pin ${breadcrumb} to favorites`
+                }
+                aria-pressed={currentPagePinned}
+                className={cn(
+                  'studio-press inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  currentPagePinned
+                    ? 'text-[var(--studio-amber)]'
+                    : 'text-muted-foreground/70 hover:text-heading',
+                )}
+              >
+                <Star
+                  className={cn('size-3.5', currentPagePinned && 'fill-current')}
+                  aria-hidden="true"
+                />
+              </button>
+            </StudioTooltip>
           ) : null}
           {workspace.pendingChord === 'g' ? (
             <div
@@ -306,67 +317,71 @@ export function Topbar() {
 
           <NotificationsBell />
 
-          <button
-            type="button"
-            onClick={() => workspace.toggleSplit()}
-            title="Toggle split view (\)"
-            aria-label="Toggle split view"
-            aria-pressed={Boolean(workspace.splitRoute)}
-            className={cn(
-              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
-              workspace.splitRoute
-                ? 'border-border-strong bg-surface-subtle text-heading'
-                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
-            )}
-          >
-            <Columns2 className="size-4" aria-hidden="true" />
-          </button>
+          <StudioTooltip content="Toggle split view" shortcut="\" side="bottom">
+            <button
+              type="button"
+              onClick={() => workspace.toggleSplit()}
+              aria-label="Toggle split view"
+              aria-pressed={Boolean(workspace.splitRoute)}
+              className={cn(
+                'studio-press hidden size-[30px] items-center justify-center rounded-[6px] border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
+                workspace.splitRoute
+                  ? 'border-border-strong bg-surface-subtle text-heading'
+                  : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
+              )}
+            >
+              <Columns2 className="size-4" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
 
-          <button
-            type="button"
-            onClick={workspace.toggleInfoPanel}
-            title="Toggle workspace inspector (])"
-            aria-label="Toggle workspace inspector"
-            aria-pressed={workspace.infoPanelOpen}
-            className={cn(
-              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
-              workspace.infoPanelOpen
-                ? 'border-border-strong bg-surface-subtle text-heading'
-                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
-            )}
-          >
-            <PanelRight className="size-4" aria-hidden="true" />
-          </button>
+          <StudioTooltip content="Toggle workspace inspector" shortcut="]" side="bottom">
+            <button
+              type="button"
+              onClick={workspace.toggleInfoPanel}
+              aria-label="Toggle workspace inspector"
+              aria-pressed={workspace.infoPanelOpen}
+              className={cn(
+                'studio-press hidden size-[30px] items-center justify-center rounded-[6px] border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
+                workspace.infoPanelOpen
+                  ? 'border-border-strong bg-surface-subtle text-heading'
+                  : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
+              )}
+            >
+              <PanelRight className="size-4" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
 
-          <button
-            type="button"
-            onClick={() => workspace.setShortcutsOpen(!workspace.shortcutsOpen)}
-            title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
-            aria-haspopup="dialog"
-            aria-expanded={workspace.shortcutsOpen}
-            className={cn(
-              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
-              workspace.shortcutsOpen
-                ? 'border-border-strong bg-surface-subtle text-heading'
-                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
-            )}
-          >
-            <CircleHelp className="size-4" aria-hidden="true" />
-          </button>
+          <StudioTooltip content="Keyboard shortcuts" shortcut="?" side="bottom">
+            <button
+              type="button"
+              onClick={() => workspace.setShortcutsOpen(!workspace.shortcutsOpen)}
+              aria-label="Keyboard shortcuts"
+              aria-haspopup="dialog"
+              aria-expanded={workspace.shortcutsOpen}
+              className={cn(
+                'studio-press hidden size-[30px] items-center justify-center rounded-[6px] border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
+                workspace.shortcutsOpen
+                  ? 'border-border-strong bg-surface-subtle text-heading'
+                  : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
+              )}
+            >
+              <CircleHelp className="size-4" aria-hidden="true" />
+            </button>
+          </StudioTooltip>
 
           <ThemeToggle />
 
-          <button
-            type="button"
-            onClick={() => workspace.setCreateOpen(true)}
-            title="Quick Create (C)"
-            aria-label="Quick Create"
-            className="inline-flex h-[30px] shrink-0 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            <span>New</span>
-          </button>
+          <StudioTooltip content="Quick Create" shortcut="C" side="bottom">
+            <button
+              type="button"
+              onClick={() => workspace.setCreateOpen(true)}
+              aria-label="Quick Create"
+              className="studio-press inline-flex h-[30px] shrink-0 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              <span>New</span>
+            </button>
+          </StudioTooltip>
 
           <AccountMenu />
         </div>

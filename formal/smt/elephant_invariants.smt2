@@ -204,3 +204,44 @@
 
 (check-sat)
 (pop)
+
+; -----------------------------------------------------------------------------
+; THEOREM 6: Overscroll Hyperbolic Rubber-Band Progressive Resistance Law
+; Models: apps/web/src/lib/motion.ts (`rubberBandOffset`)
+;
+; For ALL real overscroll distances 0 < d1 < d2, dimension D > 0, and
+; damping constant 0 < c <= 1, defining f(d) = (d * c * D) / (D + c * d):
+;   (a) Progressive resistance: 0 < f(d1) < d1
+;   (b) Bounded asymptotic ceiling: f(d2) < D
+;   (c) Strict monotonicity: f(d1) < f(d2)
+; -----------------------------------------------------------------------------
+(push)
+(echo "THEOREM_6_RUBBER_BAND_RESISTANCE_LAW")
+(declare-const d1 Real)
+(declare-const d2 Real)
+(declare-const D Real)
+(declare-const c Real)
+(declare-const f1 Real)
+(declare-const f2 Real)
+
+(assert (< 0.0 d1))
+(assert (< d1 d2))
+(assert (< 0.0 D))
+(assert (< 0.0 c))
+(assert (<= c 1.0))
+
+; Denominators D + c*d1 > 0 and D + c*d2 > 0, so cleared-denominator identities are exact
+(assert (= (* f1 (+ D (* c d1))) (* (* d1 c) D)))
+(assert (= (* f2 (+ D (* c d2))) (* (* d2 c) D)))
+
+; Negated goal: counterexample to progressive resistance, asymptotic bound, or strict monotonicity
+(assert
+  (or
+    (<= f1 0.0)
+    (>= f1 d1)
+    (>= f2 D)
+    (<= f2 f1)))
+
+(check-sat)
+(pop)
+

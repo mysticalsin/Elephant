@@ -41,6 +41,7 @@ export default tseslint.config(
       'elephant/no-nondeterministic-random': 'error',
       'elephant/no-legacy-brand-literals': 'error',
       'elephant/no-purple-palette': 'error',
+      'elephant/no-janky-motion-properties': 'error',
     },
   },
   // packages/core is runtime-agnostic: no platform imports (adapters only).

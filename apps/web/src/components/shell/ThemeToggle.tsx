@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { useTheme, type AccentTheme, type DensityMode, type Theme } from '@/lib/theme';
 
@@ -25,11 +26,13 @@ export function ThemeToggle() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Theme: ${theme}`}>
-          <Icon aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
+      <StudioTooltip content="Appearance, accent & density" side="bottom">
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`Theme: ${theme}`} className="studio-press">
+            <Icon aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </StudioTooltip>
       <DropdownMenuContent className="w-56">
         <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
           Appearance
@@ -59,7 +62,7 @@ export function ThemeToggle() {
                 type="button"
                 onClick={() => setAccent(opt.id)}
                 className={cn(
-                  'flex items-center gap-2 rounded-md border px-2 py-1 text-left text-xs font-medium transition-colors',
+                  'studio-press flex items-center gap-2 rounded-md border px-2 py-1 text-left text-xs font-medium',
                   active
                     ? 'border-border-strong bg-surface-subtle text-heading'
                     : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',

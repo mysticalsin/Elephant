@@ -13,6 +13,7 @@ import {
   MessageSquare,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { ReelTray } from '@/components/share/ReelTray';
@@ -26,9 +27,11 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Toaster } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { useMacroReferences } from '@/lib/macro-workspace';
+import { LUXURY_ENTER_SCALE, prefersReducedMotion, WEIGHTED_SPRING } from '@/lib/motion';
 import { useReel } from '@/lib/reel';
 import { CreateLauncher } from './CreateLauncher';
 import { Sidebar, SidebarContent } from './Sidebar';
@@ -142,7 +145,7 @@ function KeyboardShortcutsModal() {
             <kbd className="studio-kbd">?</kbd>
             <DialogClose
               aria-label="Close"
-              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="studio-press inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <X className="size-3.5" aria-hidden="true" />
             </DialogClose>
@@ -240,158 +243,170 @@ function FloatingInspectorPanel() {
   const targetId = inspectorTarget?.id ?? 'deal_sample_spendesk';
   const refsQuery = useMacroReferences(targetKind, targetId, infoPanelOpen && canCrm);
 
-  if (!infoPanelOpen || focusMode) return null;
+  const isOpen = infoPanelOpen && !focusMode;
+  const reduced = prefersReducedMotion();
 
   return (
-    <aside
-      aria-label="Elephant Workspace Inspector"
-      className="fixed bottom-3 right-3 top-[54px] z-30 flex w-80 flex-col overflow-hidden rounded-[10px] border border-border bg-card shadow-pop"
-    >
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-subtle px-4 py-3">
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-            Elephant Workspace Inspector
-          </p>
-          <p className="mt-0.5 truncate text-[13px] font-semibold text-heading">
-            {inspectorTarget ? inspectorTarget.label : `Context: ${pathname}`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setInfoPanelOpen(false)}
-          aria-label="Close inspector"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    <AnimatePresence>
+      {isOpen ? (
+        <motion.aside
+          key="floating-inspector-panel"
+          aria-label="Elephant Workspace Inspector"
+          initial={reduced ? false : { opacity: 0, scale: LUXURY_ENTER_SCALE, x: 24 }}
+          animate={{ opacity: 1, scale: 1, x: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, scale: LUXURY_ENTER_SCALE, x: 24 }}
+          transition={reduced ? { duration: 0.01 } : WEIGHTED_SPRING}
+          className="fixed bottom-3 right-3 top-[54px] z-30 flex w-80 flex-col overflow-hidden rounded-[10px] border border-border bg-card shadow-pop"
         >
-          <X className="size-3.5" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        {/* Split View Launcher */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-              Split View (\)
-            </h2>
-            {splitRoute ? (
-              <span className="studio-pill">
-                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
-                Active
-              </span>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {QUICK_SPLIT_DESTINATIONS.map(({ label, route, icon: Icon }) => {
-              const active = splitRoute === route;
-              return (
-                <button
-                  key={route}
-                  type="button"
-                  onClick={() => openSplit(route)}
-                  className={cn(
-                    'flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
-                    active
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
-                  )}
-                >
-                  <Icon
-                    className={cn('size-3.5 shrink-0', !active && 'text-muted-foreground')}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Bidirectional Entity Backlinks */}
-        <section className="space-y-2 border-t border-border pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-              <Link2 className="size-3" aria-hidden="true" />
-              <span>Entity Backlinks</span>
-            </h2>
-            {inspectorTarget ? (
+          <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-subtle px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                Elephant Workspace Inspector
+              </p>
+              <p className="mt-0.5 truncate text-[13px] font-semibold text-heading">
+                {inspectorTarget ? inspectorTarget.label : `Context: ${pathname}`}
+              </p>
+            </div>
+            <StudioTooltip content="Close inspector" shortcut="]" side="left">
               <button
                 type="button"
-                onClick={() => setInspectorTarget(null)}
-                className="text-[11px] font-medium text-link hover:underline"
+                onClick={() => setInfoPanelOpen(false)}
+                aria-label="Close inspector"
+                className="studio-press inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                Reset
+                <X className="size-3.5" aria-hidden="true" />
               </button>
-            ) : null}
+            </StudioTooltip>
           </div>
-          <p className="text-xs text-muted-foreground">
-            References for{' '}
-            <span className="font-medium text-heading">
-              {inspectorTarget ? inspectorTarget.label : 'Spendesk EMEA RevOps'}
-            </span>{' '}
-            across Messages, Docs, and Tasks:
-          </p>
-          {refsQuery.isLoading ? (
-            <div className="grid gap-2">
-              <Skeleton className="h-12 w-full rounded-[8px]" />
-              <Skeleton className="h-12 w-full rounded-[8px]" />
-            </div>
-          ) : (refsQuery.data?.references ?? []).length === 0 ? (
-            <p className="rounded-[8px] border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-              Click any @mention chip in Messages or Docs to inspect its cross-workspace references.
-            </p>
-          ) : (
-            <ul className="grid gap-1.5">
-              {(refsQuery.data?.references ?? []).slice(0, 5).map((ref) => (
-                <li key={`${ref.source_kind}-${ref.source_id}`}>
-                  <Link
-                    to={ref.href}
-                    className="block rounded-[8px] border border-border bg-card p-2.5 transition-colors hover:border-border-strong hover:bg-surface-subtle"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-medium text-heading">{ref.title}</span>
-                      <span className="shrink-0 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
-                        {ref.source_kind}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
-                      {ref.snippet}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
 
-        {/* Keyboard Cheatsheet */}
-        <section className="space-y-2 border-t border-border pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-              <Keyboard className="size-3" aria-hidden="true" />
-              <span>Keyboard Shortcuts</span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShortcutsOpen(true)}
-              className="text-[11px] font-medium text-link hover:underline"
-            >
-              All chords
-            </button>
+          <div className="flex-1 space-y-5 overflow-y-auto p-4">
+            {/* Split View Launcher */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  Split View (\)
+                </h2>
+                {splitRoute ? (
+                  <span className="studio-pill">
+                    <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+                    Active
+                  </span>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {QUICK_SPLIT_DESTINATIONS.map(({ label, route, icon: Icon }) => {
+                  const active = splitRoute === route;
+                  return (
+                    <button
+                      key={route}
+                      type="button"
+                      onClick={() => openSplit(route)}
+                      className={cn(
+                        'studio-press flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
+                      )}
+                    >
+                      <Icon
+                        className={cn('size-3.5 shrink-0', !active && 'text-muted-foreground')}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Bidirectional Entity Backlinks */}
+            <section className="space-y-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <Link2 className="size-3" aria-hidden="true" />
+                  <span>Entity Backlinks</span>
+                </h2>
+                {inspectorTarget ? (
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTarget(null)}
+                    className="studio-press text-[11px] font-medium text-link hover:underline"
+                  >
+                    Reset
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                References for{' '}
+                <span className="font-medium text-heading">
+                  {inspectorTarget ? inspectorTarget.label : 'Spendesk EMEA RevOps'}
+                </span>{' '}
+                across Messages, Docs, and Tasks:
+              </p>
+              {refsQuery.isLoading ? (
+                <div className="grid gap-2">
+                  <Skeleton className="h-12 w-full rounded-[8px]" />
+                  <Skeleton className="h-12 w-full rounded-[8px]" />
+                </div>
+              ) : (refsQuery.data?.references ?? []).length === 0 ? (
+                <p className="rounded-[8px] border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                  Click any @mention chip in Messages or Docs to inspect its cross-workspace references.
+                </p>
+              ) : (
+                <ul className="grid gap-1.5">
+                  {(refsQuery.data?.references ?? []).slice(0, 5).map((ref) => (
+                    <li key={`${ref.source_kind}-${ref.source_id}`}>
+                      <Link
+                        to={ref.href}
+                        className="studio-press block rounded-[8px] border border-border bg-card p-2.5 hover:border-border-strong hover:bg-surface-subtle"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium text-heading">{ref.title}</span>
+                          <span className="shrink-0 rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
+                            {ref.source_kind}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
+                          {ref.snippet}
+                        </p>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {/* Keyboard Cheatsheet */}
+            <section className="space-y-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <Keyboard className="size-3" aria-hidden="true" />
+                  <span>Keyboard Shortcuts</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(true)}
+                  className="studio-press text-[11px] font-medium text-link hover:underline"
+                >
+                  All chords
+                </button>
+              </div>
+              <ul className="grid gap-1">
+                {SHORTCUTS_LIST.map((item) => (
+                  <li
+                    key={item.keys}
+                    className="flex items-center justify-between rounded-[6px] px-1.5 py-1 text-xs"
+                  >
+                    <span className="text-muted-foreground">{item.label}</span>
+                    <kbd className="studio-kbd !h-[18px] !px-1.5 !text-[10px]">{item.keys}</kbd>
+                  </li>
+                ))}
+              </ul>
+            </section>
           </div>
-          <ul className="grid gap-1">
-            {SHORTCUTS_LIST.map((item) => (
-              <li
-                key={item.keys}
-                className="flex items-center justify-between rounded-[6px] px-1.5 py-1 text-xs"
-              >
-                <span className="text-muted-foreground">{item.label}</span>
-                <kbd className="studio-kbd !h-[18px] !px-1.5 !text-[10px]">{item.keys}</kbd>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-    </aside>
+        </motion.aside>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -610,19 +625,30 @@ function AppShellInner() {
       <CreateLauncher />
       <KeyboardShortcutsModal />
 
-      {focusMode ? (
-        <button
-          type="button"
-          onClick={() => setFocusMode(false)}
-          className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-[8px] border border-border-strong bg-card px-3.5 py-2 text-xs font-medium text-heading shadow-pop transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <Maximize2 className="size-3.5 text-primary" aria-hidden="true" />
-          <span>Exit Focus Mode</span>
-          <kbd className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-            ⇧Esc
-          </kbd>
-        </button>
-      ) : null}
+      <AnimatePresence>
+        {focusMode ? (
+          <motion.div
+            key="focus-mode-exit"
+            initial={prefersReducedMotion() ? false : { opacity: 0, scale: LUXURY_ENTER_SCALE, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, scale: LUXURY_ENTER_SCALE, y: 8 }}
+            transition={prefersReducedMotion() ? { duration: 0.01 } : WEIGHTED_SPRING}
+            className="fixed bottom-4 right-4 z-50"
+          >
+            <button
+              type="button"
+              onClick={() => setFocusMode(false)}
+              className="studio-press inline-flex items-center gap-2 rounded-[8px] border border-border-strong bg-card px-3.5 py-2 text-xs font-medium text-heading shadow-pop hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Maximize2 className="size-3.5 text-primary" aria-hidden="true" />
+              <span>Exit Focus Mode</span>
+              <kbd className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                ⇧Esc
+              </kbd>
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <Toaster />
       <ReelTray />

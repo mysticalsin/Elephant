@@ -41,15 +41,24 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
+import { SalesMarketingCockpit } from '@/components/gtm/SalesMarketingCockpit';
 import {
   RainActivityHeatmap,
   RainFunnelChart,
 } from '@/components/insights/RainInsightsCharts';
 import { useWorkspace } from '@/components/shell/WorkspaceContext';
+import {
+  DirectionalView,
+  ErrorShakeField,
+  LuxuryEntrance,
+  SmoothDisclosure,
+  useDirectionalState,
+} from '@/components/ui/motion-primitives';
 import { toast } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/format';
@@ -70,6 +79,7 @@ import {
 
 type OutreachLanguage = 'EN' | 'FR' | 'ES' | 'PT';
 type PriorityTab = 'approvals' | 'tasks' | 'replies';
+const PRIORITY_TABS: readonly PriorityTab[] = ['approvals', 'tasks', 'replies'] as const;
 
 interface BriefPreset {
   label: string;
@@ -455,12 +465,20 @@ export function ElephantCommandCenter() {
   const canAdminVideos = hasSection(sections, 'platform.admin');
 
   // Interactive dashboard states
-  const [priorityTab, setPriorityTab] = useState<PriorityTab>('approvals');
+  const {
+    activeKey: priorityTab,
+    direction: priorityDirection,
+    select: setPriorityTab,
+  } = useDirectionalState<PriorityTab>(PRIORITY_TABS, 'approvals');
   const [analyticsExpanded, setAnalyticsExpanded] = useState(true);
   const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
 
   // Unified Elephant AI brief composer state
   const [briefText, setBriefText] = useState('');
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const [briefShakeCount, setBriefShakeCount] = useState(0);
+  const briefSectionRef = useRef<HTMLElement | null>(null);
+  const briefTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [activePreset, setActivePreset] = useState<BriefPreset | null>(null);
   const [channelEmail, setChannelEmail] = useState(true);
   const [channelLinkedin, setChannelLinkedin] = useState(true);
@@ -881,10 +899,34 @@ export function ElephantCommandCenter() {
     royaltiesQuery.error,
   ];
 
+  const handleSeedBrief = useCallback((brief: string) => {
+    setBriefText(brief);
+    setActivePreset(null);
+    setBriefError(null);
+    const section = briefSectionRef.current;
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    window.setTimeout(() => {
+      briefTextareaRef.current?.focus();
+    }, 60);
+    toast.success({
+      title: 'Brief loaded in Elephant AI',
+      description: 'Review outreach channels and click Run Brief to queue cited drafts.',
+    });
+  }, []);
+
   async function handleBriefSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!canAgent) return;
     const trimmed = briefText.trim();
-    if (!trimmed || !canAgent) return;
+    if (trimmed.length < 6) {
+      setBriefError('Enter a brief of at least 6 characters or pick a preset above.');
+      setBriefShakeCount((count) => count + 1);
+      briefTextareaRef.current?.focus();
+      return;
+    }
+    setBriefError(null);
 
     const channels: string[] = [];
     if (channelEmail) channels.push('email');
@@ -912,6 +954,7 @@ export function ElephantCommandCenter() {
         description: `Scored ${result.contact_scores.length} contact(s) and queued ${result.drafts.length} draft(s) for review.`,
       });
     } catch (err) {
+      setBriefShakeCount((count) => count + 1);
       toast.error({
         title: 'Could not run Elephant AI brief',
         description:
@@ -1098,135 +1141,168 @@ export function ElephantCommandCenter() {
       <GtmCoreStatusBanner errors={errors} />
 
       {/* 1. Calm Executive Greeting Header */}
-      <header className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h1
-            aria-label="Elephant Command Center"
-            className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading"
-          >
-            {firstName ? `${greeting}, ${firstName}` : greeting}
-          </h1>
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            <span className="tabular-nums">{formattedToday}</span> · Here is what is moving across
-            Elephant today.
-          </p>
-        </div>
+      <LuxuryEntrance index={0}>
+        <header className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1
+              aria-label="Elephant Command Center"
+              className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading"
+            >
+              {firstName ? `${greeting}, ${firstName}` : greeting}
+            </h1>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              <span className="tabular-nums">{formattedToday}</span> · Here is what is moving across
+              Elephant today.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/gtm/events"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <CalendarRange className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>Event Planning</span>
-          </Link>
-          <Link
-            to="/landings"
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Globe className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>New Proof Page</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            <span>Quick Create</span>
-          </button>
-        </div>
-      </header>
+          <div className="flex flex-wrap items-center gap-2">
+            <StudioTooltip content="Plan field conferences, VIP dinners, and attendee radar">
+              <Link
+                to="/gtm/events"
+                className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <CalendarRange className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>Event Planning</span>
+              </Link>
+            </StudioTooltip>
+            <StudioTooltip content="Create a tailored buyer proof room with video and booking">
+              <Link
+                to="/landings"
+                className="studio-press inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Globe className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>New Proof Page</span>
+              </Link>
+            </StudioTooltip>
+            <StudioTooltip content="Create a task, deal, document, or channel message" shortcut="C">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="studio-press-lg inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Quick Create</span>
+              </button>
+            </StudioTooltip>
+          </div>
+        </header>
+      </LuxuryEntrance>
 
       {/* 2. Connected 4-Column Hairline Stat Strip */}
       <section aria-label="Key workspace metrics" className="studio-stats">
-        <Link to="/gtm/crm" className="studio-stat">
-          <span className="studio-stat-k">
-            <Kanban className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            Active Pipeline
-          </span>
-          <span className="studio-stat-v">
-            {formatMinorMoney(pipelineStats.totalMinor, pipelineStats.currency)}
-          </span>
-          <span className="studio-stat-d">
-            {pipelineStats.dealCount} open {pipelineStats.dealCount === 1 ? 'deal' : 'deals'} ·{' '}
-            {companiesCount} {companiesCount === 1 ? 'account' : 'accounts'}
-          </span>
-        </Link>
+        <StudioTooltip content="Open active pipeline board and account opportunities">
+          <Link to="/gtm/crm" className="studio-stat studio-press">
+            <span className="studio-stat-k">
+              <Kanban className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Active Pipeline
+            </span>
+            <span className="studio-stat-v">
+              {formatMinorMoney(pipelineStats.totalMinor, pipelineStats.currency)}
+            </span>
+            <span className="studio-stat-d">
+              {pipelineStats.dealCount} open {pipelineStats.dealCount === 1 ? 'deal' : 'deals'} ·{' '}
+              {companiesCount} {companiesCount === 1 ? 'account' : 'accounts'}
+            </span>
+          </Link>
+        </StudioTooltip>
 
-        <Link to="/gtm/outbound" className="studio-stat">
-          <span className="studio-stat-k">
-            <Send className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            Pending Approvals
-          </span>
-          <span
-            className={cn(
-              'studio-stat-v',
-              pendingDrafts.length > 0 && 'text-[var(--studio-amber)]',
-            )}
-          >
-            {pendingDrafts.length}
-          </span>
-          <span
-            className={cn(
-              'studio-stat-d',
-              pendingDrafts.length > 0
-                ? 'text-[var(--studio-amber)]'
-                : 'text-[var(--studio-green)]',
-            )}
-          >
-            {pendingDrafts.length > 0
-              ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
-              : 'Queue clear'}
-          </span>
-        </Link>
-
-        <Link to="/tasks" className="studio-stat">
-          <span className="studio-stat-k">
-            <CheckSquare className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            Open Tasks
-          </span>
-          <span className="studio-stat-v">{openTasks.length}</span>
-          <span className="studio-stat-d">
-            {dueSoonTasksCount > 0
-              ? `${dueSoonTasksCount} due soon`
-              : `${doneTasksCount} completed`}
-          </span>
-        </Link>
-
-        <Link to="/gtm/inbox" className="studio-stat">
-          <span className="studio-stat-k">
-            <Inbox className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            Warm Replies
-          </span>
-          <span
-            className={cn(
-              'studio-stat-v',
-              interestedRepliesCount > 0
-                ? 'text-[var(--studio-green)]'
-                : openThreads.length > 0
+        <StudioTooltip content="Review and approve pending Email and LinkedIn outreach drafts">
+          <Link to="/gtm/outbound" className="studio-stat studio-press">
+            <span className="studio-stat-k">
+              <Send className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Pending Approvals
+            </span>
+            <span
+              className={cn(
+                'studio-stat-v',
+                pendingDrafts.length > 0 && 'text-[var(--studio-amber)]',
+              )}
+            >
+              {pendingDrafts.length}
+            </span>
+            <span
+              className={cn(
+                'studio-stat-d',
+                pendingDrafts.length > 0
                   ? 'text-[var(--studio-amber)]'
-                  : '',
-            )}
-          >
-            {openThreads.length}
-          </span>
-          <span
-            className={cn(
-              'studio-stat-d',
-              interestedRepliesCount > 0
-                ? 'text-[var(--studio-green)]'
-                : openThreads.length > 0
-                  ? 'text-[var(--studio-amber)]'
-                  : '',
-            )}
-          >
-            {interestedRepliesCount > 0
-              ? `${interestedRepliesCount} interested buyer${interestedRepliesCount === 1 ? '' : 's'}`
-              : 'Active buyer inbox'}
-          </span>
-        </Link>
+                  : 'text-[var(--studio-green)]',
+              )}
+            >
+              {pendingDrafts.length > 0
+                ? `${pendingChannelBreakdown.email} Email, ${pendingChannelBreakdown.linkedin} LinkedIn`
+                : 'Queue clear'}
+            </span>
+          </Link>
+        </StudioTooltip>
+
+        <StudioTooltip content="Open Workspace Tasks and upcoming deadlines">
+          <Link to="/tasks" className="studio-stat studio-press">
+            <span className="studio-stat-k">
+              <CheckSquare className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Open Tasks
+            </span>
+            <span className="studio-stat-v">{openTasks.length}</span>
+            <span className="studio-stat-d">
+              {dueSoonTasksCount > 0
+                ? `${dueSoonTasksCount} due soon`
+                : `${doneTasksCount} completed`}
+            </span>
+          </Link>
+        </StudioTooltip>
+
+        <StudioTooltip content="Triage open buyer replies from Email and LinkedIn">
+          <Link to="/gtm/inbox" className="studio-stat studio-press">
+            <span className="studio-stat-k">
+              <Inbox className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Warm Replies
+            </span>
+            <span
+              className={cn(
+                'studio-stat-v',
+                interestedRepliesCount > 0
+                  ? 'text-[var(--studio-green)]'
+                  : openThreads.length > 0
+                    ? 'text-[var(--studio-amber)]'
+                    : '',
+              )}
+            >
+              {openThreads.length}
+            </span>
+            <span
+              className={cn(
+                'studio-stat-d',
+                interestedRepliesCount > 0
+                  ? 'text-[var(--studio-green)]'
+                  : openThreads.length > 0
+                    ? 'text-[var(--studio-amber)]'
+                    : '',
+              )}
+            >
+              {interestedRepliesCount > 0
+                ? `${interestedRepliesCount} interested buyer${interestedRepliesCount === 1 ? '' : 's'}`
+                : 'Active buyer inbox'}
+            </span>
+          </Link>
+        </StudioTooltip>
       </section>
+
+      {/* 2B. Flagship Sales & Marketing Executive Initiative Cockpit */}
+      <SalesMarketingCockpit
+        deals={dealsQuery.data ?? []}
+        contacts={contactsQuery.data ?? []}
+        companies={companiesQuery.data ?? []}
+        pendingDrafts={pendingDrafts}
+        openThreads={openThreads}
+        activeSkillsCount={activeSkills.length}
+        pipelineTotalMinor={pipelineStats.totalMinor}
+        pipelineCurrency={pipelineStats.currency}
+        canOutreach={canOutreach}
+        canShares={canShares}
+        canCrm={canCrm}
+        canAgent={canAgent}
+        onSeedBrief={handleSeedBrief}
+      />
 
       {/* 3. Gr8r Studio 2-Column Structured Grid */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
@@ -1240,266 +1316,300 @@ export function ElephantCommandCenter() {
                 <div className="studio-seg" role="tablist" aria-label="Priority queues">
                   {(
                     [
-                      { key: 'approvals', label: 'Approvals', count: pendingDrafts.length },
-                      { key: 'tasks', label: 'Tasks', count: openTasks.length },
-                      { key: 'replies', label: 'Warm Replies', count: openThreads.length },
+                      {
+                        key: 'approvals' as const,
+                        label: 'Approvals',
+                        count: pendingDrafts.length,
+                        tip: 'Human-governed Email and LinkedIn drafts awaiting review',
+                      },
+                      {
+                        key: 'tasks' as const,
+                        label: 'Tasks',
+                        count: openTasks.length,
+                        tip: 'Open Sales and Marketing execution tasks',
+                      },
+                      {
+                        key: 'replies' as const,
+                        label: 'Warm Replies',
+                        count: openThreads.length,
+                        tip: 'Buyer replies needing fast follow-up',
+                      },
                     ] as const
                   ).map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={priorityTab === item.key}
-                      data-active={priorityTab === item.key ? 'true' : 'false'}
-                      onClick={() => setPriorityTab(item.key)}
-                      className="studio-seg-btn"
-                    >
-                      <span>{item.label}</span>
-                      <span className="tabular-nums text-muted-foreground">{item.count}</span>
-                    </button>
+                    <StudioTooltip key={item.key} content={item.tip}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={priorityTab === item.key}
+                        data-active={priorityTab === item.key ? 'true' : 'false'}
+                        onClick={() => setPriorityTab(item.key)}
+                        className="studio-seg-btn studio-press"
+                      >
+                        <span>{item.label}</span>
+                        <span className="tabular-nums text-muted-foreground">{item.count}</span>
+                      </button>
+                    </StudioTooltip>
                   ))}
                 </div>
-                <Link
-                  to={priorityOpenHref}
-                  title={priorityOpenLabel}
-                  aria-label={priorityOpenLabel}
-                  className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                >
-                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                </Link>
+                <StudioTooltip content={priorityOpenLabel}>
+                  <Link
+                    to={priorityOpenHref}
+                    aria-label={priorityOpenLabel}
+                    className="studio-press inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                  >
+                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </StudioTooltip>
               </div>
             </div>
 
-            {/* Priority Tab: Approvals */}
-            {priorityTab === 'approvals' ? (
-              pendingDrafts.length === 0 ? (
-                <div className="border-t border-divider px-4 py-8 text-center">
-                  <p className="text-[13px] font-medium text-heading">Approval queue is clear</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Use the Elephant AI campaign brief below to generate personalized outreach
-                    drafts.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  {pendingDrafts.slice(0, 6).map((draft) => {
-                    const contact = contactById.get(draft.contact_id);
-                    const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
-                    const humanizerOk = parseHumanizerPassed(draft.gate_report_json);
-                    const busy = actingDraftId === draft.id;
-                    const summary = draft.subject
-                      ? humanizeActivityText(draft.subject)
-                      : humanizeActivityText(draft.body_text);
+            <DirectionalView viewKey={priorityTab} direction={priorityDirection} distancePx={24}>
+              {/* Priority Tab: Approvals */}
+              {priorityTab === 'approvals' ? (
+                pendingDrafts.length === 0 ? (
+                  <div className="border-t border-divider px-4 py-8 text-center">
+                    <p className="text-[13px] font-medium text-heading">Approval queue is clear</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Use the Elephant AI campaign brief below to generate personalized outreach
+                      drafts.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    {pendingDrafts.slice(0, 6).map((draft) => {
+                      const contact = contactById.get(draft.contact_id);
+                      const recipientLabel = contact?.full_name ?? draft.recipient_canonical;
+                      const humanizerOk = parseHumanizerPassed(draft.gate_report_json);
+                      const busy = actingDraftId === draft.id;
+                      const summary = draft.subject
+                        ? humanizeActivityText(draft.subject)
+                        : humanizeActivityText(draft.body_text);
 
-                    return (
-                      <div key={draft.id} className="studio-row">
-                        <span
-                          aria-hidden="true"
-                          className="studio-pill-dot"
-                          style={{
-                            backgroundColor: humanizerOk
-                              ? 'var(--studio-green)'
-                              : 'var(--studio-amber)',
-                          }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Link
-                              to="/gtm/outbound"
-                              className="max-w-[140px] shrink-0 truncate text-[13px] font-medium text-heading hover:underline"
-                            >
-                              {recipientLabel}
-                            </Link>
-                            <span className="hidden min-w-0 flex-1 truncate text-[12px] text-muted-foreground sm:inline">
-                              {summary}
-                            </span>
-                          </div>
-                          <p className="truncate text-[11.5px] text-muted-foreground sm:hidden">
-                            {summary}
-                          </p>
-                        </div>
-                        <span className="studio-pill hidden sm:inline-flex">
-                          {formatChannelLabel(draft.channel)}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleApproveDraft(draft)}
-                            aria-label={`Approve draft for ${recipientLabel}`}
-                            className="inline-flex h-6 items-center gap-1 rounded-[5px] bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"
-                          >
-                            <Check className="size-3" aria-hidden="true" />
-                            <span>Approve</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleRejectDraft(draft)}
-                            aria-label={`Reject draft for ${recipientLabel}`}
-                            className="inline-flex size-6 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading disabled:opacity-45"
-                          >
-                            <X className="size-3" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {pendingDrafts.length > 6 ? (
-                    <Link
-                      to="/gtm/outbound"
-                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
-                    >
-                      <span>View all {pendingDrafts.length} pending approvals</span>
-                      <ArrowRight className="size-3" aria-hidden="true" />
-                    </Link>
-                  ) : null}
-                </div>
-              )
-            ) : null}
-
-            {/* Priority Tab: Tasks */}
-            {priorityTab === 'tasks' ? (
-              openTasks.length === 0 ? (
-                <div className="border-t border-divider px-4 py-8 text-center">
-                  <p className="text-[13px] font-medium text-heading">No open tasks</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Press C or click Quick Create to add a task to your workspace.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  {openTasks.slice(0, 6).map((task) => {
-                    const due = formatDueBadge(task.due_date, todayStartMs);
-                    const busy = completingTaskId === task.id;
-                    return (
-                      <div key={task.id} className="studio-row">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleCompleteTask(task)}
-                          title="Mark task done"
-                          aria-label={`Mark "${task.title}" complete`}
-                          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong bg-card text-transparent transition-colors hover:border-primary hover:text-primary disabled:opacity-45"
-                        >
-                          <Check className="size-2.5" aria-hidden="true" />
-                        </button>
-                        <Link
-                          to="/tasks"
-                          className="min-w-0 flex-1 truncate text-[13px] font-medium text-heading hover:underline"
-                        >
-                          {task.title}
-                        </Link>
-                        {task.source_ref?.label ? (
-                          <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex">
-                            <span
-                              aria-hidden="true"
-                              className="studio-pill-dot"
-                              style={{ backgroundColor: taskDotColor(task) }}
-                            />
-                            <span className="max-w-32 truncate">{task.source_ref.label}</span>
-                          </span>
-                        ) : null}
-                        <PriorityBars priority={task.priority} />
-                        {due ? (
+                      return (
+                        <div key={draft.id} className="studio-row">
                           <span
-                            className={cn(
-                              'w-14 shrink-0 text-right text-[11.5px] tabular-nums',
-                              due.tone === 'bad'
-                                ? 'font-medium text-[var(--studio-red)]'
-                                : due.tone === 'warn'
-                                  ? 'font-medium text-[var(--studio-amber)]'
-                                  : 'text-muted-foreground',
-                            )}
-                          >
-                            {due.label}
-                          </span>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {openTasks.length > 6 ? (
-                    <Link
-                      to="/tasks"
-                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
-                    >
-                      <span>View all {openTasks.length} open tasks</span>
-                      <ArrowRight className="size-3" aria-hidden="true" />
-                    </Link>
-                  ) : null}
-                </div>
-              )
-            ) : null}
-
-            {/* Priority Tab: Warm Replies */}
-            {priorityTab === 'replies' ? (
-              openThreads.length === 0 ? (
-                <div className="border-t border-divider px-4 py-8 text-center">
-                  <p className="text-[13px] font-medium text-heading">No unread buyer replies</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Incoming replies from Email and LinkedIn will appear here for triage.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  {openThreads.slice(0, 6).map((thread) => {
-                    const contact = thread.contact_id
-                      ? contactById.get(thread.contact_id)
-                      : undefined;
-                    const title = thread.subject
-                      ? humanizeActivityText(thread.subject)
-                      : contact?.full_name || 'Buyer reply thread';
-                    return (
-                      <div key={thread.id} className="studio-row">
-                        <span
-                          aria-hidden="true"
-                          className="studio-pill-dot"
-                          style={{ backgroundColor: intentDotColor(thread.latest_intent) }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <Link
-                              to="/gtm/inbox"
-                              className="truncate text-[13px] font-medium text-heading hover:underline"
-                            >
-                              {title}
-                            </Link>
-                            {contact?.full_name && thread.subject ? (
-                              <span className="hidden truncate text-[12px] text-muted-foreground sm:inline">
-                                {contact.full_name}
+                            aria-hidden="true"
+                            className="studio-pill-dot"
+                            style={{
+                              backgroundColor: humanizerOk
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-amber)',
+                            }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <Link
+                                to="/gtm/outbound"
+                                className="max-w-[140px] shrink-0 truncate text-[13px] font-medium text-heading hover:underline"
+                              >
+                                {recipientLabel}
+                              </Link>
+                              <span className="hidden min-w-0 flex-1 truncate text-[12px] text-muted-foreground sm:inline">
+                                {summary}
                               </span>
-                            ) : null}
+                            </div>
+                            <p className="truncate text-[11.5px] text-muted-foreground sm:hidden">
+                              {summary}
+                            </p>
+                          </div>
+                          <StudioTooltip
+                            content={
+                              humanizerOk
+                                ? 'Humanizer check passed: ready to approve'
+                                : 'Review wording before approving'
+                            }
+                          >
+                            <span className="studio-pill hidden sm:inline-flex">
+                              {formatChannelLabel(draft.channel)}
+                            </span>
+                          </StudioTooltip>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <StudioTooltip content={`Approve outreach draft for ${recipientLabel}`}>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleApproveDraft(draft)}
+                                aria-label={`Approve draft for ${recipientLabel}`}
+                                className="studio-press inline-flex h-6 items-center gap-1 rounded-[5px] bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"
+                              >
+                                <Check className="size-3" aria-hidden="true" />
+                                <span>Approve</span>
+                              </button>
+                            </StudioTooltip>
+                            <StudioTooltip content={`Archive draft for ${recipientLabel}`}>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRejectDraft(draft)}
+                                aria-label={`Reject draft for ${recipientLabel}`}
+                                className="studio-press inline-flex size-6 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading disabled:opacity-45"
+                              >
+                                <X className="size-3" aria-hidden="true" />
+                              </button>
+                            </StudioTooltip>
                           </div>
                         </div>
-                        <span className="studio-pill">
+                      );
+                    })}
+                    {pendingDrafts.length > 6 ? (
+                      <Link
+                        to="/gtm/outbound"
+                        className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                      >
+                        <span>View all {pendingDrafts.length} pending approvals</span>
+                        <ArrowRight className="size-3" aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </div>
+                )
+              ) : null}
+
+              {/* Priority Tab: Tasks */}
+              {priorityTab === 'tasks' ? (
+                openTasks.length === 0 ? (
+                  <div className="border-t border-divider px-4 py-8 text-center">
+                    <p className="text-[13px] font-medium text-heading">No open tasks</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Press C or click Quick Create to add a task to your workspace.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    {openTasks.slice(0, 6).map((task) => {
+                      const due = formatDueBadge(task.due_date, todayStartMs);
+                      const busy = completingTaskId === task.id;
+                      return (
+                        <div key={task.id} className="studio-row">
+                          <StudioTooltip content="Mark task complete">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleCompleteTask(task)}
+                              aria-label={`Mark "${task.title}" complete`}
+                              className="studio-press inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong bg-card text-transparent transition-colors hover:border-primary hover:text-primary disabled:opacity-45"
+                            >
+                              <Check className="size-2.5" aria-hidden="true" />
+                            </button>
+                          </StudioTooltip>
+                          <Link
+                            to="/tasks"
+                            className="min-w-0 flex-1 truncate text-[13px] font-medium text-heading hover:underline"
+                          >
+                            {task.title}
+                          </Link>
+                          {task.source_ref?.label ? (
+                            <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex">
+                              <span
+                                aria-hidden="true"
+                                className="studio-pill-dot"
+                                style={{ backgroundColor: taskDotColor(task) }}
+                              />
+                              <span className="max-w-32 truncate">{task.source_ref.label}</span>
+                            </span>
+                          ) : null}
+                          <PriorityBars priority={task.priority} />
+                          {due ? (
+                            <span
+                              className={cn(
+                                'w-14 shrink-0 text-right text-[11.5px] tabular-nums',
+                                due.tone === 'bad'
+                                  ? 'font-medium text-[var(--studio-red)]'
+                                  : due.tone === 'warn'
+                                    ? 'font-medium text-[var(--studio-amber)]'
+                                    : 'text-muted-foreground',
+                              )}
+                            >
+                              {due.label}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {openTasks.length > 6 ? (
+                      <Link
+                        to="/tasks"
+                        className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                      >
+                        <span>View all {openTasks.length} open tasks</span>
+                        <ArrowRight className="size-3" aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </div>
+                )
+              ) : null}
+
+              {/* Priority Tab: Warm Replies */}
+              {priorityTab === 'replies' ? (
+                openThreads.length === 0 ? (
+                  <div className="border-t border-divider px-4 py-8 text-center">
+                    <p className="text-[13px] font-medium text-heading">No unread buyer replies</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Incoming replies from Email and LinkedIn will appear here for triage.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    {openThreads.slice(0, 6).map((thread) => {
+                      const contact = thread.contact_id
+                        ? contactById.get(thread.contact_id)
+                        : undefined;
+                      const title = thread.subject
+                        ? humanizeActivityText(thread.subject)
+                        : contact?.full_name || 'Buyer reply thread';
+                      return (
+                        <div key={thread.id} className="studio-row">
                           <span
                             aria-hidden="true"
                             className="studio-pill-dot"
                             style={{ backgroundColor: intentDotColor(thread.latest_intent) }}
                           />
-                          {formatIntentLabel(thread.latest_intent)}
-                        </span>
-                        <Link
-                          to="/gtm/inbox"
-                          className="inline-flex h-6 shrink-0 items-center rounded-[5px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
-                        >
-                          Reply
-                        </Link>
-                      </div>
-                    );
-                  })}
-                  {openThreads.length > 6 ? (
-                    <Link
-                      to="/gtm/inbox"
-                      className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
-                    >
-                      <span>View all {openThreads.length} threads</span>
-                      <ArrowRight className="size-3" aria-hidden="true" />
-                    </Link>
-                  ) : null}
-                </div>
-              )
-            ) : null}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <Link
+                                to="/gtm/inbox"
+                                className="truncate text-[13px] font-medium text-heading hover:underline"
+                              >
+                                {title}
+                              </Link>
+                              {contact?.full_name && thread.subject ? (
+                                <span className="hidden truncate text-[12px] text-muted-foreground sm:inline">
+                                  {contact.full_name}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <StudioTooltip content={`Detected buyer intent: ${formatIntentLabel(thread.latest_intent)}`}>
+                            <span className="studio-pill">
+                              <span
+                                aria-hidden="true"
+                                className="studio-pill-dot"
+                                style={{ backgroundColor: intentDotColor(thread.latest_intent) }}
+                              />
+                              {formatIntentLabel(thread.latest_intent)}
+                            </span>
+                          </StudioTooltip>
+                          <Link
+                            to="/gtm/inbox"
+                            className="studio-press inline-flex h-6 shrink-0 items-center rounded-[5px] border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
+                          >
+                            Reply
+                          </Link>
+                        </div>
+                      );
+                    })}
+                    {openThreads.length > 6 ? (
+                      <Link
+                        to="/gtm/inbox"
+                        className="flex items-center gap-1.5 border-t border-divider px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                      >
+                        <span>View all {openThreads.length} threads</span>
+                        <ArrowRight className="size-3" aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </div>
+                )
+              ) : null}
+            </DirectionalView>
           </section>
 
           {/* Panel 2: Pipeline & deal progress */}
@@ -1562,14 +1672,16 @@ export function ElephantCommandCenter() {
                             </Link>
                           </td>
                           <td>
-                            <span className="studio-pill max-w-full">
-                              <span
-                                aria-hidden="true"
-                                className="studio-pill-dot"
-                                style={{ backgroundColor: stage.dot }}
-                              />
-                              <span className="truncate">{stage.label}</span>
-                            </span>
+                            <StudioTooltip content={`Stage: ${stage.label} (${stage.progress}% progress)`}>
+                              <span className="studio-pill max-w-full">
+                                <span
+                                  aria-hidden="true"
+                                  className="studio-pill-dot"
+                                  style={{ backgroundColor: stage.dot }}
+                                />
+                                <span className="truncate">{stage.label}</span>
+                              </span>
+                            </StudioTooltip>
                           </td>
                           <td>
                             <div className="flex items-center gap-1.5">
@@ -1611,16 +1723,22 @@ export function ElephantCommandCenter() {
           </section>
 
           {/* Panel 3: Elephant AI Campaign Brief Composer */}
-          <section className="studio-panel" aria-label="Elephant AI Campaign Brief">
+          <section
+            ref={briefSectionRef}
+            className="studio-panel"
+            aria-label="Elephant AI Campaign Brief"
+          >
             <div className="studio-panel-h border-b border-divider">
               <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
               <h2>Elephant AI campaign brief</h2>
-              <Link
-                to="/gtm/skills"
-                className="ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
-              >
-                <span>{activeSkills.length} Rain playbooks</span>
-              </Link>
+              <StudioTooltip content="Inspect entitled Rain playbooks and royalty telemetry">
+                <Link
+                  to="/gtm/skills"
+                  className="studio-press ml-auto inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                >
+                  <span>{activeSkills.length} Rain playbooks</span>
+                </Link>
+              </StudioTooltip>
             </div>
 
             <div className="studio-panel-b pt-3">
@@ -1630,111 +1748,141 @@ export function ElephantCommandCenter() {
                 {BRIEF_PRESETS.map((preset) => {
                   const selected = activePreset?.label === preset.label;
                   return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        setActivePreset(preset);
-                        setBriefText(preset.brief);
-                      }}
-                      className={cn(
-                        'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
-                        selected
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-heading',
-                      )}
-                    >
-                      {preset.label}
-                    </button>
+                    <StudioTooltip key={preset.label} content={`Load ${preset.campaignName} brief`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivePreset(preset);
+                          setBriefText(preset.brief);
+                          setBriefError(null);
+                        }}
+                        className={cn(
+                          'studio-press inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                          selected
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-heading',
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    </StudioTooltip>
                   );
                 })}
               </div>
 
               <form onSubmit={(e) => void handleBriefSubmit(e)} className="grid gap-2.5">
-                <div className="rounded-[8px] border border-border-strong bg-surface-sunken/70 p-2.5 transition-colors focus-within:border-primary focus-within:bg-card">
-                  <textarea
-                    rows={2}
-                    value={briefText}
-                    onChange={(event) => {
-                      setBriefText(event.target.value);
-                      if (activePreset && event.target.value !== activePreset.brief) {
-                        setActivePreset(null);
-                      }
-                    }}
-                    aria-label="Campaign brief for Elephant AI"
-                    placeholder="Describe your target audience, offer, or event follow-up to score contacts and queue cited drafts..."
-                    className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
-                  />
+                <ErrorShakeField shakeKey={briefShakeCount} invalid={Boolean(briefError)}>
+                  <div
+                    className={cn(
+                      'rounded-[8px] border bg-surface-sunken/70 p-2.5 transition-colors focus-within:bg-card',
+                      briefError
+                        ? 'border-danger focus-within:border-danger'
+                        : 'border-border-strong focus-within:border-primary',
+                    )}
+                  >
+                    <textarea
+                      ref={briefTextareaRef}
+                      rows={2}
+                      value={briefText}
+                      onChange={(event) => {
+                        const nextValue = event.target.value;
+                        setBriefText(nextValue);
+                        if (briefError && nextValue.trim().length >= 6) {
+                          setBriefError(null);
+                        }
+                        if (activePreset && nextValue !== activePreset.brief) {
+                          setActivePreset(null);
+                        }
+                      }}
+                      aria-label="Campaign brief for Elephant AI"
+                      aria-invalid={Boolean(briefError)}
+                      aria-describedby={briefError ? 'brief-composer-error' : undefined}
+                      placeholder="Describe your target audience, offer, or event follow-up to score contacts and queue cited drafts..."
+                      className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    />
 
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div
-                        role="group"
-                        aria-label="Outreach channels"
-                        className="flex items-center gap-1"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={channelEmail}
-                          onClick={() => setChannelEmail((prev) => !prev)}
-                          className={cn(
-                            'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
-                            channelEmail
-                              ? 'border-border-strong bg-card text-heading shadow-xs'
-                              : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
-                          )}
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          role="group"
+                          aria-label="Outreach channels"
+                          className="flex items-center gap-1"
                         >
-                          Email
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={channelLinkedin}
-                          onClick={() => setChannelLinkedin((prev) => !prev)}
-                          className={cn(
-                            'inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
-                            channelLinkedin
-                              ? 'border-border-strong bg-card text-heading shadow-xs'
-                              : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
-                          )}
-                        >
-                          LinkedIn
-                        </button>
-                      </div>
-
-                      <div
-                        role="group"
-                        aria-label="Outreach language"
-                        className="studio-seg"
-                      >
-                        {LANGUAGES.map((lang) => (
                           <button
-                            key={lang}
                             type="button"
-                            aria-pressed={language === lang}
-                            data-active={language === lang ? 'true' : 'false'}
-                            onClick={() => setLanguage(lang)}
-                            className="studio-seg-btn !h-5 !px-1.5 font-mono !text-[10.5px]"
+                            aria-pressed={channelEmail}
+                            onClick={() => setChannelEmail((prev) => !prev)}
+                            className={cn(
+                              'studio-press inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                              channelEmail
+                                ? 'border-border-strong bg-card text-heading shadow-xs'
+                                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                            )}
                           >
-                            {lang}
+                            Email
                           </button>
-                        ))}
-                      </div>
-                    </div>
+                          <button
+                            type="button"
+                            aria-pressed={channelLinkedin}
+                            onClick={() => setChannelLinkedin((prev) => !prev)}
+                            className={cn(
+                              'studio-press inline-flex h-6 items-center rounded-[5px] border px-2 text-[11.5px] font-medium transition-colors',
+                              channelLinkedin
+                                ? 'border-border-strong bg-card text-heading shadow-xs'
+                                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground',
+                            )}
+                          >
+                            LinkedIn
+                          </button>
+                        </div>
 
-                    <button
-                      type="submit"
-                      disabled={!canAgent || !briefText.trim() || runBrief.isPending}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-45"
-                    >
-                      {runBrief.isPending ? (
-                        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Sparkles className="size-3" aria-hidden="true" />
-                      )}
-                      <span>Run Brief</span>
-                    </button>
+                        <div
+                          role="group"
+                          aria-label="Outreach language"
+                          className="studio-seg"
+                        >
+                          {LANGUAGES.map((lang) => (
+                            <button
+                              key={lang}
+                              type="button"
+                              aria-pressed={language === lang}
+                              data-active={language === lang ? 'true' : 'false'}
+                              onClick={() => setLanguage(lang)}
+                              className="studio-seg-btn studio-press !h-5 !px-1.5 font-mono !text-[10.5px]"
+                            >
+                              {lang}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <StudioTooltip content="Score ICP contacts and queue cited Email and LinkedIn drafts">
+                        <button
+                          type="submit"
+                          disabled={!canAgent || runBrief.isPending}
+                          className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-45"
+                        >
+                          {runBrief.isPending ? (
+                            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Sparkles className="size-3" aria-hidden="true" />
+                          )}
+                          <span>Run Brief</span>
+                        </button>
+                      </StudioTooltip>
+                    </div>
                   </div>
-                </div>
+                </ErrorShakeField>
+
+                {briefError ? (
+                  <p
+                    id="brief-composer-error"
+                    role="alert"
+                    className="text-[11.5px] font-medium text-danger"
+                  >
+                    {briefError}
+                  </p>
+                ) : null}
 
                 {lastBriefResult ? (
                   <div
@@ -1757,20 +1905,18 @@ export function ElephantCommandCenter() {
                       {lastBriefResult.routed_skills.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
                           {lastBriefResult.routed_skills.map((skill) => (
-                            <span
-                              key={skill.skill_id}
-                              title={skill.skill_id}
-                              className="studio-pill"
-                            >
-                              {formatSkillLabel(skill.skill_id)}
-                            </span>
+                            <StudioTooltip key={skill.skill_id} content={skill.skill_id}>
+                              <span className="studio-pill">
+                                {formatSkillLabel(skill.skill_id)}
+                              </span>
+                            </StudioTooltip>
                           ))}
                         </div>
                       ) : null}
                     </div>
                     <Link
                       to="/gtm/outbound"
-                      className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
+                      className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover"
                     >
                       <span>Review Drafts</span>
                       <ArrowRight className="size-3" aria-hidden="true" />
@@ -1813,15 +1959,16 @@ export function ElephantCommandCenter() {
                         </span>
                       </span>
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => openSplit(tile.splitRoute)}
-                      title={`Open ${tile.label} in split view`}
-                      aria-label={`Open ${tile.label} in split view`}
-                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground opacity-0 transition-opacity hover:border-border-strong hover:text-heading group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                    >
-                      <Columns2 className="size-3" aria-hidden="true" />
-                    </button>
+                    <StudioTooltip content={`Open ${tile.label} in split view`}>
+                      <button
+                        type="button"
+                        onClick={() => openSplit(tile.splitRoute)}
+                        aria-label={`Open ${tile.label} in split view`}
+                        className="studio-press inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground opacity-0 transition-opacity hover:border-border-strong hover:text-heading group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                      >
+                        <Columns2 className="size-3" aria-hidden="true" />
+                      </button>
+                    </StudioTooltip>
                   </div>
                 );
               })}
@@ -1829,29 +1976,35 @@ export function ElephantCommandCenter() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-subtle/50 px-3 py-2 text-[11.5px] text-muted-foreground">
               <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  to={bookingPath}
-                  className="inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
-                >
-                  <Calendar className="size-3 text-muted-foreground" aria-hidden="true" />
-                  <span>Open Booking Page</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyBookingLink()}
-                  className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
-                >
-                  <Copy className="size-3" aria-hidden="true" />
-                  <span>Copy Booking Link</span>
-                </button>
+                <StudioTooltip content="Open live public founder discovery booking page">
+                  <Link
+                    to={bookingPath}
+                    className="studio-press inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:text-primary"
+                  >
+                    <Calendar className="size-3 text-muted-foreground" aria-hidden="true" />
+                    <span>Open Booking Page</span>
+                  </Link>
+                </StudioTooltip>
+                <StudioTooltip content="Copy public booking link to clipboard">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyBookingLink()}
+                    className="studio-press inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
+                  >
+                    <Copy className="size-3" aria-hidden="true" />
+                    <span>Copy Booking Link</span>
+                  </button>
+                </StudioTooltip>
               </div>
-              <Link
-                to="/gtm/connections"
-                className="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
-              >
-                <Plug className="size-3" aria-hidden="true" />
-                <span>Integrations</span>
-              </Link>
+              <StudioTooltip content="Manage Email, LinkedIn Bridge, Calendar, and MCP connections">
+                <Link
+                  to="/gtm/connections"
+                  className="studio-press inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-heading"
+                >
+                  <Plug className="size-3" aria-hidden="true" />
+                  <span>Integrations</span>
+                </Link>
+              </StudioTooltip>
             </div>
           </section>
 
@@ -1981,32 +2134,43 @@ export function ElephantCommandCenter() {
           <div className="studio-panel-h">
             <h2 id="h-rain-telemetry">Pipeline conversion &amp; activity cadence</h2>
             <div className="ml-auto flex items-center gap-1.5">
-              <Link
-                to="/gtm/crm"
-                className="inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+              <StudioTooltip content="Open full pipeline and CRM board">
+                <Link
+                  to="/gtm/crm"
+                  className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
+                >
+                  <span>Open CRM</span>
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </Link>
+              </StudioTooltip>
+              <StudioTooltip
+                content={
+                  analyticsExpanded
+                    ? 'Collapse pipeline conversion and cadence charts'
+                    : 'Expand pipeline conversion and cadence charts'
+                }
               >
-                <span>Open CRM</span>
-                <ArrowUpRight className="size-3" aria-hidden="true" />
-              </Link>
-              <button
-                type="button"
-                aria-expanded={analyticsExpanded}
-                onClick={() => setAnalyticsExpanded((prev) => !prev)}
-                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading"
-              >
-                <span>{analyticsExpanded ? 'Hide' : 'Show'}</span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn(
-                    'size-3.5 transition-transform duration-150',
-                    analyticsExpanded && 'rotate-180',
-                  )}
-                />
-              </button>
+                <button
+                  type="button"
+                  aria-expanded={analyticsExpanded}
+                  aria-controls="rain-telemetry-disclosure"
+                  onClick={() => setAnalyticsExpanded((prev) => !prev)}
+                  className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle hover:text-heading"
+                >
+                  <span>{analyticsExpanded ? 'Hide' : 'Show'}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3.5 transition-transform duration-150',
+                      analyticsExpanded && 'rotate-180',
+                    )}
+                  />
+                </button>
+              </StudioTooltip>
             </div>
           </div>
 
-          {analyticsExpanded ? (
+          <SmoothDisclosure id="rain-telemetry-disclosure" open={analyticsExpanded}>
             <div className="grid gap-4 border-t border-divider p-3.5 lg:grid-cols-2">
               <RainFunnelChart
                 title="Pipeline Stage Conversion"
@@ -2062,49 +2226,57 @@ export function ElephantCommandCenter() {
                 })()}
               />
             </div>
-          ) : null}
+          </SmoothDisclosure>
         </section>
       ) : null}
 
       {/* Quiet Footer Utility Bar */}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={clearSampleMutation.isPending}
-            onClick={() => clearSampleMutation.mutate()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
-          >
-            <Trash2 className="size-3 text-muted-foreground" aria-hidden="true" />
-            <span>Clear sample data</span>
-          </button>
-          <button
-            type="button"
-            disabled={resetWorkspaceMutation.isPending}
-            onClick={() => resetWorkspaceMutation.mutate()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
-          >
-            <RotateCcw className="size-3 text-muted-foreground" aria-hidden="true" />
-            <span>Reload starter workspace</span>
-          </button>
+          <StudioTooltip content="Clear starter sample records for live workspace entry">
+            <button
+              type="button"
+              disabled={clearSampleMutation.isPending}
+              onClick={() => clearSampleMutation.mutate()}
+              className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
+            >
+              <Trash2 className="size-3 text-muted-foreground" aria-hidden="true" />
+              <span>Clear sample data</span>
+            </button>
+          </StudioTooltip>
+          <StudioTooltip content="Restore starter pipeline, channels, playbooks, and drafts">
+            <button
+              type="button"
+              disabled={resetWorkspaceMutation.isPending}
+              onClick={() => resetWorkspaceMutation.mutate()}
+              className="studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border bg-card px-2.5 font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:opacity-45"
+            >
+              <RotateCcw className="size-3 text-muted-foreground" aria-hidden="true" />
+              <span>Reload starter workspace</span>
+            </button>
+          </StudioTooltip>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Link to="/gtm/skills" className="hover:text-heading hover:underline">
-            {activeSkills.length} Rain playbooks · {formatRoyaltiesUsd(totalRoyaltyMicrocents)}
-          </Link>
+          <StudioTooltip content="View entitled Rain playbooks and creator royalties">
+            <Link to="/gtm/skills" className="hover:text-heading hover:underline">
+              {activeSkills.length} Rain playbooks · {formatRoyaltiesUsd(totalRoyaltyMicrocents)}
+            </Link>
+          </StudioTooltip>
           <span aria-hidden="true" className="text-border-strong">
             ·
           </span>
-          <span className="tabular-nums">
-            {landingCount} pages · {envelopeCount} agreements
-          </span>
+          <StudioTooltip content="Published buyer proof pages and E-Signature agreements">
+            <span className="tabular-nums">
+              {landingCount} pages · {envelopeCount} agreements
+            </span>
+          </StudioTooltip>
           <span aria-hidden="true" className="text-border-strong">
             ·
           </span>
           <Link
             to={libraryHref}
-            className="inline-flex items-center gap-1 font-medium text-link hover:underline"
+            className="studio-press inline-flex items-center gap-1 font-medium text-link hover:underline"
           >
             <span>Videos &amp; Proof Library</span>
             <ArrowRight className="size-3" aria-hidden="true" />

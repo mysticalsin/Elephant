@@ -52,10 +52,12 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
+import { DirectionalView, SmoothDisclosure } from '@/components/ui/motion-primitives';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
+import { StudioTooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import {
   type DiscoveryTraceStep,
@@ -96,12 +98,22 @@ import {
   useWebIntelSearch,
   useWebIntelStatus,
 } from '@/lib/events-api';
+import { computeTravelDirection, type TravelDirection } from '@/lib/motion';
 
 // ---------------------------------------------------------------------------
 // Constants & Editorial Configuration (Rain Soul Palette - Zero Purple)
 // ---------------------------------------------------------------------------
 
 type EventsTab = 'radar' | 'sequences' | 'sessions' | 'dinners' | 'proof' | 'intel';
+
+const EVENTS_TABS: readonly EventsTab[] = [
+  'radar',
+  'sequences',
+  'sessions',
+  'dinners',
+  'proof',
+  'intel',
+];
 
 const RAIN_FOUNDERS = ['Tony Walteur', 'Vincent Maquis', 'Yanez Sondagur'] as const;
 
@@ -557,17 +569,10 @@ function parseCsvList(value: string): string[] {
 export default function GtmEventsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as EventsTab | null) ?? 'radar';
-  const validTabs: readonly EventsTab[] = [
-    'radar',
-    'sequences',
-    'sessions',
-    'dinners',
-    'proof',
-    'intel',
-  ];
   const [activeTab, setActiveTab] = useState<EventsTab>(
-    validTabs.includes(initialTab) ? initialTab : 'radar',
+    EVENTS_TABS.includes(initialTab) ? initialTab : 'radar',
   );
+  const [tabDirection, setTabDirection] = useState<TravelDirection>(1);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(
     searchParams.get('event') || null,
   );
@@ -1085,7 +1090,10 @@ export default function GtmEventsPage() {
   // -------------------------------------------------------------------------
 
   function handleSelectTab(next: string) {
-    const tab = (validTabs.includes(next as EventsTab) ? next : 'radar') as EventsTab;
+    const tab = (EVENTS_TABS.includes(next as EventsTab) ? next : 'radar') as EventsTab;
+    if (tab !== activeTab) {
+      setTabDirection(computeTravelDirection(EVENTS_TABS, activeTab, tab));
+    }
     setActiveTab(tab);
     const params = new URLSearchParams(searchParams);
     params.set('tab', tab);
@@ -1597,21 +1605,22 @@ export default function GtmEventsPage() {
         description="Reverse-engineer conference attendees from live web signals, coordinate on-site collisions & VIP dinners, and close deals in bespoke Rain Proof Rooms."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('intel')}
-              title={webIntelPill.subtext}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left transition-opacity hover:opacity-90',
-                webIntelPill.pillClass,
-              )}
-            >
-              <span className={cn('size-1.5 shrink-0 rounded-full', webIntelPill.dotClass)} aria-hidden="true" />
-              <span className="text-xs font-medium">{webIntelPill.label}</span>
-              <span className="hidden font-mono text-[10.5px] opacity-75 xl:inline">
-                {webIntelPill.subtext}
-              </span>
-            </button>
+            <StudioTooltip content={webIntelPill.subtext} side="bottom">
+              <button
+                type="button"
+                onClick={() => handleSelectTab('intel')}
+                className={cn(
+                  'studio-press inline-flex items-center gap-2 rounded-[6px] border px-2.5 py-1.5 text-left hover:opacity-90',
+                  webIntelPill.pillClass,
+                )}
+              >
+                <span className={cn('size-1.5 shrink-0 rounded-full', webIntelPill.dotClass)} aria-hidden="true" />
+                <span className="text-xs font-medium">{webIntelPill.label}</span>
+                <span className="hidden font-mono text-[10.5px] opacity-75 xl:inline">
+                  {webIntelPill.subtext}
+                </span>
+              </button>
+            </StudioTooltip>
 
             <Button
               variant="secondary"
@@ -1729,7 +1738,7 @@ export default function GtmEventsPage() {
           <button
             type="button"
             onClick={() => setNewEventOpen(true)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+            className="studio-press inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
           >
             <Plus className="size-3.5" aria-hidden="true" />
             Add conference
@@ -1781,7 +1790,7 @@ export default function GtmEventsPage() {
                   <button
                     type="button"
                     onClick={() => handleSelectEvent(ev.id)}
-                    className="flex flex-1 flex-col gap-2 text-left"
+                    className="studio-press flex flex-1 flex-col gap-2 text-left"
                   >
                     <div className="flex items-start justify-between gap-2 pr-6">
                       <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -1827,18 +1836,19 @@ export default function GtmEventsPage() {
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    aria-label={`Delete ${ev.name}`}
-                    title={`Delete ${ev.name}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setDeleteConfirmEvent(ev);
-                    }}
-                    className="absolute right-2 top-2 inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 transition-opacity hover:bg-danger-soft hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                  </button>
+                  <StudioTooltip content={`Delete ${ev.name}`} side="top">
+                    <button
+                      type="button"
+                      aria-label={`Delete ${ev.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setDeleteConfirmEvent(ev);
+                      }}
+                      className="studio-press absolute right-2 top-2 inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-0 hover:bg-danger-soft hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </StudioTooltip>
                 </div>
               );
             })}
@@ -1849,7 +1859,7 @@ export default function GtmEventsPage() {
       {/* Active Event 6-Tab Flagship Workspace */}
       <Tabs value={activeTab} onValueChange={handleSelectTab}>
         <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
-          <TabsTrigger value="radar">
+          <TabsTrigger value="radar" className="studio-press">
             <Radar className="mr-1.5 size-3.5" aria-hidden="true" />
             Attendee Radar
             {prospects.length > 0 ? (
@@ -1858,11 +1868,11 @@ export default function GtmEventsPage() {
               </span>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="sequences">
+          <TabsTrigger value="sequences" className="studio-press">
             <Send className="mr-1.5 size-3.5" aria-hidden="true" />
             Sequences &amp; SLA
           </TabsTrigger>
-          <TabsTrigger value="sessions">
+          <TabsTrigger value="sessions" className="studio-press">
             <Clock className="mr-1.5 size-3.5" aria-hidden="true" />
             Collisions
             {sessions.length > 0 ? (
@@ -1871,7 +1881,7 @@ export default function GtmEventsPage() {
               </span>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="dinners">
+          <TabsTrigger value="dinners" className="studio-press">
             <Utensils className="mr-1.5 size-3.5" aria-hidden="true" />
             VIP Dinners
             {dinners.length > 0 ? (
@@ -1880,20 +1890,22 @@ export default function GtmEventsPage() {
               </span>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="proof">
+          <TabsTrigger value="proof" className="studio-press">
             <Globe className="mr-1.5 size-3.5" aria-hidden="true" />
             Proof Room
           </TabsTrigger>
-          <TabsTrigger value="intel">
+          <TabsTrigger value="intel" className="studio-press">
             <BarChart3 className="mr-1.5 size-3.5" aria-hidden="true" />
             Web Intel &amp; ROI
           </TabsTrigger>
         </TabsList>
 
+        <DirectionalView viewKey={activeTab} direction={tabDirection} className="mt-4">
         {/* ================================================================= */}
         {/* TAB 1: COMMAND & ATTENDEE RADAR                                   */}
         {/* ================================================================= */}
-        <TabsContent value="radar" className="mt-4 space-y-4">
+        {activeTab === 'radar' ? (
+        <div role="tabpanel" aria-label="Attendee Radar" className="space-y-4">
           {!activeEvent ? (
             <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
@@ -1930,7 +1942,7 @@ export default function GtmEventsPage() {
                       href={safeHttpUrl(activeEvent.website_url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
+                      className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground hover:border-border-strong hover:bg-accent"
                     >
                       <Globe className="size-3" aria-hidden="true" />
                       Website
@@ -1942,7 +1954,7 @@ export default function GtmEventsPage() {
                       href={safeHttpUrl(activeEvent.luma_url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
+                      className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-subtle px-2.5 text-xs font-medium text-foreground hover:border-border-strong hover:bg-accent"
                     >
                       <Compass className="size-3" aria-hidden="true" />
                       Luma Hub
@@ -1977,7 +1989,7 @@ export default function GtmEventsPage() {
                       type="button"
                       disabled={reverseEngineerMutation.isPending}
                       onClick={() => void handleRunReverseEngineer()}
-                      className="inline-flex h-9 items-center gap-2 rounded-[6px] bg-primary px-4 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:opacity-55"
+                      className="studio-press inline-flex h-9 items-center gap-2 rounded-[6px] bg-primary px-4 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] hover:bg-primary-hover disabled:opacity-55"
                     >
                       {reverseEngineerMutation.isPending ? (
                         <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -1997,37 +2009,42 @@ export default function GtmEventsPage() {
                     {DISCOVERY_CHANNELS.map((ch) => {
                       const active = selectedChannels.includes(ch.id);
                       return (
-                        <button
+                        <StudioTooltip
                           key={ch.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleDiscoveryChannel(ch.id)}
-                          className={cn(
-                            'flex items-start gap-2.5 rounded-[8px] border p-2.5 text-left transition-colors',
-                            active
-                              ? 'border-primary/45 bg-success-soft/45 text-heading dark:bg-primary/10'
-                              : 'border-border bg-surface-sunken text-muted-foreground hover:border-border-strong hover:text-foreground',
-                          )}
+                          content={`${active ? 'Included' : 'Excluded'}: ${ch.description}`}
+                          side="top"
                         >
-                          <span
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleDiscoveryChannel(ch.id)}
                             className={cn(
-                              'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border text-[10px]',
+                              'studio-press flex items-start gap-2.5 rounded-[8px] border p-2.5 text-left',
                               active
-                                ? 'border-primary bg-primary text-primary-foreground'
-                                : 'border-border-strong bg-card',
+                                ? 'border-primary/45 bg-success-soft/45 text-heading dark:bg-primary/10'
+                                : 'border-border bg-surface-sunken text-muted-foreground hover:border-border-strong hover:text-foreground',
                             )}
                           >
-                            {active ? <Check className="size-2.5" aria-hidden="true" /> : null}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-medium text-heading">
-                              {ch.label}
+                            <span
+                              className={cn(
+                                'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border text-[10px]',
+                                active
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border-strong bg-card',
+                              )}
+                            >
+                              {active ? <Check className="size-2.5" aria-hidden="true" /> : null}
                             </span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              {ch.description}
+                            <span className="min-w-0">
+                              <span className="block text-xs font-medium text-heading">
+                                {ch.label}
+                              </span>
+                              <span className="block text-[11px] text-muted-foreground">
+                                {ch.description}
+                              </span>
                             </span>
-                          </span>
-                        </button>
+                          </button>
+                        </StudioTooltip>
                       );
                     })}
                   </div>
@@ -2085,8 +2102,9 @@ export default function GtmEventsPage() {
 
                         <button
                           type="button"
+                          aria-expanded={traceExpanded}
                           onClick={() => setTraceExpanded((prev) => !prev)}
-                          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2.5 font-mono text-[11px] text-foreground hover:bg-surface-subtle"
+                          className="studio-press inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2.5 font-mono text-[11px] text-foreground hover:bg-surface-subtle"
                         >
                           {traceExpanded ? (
                             <>
@@ -2101,58 +2119,60 @@ export default function GtmEventsPage() {
                         </button>
                       </div>
 
-                      {traceExpanded && lastReverseResult.trace.length > 0 ? (
-                        <ul className="mt-3 divide-y divide-divider rounded-[8px] border border-border bg-card">
-                          {lastReverseResult.trace.map((step: DiscoveryTraceStep, idx: number) => {
-                            const resultsCount = step.results_found ?? step.results_count ?? 0;
-                            const peopleCount = step.people_extracted ?? step.prospects_extracted ?? 0;
-                            const queryRun =
-                              step.query || (step.queries && step.queries.join(' | ')) || '';
-                            const note = step.adaptation_note || step.note || step.error;
-                            return (
-                              <li
-                                key={`${step.channel}-${idx}`}
-                                className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 text-xs"
-                              >
-                                <div className="min-w-0 flex-1 space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-[11px] font-semibold uppercase text-primary">
-                                      {step.label || step.channel}
-                                    </span>
-                                    <span
-                                      className={cn(
-                                        'studio-pill font-mono text-[10px] uppercase',
-                                        step.status === 'error'
-                                          ? 'border-danger/30 bg-danger-soft text-danger'
-                                          : 'border-border bg-surface-subtle text-muted-foreground',
-                                      )}
-                                    >
-                                      {step.status}
-                                    </span>
-                                    {note ? (
-                                      <span className="text-[11px] text-muted-foreground">
-                                        {note}
+                      {lastReverseResult.trace.length > 0 ? (
+                        <SmoothDisclosure open={traceExpanded}>
+                          <ul className="mt-3 divide-y divide-divider rounded-[8px] border border-border bg-card">
+                            {lastReverseResult.trace.map((step: DiscoveryTraceStep, idx: number) => {
+                              const resultsCount = step.results_found ?? step.results_count ?? 0;
+                              const peopleCount = step.people_extracted ?? step.prospects_extracted ?? 0;
+                              const queryRun =
+                                step.query || (step.queries && step.queries.join(' | ')) || '';
+                              const note = step.adaptation_note || step.note || step.error;
+                              return (
+                                <li
+                                  key={`${step.channel}-${idx}`}
+                                  className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 text-xs"
+                                >
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono text-[11px] font-semibold uppercase text-primary">
+                                        {step.label || step.channel}
                                       </span>
+                                      <span
+                                        className={cn(
+                                          'studio-pill font-mono text-[10px] uppercase',
+                                          step.status === 'error'
+                                            ? 'border-danger/30 bg-danger-soft text-danger'
+                                            : 'border-border bg-surface-subtle text-muted-foreground',
+                                        )}
+                                      >
+                                        {step.status}
+                                      </span>
+                                      {note ? (
+                                        <span className="text-[11px] text-muted-foreground">
+                                          {note}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    {queryRun ? (
+                                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                                        Query: {queryRun}
+                                      </p>
                                     ) : null}
                                   </div>
-                                  {queryRun ? (
-                                    <p className="truncate font-mono text-[11px] text-muted-foreground">
-                                      Query: {queryRun}
-                                    </p>
-                                  ) : null}
-                                </div>
-                                <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] tabular-nums text-muted-foreground">
-                                  <span>{resultsCount} hits</span>
-                                  <span className="font-medium text-primary">
-                                    {peopleCount} buyers
-                                  </span>
-                                  <span>{step.duration_ms ?? 0}ms</span>
-                                  <span>{formatUsdAmount(step.cost_usd ?? 0)}</span>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
+                                  <div className="flex shrink-0 items-center gap-3 font-mono text-[11px] tabular-nums text-muted-foreground">
+                                    <span>{resultsCount} hits</span>
+                                    <span className="font-medium text-primary">
+                                      {peopleCount} buyers
+                                    </span>
+                                    <span>{step.duration_ms ?? 0}ms</span>
+                                    <span>{formatUsdAmount(step.cost_usd ?? 0)}</span>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </SmoothDisclosure>
                       ) : null}
                     </div>
                   ) : null}
@@ -2190,6 +2210,7 @@ export default function GtmEventsPage() {
                       <Button
                         variant="secondary"
                         size="sm"
+                        aria-expanded={showAddProspect}
                         onClick={() => setShowAddProspect((prev) => !prev)}
                       >
                         <UserPlus className="size-3.5" aria-hidden="true" />
@@ -2214,7 +2235,7 @@ export default function GtmEventsPage() {
                           type="button"
                           onClick={() => setSignalFilter(chip.id)}
                           className={cn(
-                            'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
+                            'studio-press inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium',
                             active
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-border bg-surface-subtle text-foreground hover:border-border-strong hover:bg-accent',
@@ -2235,7 +2256,7 @@ export default function GtmEventsPage() {
                   </div>
 
                   {/* Inline Add Attendee Drawer */}
-                  {showAddProspect ? (
+                  <SmoothDisclosure open={showAddProspect}>
                     <form
                       onSubmit={(e) => void handleAddProspect(e)}
                       className="grid gap-2.5 rounded-[8px] border border-border bg-surface-sunken p-3.5 sm:grid-cols-2 lg:grid-cols-4"
@@ -2339,7 +2360,7 @@ export default function GtmEventsPage() {
                         </Button>
                       </div>
                     </form>
-                  ) : null}
+                  </SmoothDisclosure>
                 </div>
 
                 {/* Prospects Table Body */}
@@ -2605,12 +2626,12 @@ export default function GtmEventsPage() {
               </section>
             </>
           )}
-        </TabsContent>
-
-        {/* ================================================================= */}
-        {/* TAB 2: SEQUENCES & MEETING SLA                                    */}
-        {/* ================================================================= */}
-        <TabsContent value="sequences" className="mt-4 space-y-4">
+        </div>
+        ) : activeTab === 'sequences' ? (
+        /* ================================================================= */
+        /* TAB 2: SEQUENCES & MEETING SLA                                    */
+        /* ================================================================= */
+        <div role="tabpanel" aria-label="Sequences and SLA" className="space-y-4">
           {!activeEvent ? (
             <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
@@ -3040,12 +3061,12 @@ export default function GtmEventsPage() {
               </section>
             </>
           )}
-        </TabsContent>
-
-        {/* ================================================================= */}
-        {/* TAB 3: AGENDA & BOOTH COLLISIONS                                  */}
-        {/* ================================================================= */}
-        <TabsContent value="sessions" className="mt-4 space-y-4">
+        </div>
+        ) : activeTab === 'sessions' ? (
+        /* ================================================================= */
+        /* TAB 3: AGENDA & BOOTH COLLISIONS                                  */
+        /* ================================================================= */
+        <div role="tabpanel" aria-label="Collisions" className="space-y-4">
           {!activeEvent ? (
             <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
@@ -3079,7 +3100,7 @@ export default function GtmEventsPage() {
                         type="button"
                         data-active={sessionFilter === f.id ? 'true' : 'false'}
                         onClick={() => setSessionFilter(f.id)}
-                        className="studio-seg-btn"
+                        className="studio-seg-btn studio-press"
                       >
                         {f.label}
                       </button>
@@ -3089,6 +3110,7 @@ export default function GtmEventsPage() {
                   <Button
                     variant="primary"
                     size="sm"
+                    aria-expanded={showAddSession}
                     onClick={() => setShowAddSession((prev) => !prev)}
                   >
                     <Plus className="size-3.5" aria-hidden="true" />
@@ -3097,7 +3119,7 @@ export default function GtmEventsPage() {
                 </div>
               </div>
 
-              {showAddSession ? (
+              <SmoothDisclosure open={showAddSession}>
                 <form
                   onSubmit={(e) => void handleAddSession(e)}
                   className="grid gap-2.5 border-b border-border bg-surface-sunken p-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -3197,7 +3219,7 @@ export default function GtmEventsPage() {
                     </Button>
                   </div>
                 </form>
-              ) : null}
+              </SmoothDisclosure>
 
               {filteredSessions.length === 0 ? (
                 <div className="py-12 text-center">
@@ -3346,12 +3368,12 @@ export default function GtmEventsPage() {
               )}
             </section>
           )}
-        </TabsContent>
-
-        {/* ================================================================= */}
-        {/* TAB 4: VIP DINNERS & SIDE-EVENTS                                  */}
-        {/* ================================================================= */}
-        <TabsContent value="dinners" className="mt-4">
+        </div>
+        ) : activeTab === 'dinners' ? (
+        /* ================================================================= */
+        /* TAB 4: VIP DINNERS & SIDE-EVENTS                                  */
+        /* ================================================================= */
+        <div role="tabpanel" aria-label="VIP Dinners">
           {!activeEvent ? (
             <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
@@ -3374,6 +3396,7 @@ export default function GtmEventsPage() {
                   <Button
                     variant="primary"
                     size="sm"
+                    aria-expanded={showAddDinner}
                     onClick={() => setShowAddDinner((prev) => !prev)}
                   >
                     <Plus className="size-3.5" aria-hidden="true" />
@@ -3381,7 +3404,7 @@ export default function GtmEventsPage() {
                   </Button>
                 </div>
 
-                {showAddDinner ? (
+                <SmoothDisclosure open={showAddDinner}>
                   <form
                     onSubmit={(e) => void handleAddDinner(e)}
                     className="studio-panel grid gap-2.5 p-4 sm:grid-cols-2"
@@ -3465,7 +3488,7 @@ export default function GtmEventsPage() {
                       </Button>
                     </div>
                   </form>
-                ) : null}
+                </SmoothDisclosure>
 
                 {dinners.length === 0 ? (
                   <div className="studio-panel p-8 text-center">
@@ -3747,12 +3770,12 @@ export default function GtmEventsPage() {
               </section>
             </div>
           )}
-        </TabsContent>
-
-        {/* ================================================================= */}
-        {/* TAB 5: EVENT PROOF ROOM & CLOSING                                 */}
-        {/* ================================================================= */}
-        <TabsContent value="proof" className="mt-4 space-y-4">
+        </div>
+        ) : activeTab === 'proof' ? (
+        /* ================================================================= */
+        /* TAB 5: EVENT PROOF ROOM & CLOSING                                 */
+        /* ================================================================= */
+        <div role="tabpanel" aria-label="Proof Room" className="space-y-4">
           {!activeEvent ? (
             <div className="studio-panel p-8 text-center">
               <p className="text-sm font-medium text-heading">
@@ -3998,12 +4021,12 @@ export default function GtmEventsPage() {
               </div>
             </div>
           )}
-        </TabsContent>
-
-        {/* ================================================================= */}
-        {/* TAB 6: LIVE WEB INTEL & EVENT ROI                                 */}
-        {/* ================================================================= */}
-        <TabsContent value="intel" className="mt-4 space-y-5">
+        </div>
+        ) : (
+        /* ================================================================= */
+        /* TAB 6: LIVE WEB INTEL & EVENT ROI                                 */
+        /* ================================================================= */
+        <div role="tabpanel" aria-label="Web Intel and ROI" className="space-y-5">
           {/* Live Web Intelligence Console (Powered by Monid Free Tier) */}
           <section className="studio-panel p-5">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
@@ -4068,7 +4091,7 @@ export default function GtmEventsPage() {
                       type="button"
                       data-active={intelDomainType === corpus ? 'true' : 'false'}
                       onClick={() => setIntelDomainType(corpus)}
-                      className="studio-seg-btn capitalize"
+                      className="studio-seg-btn studio-press capitalize"
                     >
                       {corpus}
                     </button>
@@ -4097,7 +4120,7 @@ export default function GtmEventsPage() {
                       key={preset}
                       type="button"
                       onClick={() => void handleRunWebIntelSearch(preset)}
-                      className="rounded-[6px] border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-border-strong hover:bg-accent"
+                      className="studio-press rounded-[6px] border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-border-strong hover:bg-accent"
                     >
                       {preset}
                     </button>
@@ -4208,6 +4231,7 @@ export default function GtmEventsPage() {
                             <Button
                               variant="secondary"
                               size="sm"
+                              aria-expanded={isExpanded}
                               onClick={() =>
                                 setExpandedMarkdownUrl((prev) =>
                                   prev === item.url ? null : item.url,
@@ -4234,10 +4258,12 @@ export default function GtmEventsPage() {
                           </div>
                         ) : null}
 
-                        {hasMarkdown && isExpanded ? (
-                          <pre className="mt-2.5 max-h-64 overflow-auto whitespace-pre-wrap rounded-[6px] border border-border bg-surface-sunken p-3 font-mono text-[11px] leading-relaxed text-foreground">
-                            {markdownText}
-                          </pre>
+                        {hasMarkdown ? (
+                          <SmoothDisclosure open={isExpanded}>
+                            <pre className="mt-2.5 max-h-64 overflow-auto whitespace-pre-wrap rounded-[6px] border border-border bg-surface-sunken p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                              {markdownText}
+                            </pre>
+                          </SmoothDisclosure>
                         ) : null}
                       </article>
                     );
@@ -4466,7 +4492,9 @@ export default function GtmEventsPage() {
               </div>
             </section>
           ) : null}
-        </TabsContent>
+        </div>
+        )}
+        </DirectionalView>
       </Tabs>
 
       {/* ================================================================= */}
